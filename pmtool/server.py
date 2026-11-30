@@ -170,15 +170,18 @@ class BoardServer(http.server.ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
     def __init__(self, host="127.0.0.1", port=8765, db_path=None,
-                 sock_fd=None):
-        if host not in LOOPBACK_HOSTS:
+                 sock_fd=None, lan=None, token=None):
+        # ``lan`` (a pmtool.lan_serve.Lan): this is the network listener of
+        # `pm serve --lan`, behind the passcode gate (docs/lan.md).
+        self.lan = lan
+        if lan is None and host not in LOOPBACK_HOSTS:
             raise ValueError(
                 "refusing to serve on %r: the board has no authentication, "
                 "so --host must be one of %s"
                 % (host, ", ".join(sorted(LOOPBACK_HOSTS))))
         if not 0 <= int(port) <= 65535:
             raise ValueError("invalid port %r (expected 0-65535)" % port)
-        addr = LOOPBACK_HOSTS[host]
+        addr = LOOPBACK_HOSTS[host] if lan is None else lan.address
         self.address_family = (socket.AF_INET6 if ":" in addr
                                else socket.AF_INET)
         self.db_path = str(db_path if db_path is not None else db.db_path())
@@ -208,13 +211,15 @@ class BoardServer(http.server.ThreadingHTTPServer):
         self.socket.setblocking(False)
         self.addr = addr
         self.port = self.server_address[1]
-        names = _HOST_ALIASES[addr]
+        names = _HOST_ALIASES[addr] if lan is None else lan.host_names()
         self.allowed_hosts = {"%s:%d" % (n, self.port) for n in names}
         self.allowed_origins = {"http://" + h for h in self.allowed_hosts}
         self.url = "http://%s:%d/" % (_url_host(addr), self.port)
         # The page token board writes must carry (TOKEN_HEADER): new for
         # each server process, handed out only inside index.html.
-        self.write_token = secrets.token_urlsafe(32)
+        # (``token``: the one a hand-over passes on, for its network
+        # listener; the loopback one is set by cmd_serve.)
+        self.write_token = token or secrets.token_urlsafe(32)
 
     def connect(self):
         return db.connect(self.db_path)
@@ -321,6 +326,10 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     def _dispatch_one(self, func):
         try:
             self._check_host()
+            # The network listener's login gate, in front of routing.
+            lan = getattr(self.server, "lan", None)
+            if lan is not None and lan.gate(self):
+                return
             func()
         except CLIENT_GONE as e:
             # No one is left to read a reply, so don't try a 500.
@@ -892,7 +901,7 @@ def _identified(state, info, dbfile):
     return info.get("pid") == pid and _same_db(info.get("db"), dbfile)
 
 
-def _restart(state, info, dbfile, reason, repo=None):
+def _restart(state, info, dbfile, reason, repo=None, extra=()):
     """Stop the stale server ``state`` and start a new one on its port."""
     addr, port, pid = state["host"], state["port"], state["pid"]
     if not _identified(state, info, dbfile):
@@ -911,7 +920,7 @@ def _restart(state, info, dbfile, reason, repo=None):
         time.sleep(0.05)
     # A restart after a merge (board_refresh) passes no repo: keep the one
     # the old server was started with.
-    new, why = _spawn(addr, port, dbfile, repo or state.get("repo"))
+    new, why = _spawn(addr, port, dbfile, repo or state.get("repo"), extra)
     if new is None:
         raise cli.PMError("stopped the stale board server (pid %d) but "
                           "could not start a new one on port %d: %s"
@@ -921,12 +930,13 @@ def _restart(state, info, dbfile, reason, repo=None):
     return new
 
 
-def _spawn(addr, port, dbfile, repo=None):
+def _spawn(addr, port, dbfile, repo=None, extra=()):
     """Start a detached server; (state, None) or (None, reason).
 
     ``repo`` (the CLI's ``--repo``, else its cwd) is passed on as the new
     server's ``--repo``: a detached server can't see the caller's options,
-    and /api/x/gitlinks looks there first for the project's repository."""
+    and /api/x/gitlinks looks there first for the project's repository.
+    ``extra``: more ``pm serve`` options (``pm serve --ensure --lan``'s)."""
     log = os.path.join(state_dir(), LOG_FILE)
     os.makedirs(os.path.dirname(log), exist_ok=True)
     env = dict(os.environ, PM_DB=dbfile)
@@ -935,7 +945,7 @@ def _spawn(addr, port, dbfile, repo=None):
             [sys.executable, BIN_PM]
             + (["--repo", os.path.abspath(repo)] if repo else [])
             + ["serve", "--json", "--detached", "--port", str(port),
-               "--host", addr],
+               "--host", addr] + list(extra),
             stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
             env=env, start_new_session=True, close_fds=True)
     _CHILDREN[proc.pid] = proc
@@ -962,7 +972,7 @@ def _spawn(addr, port, dbfile, repo=None):
                   % (START_TIMEOUT, log, _log_tail(log) or "(empty log)"))
 
 
-def ensure_server(host="127.0.0.1", port=8765, repo=None):
+def ensure_server(host="127.0.0.1", port=8765, repo=None, extra=()):
     """(state, reused, restart_reason) for a board server on the CLI's DB,
     starting one if needed (with ``repo`` as its ``--repo``, see
     :func:`_spawn`; a reused server keeps the one it was started with).
@@ -982,7 +992,7 @@ def ensure_server(host="127.0.0.1", port=8765, repo=None):
     state = running_server()
     if state is not None:
         if _same_db(state.get("db"), dbfile):
-            return _reuse_or_restart(state, dbfile, repo)
+            return _reuse_or_restart(state, dbfile, repo, extra)
         raise cli.PMError(
             "a board server for another database (%s) is recorded in %s; "
             "stop it with `pm serve --stop` first"
@@ -995,10 +1005,10 @@ def ensure_server(host="127.0.0.1", port=8765, repo=None):
             adopted = _adopt(addr, p, dbfile)
             if adopted is not None:
                 _write_state(adopted)
-                return _reuse_or_restart(adopted, dbfile, repo)
+                return _reuse_or_restart(adopted, dbfile, repo, extra)
             tried.append(p)
             continue
-        state, why = _spawn(addr, p, dbfile, repo)
+        state, why = _spawn(addr, p, dbfile, repo, extra)
         if state is not None:
             _write_state(state)
             return state, False, None
@@ -1009,7 +1019,7 @@ def ensure_server(host="127.0.0.1", port=8765, repo=None):
                       "already in use" % ", ".join(map(str, tried)))
 
 
-def _reuse_or_restart(state, dbfile, repo=None):
+def _reuse_or_restart(state, dbfile, repo=None, extra=()):
     info = _info(state["host"], state["port"])
     current = code_fingerprint()
     reason = stale_reason(info, current)
@@ -1025,15 +1035,20 @@ def _reuse_or_restart(state, dbfile, repo=None):
         # It hands over to the new code itself, on the same socket and
         # token, and keeps serving if the new code can't start.
         return serve_handover.ask(state, info, dbfile), False, reason
-    return _restart(state, info, dbfile, reason, repo), False, reason
+    return _restart(state, info, dbfile, reason, repo, extra), False, reason
 
 
 def handover_data(srv, fd, ready_fd, build):
     """What a self-restarting server writes on its successor's stdin
     (:mod:`pmtool.serve_handover`): the listening socket, the ready pipe,
     the build it checked and the write token (only the server holds it)."""
-    return json.dumps({"fd": fd, "ready_fd": ready_fd, "build": build,
-                       "token": srv.write_token}).encode()
+    data = {"fd": fd, "ready_fd": ready_fd, "build": build,
+            "token": srv.write_token}
+    if getattr(srv, "lan_listener", None) is not None:
+        from pmtool import lan_serve  # its socket and settings
+        data["lan"] = dict(lan_serve.handover_fields(srv),
+                           token=srv.lan_listener.write_token)
+    return json.dumps(data).encode()
 
 
 def _other_checkout(info):
@@ -1108,6 +1123,9 @@ def cmd_serve(ctx, args):
         from pmtool import board_refresh
         board = board_refresh.refresh()
         return {"board": board}, json.dumps(board)
+    if args.ensure and isinstance(getattr(args, "lan", None), str):
+        from pmtool import lan_serve
+        return lan_serve.ensure(ctx, args)
     if args.ensure:
         state, reused, reason = ensure_server(args.host, args.port, ctx.repo)
         if args.open:
@@ -1165,7 +1183,9 @@ def cmd_serve(ctx, args):
             data["reason"] = reason
             text += ("\npm: it runs older code (%s); `pm serve --ensure` "
                      "restarts it" % reason)
-        return data, text
+        from pmtool import lan_serve
+        data["lan"], lan_text = lan_serve.status_line(state)
+        return data, text + "\n" + lan_text
 
     # The home first: code that is not the installed app is refused there
     # (pmtool.install_guard) before a port is bound or a file written.
@@ -1174,6 +1194,12 @@ def cmd_serve(ctx, args):
     # its listening socket and write token.
     handover = (serve_handover.read_handover()
                 if getattr(args, "handover", False) is True else None)
+    lan = None  # `pm serve --lan`: checked before anything is bound
+    if isinstance(getattr(args, "lan", None), str) or \
+            (handover or {}).get("lan"):
+        from pmtool import lan_serve
+        lan = (lan_serve.from_handover(handover["lan"]) if handover and
+               handover.get("lan") else lan_serve.from_args(args))
     server = BoardServer(args.host, args.port,
                          sock_fd=handover["fd"] if handover else None)
     if handover:
@@ -1190,6 +1216,14 @@ def cmd_serve(ctx, args):
     presence = serve_presence.hold(home_dir, {
         "url": server.url, "port": server.port,
         "db": os.path.abspath(server.db_path), "started": db.now()})
+    if lan is not None:
+        try:
+            lan_serve.attach(server, lan, handover)
+        except BaseException:
+            server.server_close()
+            if presence:
+                serve_presence.release(presence)
+            raise
     if getattr(args, "detached", False) is True:
         # Restarts itself when its code on disk changes; a server in a
         # terminal never does (its page shows the banner instead).
@@ -1202,6 +1236,8 @@ def cmd_serve(ctx, args):
     out = sys.stderr if ctx.json else sys.stdout
     out.write("pm: serving the local board at %s (Ctrl-C to stop)\n"
               % server.url)
+    if lan is not None:
+        out.write(lan_serve.WARNING % lan.url())
     out.flush()
     if args.open:
         webbrowser.open(server.url)
@@ -1210,6 +1246,8 @@ def cmd_serve(ctx, args):
     except KeyboardInterrupt:
         pass
     finally:
+        if lan is not None:
+            lan_serve.stop(server)
         if server.handing_over:
             serve_handover.drain(server)
         server.server_close()
@@ -1232,6 +1270,17 @@ def register(sub):
                    "or ::1 (default: 127.0.0.1)")
     p.add_argument("--open", action="store_true",
                    help="open the board in a web browser")
+    # docs/lan.md; pmtool/lan_serve.py
+    p.add_argument("--lan", nargs="?", const="auto", metavar="ADDR",
+                   help="also serve the board on this computer's network "
+                   "address (default: the one with the default route), "
+                   "behind the passcode set with `pm lan passcode`; plain "
+                   "HTTP")
+    p.add_argument("--lan-port", type=int, metavar="N",
+                   help="the network listener's port (default: --port's)")
+    p.add_argument("--lan-name", action="append", metavar="NAME",
+                   help="a host name devices may use for it, such as "
+                   "mymac.local (repeatable)")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--ensure", action="store_true",
                       help="make sure a detached server is running (reuse "

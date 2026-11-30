@@ -215,7 +215,8 @@ class Watcher:
         env = dict(os.environ, PM_DB=os.path.abspath(srv.db_path))
         try:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
-                                    pass_fds=(fd, w), env=env,
+                                    pass_fds=(fd, w) + _lan_fds(srv),
+                                    env=env,
                                     start_new_session=True, close_fds=True)
         except OSError as e:
             os.close(r)
@@ -261,6 +262,15 @@ class Watcher:
         self._set(error=msg, failed_build=disk, restarting=False,
                   candidate=None)
         return False
+
+
+def _lan_fds(srv):
+    """The network listener's socket of `pm serve --lan` (docs/lan.md), for
+    the successor too."""
+    if getattr(srv, "lan_listener", None) is None:
+        return ()
+    from pmtool import lan_serve
+    return lan_serve.handover_fds(srv)
 
 
 def _read_ready(fd, timeout):

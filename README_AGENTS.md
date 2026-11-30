@@ -480,18 +480,26 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 
 ### Board server
 
-<!-- generated: board-server.commands from reference/ by scripts/reference.py, 2944dd8b -->
+<!-- generated: board-server.commands from reference/ by scripts/reference.py, e2bd486e -->
 | command | does |
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
+| `pm serve --lan [ADDR] [--lan-port N] [--lan-name NAME]` | also serve the board on this computer's network address (default: the one with the default route), behind the passcode login; refused without a passcode and for agents; plain HTTP ([`docs/lan.md`](docs/lan.md)) |
 | `pm serve --ensure` | start the board detached (or reuse the running one) and print its URL; that server restarts itself when its code changes |
+| `pm serve --ensure --lan [ADDR] ...` | the detached board with the network listener; a running board without it (or with other settings) is restarted; prints the risk on stderr; `--json` adds `lan` |
 | `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
+| `pm lan passcode [--generate \| --stdin]` | set the passcode network devices log in with: a hidden prompt (asked twice) or one line of stdin, never the command line; `--generate` makes one and prints it once. Ends every session. Refused for agents |
+| `pm lan status` | whether a passcode is set, the devices logged in (address, since, until, browser) and where a board on this home is reachable from the network |
+| `pm lan logout-all` | end every device's session |
+| `pm lan off` | close the running board's network listener (`SIGUSR2`); the board stays on this computer |
+| `pm lan clear` | remove the passcode and end every session; a board on the network then refuses every login. Refused for agents |
 
-<!-- generated: board-server.notes from reference/ by scripts/reference.py, 6e5c7539 -->
+<!-- generated: board-server.notes from reference/ by scripts/reference.py, 7e46f327 -->
 - `--port` defaults to 8765; `0` picks a free one. `--host` accepts only loopback addresses: `127.0.0.1` (default), `localhost` or `::1`. `--open` opens the board in a browser.
 - `--ensure` reuses the recorded server, else starts one, trying the next 20 ports if `--port` is taken. It restarts a server that runs older code than the checkout (one it can identify as a `pm serve` for the same DB); its output then has `restarted` and `reason`. The server is recorded in `serve.json` in the state directory (`$PM_HOME`, else the database's directory).
 - The server `--ensure` starts restarts itself (`pmtool/serve_handover.py`): every 5 seconds it compares the code on disk with its own, and when they differ and the checkout is settled it starts a successor on the same listening socket with the same write token, waits until the successor has imported the new code and says it is ready, then stops accepting, finishes its requests and exits. Settled means: no `pm merge` working in the checkout (`pm merge` holds `<git dir>/pm-checkout-busy.lock`, `pmtool/checkout_lock.py`, until the merge is final, tests in the checkout and a rollback included), no git merge, rebase, cherry-pick or revert half done, the index not locked, the same new code on two checks at least 3 seconds apart, and no board write in flight. A successor that fails is killed and the old server keeps serving; it tries again when the code changes. A `pm serve` in a terminal never restarts itself. `serve.json` and the `serve-running/` records follow the successor; at every instant one of them holds a record.
+- **Network access** (`--lan`, [`docs/lan.md`](docs/lan.md)): a second listener on the network address, next to the loopback one, which keeps working with no login. On the network listener every request meets one gate before routing: without a session the only answers are a self-contained login page (any `GET` outside `/api/`), `POST /login`, and 401 `{"error": "log in first: ..."}` for everything else. A right passcode gets a cookie `pm_lan_<port>` (256 random bits, `HttpOnly`, `SameSite=Strict`, 30 days); writes also need that listener's own page token, and Host/Origin must name its address and port (or a `--lan-name`). Wrong tries: 1 s each, 5 per address and 30 overall in 15 minutes, then 15 minutes locked out. Only a salted scrypt hash of the passcode is stored (`<home>/lan-passcode.json`, 0600) and only hashes of the cookies (`<home>/lan-sessions.json`, 0600). It is plain HTTP: anyone on the network can read the passcode at login and the cookie, and a logged-in device acts as you. The self-restart keeps the listener, its token and the sessions; any other restart comes back loopback only. `pm serve --status` adds `lan` and says "reachable from your network at URL".
 
 ### Preferences
 
@@ -503,9 +511,10 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm prefs set KEY VALUE [--global]` | set a project pref (`--global`: a global one); VALUE is JSON (`true`, `3`, `"x"`, `[1]`), other text is a string; `board.theme-name` takes only a listed theme's id or `default` |
 | `pm prefs unset KEY [--global]` | delete a pref |
 
-<!-- generated: preferences.notes from reference/ by scripts/reference.py, 499988b9 -->
+<!-- generated: preferences.notes from reference/ by scripts/reference.py, 27082963 -->
 - Agents can't write two families of keys: `hosts.*` (who is the PM: the user's choice, `pm pm set`) and `launch.*` (pm's own launch claims, written while a squad lead or worker starts; a stuck one is cleared by the user with `pm prefs unset KEY`). `plugins.*` is refused for everyone ([Plugins](#plugins)).
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
+- `update.auto` (global only, `true`/`false`; `pm prefs set update.auto false --global`): the automatic update, on unless `false`. On, the board server `pm serve --ensure` started checks about once a day (with jitter; the time is kept in `<home>/auto-update.json`, so a restart does not check again) and, when a newer release exists and no worker, squad lead, merge or request assistant runs, does what `pm update` does; busy, it tries again about every hour. Every refusal of `pm update` (local changes, a development checkout ahead of the release, no origin, no tags, a failed fetch) is a quiet skip until the next day, shown on Settings > Updates. It keeps the last 5 `pm-before-update-*` backups. Off: no check and no fetch at all. A project value is refused. It installs whatever is tagged on the repository's default branch (docs/releasing.md, "What it trusts").
 
 ### Inbox
 
@@ -715,7 +724,7 @@ The details are under [Squads](#squads) below.
 
 ## The board
 
-The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, API routes in `pmtool/routes/`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It only listens on loopback and has no authentication.
+The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, API routes in `pmtool/routes/`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It only listens on loopback and has no authentication there; `pm serve --lan` adds a network listener behind a passcode login (see [Board server](#board-server) and [`docs/lan.md`](docs/lan.md)).
 
 ### What it shows
 
@@ -832,15 +841,17 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 
 ### Settings
 
-`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has eight sections, each also at `/settings/<section>`:
+`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has nine sections, each also at `/settings/<section>`:
 
-<!-- generated: settings.list from reference/ by scripts/reference.py, 6d778c54 -->
+<!-- generated: settings.list from reference/ by scripts/reference.py, 95a7d413 -->
 - **Project:** every `pm project set` field for the project picked in the header, in four groups: *What the PM works from* (goal, conventions), *Branches and merging* (base branch, test command, [QA at sprint end](#qa-at-sprint-end), Insights at sprint end, merge without asking, push after each merge, pull requests), *Workers and the PM* (workers at once, worker model, the Preferred PM with who is the PM now and the connected hosts ([Hosts and the PM role](#hosts-and-the-pm-role))) and *Archive* (how many days done tasks stay before they are archived), under a read-only line with the project id and the `pm project rename` command that changes it. Each field saves on its own when it changes or loses focus, says "Saved" or shows the error under it; Esc puts a text field back. Changes are logged as `project` events with source `local-board`, and the PM treats them as instructions. The QA switch runs the code of `pm project set --qa/--no-qa` (turning it on creates the QA squad or adopts an existing one, and says so); the squad's name and scope are shown read-only and change with `--qa-squad`/`--qa-scope`.
 - **Milestones:** the project's milestones, open first, each with its progress, target, goal and sprints; add one (name, optional target date and goal), edit its name, target or goal, close it (with sprints still open it says which and asks first) or reopen it. Put a sprint in an open milestone with its Add a sprint picker (a sprint in another milestone moves) and take one out with Remove, as `pm sprint set NAME --milestone M` does; `pm sprint add NAME --milestone M` works too. Move up and Move down change a milestone's place among those of its status (open ones stay first), as `pm milestone move NAME` does.
 - **Board:** in this order, the mode (System / Light / Dark), card density (Comfortable or Compact; the project's display options, as the Display popover saves them), "Simple view" (as `M`), "Show closed sprints", "Show the Activity rail on wide screens" (off: from 1280 px the feed opens from the Activity button, as on smaller screens, and the lanes get the width) and, while the burnup plugin is on, "Show the burn-up graph" (its fold in the sprint strip), "Show keyboard shortcuts" (as `?`), and last the theme gallery (see [Themes](#themes-and-browser-requirements)). Each is the same choice as its control on the board, and all but the theme are saved in the database, so every browser shows the same ("Saved for every browser"; the theme and the mode say "Kept on this device").
 - **Board preferences** are saved with `GET`/`PUT /api/prefs` by `static/prefs.js`, so they follow you from one browser to another: `board.show-closed`, `board.activity-rail`, `board.burnup-open`, `board.cmdk-recent`, `board.last-project` (the project the board opens on), `board.hint.manual-order` (the Manual order hint was shown), `board.insights` (the Insights page's findings window, `{window}`: `sprint`, a number of sprints or `all`, as `GET /api/insights/findings?window=`), `board.theme` (the default mode of a new browser) and `board.theme-name` (the default theme of a new browser) are global; `board.display` and `board.collapsed` (the collapsed swimlane rows) are per project, the global one under All projects. A change in one browser shows in another within a poll (the `pref_set` events), and in another tab at once. A local copy is used only for the first paint and when the server can't be reached; a write the server doesn't take stays for the page and the board says so once. Choices stored in the browser by older versions are moved into prefs once, on the first load. Per-tab state (unsent drafts, "Show N more", "Show archived", the Needs you list unfolded, and what the auto-reload restores) stays in `sessionStorage`.
 - **Models:** the [model registry](#models-and-api-keys): each model's provider, model id, whether it is on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR") and the last Test result; add or edit one (provider picker, OpenAI / Ollama / LM Studio presets, Fetch models, an environment variable instead of a key), Test it, turn it on or off, remove it, or "Use for workers". The API key field is write-only: the key is sent once to `PUT /api/models/<name>/key`, the field is cleared, and only its last 4 characters are shown after that. The page says where it is stored (the macOS Keychain, or a private file next to the database). Under the models, **Routing rules** ([Model routing](#model-routing)): the project's rules in order, each as "1. label security → sonnet" with Move up, Move down, Edit and Remove (Remove asks inline: Keep, then Remove), "Skipped: model gpt was removed" on a rule whose model is gone or off, then the default; "Add a rule" opens a form (Labels, Priority, Size, Squads, Model; Cancel, then Save rule).
 - **Server:** the address, database, build and process of the running `pm serve`, and where keys are stored.
+- **Updates:** the automatic update ([Updating an install](docs/releasing.md#updating-an-install)): the switch "Update automatically" (the global pref `update.auto`, on by default), the installed version, and when known the newest release, the time of the last check, the next check and the last automatic update; one line says why the last check did not update, in plain words ("This install has local changes (2 files), so pm does not update it.", "This install is a development checkout ahead of the newest release ...", "Couldn't reach the repository ..."), or why this board never checks (a checkout that is not the installed app, a test or temporary home, a board started in a terminal). "Check now" checks at once and, with the switch on and nothing running, updates; the board then moves to the new code and the page offers its reload. "Recent updates" lists the last five, automatic or by `pm update`; each is also an `app_update` event in Activity.
+- **Network:** whether the board is reachable from your network (`GET /api/lan`): the address, the devices logged in and what plain HTTP means, with **Log out this device** (on a device that logged in), **Log out every device** and **Stop network access**. Opening it is only from a terminal: `pm lan passcode`, then `pm serve --ensure --lan`.
 - **Data:** where pm keeps its data (`GET /api/home`, as `pm home status`): the data folder, the database, why that one (one line, "Set by PM_DB in the server's environment.", when `PM_DB` or `PM_HOME` chose it), and warnings; while the data is still in `~/.claude/pm` it says a move is available and gives the commands (there is no button: `pm home migrate` needs the board stopped).
 - **Plugins:** the installed [plugins](#plugins) with their status; turn one on or off (installing stays `pm plugin add`), and the settings sections plugins add.
 
@@ -860,7 +871,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 8a72c59f -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, cbd1891c -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -897,7 +908,12 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/squad-messages/<project>` | every squad's thread in brief: `{project, squads: [{squad, total, last_id, unread: {you, pm, lead}, question}], questions}` |
 | `GET /api/home` | `pm home status --json`: where the data is, why, and whether a migration is available or in progress |
 | `GET /api/info` | `{pid, db, url, build, self_restart}` of this server |
+| `GET /api/auto-update` | `{enabled, source, key, installed, runs_here, why_not, can_check, checking, applying, last_check {at, kind, reason, detail?, installed, newest, by}, next_check, last_auto {from, to, at}, history}`: the automatic update's switch and state (Settings > Updates) |
+| `POST /api/auto-update/check` | Check now: starts one check in the background (with `update.auto` on and nothing running, also the update) and answers 202 `{started, status}` at once; 409 when one runs already or this board never checks (it says why); loopback clients only |
 | `GET /api/build` | `{build, disk, stale, self_restart, restarting, waiting, restart_error, failed_build, attempts}`: the code this server started with, the code on disk now, whether they differ, and how the server is moving to it by itself (see [Live updates](#live-updates-and-a-stale-server)) |
+| `GET /api/lan` | `{lan, passcode_set, this_device}`: `lan` is null when the board is not reachable from the network, else `{url, address, port, names, sessions}`; `this_device`: `{network, session_expires}` |
+| `POST /api/lan/stop` | close the network listener (the board stays on this computer): `{stopped, lan: null}` |
+| `POST /api/lan/logout-all` | end every network session: `{ended}` |
 | `GET /api/plugins` | the installed [plugins](#plugins) (name, version, origin, enabled, status, error), the board modules and stylesheets of the mounted ones, and `reserved_keys` (`{keys, go_keys}`: the board's own keys) |
 | `PUT /api/plugins/<name>` | `{enabled: bool}`: turn an installed plugin on or off (Settings > Plugins; loopback clients only; adding one is `pm plugin add`) |
 | `GET /api/x/<plugin>/...` / `POST ...` / `PUT ...` | a mounted plugin's own routes, up to 6 segments after its name (the built-in `gitlinks`, `kb` and `burnup` routes have rows of their own); writes from loopback clients only |
@@ -970,6 +986,8 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404, a `plugins.*` or internal `launch.*` key: 403 |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, requires the page token on every write (below), caps request bodies at 64 KiB, and never sends CORS headers.
+
+With `pm serve --lan` a second listener serves the network address with its own Host/Origin list (its address and port, plus each `--lan-name`), its own page token, and the passcode gate in front of routing: before login a device gets only the login page or a 401 for every route, page, static file and the events poll ([`docs/lan.md`](docs/lan.md)). Routes that are "loopback clients only" stay refused there even after login, since a network client's address is not loopback. Agents (an agent marker in the environment) can't turn it on or set the passcode.
 
 Every write (any method but GET under `/api/`, plugin routes included) needs the page token in an `X-PM-Token` header, else it is refused with 403 ("use the board, or the pm CLI"). The server makes a new random token each time it starts and hands it out only inside the board page it serves (`<meta name="pm-write-token">`); it is never logged, stored or put in an event. The page sends it on every write; after a restart (`pm serve --ensure`, a merge) an open page's first write is refused, and the page fetches the new token and retries it, so nothing you typed is lost. Why: text written through the board is stored as you typed it (with a warning first), while `pm` masks secrets in agent text, and the server can't tell who is calling on this machine. The token keeps agents and scripts from writing through the API by accident or by habit (a `curl` with the right `Origin` is refused), and the agent instructions say to write only through `pm`. It is not a barrier against a local program that sets out to get around it: anything on this machine can fetch the page and read the token, the same way it could open the database file. Doing that is circumventing a control, not using the API.
 
@@ -1165,7 +1183,7 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, 916b9c85 -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, 896a3511 -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1192,3 +1210,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/design/insights.md`: the design note for the rebuilt Insights page (findings under three questions, the trace, the states, every string, the decisions for the user); its static mock is `docs/design/mocks/insights/` (open `index.html` from a checkout; it links the board's own stylesheets).
 - `docs/design/insights-2.md`: the second Insights design: an AI analyst's three to five conclusions above the first design's findings, every figure linked to a receipt that `pm` checks, trends only beside a claim, dismiss and "this is wrong" remembered in the knowledge base, the analyst run and its build tasks; its static mock is `docs/design/mocks/insights-2/` (open `index.html` from a checkout).
 - `docs/paper/`: a short paper on the design (`harness-within-a-harness.md`, written by the theory squad) and its working notes in `docs/paper/notes/`: the survey of prior work with every source opened and quoted, the evidence from this repository, and the review.
+- `docs/lan.md`: reaching the board from another device (`pm serve --lan`): the decisions, what a device can reach before it logs in, the loopback rule, plain HTTP and the threats covered and not covered.
