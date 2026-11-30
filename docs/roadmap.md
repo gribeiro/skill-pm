@@ -728,6 +728,24 @@ while you work*): woken with a goal in `needs_pm.roadmap_to_plan`, run
 `pm roadmap ack <id> --note "<when you'll plan it>"` at once, then plan it
 at the next safe point and mark it planned.
 
+**On the board: the dialogue's width** (roadmap-dialogue-resize). From
+1024 px, where the goals and the dialogue sit side by side, a divider in
+the gap between them (`role="separator"`, vertical, named "Resize the
+dialogue", in the tab order) makes the dialogue wider or narrower: drag it
+(mouse, pen or touch; `Esc` mid-drag puts it back), or press `Left`/`Right`
+on it (16 px; 64 px with `Shift`), `End` for the widest, `Home` or `Enter`
+(or a double-click) for the default, 400 px. The dialogue stays between
+320 px and what leaves the goals 480 px (their cards, grips and actions
+stay usable); the clamp is CSS (`clamp()` over `--rm-dlg-w`), so a width
+saved on a wider window shows clamped and comes back when the window is
+wide enough again. The width is the browser's, not the project's or the
+server's: localStorage `pm-roadmap-dialogue-width` (absent means the
+default), set on the page's root before it is first drawn. Below 1024 px
+the dialogue sits under the goals at full width with no divider, and its
+height is the thread's (up to 32rem) as before. Code:
+`static/roadmap-resize.js`, `css/808-roadmap-resize.css`; tests:
+`tests/test_roadmap_resize.py`.
+
 ## 15. Moving a planned goal: one order for the goals and the sprints
 
 Added by `roadmap-reorder-store`. Additive only: **no migration** (both

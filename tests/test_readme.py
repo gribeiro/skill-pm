@@ -237,5 +237,51 @@ class ReadmeSplitTest(unittest.TestCase):
                                         "`[c](no.md)`\n"), [(1, "x.md#y")])
 
 
+class PasteForAgentTest(unittest.TestCase):
+    """README.md, "Set it up with your agent": one block a person pastes
+    into their agent (readme-paste-for-agent). It must stand on its own and
+    agree with the Install section."""
+
+    def setUp(self):
+        with open(README, encoding="utf-8") as f:
+            self.text = f.read()
+        head = "## Set it up with your agent"
+        self.assertEqual(self.text.count(head), 1)
+        start = self.text.index(head)
+        self.section = self.text[start:self.text.index("\n## ", start + 1)]
+
+    def test_it_sits_before_the_features(self):
+        self.assertLess(self.text.index("## Set it up with your agent"),
+                        self.text.index("## Features"))
+
+    def test_one_text_block_with_nothing_to_edit(self):
+        blocks = re.findall(r"```(\w*)\n(.*?)```", self.section, re.S)
+        self.assertEqual([lang for lang, _ in blocks], ["text"])
+        body = blocks[0][1]
+        self.assertLessEqual(len(body.strip().splitlines()), 15)
+        for placeholder in ("<", "YOUR", "TODO", "path/to"):
+            self.assertNotIn(placeholder, body)
+
+    def test_it_agrees_with_the_install_section(self):
+        install = self.text[self.text.index("## Install"):]
+        url = re.search(r"git clone (\S+)", install).group(1)
+        self.assertIn(url, self.section)
+        self.assertIn("./install.sh", self.section)
+
+    def test_the_commands_it_names_exist(self):
+        from pmtool import cli
+        parser = cli.build_parser([])
+        for argv in (["home", "status"], ["serve", "--ensure"]):
+            parser.parse_args(argv)
+        self.assertIn("pm --version", self.section)
+        self.assertIn("pm home status", self.section)
+        self.assertIn("pm serve --ensure", self.section)
+
+    def test_it_says_how_to_start(self):
+        for words in ("/pm", "$pm", "new session", "README_AGENTS.md",
+                      "skills/pm/SKILL.md", "Do not use sudo"):
+            self.assertIn(words, self.section)
+
+
 if __name__ == "__main__":
     unittest.main()
