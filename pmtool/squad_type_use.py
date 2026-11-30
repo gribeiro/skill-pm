@@ -215,7 +215,7 @@ def check_settable(name, repo):
 
 
 def summary(name, default, res):
-    """The ``type`` field of a squad in ``--json`` and ``/api/squads``:
+    """The ``type`` field of a squad in ``--json`` and the board's squads rows:
     :func:`pmtool.squad_types.summary` of the type pm uses (its keys None
     when there is none) plus ``default`` (the squad names no type),
     ``usable`` and ``problem``."""
