@@ -1202,7 +1202,7 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, 896a3511 -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, eafc798c -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1212,6 +1212,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/request-wait-spike.md`: spike on why board requests wait for the PM (measured on the request history; decision: wake the PM when a request arrives and show the wait on the board).
 - `scripts/spike/db_bench.py`: that spike's throwaway benchmark (store sizes, board and `pm status` query costs, write contention, claim races); it refuses the real database.
 - `docs/spikes/tech-stack.md`: spike on whether the stack needs architecture changes, a library or parts in Rust (decision: keep the stack, no dependency and no Rust; four targeted architecture tasks), with the measurements.
+- `docs/spikes/squad-types.md`: spike on what a squad type is and what stops a squad running in a project with no code (decision: a type is a Markdown file of lead and worker text, a done checklist and how it delivers and is reviewed; keep git as the delivery path, and offer to make a plain folder a repository), with the 36 places that assume git and the follow-up tasks.
 - `scripts/spike/bench_serve.py` and `scripts/spike/bench_cpu.py`: that spike's benchmarks. `bench_serve.py build DIR` makes a synthetic board of 5,000 tasks and 50,000 events (and the demo story), `time DB PROJECT` times the board's reads on it (wall, CPU, size, statements, with the load average), `compare DB PROJECT` checks `pm stats` against the reads it replaced; `bench_cpu.py N DB PROJECT` times `pm` commands. Both refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB` (`scripts/spike/bench_guard.py`, through `pmtool/install_guard.py`).
 - `docs/storage.md`: the tables and the module and functions each board feature uses, where pm's files live (the SkillPM home and its migration), and how to make a claim atomic (current, unlike the records above).
 - `docs/masking-contract.md`: what the secret masker promises (by position after a secret's name, provider key shapes, private keys, URL passwords, random-looking runs and the judge's exact conditions, hex and UUIDs by context, wrapped forms), its documented limits with their measured rates, what it promises not to mask, what is out of scope, and how the contract changes; `tests/test_masking_contract.py` is its executable form and `scripts/mask/` the measurements a proposal carries (they refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB`) (current).
