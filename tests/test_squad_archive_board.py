@@ -195,9 +195,10 @@ class ArchiveInChromeTest(ChromeCase):
         self.squads_page()
         self.wait("!!document.querySelector('%s .sq-arch-btn')"
                   % self.card("docs"))
-        # Quiet, at the end of the row that holds Open board.
-        self.assertEqual(self.texts(self.card("docs") + " .sq-arch-row > *"),
-                         ["Open board", "Archive"])
+        # Quiet, at the end of the row's action group (squads-list-rows:
+        # the name is the link to the board; no "Open board").
+        self.assertEqual(self.texts(self.card("docs") + " .sq-acts > *")[-1], "Archive")
+        self.assertEqual(self.texts(self.card("docs") + " .sq-acts > *")[0].split()[0], "Start")
         self.open_confirm("docs")
         p = self.panel("docs")
         self.assertEqual(self.js("document.querySelector('%s').dataset.state"
@@ -381,6 +382,9 @@ class ArchivedInChromeTest(ChromeCase):
 
     def toggle(self, on):
         if self.js("document.getElementById('sq-arch-toggle').checked") != on:
+            # In view first: the rows are taller than the old cards, so a
+            # page scrolled down at 390 px stays scrolled at 1440.
+            self.js("document.getElementById('sq-arch-toggle').scrollIntoView({block: 'center'}), 1")
             self.click("#sq-arch-toggle")
         self.wait("document.getElementById('sq-arch-toggle').checked === %s"
                   % ("true" if on else "false"))

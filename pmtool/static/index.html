@@ -130,10 +130,11 @@
           <p class="page-head-sub" id="squads-summary"></p>
         </div>
       </div>
-      <div class="empty" id="squads-empty" hidden>
-        <h2>No squads in this project</h2>
-        <p>All of <b id="squads-empty-project"></b>&rsquo;s tasks are supervisor-level. Split the project with <code>pm squad add &lt;name&gt; --goal &hellip; --scope &lt;glob&gt;</code> and each squad gets its own card and board here.</p>
-        <p><a href="/" data-route>Back to the board</a></p>
+      <div class="empty sq-empty" id="squads-empty" hidden>
+        <h3>No squads yet</h3>
+        <p>A squad is a team with its own lead that works on one big goal while the PM runs the rest. The PM proposes squads when a goal is big enough to split off.</p>
+        <p><button type="button" class="primary" id="squads-ask">Ask the PM about squads</button></p>
+        <p class="sq-empty-cmd">Or from a terminal: <code>pm squad add NAME --goal &hellip; --scope GLOB</code></p>
       </div>
       <div class="squads" id="squads-grid"></div>
     </section>
