@@ -32,6 +32,13 @@ from pmtool import (db, launch_claim, squad_actions, squad_archive,
 from tests import test_squads_page_data as tpd
 
 SPRINT = "Sprint 21"
+TURNS = 400                 # the turn cap stored for squad turns
+# Why squad far's last wake failed: the launch's refusal, as a wake logs it.
+FAR_WHY = ("squad far wasn't launched: squad far's type research asks for web access (WebFetch, "
+           "WebSearch), which you haven't granted to this squad: run `pm squad grant far web` yourself "
+           "in a terminal to grant it, or give the squad another type")
+FAR_SHORT = ("squad far's type research asks for web access (WebFetch, WebSearch), which you haven't "
+             "granted to this squad")
 UNKNOWN = {"docs"}          # squads whose liveness check "fails"
 STOP_TOKEN = "seeded-stop"  # a board Stop that stays under way
 
@@ -166,7 +173,7 @@ def _every(s):
     _lead(s, "far", 600, exit={})
     db.log_event(c, "every", "squad_wake", None, {
         "squad": "far", "squad_id": squads.get_squad(c, "every", "far")["id"], "ok": False,
-        "why": "the folder is gone", "first": 1, "upto": 1})
+        "why": FAR_WHY, "first": 1, "upto": 1})
     squad(s, "halted", "Stopped from the board", ("ha-1", "Half done", "in_progress"),
           ("ha-2", "Next one", "backlog"))
     _lead(s, "halted", 300, exit={"returncode": 0, "signals_received": ["SIGINT"]},
@@ -186,6 +193,9 @@ def _every(s):
     squad(s, "turns", "Turn limit", ("tu-1", "Long one", "backlog"))
     _lead(s, "turns", 3000, exit={"returncode": 1},
           results=[tpd.result("error_max_turns", "max_turns", cost=12.0)])
+    st = squad_runtime.read_state("every", "turns")   # its stored turn cap
+    st["max_turns"] = TURNS
+    squad_runtime.write_state("every", "turns", st)
     squad(s, "wake", "Waking")
     _lead(s, "wake", 700, exit={})
     # A pending wake that is still open: woken, the lead not yet running.

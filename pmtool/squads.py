@@ -683,17 +683,20 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None):
     every = {t["slug"]: t for t in tasks}
     titles = {t["slug"]: t for t in tasks
               if scope is None or t.get("sprint") == scope}
+    finished = squad_state.finished_at(tasks, act_scope)
     out = []
     for row in rows:
         row = dict(row)
         row["squad"] = None if row["supervisor"] else records.get(row["name"])
         row["sprint"], row["ready_titles"] = squad_state.sprint_info(
-            active[row["name"]], act_scope, every)
+            active[row["name"]], act_scope, every,
+            None if row["supervisor"] else finished.get(row["name"]))
         lead = info.get(row["name"]) or {}
         row["liveness"] = lead.get("liveness")
         row["lead"] = lead.get("lead")
         row["last_active"] = lead.get("last_active")
         row["spend"] = lead.get("spend")
+        row["wake_failed"] = lead.get("wake_failed")
         row["type"] = types.get(row["name"])
         # Progress: done duplicates left out, as every count but the lanes.
         row["total"] = sum(row["counts"].values()) - row["duplicates"]

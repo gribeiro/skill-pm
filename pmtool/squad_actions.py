@@ -589,18 +589,32 @@ def controls(sq, row, project, may=True):
                                 or sq.get("status") == "running"),
            "budget": st.get("budget"),
            "budget_text": sr.budget_text(st.get("budget")),
+           "max_turns": _turns(st),
            "cap": None}
     cap = row.get("stop_reason") if not alive else None
     if cap in squad_reach.CAP_FLAG:
+        turns = out["max_turns"]
+        said, flag = "", squad_reach.CAP_FLAG[cap]
+        if cap == "budget" and st.get("budget"):
+            said = " (%s)" % sr.budget_text(st.get("budget"))
+        elif cap == "max_turns" and turns:
+            # The stored cap, and a command Copy can run as it is.
+            said = " (%d turns)" % turns
+            flag = "--max-turns %d" % (turns * 2)
         out["cap"] = {
             "reason": cap,
             "text": "The lead %s%s. Raise it from a terminal, then resume."
-                    % (squad_reach.CAP_TEXT[cap],
-                       " (%s)" % sr.budget_text(st.get("budget"))
-                       if cap == "budget" and st.get("budget") else ""),
-            "fix": "pm squad resume %s %s" % (sq["name"],
-                                              squad_reach.CAP_FLAG[cap])}
+                    % (squad_reach.CAP_TEXT[cap], said),
+            "fix": "pm squad resume %s %s" % (sq["name"], flag)}
     return out
+
+
+def _turns(st):
+    """The turn cap stored for the lead's runs (its last launch or
+    resume's ``--max-turns``), or None when none was stored."""
+    v = st.get("max_turns")
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 \
+        else None
 
 
 def decorate(conn, project, rows, client=None):

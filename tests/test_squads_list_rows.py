@@ -139,6 +139,20 @@ CASES = {
                                 "in_progress": 0, "empty": False, "duplicates": 0}), None),
     "stopped": (row("stopped"), None),
     "archived": (row("archived"), None),
+    # The facts the row gained (squads-rows-wake-cause-and-turn-cap); each
+    # case above without them keeps the old words.
+    "max_turns_cap": (row("max_turns", sprint=dict(READY3["sprint"]),
+                          lead_controls=dict(row()["lead_controls"], max_turns=400)), None),
+    "unreachable_why": (row("unreachable", wake_failed={"at": "2026-11-30T09:55:00Z", "cause": None,
+                                                        "why": "squad qa's type research asks for web access "
+                                                               "(WebFetch, WebSearch), which you haven't granted "
+                                                               "to this squad"}), None),
+    "stopped_finished": (row("stopped", sprint={"name": "Sprint 21", "counts": {"done": 2}, "total": 2, "done": 2,
+                                                "ready": 0, "in_progress": 0, "empty": False, "duplicates": 0,
+                                                "finished": "2026-11-28T10:00:00Z"}), None),
+    "stopped_done_unknown": (row("stopped", sprint={"name": "Sprint 21", "counts": {"done": 2}, "total": 2,
+                                                    "done": 2, "ready": 0, "in_progress": 0, "empty": False,
+                                                    "duplicates": 0, "finished": None}), None),
 }
 
 RUN = r"""
@@ -241,6 +255,22 @@ class SquadStateWordsTest(unittest.TestCase):
                 if text:
                     self.assertEqual(got["text"], text)
         self.assertEqual(self.out["waiting"]["since"], "for 2 h")
+        # The row's facts in the sentences; without them, the words above.
+        self.assertEqual(self.out["max_turns_cap"]["text"],
+                         "The lead stopped at its limit of 400 turns with 3 tasks left. Resume gives it another 400.")
+        self.assertEqual(self.out["unreachable"]["text"],
+                         "Your messages are waiting, but the lead could not be woken. See why opens the thread at "
+                         "the notice that says why.")
+        self.assertEqual(self.out["unreachable_why"]["text"],
+                         "Your messages are waiting, but the lead could not be woken: squad qa's type research asks "
+                         "for web access (WebFetch, WebSearch), which you haven't granted to this squad. See why "
+                         "opens the thread at the notice that says what to do.")
+        self.assertEqual(self.out["stopped_finished"]["text"],
+                         "Finished its tasks of Sprint 21 2 days ago. Nothing to do: no task of Sprint 21 is ready. "
+                         "Writing to the squad wakes the lead.")
+        self.assertEqual(self.out["stopped_done_unknown"]["text"],
+                         "Finished its tasks of Sprint 21. Nothing to do: no task of Sprint 21 is ready. Writing to "
+                         "the squad wakes the lead.")
         self.assertEqual(self.out["has_work"]["tasks"], ["a", "b", "c"])
         self.assertEqual(self.out["max_turns"]["cap"], "pm squad resume qa --max-turns N")
         self.assertIsNone(self.out["has_work"]["cap"])
@@ -416,7 +446,12 @@ class SquadsRowsSeededChromeTest(_SeededChrome):
         self.assertEqual(sup["buttons"], [])
         self.squads("every")
         cap = self.view("turns")["cap"]
-        self.assertIn("pm squad resume turns --max-turns N", cap)
+        self.assertIn("pm squad resume turns --max-turns 800", cap)   # twice its stored 400
+        self.assertIn("The lead stopped at its turn cap (400 turns).", cap)
+        self.assertEqual(self.view("turns")["say"], "The lead stopped at its limit of 400 turns with 1 task left. "
+                         "Resume gives it another 400.")
+        self.assertEqual(self.view("far")["say"], "Your messages are waiting, but the lead could not be woken: "
+                         + self.srs.FAR_SHORT + ". See why opens the thread at the notice that says what to do.")
         self.assertIn("pm squad resume money --budget USD", self.view("money")["cap"])
         self.assertIsNone(self.view("halted")["cap"])
         self.assertIn("left in progress: Half done", self.view("halted")["say"])
@@ -512,6 +547,23 @@ class SquadsRowsSeededChromeTest(_SeededChrome):
         self.assertEqual(v["action"], "Start")
         self.assertEqual(b.js("document.activeElement.getAttribute('aria-label')"), "Start squad mobile")
         b.shot("squads-rows-refused")
+
+    def test_7_needs_you_link_keeps_needs_you_on(self):
+        # "1 task needs you" sets Needs you before the route changes: it is
+        # still on once the squad's board has loaded, and after a poll.
+        b = self.squads("demo")
+        self.click(ROW % "design" + " .sq-needs")
+        b.wait("location.pathname === '/squad/design' && !!document.querySelector('.card[data-id]')", 15)
+        time.sleep(0.5)
+        on = ("document.getElementById('needs').getAttribute('aria-pressed') === 'true' && "
+              "[...document.querySelectorAll('.card[data-id]')].map(c => c.dataset.slug)")
+        self.assertEqual(b.js(on), ["de-rev"])
+        self.assertIn("d=", b.js("location.search"))
+        self.refresh()
+        time.sleep(1.0)
+        self.assertEqual(b.js(on), ["de-rev"])
+        b.js("document.getElementById('needs').click(), 1")   # off again for the next test
+        b.wait("document.getElementById('needs').getAttribute('aria-pressed') === 'false'", 5)
 
     def test_8_stop_confirm_by_keyboard_and_a_poll(self):
         b = self.squads("demo")

@@ -236,12 +236,13 @@ def lead_rows(conn, project, sqs, checks, active, questions=None,
         except OSError:
             log_mtime = None
         transition, busy = _transition(sq, claims, wake_evs)
-        unreachable = None
+        unreachable = wake_failed = None
         if sq.get("lead_session") and not busy and not (
                 sq.get("status") == "running" and alive) and wake_evs and \
                 wake_evs[-1]["kind"] == "squad_wake" and \
                 not wake_evs[-1]["data"].get("ok"):
             unreachable = wake_evs[-1]["ts"]
+            wake_failed = wake_failure(wake_evs[-1])
         starts = [e for e in evs if e["kind"] in START_KINDS]
         last_start = starts[-1] if starts else None
         stopped = None
@@ -272,8 +273,49 @@ def lead_rows(conn, project, sqs, checks, active, questions=None,
                     default=None)}
         if spend:
             info["spend"] = _spend(sq, evs, st, log, alive and known)
+        # Why the last wake failed, from the events already read (no
+        # statement of its own).
+        info["wake_failed"] = wake_failed
         out[name] = info
     return out
+
+
+# A failed wake's cause in a few words, where its full sentence names a
+# folder (squad-thread-data.js says the same in the thread's top line).
+CAUSE_WORDS = {
+    "folder_gone": "the folder its last run worked in is gone",
+    "folder_unknown": "pm has no record of the folder its last run worked "
+                      "in",
+    "folder": "its last run's folder can't be used"}
+WHY_MAX = 200
+
+
+def short_why(why, cause=None):
+    """The sentence of a failed wake (the thread notice's ``why``), short:
+    the words of a known ``cause``; else its first part, without the
+    launch's "squad X wasn't launched: " head, the command to run (the
+    page shows it with Copy) or where the log is, at most
+    :data:`WHY_MAX` characters."""
+    import re
+    if cause in CAUSE_WORDS:
+        return CAUSE_WORDS[cause]
+    s = re.sub(r"^squad \S+ wasn't launched: ", "", (why or "").strip())
+    for cut in (": run `", ". Read it", " (more in ", "; its log is ",
+                "; its output could not"):
+        if cut in s:
+            s = s.split(cut, 1)[0]
+    s = s.rstrip(" .;:")
+    if len(s) > WHY_MAX:
+        s = s[:WHY_MAX].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+    return s or None
+
+
+def wake_failure(ev):
+    """``{at, why, cause}`` of a failed ``squad_wake`` event ``ev``."""
+    d = ev["data"]
+    cause = d.get("cause") or ("folder" if d.get("fix") else None)
+    return {"at": ev["ts"], "why": short_why(d.get("why"), cause),
+            "cause": cause}
 
 
 def stop_reasons(project, sqs, checks, tasks):
@@ -311,9 +353,28 @@ def questions(conn, project):
         return {}
 
 
-def sprint_info(row, scope, tasks_by_slug):
+def finished_at(tasks, scope):
+    """``{squad: when it finished its tasks}`` over ``tasks`` (the
+    project's, already read) in sprint ``scope`` (None: every task): the
+    newest ``updated`` of its tasks when every one is done, else None. A
+    done task's ``updated`` is when it was done unless it was edited
+    after (the store keeps no time of its own for that)."""
+    out = {}
+    for t in tasks:
+        sq = t.get("squad")
+        if not sq or (scope is not None and t.get("sprint") != scope):
+            continue
+        if t["status"] != "done":
+            out[sq] = False
+        elif out.get(sq) is not False and (out.get(sq) or "") < t["updated"]:
+            out[sq] = t["updated"]
+    return {k: v or None for k, v in out.items()}
+
+
+def sprint_info(row, scope, tasks_by_slug, finished=None):
     """A row's ``sprint`` (the active sprint's counts) and
-    ``ready_titles`` from its active-sprint rollup ``row``."""
+    ``ready_titles`` from its active-sprint rollup ``row``; ``finished``:
+    when the squad finished its tasks there (:func:`finished_at`)."""
     total = sum(row["counts"].values()) - row["duplicates"]
     done = row["counts"].get("done", 0) - row["duplicates"]
     ready = [{"slug": s, "title": (tasks_by_slug.get(s) or {}).get("title")}
@@ -321,5 +382,6 @@ def sprint_info(row, scope, tasks_by_slug):
     return ({"name": scope, "counts": dict(row["counts"]), "total": total,
              "done": done, "duplicates": row["duplicates"],
              "ready": len(row["ready"]),
-             "in_progress": len(row["in_progress"]), "empty": total == 0},
+             "in_progress": len(row["in_progress"]), "empty": total == 0,
+             "finished": finished if total and done == total else None},
             ready)

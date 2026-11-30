@@ -192,7 +192,7 @@ class SquadsPhoneChromeTest(_SeededChrome):
                 self.list_page(project, 390)
                 names = [t["name"] for t in self.targets(tag=project)]
                 if project == "every":   # the cap note's Copy
-                    self.assertIn("Copy the command pm squad resume turns --max-turns N", names)
+                    self.assertIn("Copy the command pm squad resume turns --max-turns 800", names)
         # The confirms' buttons too, and a refusal in place.
         b = self.list_page("demo", 390)
         # Links: the name and "1 task needs you" at least 24 px (before
