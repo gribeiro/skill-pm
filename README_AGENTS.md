@@ -1158,7 +1158,7 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, f9abc5d3 -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, ce7b7567 -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1182,3 +1182,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/design/`: the board's visual direction: `direction.md` (what the design is and why, the token system, component rules) and `shots/` (before and after screenshots; README.md's two images are `shots/readme/board-desk-light.png` and `shots/roadmap/roadmap-desk-light.png`).
 - `docs/design/insights.md`: the design note for the rebuilt Insights page (findings under three questions, the trace, the states, every string, the decisions for the user); its static mock is `docs/design/mocks/insights/` (open `index.html` from a checkout; it links the board's own stylesheets).
 - `docs/design/insights-2.md`: the second Insights design: an AI analyst's three to five conclusions above the first design's findings, every figure linked to a receipt that `pm` checks, trends only beside a claim, dismiss and "this is wrong" remembered in the knowledge base, the analyst run and its build tasks; its static mock is `docs/design/mocks/insights-2/` (open `index.html` from a checkout).
+- `docs/paper/`: a short paper on the design (`harness-within-a-harness.md`, written by the theory squad) and its working notes in `docs/paper/notes/`: the survey of prior work with every source opened and quoted, the evidence from this repository, and the review.
