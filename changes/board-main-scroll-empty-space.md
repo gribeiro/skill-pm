@@ -1,1 +1,0 @@
-- Board: the page no longer scrolls past the last lane, list row or swimlane into an empty band at the bottom. The burn-up's screen-reader table (a table ignores the 1 px hidden box) stretched the page, and beside a short board the Activity rail set the page's height; the rail now follows the lanes' height and fills only the window's free space.

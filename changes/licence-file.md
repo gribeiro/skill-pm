@@ -1,1 +1,0 @@
-- The project is licensed under the Apache License 2.0: `LICENSE` and `NOTICE` at the repository root, and a License section in the README.

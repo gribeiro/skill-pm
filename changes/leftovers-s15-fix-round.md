@@ -1,5 +1,0 @@
-section: Fixed
-- Activity: a sprint update's sentence says "On track", "At risk" or "Off track" also in the feed's own fallback (`static/feed.js`), never the stored value (`on-track`); `static/sprint-updates.js` already did.
-- `pm` errors keep the names pm made itself readable: the entries of a destination that `pm home migrate` finds "not empty (...)", such as `migration.json.tmp-12345`, and the lead's session id in "squad ... is already running" were shown as `[masked]`. Code that puts such a name in an error passes it through `usage_mask.own()`; a usage error, which repeats what was typed, is masked as before.
-- Insights: the cycle-time chart's "above the axis" labels no longer run into each other or the next arrow at phone width: a label goes right of its arrow, else left, else it is left out (the value stays in the mark's name, tooltip and table), and a sprint with two values above the axis gets one arrow, the larger (`static/insights-over.js`).
-- docs/hosts.md, "Not covered": a Claude Code sub-agent started with the Agent tool carries the PM's session id and no marker, so pm sees it as the PM; only convention limits it today.
