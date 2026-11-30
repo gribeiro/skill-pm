@@ -1,0 +1,71 @@
+/* Moving Roadmap goals (roadmap-move.js, roadmap-move-rows.js,
+   roadmap-move-menu.js, roadmap-move-confirm.js; docs/roadmap.md, section
+   15). Structural, on the board's tokens. What can move has the grip and a
+   quiet Move button (its menu is a .move-menu); what cannot has a small
+   lock where the grip would be, with the reason as its name and tooltip.
+   The one loud moment is the move itself: the goal that moved takes an
+   accent edge for a moment, so the eye finds where it landed (none under
+   reduced motion: the edge just goes). The warning confirm is the squad
+   archive confirm's sunken well with the amber rule
+   (css/860-squad-archive.css). On a phone the grip gives way to Move up /
+   Move down buttons: drag is off there, so a finger on the list scrolls. */
+/* contrast: muted on card ui: a fixed goal's lock */
+/* contrast: fg on bg text: the "not by number" line */
+/* contrast: accent on bg ui: the "not by number" line's rule */
+/* contrast: fg on lane text: the confirm's warning, its tasks and what changes */
+/* contrast: warn on lane ui: the confirm's rule */
+/* contrast: error on bg text: a refused move, in place under the goal */
+/* contrast: accent on card ui: the moved goal's edge */
+/* contrast: muted on card text: the Move button, the position form's hint */
+
+/* The lock of a fixed row, in the grip's place. */
+.rm-fixed { flex: none; width: 24px; height: 24px; margin-left: calc(-1 * var(--space-1)); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); cursor: help; }
+.rm-fixed svg { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Move, at the start of the card's buttons. */
+.rm-acts .rm-move { color: var(--muted); }
+.rm-acts .rm-move:hover, .rm-acts .rm-move[aria-expanded="true"] { color: var(--fg); }
+
+/* The phone's Move up and Move down: only below 641 px. */
+.rm-steps { display: none; }
+@media (max-width: 640px) {
+  .rm-item .rm-grip { display: none; }
+  .rm-steps { flex: none; display: inline-flex; gap: var(--space-1); margin-left: auto; }
+  .rm-step { width: 44px; min-height: 44px; padding: 0; font-size: var(--text-md); color: var(--muted); }
+  .rm-fixed { width: 44px; height: 44px; }
+}
+
+/* The Planned group's line when the sprints don't run by number. */
+.rm-order-note { margin: 0; padding-left: var(--space-2); border-left: 3px solid var(--accent); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--fg); text-wrap: pretty; }
+.rm-order-note[hidden] { display: none; }
+
+/* The moved goal, for a moment. */
+.rm-item .rm-card { outline: 1px solid transparent; outline-offset: -2px; }
+.rm-item.is-moved .rm-card { border-color: var(--accent); outline-color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .rm-item .rm-card { transition: border-color var(--dur-slow) var(--ease-out), outline-color var(--dur-slow) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
+}
+
+/* A refused move, in place. */
+.rm-move-err { margin: var(--space-1) 0 0 !important; font-size: var(--text-sm); color: var(--error); overflow-wrap: anywhere; }
+.rm-move-err::before { content: "! "; font-weight: var(--weight-semibold); }
+
+/* The confirm, under the card: what it builds on, what changes, the buttons. */
+.rm-move-confirm, .rm-move-at { margin-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--lane); border-left: 2px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.rm-move-confirm { border-left-color: var(--warn); }
+.rm-move-msg { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--fg); overflow-wrap: anywhere; }
+.rm-move-msg:focus { outline: none; }
+.rm-move-msg:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.rm-move-items { margin: 0; padding: 0 0 0 var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); color: var(--fg); overflow-wrap: anywhere; text-wrap: pretty; }
+.rm-move-items li::marker { color: var(--muted); }
+.rm-move-after { font-size: var(--text-sm); color: var(--fg); overflow-wrap: anywhere; text-wrap: pretty; }
+.rm-move-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.rm-move-acts button { min-height: var(--control-h-dialog); padding-inline: var(--space-3); }
+.rm-move-at .field { max-width: 20rem; }
+.rm-move-at input[type="number"] { width: 8rem; box-sizing: border-box; font: inherit; }
+.rm-move-at-hint { color: var(--muted); }
+
+@media (pointer: coarse), (max-width: 640px) {
+  .rm-move-acts button { min-height: 44px; }
+  .rm-move-at input[type="number"] { min-height: 44px; font-size: var(--text-lg); }
+}

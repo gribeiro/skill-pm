@@ -69,7 +69,7 @@ When the goal is done, or nothing is ready, the PM gives a final report. Run `/p
 
 ## Plan future sprints
 
-The board's Roadmap (`/roadmap`, or `G` then `R`) is where you plan the next few sprints with an AI product owner. Use **Ask the PM** for one thing you want now ("add a CSV export"); use the Roadmap for where the project should go over the next months ("offline, then phones, then teams"). The product owner only proposes: nothing becomes a sprint until you approve it, and the PM plans only what you approved.
+The board's Roadmap (`/roadmap`, or `G` then `R`) is where you plan the next few sprints with an AI product owner. Use **Ask the PM** for one thing you want now ("add a CSV export"); use the Roadmap for where the project should go over the next months ("offline, then phones, then teams"). The product owner only proposes: nothing becomes a sprint until you approve it, and the PM plans only what you approved. To change priority later, move any goal that hasn't started, planned ones too: its sprint moves with it, and the board tells you first when that would put a sprint ahead of work it depends on.
 
 ![The Roadmap view: the vision, the future sprints in order (planned, waiting for the PM, proposed) and the dialogue with the product owner](docs/design/shots/roadmap/roadmap-desk-light.png)
 
