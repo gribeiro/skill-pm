@@ -253,6 +253,12 @@ class TestHostileText(SetupCase):
                     "token " + key)
         self.assertIn(key, db.get_project(self.conn, "fresh")["conventions"])
         self.assertNotIn(key, self.page()["body"])
+        # The masked text is what pm compares with: not seen as an edit.
+        self.assertEqual(self.j(*self.P, "kb", "setup")["action"],
+                         "unchanged")
+        out = self.ok(*self.P, "project", "set", "--test-cmd", "make t")
+        self.assertIn("updated pm's page setup (test_cmd;", out)
+        self.assertNotIn(key, self.page()["body"])
 
 
 # ---------------------------------------------------------------- staying true
@@ -349,6 +355,8 @@ class TestStaysTrue(SetupCase):
             body = {"test_cmd": "make board"}
         out = project_settings.set_project(Req())
         self.assertEqual(out["kb_setup"]["action"], "update")
+        self.assertEqual(self.page()["history"][-1]["provenance"]["host"],
+                         "board")
         self.assertIn("- Test command: `make board`",
                       self.block_lines(self.page()))
         # The root pm saw from the repository is kept (the board has none).

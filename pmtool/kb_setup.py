@@ -361,6 +361,7 @@ def ensure(conn, project, repo=None, on_demand=False, force=False,
                    "page is not written" % why)
         return out
     env = os.environ if environ is None else environ
+    given = host
     if host is None:
         host = kb.detect_host(text_mask.cli_writer(), env)
     slug, state = own_state(conn, project)
@@ -386,7 +387,7 @@ def ensure(conn, project, repo=None, on_demand=False, force=False,
             return out
         return _add(conn, project, repo, host, env, out)
     return _refresh(conn, project, slug, entry, state or {}, repo, force,
-                    env, out)
+                    env, given, out)
 
 
 def _add(conn, project, repo, host, env, out):
@@ -397,7 +398,9 @@ def _add(conn, project, repo, host, env, out):
         return out
     f = facts(conn, project, repo=repo, host=host, environ=env)
     first = db.now()
-    text = block(f, first)
+    # As it will be stored: masked like any agent's text (a secret in a
+    # convention), so the hash is of what the page holds.
+    text = _masked(conn, block(f, first))
     state = _state(f, text, [])
     kb.add_entry(conn, project, slug, TITLE, kind="page", summary=SUMMARY,
                  body=text + "\n\n" + NOTES, tags=[TAG],
@@ -410,13 +413,18 @@ def _add(conn, project, repo, host, env, out):
     return out
 
 
+def _masked(conn, text):
+    return text_mask.prepare(conn, text_mask.AGENT, text)
+
+
 def _state(f, text, versions):
     return {"block": _hash(text), "version": f["version"],
             "versions": [list(v) for v in versions][-VERSIONS_KEPT:],
             "root": f["root"], "host": f["host"]}
 
 
-def _refresh(conn, project, slug, entry, state, repo, force, env, out):
+def _refresh(conn, project, slug, entry, state, repo, force, env, host,
+             out):
     out["entry"] = slug
     parts = split(entry["body"])
     edited = parts is None or (state.get("block") and
@@ -435,7 +443,7 @@ def _refresh(conn, project, slug, entry, state, repo, force, env, out):
     if state.get("version") and state["version"] != f["version"]:
         versions.append((state["version"], f["version"], db.now()))
     versions = versions[-VERSIONS_KEPT:]
-    new = block(f, entry["created"], versions)
+    new = _masked(conn, block(f, entry["created"], versions))
     if parts is None:
         before, after = "", "\n\n" + entry["body"].strip()
     else:
@@ -443,14 +451,14 @@ def _refresh(conn, project, slug, entry, state, repo, force, env, out):
     body = before + new + after
     old_block = parts[1].split("\n") if parts else []
     changed = [src for src, t in lines(f, entry["created"], versions)
-               if not _within(t.split("\n"), old_block)]
+               if not _within(_masked(conn, t).split("\n"), old_block)]
     st = _state(f, new, versions)
     if body == entry["body"] and st.get("version") == state.get("version"):
         out.update(action="unchanged", text="knowledge base: pm's page %s is "
                    "up to date" % slug)
         return out
     kb.edit_entry(conn, project, slug, body=body, writer=text_mask.AGENT,
-                  prov=_prov(conn, project, env), event={OWNER_KEY: st})
+                  prov=_prov(conn, project, env, host), event={OWNER_KEY: st})
     out.update(action="update", changed=sorted(set(changed)), text=(
         "knowledge base: updated pm's page %s (%s; the old text is in `pm kb "
         "show %s --history`)" % (slug, ", ".join(sorted(set(changed)))
