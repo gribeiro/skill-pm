@@ -1029,6 +1029,19 @@ A squad owns a set of repo-relative path globs, its scope (`pm squad add NAME --
 - `pm squad remove NAME` refuses while the squad has open tasks unless `--force`; its tasks (open and done) then become supervisor-level.
 - `pm status --squads` gives one line per squad (not archived ones: `--archived` adds them), needs-you first, with its escalations (blocked tasks with owner `pm`). It never writes, so a lead that died while marked `running` keeps `status: "running"` until `pm squad ps` marks it stopped; its row has `alive: false` and the text says `not running (was running; pm squad ps to update)`.
 
+### Squad types
+
+A squad has a type: what kind of work it does and how that work is checked. The skill's squad-lead mode has one paragraph about it; the type's file says the rest.
+
+<!-- generated: squad-types.list from reference/ by scripts/reference.py, af824215 -->
+- **What a type is:** one Markdown file of lead text, worker text and a Done-when checklist, saying what the squad delivers and how its work is reviewed. Built in: `build` (the default), `qa`, `design`, `research`, `writing`; `pm squad type list|show|new` reads and copies them ([docs/squad-types.md](docs/squad-types.md)). `pm squad add|update NAME --type T` sets a squad's.
+- **The lead:** every launch and resume appends the type's lead text and checklist to the lead's system prompt under `## Squad type: NAME`, framed: it can't widen the lead's tools, scope or limits. A resume after the type or its file changed says so first. `build` adds nothing.
+- **The workers:** `pm squad type brief --task SLUG` prints the worker text of the task's squad type; the lead puts it in each worker's prompt, and `pm worker launch` adds it by itself.
+- **Checks:** `pm test`, `pm review`, `pm merge` and `pm squad integrate` run the type's `check` instead of `test_cmd` when it has one; with neither they say "nothing was run", never a pass. `pm review` prints the checklist; the lead answers each item in a comment and sums it up in the run's verdict.
+- **The user's acceptance:** a type reviewed by `user` merges only after the user's "Merge it" for the branch as it is (the lead moves the task to review owned by you); `--force` doesn't skip it.
+- **Only the user** accepts a type that isn't built in (`pm squad type accept`) or grants a tool a type asks for (`pm squad grant SQUAD web`; a `research` squad needs it before its first launch). Both refuse agents; the PM asks with `pm task ask`.
+- **The skill stays generic:** squad-lead mode has one paragraph on the squad's type and names no type's rules; the QA lead's rules are the `qa` type's (`pm squad type show qa`). A project's own rules reach a squad through its tasks' briefs.
+
 ### Archiving a squad
 
 A finished squad can be archived: it leaves the lists and its history stays. `pm squad archive NAME` (or the board's Squads page, `POST /api/squads/<project>/<name>/archive`) and `pm squad restore NAME`. Nothing is deleted and there is no migration: the state is the squad's latest `squad_archive` / `squad_restore` event (read with the squad rows, `squads.list_squads`), so a project rename carries it.

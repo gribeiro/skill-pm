@@ -191,6 +191,20 @@ with a line saying so ("Your squad's type writing changed since your last
 run (its file's digest was ..., now ...)...: follow it, not the text you
 read before"), because the lead's session still holds the earlier text.
 
+## What the skill says
+
+The skill (`skills/pm/SKILL.md`) is the same for every project and every
+type. Squad-lead mode has one paragraph about the squad's type: its text
+is in the lead's system prompt, follow it where it differs, give every
+worker `pm squad type brief`, answer the checklist `pm review` prints, never
+report "nothing was run" as tests passing, wait for the user's "Merge it"
+when the type is reviewed by `user`, and escalate a type or a tool pm
+refuses instead of changing the squad's type. The skill names no type's
+rules: the QA lead's are the `qa` type's (`pm squad type show qa`), and a
+project's own rules reach a squad through its tasks' briefs. The
+supervisor gives a squad a type when its work isn't code checked by the
+project's tests, and asks you to accept a type or grant a tool.
+
 ## Accepting a type that isn't built in
 
 A type's text is instructions every lead and worker of its squads follow,
@@ -410,13 +424,8 @@ the board shows the built-in.
 - `pm worker launch` adds no web tools for a squad granted web; whether
   the Agent-tool workers of a lead with web tools get them is not
   verified yet.
-- The skill's squad-lead text still has its own QA paragraph; the `qa`
-  type says the same things (and the lead reads both).
 - No editing, accepting or granting on the board (by design for the last
   two: only you, at a terminal), and no "Needs you" item for a type to
   accept.
-- The skill doesn't tell leads yet to answer the checklist `pm review`
-  prints or to move a `user` squad's task to review owned by you (task
-  `squad-types-skill`); the type's own text says so.
 - A worker's allow list (`pm worker launch`) doesn't get the type's check
   as a Bash entry; workers run it with `pm test`.
