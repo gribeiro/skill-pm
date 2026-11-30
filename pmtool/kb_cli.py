@@ -135,8 +135,7 @@ def _prov(ctx, args, writer):
 
 
 def _ensure_project(ctx):
-    if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+    ctx.ensure_project()
 
 
 # ---------------------------------------------------------------- text
