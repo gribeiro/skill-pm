@@ -146,6 +146,10 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [`docs/qa/checklist.md`](docs/qa/checklist.md): what QA checks at the end of a sprint.
 - The other files in `docs/` are historical records, listed in [README_AGENTS.md](README_AGENTS.md#docs).
 
+## Background
+
+[A harness within a harness](docs/paper/harness-within-a-harness.md) is a draft design note and a record of this project: what the design is, what already exists elsewhere, what building the tool with itself showed, and what went wrong. It was written, reviewed and source-checked by agents and is not peer reviewed; its working notes are in `docs/paper/notes/`.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
