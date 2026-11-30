@@ -37,6 +37,8 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "templates", "qa_checklist.md")
 KEY_ENABLED = "qa.enabled"
 KEY_SQUAD = "qa.squad"
+# The QA squad's squad type (pmtool/templates/squads/qa.md).
+TYPE = "qa"
 LABEL = "qa"
 # Caps that keep a generated brief well under the 16 KiB body limit.
 _MAX_DONE_DEF = 600
@@ -79,16 +81,23 @@ def settings(conn, project):
 def ensure_squad(conn, project, name, scope=None):
     """The QA squad ``name``, created (default goal; ``scope`` or the
     default scope) if missing; an existing one is adopted, and its scope
-    replaced only when ``scope`` is given. Returns ``(squad, created)``."""
+    replaced only when ``scope`` is given. Either way it is of the
+    built-in squad type ``qa`` unless it already names a type
+    (pmtool/squad_type_use.py). Returns ``(squad, created)``."""
     sq = squads.get_squad(conn, project, name)
-    if sq is None:
+    created = sq is None
+    if created:
         sq = squads.add_squad(conn, project, name, goal=DEFAULT_GOAL,
                               scope=list(scope or DEFAULT_SCOPE))
-        return sq, True
-    squads.refuse_if_archived(sq)  # QA needs its squad: restore it first
-    if scope is not None and list(sq["scope"]) != list(scope):
-        sq = squads.update_squad(conn, project, sq["name"], scope=list(scope))
-    return sq, False
+    else:
+        squads.refuse_if_archived(sq)  # QA needs its squad: restore it
+        if scope is not None and list(sq["scope"]) != list(scope):
+            sq = squads.update_squad(conn, project, sq["name"],
+                                     scope=list(scope))
+    from pmtool import squad_type_use
+    if sq["name"] not in squad_type_use.stored(conn, project)[0]:
+        squad_type_use.set_type(conn, project, sq["name"], TYPE)
+    return sq, created
 
 
 def configure(conn, project, enabled=None, squad=None, scope=None):

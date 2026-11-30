@@ -454,15 +454,27 @@ def cmd_launch(ctx, args):
     # PM already pasted `pm kb brief`). It is built (and its kb_brief event
     # logged) only once the launch's checks have passed, so a dry run or a
     # launch refused below logs none.
-    from pmtool import kb_brief
+    from pmtool import kb_brief, squad_type_use
+    # The worker text of the task's squad's type, framed (nothing for no
+    # squad or a build squad; refused when pm can't use the type), after
+    # the knowledge base's brief, so nothing in a type's text can pose as
+    # that brief's heading and keep it out.
+    type_block, type_info = squad_type_use.for_worker(ctx.conn, ctx.project,
+                                                      t, root)
+
+    sizes = {}
 
     def with_knowledge(log):
         knowledge = kb_brief.for_prompt(
             ctx.conn, ctx.project, "worker", task=slug, run=n,
             no_plugins=bool(getattr(ctx.args, "no_plugins", False)), log=log)
-        return kb_brief.inject(brief, knowledge)
+        known = kb_brief.inject(brief, knowledge)
+        full = squad_type_use.inject_worker(known, type_block)
+        sizes.update(kb=len(known) - len(brief), type=len(full) - len(known))
+        return full
 
     def describe(full, wt):
+        type_chars = sizes["type"]
         argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file, full,
                                    max_turns)
         info = {"slug": slug, "run": n, "model": m["name"], "runner": kind,
@@ -472,7 +484,8 @@ def cmd_launch(ctx, args):
                 "base": base, "brief_file": brief_file,
                 "transcript": transcript, "stdin": stdin, "env_set": env_set,
                 "env_dropped": dropped, "has_key": has_key, "format": fmt,
-                "kb_chars": len(full) - len(brief)}
+                "kb_chars": sizes["kb"],
+                "type": type_info, "type_chars": type_chars}
         return argv, shown, stdin, info
 
     if args.dry_run:
@@ -496,6 +509,11 @@ def cmd_launch(ctx, args):
                                     if m.get("api_key_env") else ""))
         if exe is None:
             lines.append("note: runner executable %r not found" % argv0)
+        if type_info:
+            lines.append("squad type: %s; %s" % (
+                type_info["name"], "adds %d characters to the brief"
+                % info["type_chars"] if info["type_chars"] else
+                "adds nothing to the brief"))
         return info, "\n".join(lines)
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "

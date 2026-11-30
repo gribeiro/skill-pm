@@ -879,11 +879,14 @@ def budget_text(budget):
 
 
 def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
-         run_extra=None):
+         run_extra=None, typed=None):
     cwd = ctx.repo_root()
     log, err = log_paths(ctx.project, sq["name"], sid)
     info = {"squad": sq["name"], "session": sid, "argv": argv, "cwd": cwd,
             "log": log, "err": err, "budget": opts["budget"]}
+    if typed is not None:
+        info["type"] = typed["summary"]
+        info["type_chars"] = len(typed["block"])
     if notes:
         info["budget_note"] = " ".join(notes)
     tail = ["budget: %s%s" % (budget_text(opts["budget"]),
@@ -903,6 +906,8 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
         if dropped:
             lines.append("env dropped: " + ", ".join(dropped))
         lines += tail
+        if typed is not None:
+            lines.append(_type_line(typed))
         if kind == "launch":
             info["note"] = ("dry run: --session-id (and the log name) is "
                             "made up for this preview; the real launch "
@@ -953,6 +958,17 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
     return info, "%s squad %s: pid %d, session %s\n  log: %s\n  %s" % (
         "launched" if kind == "launch" else "resumed", sq["name"], pid, sid,
         log, tail[0])
+
+
+def _type_line(typed):
+    """The dry run's line on the squad's type and what it adds."""
+    from pmtool import squad_type_use
+    t = typed["res"]["type"]
+    if not typed["block"]:
+        return "type: %s (adds nothing to the lead's system prompt)" \
+            % t["name"]
+    return "type: %s; its block in the lead's system prompt: %d " \
+        "characters" % (squad_type_use.describe(t), len(typed["block"]))
 
 
 def _budget(args, base):
@@ -1033,9 +1049,13 @@ def _claim(ctx, sq):
 
 
 def _launch(ctx, sq, args, goal):
-    from pmtool import squad_messages, squad_reach
+    from pmtool import squad_messages, squad_reach, squad_type_use
+    # The squad's type, refused here before anything is claimed or
+    # started when pm can't use it (pmtool/squad_type_use.py).
+    typed = squad_type_use.for_launch(ctx, sq)
     opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
+    opts["type"] = squad_type_use.record(typed)
     sid = str(uuid.uuid4())
     prompt = "/pm squad-lead %s: %s" % (sq["name"], goal)
     # What the user and the PM wrote before the launch goes in the first
@@ -1060,9 +1080,10 @@ def _launch(ctx, sq, args, goal):
                           session_name(ctx.project, sq["name"]),
                           opts["model"], opts["max_turns"], opts["budget"],
                           allowed,
-                          rules=lead_rules(ctx, sq, goal, args.dry_run))
+                          rules=lead_rules(ctx, sq, goal, args.dry_run,
+                                           typed["block"]))
         out = _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes,
-                   run_extra=extra)
+                   run_extra=extra, typed=typed)
     except BaseException:
         if extra and not args.dry_run:
             squad_claim.release(p, ctx.conn)
@@ -1086,17 +1107,27 @@ def cmd_resume(ctx, args):
 
 
 def _resume(ctx, sq, args, sid):
+    from pmtool import squad_type_use
+    typed = squad_type_use.for_launch(ctx, sq)
     st = read_state(ctx.project, sq["name"])
     opts, allowed, notes = _opts(ctx, sq, args, base=st)
+    now = opts["type"] = squad_type_use.record(typed)
     msg = ((args.message or "").strip()
            or DEFAULT_RESUME_MESSAGE.format(name=sq["name"]))
+    # The resume passes the system prompt again, with the type's text as
+    # it is now; when that is not what the last run started with (a pm
+    # update changed a built-in, or the squad's type changed), the lead
+    # is told so first, since its session still holds the earlier text.
+    changed = squad_type_use.changed_line(st.get("type"), now)
+    if changed:
+        msg = changed + "\n\n" + msg
     argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
                       opts["model"], opts["max_turns"], opts["budget"],
                       allowed, resume=True,
                       rules=lead_rules(ctx, sq, sq.get("goal") or "",
-                                       args.dry_run))
+                                       args.dry_run, typed["block"]))
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes,
-                run_extra=getattr(args, "run_extra", None))
+                run_extra=getattr(args, "run_extra", None), typed=typed)
 
 
 def routing_rules(ctx, tasks):
@@ -1119,12 +1150,15 @@ def routing_rules(ctx, tasks):
             % ("; ".join(picks), tasks[0].get("squad") or "NAME"))
 
 
-def lead_rules(ctx, sq, goal, dry_run=False):
+def lead_rules(ctx, sq, goal, dry_run=False, type_block=""):
     """The lead's system-prompt rules: :data:`LEAD_RULES`, the routed
     model of each open task of the squad (:func:`routing_rules`), plus the
     knowledge base's brief for the squad's open tasks and goal when the
     knowledge base is on and has entries (``pmtool.kb_brief``; a dry run
-    logs no ``kb_brief``)."""
+    logs no ``kb_brief``), then ``type_block``, the squad type's framed
+    text (``pmtool.squad_type_use.lead_block``; none for ``build``). It
+    comes last, so nothing in a type's text can pose as the knowledge
+    base's heading and keep the brief out."""
     from pmtool import kb_brief
     rules = LEAD_RULES.format(name=sq["name"], messages=MESSAGE_RULES
                               .format(name=sq["name"]))
@@ -1140,7 +1174,9 @@ def lead_rules(ctx, sq, goal, dry_run=False):
         ctx.conn, ctx.project, "lead", ctx=kctx,
         no_plugins=bool(getattr(ctx.args, "no_plugins", False)),
         log=not dry_run)
-    return kb_brief.inject(rules, knowledge)
+    from pmtool import squad_type_use
+    return squad_type_use.append(kb_brief.inject(rules, knowledge),
+                                 type_block)
 
 
 def _squad_row(ctx, sq):
@@ -1197,6 +1233,13 @@ def fmt_row(r):
     line = "%s  (%s)" % (r["name"], "; ".join(bits))
     if r.get("state_word"):
         line += "\n  state: " + r["state_word"]
+    t = r.get("type")
+    if t:  # a stored name that isn't a slug is quoted for an agent
+        from pmtool import ref_fence
+        line += "\n  type: %s%s" % (
+            ref_fence.name(t["name"]) if t["name"] else "(none)",
+            "" if t["usable"] else " (can't be used: pm squad show %s)"
+            % r["name"])
     if r["session"]:
         line += "\n  budget: " + budget_text(r.get("budget"))
     if r.get("exit"):
@@ -1257,6 +1300,12 @@ def cmd_ps(ctx, args):
         i = info[r["name"]]
         r.update(lead=i["lead"], state_word=i["word"],
                  last_active=i["last_active"], spend=i["spend"])
+    # Each squad's type (pmtool/squad_type_use.py), read once for all.
+    from pmtool import squad_type_use
+    types = squad_type_use.for_squads(ctx.conn, ctx.project,
+                                      [r["name"] for r in rows], ctx.repo)
+    for r in rows:
+        r["type"] = types[r["name"]]
     from pmtool import squad_archive
     text = "\n".join(fmt_row(r) for r in rows) or "no squads"
     text = squad_archive.with_count(text, hidden, shown)

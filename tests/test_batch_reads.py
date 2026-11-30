@@ -194,7 +194,8 @@ class TestStatementBudget(BoardCase):
              # wake events; launch claims and pending wakes), one statement
              # each for every squad (pmtool/squad_state.py); +1: the squads'
              # board actions and their last results, one statement for every
-             # squad (pmtool/squad_actions.py).
+             # squad (pmtool/squad_actions.py); +1: the squads' types, one
+             # statement for every squad (pmtool/squad_type_use.py).
              "GET /api/squads": 20}
 
     def counts(self, n, plugins=False):

@@ -54,13 +54,14 @@ class SectionsTest(FeedTestCase):
         self.assertEqual(self.items(), {})
 
     def test_waiting_on_you(self):
-        db.update_task(self.conn, P, "login", status="review")
+        db.update_task(self.conn, P, "login", status="review", owner="you")
         db.update_task(self.conn, P, "docs", owner="you")
         it = self.items()
         i = it["task:login"]
         self.assertEqual((i["section"], i["kind"], i["title"], i["summary"]),
                          ("waiting", "review", "Ready for your review: "
-                          "Fix login", "Moved Fix login backlog → review"))
+                          "Fix login", "Moved Fix login backlog → review; "
+                          "owner pm → you"))
         self.assertEqual(i["since"], i["time"])
         self.assertEqual((it["task:docs"]["kind"], it["task:docs"]["title"]),
                          ("sent_to_you", "Sent to you: Write docs"))
@@ -321,7 +322,7 @@ class RollupTest(FeedTestCase):
 class StateTest(FeedTestCase):
     def setUp(self):
         super().setUp()
-        db.update_task(self.conn, P, "login", status="review")
+        db.update_task(self.conn, P, "login", status="review", owner="you")
         db.add_task(self.conn, P, "bug", "A bug", labels=["qa", "bug"])
 
     def test_read_until_a_newer_event(self):
@@ -404,7 +405,7 @@ class InboxAPITest(ServerTestCase):
     def setUp(self):
         super().setUp()
         conn = db.connect()
-        db.update_task(conn, "alpha", "api", status="review")
+        db.update_task(conn, "alpha", "api", status="review", owner="you")
         comments.add_comment(conn, "alpha", "ui", "Look at this", author="pm")
         db.add_task(conn, "alpha", "bug", "A bug", labels=["qa", "bug"])
         conn.close()

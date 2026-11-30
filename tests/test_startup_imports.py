@@ -71,7 +71,8 @@ EVERY = ("pmtool.server", "pmtool.routes", "http.server", "http.client",
          # is read or written anyway (pmtool/kb_setup.py).
          "pmtool.kb_setup",
          # Squad types are read only by the commands that use them.
-         "pmtool.squad_types", "pmtool.squad_types_cli")
+         "pmtool.squad_types", "pmtool.squad_types_cli",
+         "pmtool.squad_type_use")
 
 # pm --version answers in bin/pm, before the CLI loads.
 VERSION = EVERY + MASKER + ("pmtool.cli", "pmtool.db", "argparse", "sqlite3",
