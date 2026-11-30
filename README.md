@@ -6,6 +6,21 @@ SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex an
 
 ![The SkillPM board: the active sprint with its progress band, the Needs you list, the task lanes and the activity feed](docs/design/shots/readme/board-desk-light.png)
 
+## Set it up with your agent
+
+Paste this into Claude Code, Codex or Antigravity, and your agent installs SkillPM and tells you how to start.
+
+```text
+Install SkillPM, a project manager skill for coding agents, on this machine.
+1. Check that git and Python 3.9 or newer are installed (git --version, python3 --version). If either is missing, stop and tell me.
+2. If ~/skill-pm exists, run git pull in it. Otherwise run: git clone https://github.com/gribeiro/skill-pm.git ~/skill-pm
+3. Tell me in one line what the installer does (it only makes links: the app in ~/.skillpm/app, the pm command in ~/.local/bin, and the pm skill for Claude Code, Codex and Antigravity), then run ./install.sh in ~/skill-pm.
+4. Check the install: ~/.local/bin/pm --version must print a version, and ~/.local/bin/pm home status must name ~/.skillpm. If ~/.local/bin is not on my PATH, tell me the line to add to my shell profile.
+5. Read ~/skill-pm/README_AGENTS.md (the first 130 lines) and ~/skill-pm/skills/pm/SKILL.md so you know how pm works. Do not start any work yet.
+6. Tell me to open a new session in a git repository, so the skill is picked up, and to type /pm followed by a goal (in Codex: $pm followed by a goal). Say that pm serve --ensure prints the address of the board.
+If a step fails, show me the exact error and stop. Do not use sudo.
+```
+
 ## Features
 
 - **The `/pm` skill and sprints:** a goal becomes prioritized tasks, each with a done definition you can check, grouped into sprints; the PM closes each sprint with a short retro and starts the next.
@@ -130,3 +145,7 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [Theme credits](README_AGENTS.md#theme-credits): the palettes behind the well-known board themes and their licences.
 - [`docs/qa/checklist.md`](docs/qa/checklist.md): what QA checks at the end of a sprint.
 - The other files in `docs/` are historical records, listed in [README_AGENTS.md](README_AGENTS.md#docs).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
