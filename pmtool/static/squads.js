@@ -10,10 +10,11 @@ var squadSel = $("squad"), squadsGrid = $("squads-grid");
 
 export function renderSquadPicker() {
   var wrap = $("squad-wrap");
-  var show = state.view === "board" && state.project !== ALL &&
-             (hasSquads() || state.squad !== ALL);
-  wrap.hidden = !show;
-  if (!show) return;
+  var board = state.project !== ALL && (hasSquads() || state.squad !== ALL);
+  wrap.hidden = !(board && state.view === "board");
+  // Filled off the Board too: nav-room.js measures the header as the
+  // Board's on every view, this picker as wide as it is there.
+  if (!board) return;
   squadSel.textContent = "";
   squadSel.append(new Option("All squads", ALL));
   var known = {};

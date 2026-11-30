@@ -283,6 +283,16 @@ function titleOf(item) {
   return "";
 }
 
+// A row with no priority (a squad's question, a request) keeps the priority
+// column with a neutral marker, so the titles line up: a priority-sized box
+// (its hidden "P0" gives it a priority's width in any theme) holding the
+// person icon (css/895-board-nits.css). Decoration: the row's name says it.
+function askMark() {
+  var m = el("span", "pri pri-ask", "P0");
+  m.setAttribute("aria-hidden", "true");
+  return m;
+}
+
 function row(t, item, open) {
   var b = el("button", "needs-row");
   b.type = "button";
@@ -293,6 +303,7 @@ function row(t, item, open) {
   if (state.pending[t.id]) b.classList.add("saving");
   var title = t.id ? t.title || "Untitled task" : titleOf(item);
   if (t.priority) b.append(el("span", "pri " + t.priority, t.priority));
+  else b.append(askMark());
   b.append(el("span", "needs-row-title", title));
   var meta = el("span", "needs-row-meta");
   meta.append(t.id ? badge(t) : badgeFor(item, null));

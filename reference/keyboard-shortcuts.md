@@ -20,7 +20,7 @@
 
 100 - **Insights:** `G` then `N` opens it; `Tab` reaches a chart's marks, `←`/`→` (or `↑`/`↓`, `Home`/`End`) move between them.
 
-110 - **Roadmap:** `G` then `R` opens the Roadmap (plan future sprints with the product owner); on a goal, `Alt+↑`/`↓` (or `↑`/`↓` on the goal's grip) move the goal one place up or down in its group and `Alt+Shift+↑`/`↓` move the goal to the top or bottom of its group; `Ctrl+Enter` saves the vision or a goal, or sends a message to the product owner; `Esc` cancels an edit or a drag.
+110 - **Roadmap:** `G` then `R` opens the Roadmap (plan future sprints with the product owner); on a goal, `Alt+↑`/`↓` (or `↑`/`↓` on the goal's grip) move the goal one place up or down in its group (a planned goal: its sprint moves with it) and `Alt+Shift+↑`/`↓` move the goal to the top or bottom of its group; `Ctrl+Z` undoes the last move; `Ctrl+Enter` saves the vision or a goal, or sends a message to the product owner; `Esc` cancels an edit, a drag, a move on its way or its warning.
 
 120 - **Squad messages** (a squad's thread, from Messages on its card or board): `Ctrl+Enter` sends your message to the squad; `1`–`9` pick that answer to the lead's question; `Esc` closes the squad's messages, and your draft is kept.
 

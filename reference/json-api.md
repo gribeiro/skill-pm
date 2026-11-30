@@ -10,7 +10,7 @@
 
 50 | `PUT /api/projects/<name>/hosts` | `{preferred: "any"\|"claude-code"\|"codex"\|"antigravity"}`: `pm pm set --preferred` from the board (Settings; loopback clients only); returns the `GET` payload |
 
-60 | `GET /api/projects/<name>/pm-check` | when the PM session last read the requests waiting on it and whether one is running: `{project, pm_checked, pm_session: {state: running\|quiet\|gone, why, last_seen, host}}` (`pm_session` null while hosts are off); the board's request wait lines poll it |
+60 | `GET /api/projects/<name>/pm-check` | when the PM session last read the requests waiting on it and whether one is running: `{project, pm_checked, pm_session: {state: waiting\|running\|quiet\|gone, why, last_seen, host, wait_since}}` (`pmtool/pm_presence.py`) (`pm_session` null while hosts are off); the board's request wait lines poll it |
 
 70 | `GET /api/projects/<name>/qa` | the QA option: `{enabled, squad, scope, squad_exists}` |
 

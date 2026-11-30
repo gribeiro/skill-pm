@@ -1,0 +1,62 @@
+/* Small board fixes seen on the demo project's screenshots
+   (board-nits-from-demo-shots). Layout only unless a rule says otherwise;
+   tokens only. */
+
+/* -- The phone row's corner badges (direction.md, Phone: "the crowded
+      row"). Triage's count sat above its button, clear of an icon pushed to
+      the left (610-board-fixes-s12.css moved it off the icon), so it read as
+      floating; the Filters count sat over the funnel's top right instead.
+      One geometry for both now: the icon and its count side by side,
+      centred as a pair in the 44 px square, the count raised so its middle
+      is level with the icon's top edge. It sits on the icon's top right
+      corner and hides none of it, up to three digits ("120" fills the
+      square), and stays inside the button. */
+@media (max-width: 640px) {
+  header.top:not(.filters-open) .triage-open.has-new,
+  header.top:has(.triage-open.has-new:not([hidden])) .filters-toggle { justify-content: center; gap: 1px; padding: 0; }
+  header.top:not(.filters-open) .triage-open.has-new .count,
+  header.top:has(.triage-open.has-new:not([hidden])) .filters-toggle .count { position: relative; inset: -8px auto auto auto; }
+}
+
+/* -- Needs you: a row with no priority (a squad's question, a request)
+      keeps the priority column (needs.js askMark()): a box the size of a
+      priority badge, outlined in --line rather than a priority's colour,
+      holding the person icon in --muted; its "P0" only sizes it. The
+      titles line up whatever the row (direction.md, Chips: priority is the
+      one outlined badge, so the marker's outline is the quiet divider). */
+/* contrast: muted on card ui: the needs-you row's question marker */
+.needs-row > .pri.pri-ask { position: relative; color: transparent; border-color: var(--line); }
+.needs-row > .pri.pri-ask::before {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 12px; height: 12px;
+  background: var(--muted); -webkit-mask: var(--icon-person) center / 12px no-repeat; mask: var(--icon-person) center / 12px no-repeat;
+}
+
+/* -- A done card's merge, once (merge-note.js): a note that says only
+      "Merged into main (c161650)" goes while the card shows the gitlinks
+      plugin's "merged c161650" chip; the sheet keeps the whole note. */
+.card:has(.run-chip.merged) > p.note[data-merge-only] { display: none; }
+
+/* -- The header's Sprint picker from 1280 px: no fixed 13rem cap (it cut
+      "Reminders and waitlist (active)" at 1440 px and wider, with room to
+      spare). It is as wide as its longest choice, and narrows only as the
+      header's give-way step (nav-room.js "names", to 8rem, then
+      "pickers"), through its flex shrink (490-touch-header.css). Below
+      1280 px it keeps its 136 px (120 px on touch) mid-width look. */
+@media (min-width: 1280px) {
+  header.top .bar > #sprint-wrap .combo { max-width: none; }
+}
+
+/* -- A phone's floating Ask the PM button steps aside while the Needs you
+      strip reaches into its band (fab-room.js): it covered a row's title
+      and answer buttons, the screen's most pressing content, and even
+      folded to a circle it hid a title's end. As with the selection bar
+      (881-phone-selection-bar.css) it goes, out of the tab order
+      (visibility), and comes back once the strip has scrolled past; the
+      rows carry their own answers, and C or the command menu still ask. */
+@media (max-width: 640px) {
+  .new-task-fab.is-aside { visibility: hidden; opacity: 0; translate: 0 var(--space-4); pointer-events: none; }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .new-task-fab { transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-base) var(--ease-out), visibility 0s linear 0s; }
+  .new-task-fab.is-aside { transition: opacity var(--dur-fast) var(--ease-out), translate var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
+}

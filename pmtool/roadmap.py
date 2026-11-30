@@ -315,6 +315,15 @@ def waiting_since(mark, approved_at, now=None):
     return stale.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _task_count(conn, project, slugs):
+    """How many of ``slugs`` count (:func:`db.count_tasks`): a task done as
+    a duplicate is listed in ``tasks`` but not counted, as everywhere."""
+    if not slugs:
+        return 0
+    return db.count_tasks(t for t in (db.get_task(conn, project, s)
+                                      for s in slugs) if t)["total"]
+
+
 def _item(conn, row, tasks=None, acks=None):
     d = dict(row)
     d.pop("project", None)
@@ -327,7 +336,7 @@ def _item(conn, row, tasks=None, acks=None):
     if tasks is None:
         tasks = linked_tasks(conn, row["project"], row["id"])
     d["tasks"] = list(tasks.get(row["id"], ()))
-    d["task_count"] = len(d["tasks"])
+    d["task_count"] = _task_count(conn, row["project"], d["tasks"])
     d["pm_ack"] = d["pm_waiting"] = None
     if d["state"] == "approved":
         if acks is None:

@@ -151,7 +151,11 @@ most 50 items that are not removed. Control characters are refused.
   deleted.
 - `tasks`, `task_count` (added by roadmap-handoff): the slugs of the
   tasks still there that were filed for the item with `pm task add
-  --roadmap ID` (in filing order, in any sprint), and how many.
+  --roadmap ID` (in filing order, in any sprint), and how many count: a
+  task done as a duplicate stays in `tasks` but not in `task_count`, as
+  in every other count (`db.count_tasks()`). The Roadmap's planned row
+  shows `task_count`, or for a sprint with no goal the board's tasks in
+  it, by the same rule.
 - `edited_by`: who last changed the text of an item (`null`: never
   changed since it was proposed).
 - `pm_ack`, `pm_waiting` (added by roadmap-docs-e2e, section 14): on an
@@ -713,8 +717,9 @@ goals' own words, refreshed every 30 s from `GET
 /api/projects/<project>/pm-check`) say how long the oldest unseen goal has
 waited ("Waiting for the PM for 40 min"), when the PM last checked ("The
 PM last checked 2 min ago" or "No PM session has checked since you
-approved these goals") and whether a PM session runs; with none, one
-alert says it ("No PM session is running, so nobody will see these goals
+approved these goals") and whether a PM is there (`pmtool/pm_presence.py`,
+the same decision as for requests: waiting, running between waits, quiet,
+or nobody); with nobody, one alert says it ("No PM session is running, so nobody will see these goals
 until you start one: run /pm in your agent in this project") and the
 unseen goals' marks take its colour.
 
@@ -729,7 +734,7 @@ Added by `roadmap-reorder-store`. Additive only: **no migration** (both
 orders were already stored: `roadmap_items.position` and
 `sprints.position`), new keys on the move's result and event, two new
 routes, new flags on `pm roadmap item move`. The board's drag, keys and
-menu for it are the next task's; this section is what it calls.
+menu for it: "On the board" below.
 
 Code: `pmtool/roadmap_order.py` (the rule, the move, the preview, the
 undo), `pmtool/roadmap_order_text.py` (the text), `pmtool/routes/
@@ -887,9 +892,34 @@ The board's sprint picker and strip (`/api/sprints`), `pm roadmap show`,
 Insights' sprint list and `pm qa status` list sprints by position, so they
 follow with no change.
 
+### On the board (roadmap-reorder-board)
+
+The Roadmap view moves every goal that has not started: proposed and
+approved ones inside their group (`{to}`), planned ones with their sprint
+among the planned sprints (`{before}`, `{after}`, `{top}`: "up" means
+"runs earlier"). Code: `static/roadmap-move.js` (the flow),
+`roadmap-move-rows.js` (the controls on each row, the bodies),
+`roadmap-move-menu.js` (the Move menu, Move to position…, the phone's
+buttons), `roadmap-move-confirm.js` (the warning), `roadmap-order.js`
+(`plannedStep`, `plannedAt`, the drag), `css/805-roadmap-move.css`.
+Tests: `tests/test_roadmap_move_board.py`.
+
+| Point | Decision |
+| --- | --- |
+| Ways to move | The grip (drag; `Up/Down` while it has focus), `Alt+Up/Down` anywhere on the goal (`Shift`: to the top or bottom), as the board's Manual order does for cards, and the goal's **Move** menu: Move to top, Move up, Move down, Move to position… (the page's own numbers on the line; a small form in place, clamped to where the goal can go). An item that would change nothing is `aria-disabled`. |
+| Phones | **No drag below 641 px**: the grip gives way to Move up / Move down buttons (44 px) beside the title, plus the Move menu, so a finger on the list always scrolls. From 641 px a touch drag starts only on the grip (`touch-action: none` there). |
+| Say it first | A planned goal's move is previewed (`.../move/preview`, same body). With `warnings`, a confirm opens in place under the goal: "Sprint 25 would run before work it builds on:", one line per task with the titles (“Codex runner” (Sprint 25) depends on “Search index” (Sprint 22), which would now run after it), then what changes ("If you move it: " + the pairs' `text`, "Next sprint: X"), Cancel and Move anyway (last). Focus goes to its first line; Esc or Cancel closes it and nothing moves (a drag moves nothing until it is applied, so the goal is still in its place). Without warnings the move applies at once. Proposed and approved goals change no sprint and apply at once. |
+| What it says after | The Undo toast: "Moved “X” ahead of “Y”." (or "behind") + up to three `pairs[].text` + "Next sprint: X" when `next_sprint` changed. The live region adds the place: "Moved “X” to position 7 of 8 in Planned. ...". `note` ("no dependency recorded between them") is not shown: with no dependency recorded the page says nothing about safety. |
+| Undo | The toast's Undo and `Ctrl+Z` (undo.js's stack) post the move's `event` to `moves/undo`; a refusal shows the server's sentence in the toast ("Can't undo the move of #8 Teams: since then, Hardening was added. ..."). |
+| Fixed | The running sprint's goal, closed sprints' goals (folded under Done) and planned sprints with no goal have no grip and no Move: a lock in the grip's place whose name and tooltip is the reason ("Sprint 20 is running: its goal cannot be moved", "Sprint 19 is closed: ...", "Sprint 23 has no roadmap goal: it keeps its place in the run order"). Fixed rows are never a drop target, so nothing is dropped above a sprint that started. |
+| The rest of the page | `write()` takes the move's `sprints_after` into `state.sprints` before the page paints, then refetches the board's lists, so the Planned group, the sprint picker and the strip follow without a reload. The next planned sprint's row says "Runs next"; the Planned group says "Sprints run in this order, not by number" while the open sprints' numbers aren't in run order. A `roadmap_item` event (move, planned, unplan) from elsewhere refetches the sprints (those events don't refetch the board on their own: `board: false`). |
+| Refusals | A 400 shows the server's sentence under the goal (`role="alert"`); a 409 reloads the roadmap and the sprints and says "Someone else changed the roadmap while you were moving “X”: this is the order now. Move it again if you still want to." Esc while a preview is on its way cancels the move. |
+| Focus | Stays on what moved it (the grip, Move or the phone button) in the goal's new row; the goal's card takes an accent edge for a moment (none under reduced motion). A row holding the confirm or the position form is not rebuilt by a poll. |
+
 ### Not done
 
-- The board's drag, keys and menu for planned goals (next task).
+- Two goals planned into one sprint move as one block; dragging one of
+  them before the other is refused by the server and shown in place.
 - A refusal of `pm sprint start` out of order: done in section 16.
 - Undo reaches back one move only (the latest; a second undo redoes it).
 
