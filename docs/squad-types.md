@@ -72,8 +72,9 @@ What the lead puts in every worker's brief.
 - `delivers` (required): `branch`, `document` or `decision`.
 - `review` (required): one or more of `tests`, `checklist`, `agent`
   (a second worker's pass), `user` (your acceptance), separated by commas.
-- `check`: a command that checks the work. pm stores it and shows it;
-  reading a type never runs it.
+- `check`: a command that checks the work. Reading a type never runs it;
+  it runs in place of the project's test command for the squad's work,
+  and only once pm may use the type (see "What checks a squad's work").
 - `needs`: tools the work can't be done without; only `web` today. A type
   asks; it never grants: you grant it per squad (below).
 - `scope`: default path globs for the squad, repository-relative,
@@ -156,10 +157,11 @@ Every worker of your squad follows the type's worker text: put the `text` of `pm
 for byte, as before squads had types. `pm squad launch --dry-run` prints
 a `type:` line with the block's size.
 
-Of a type's front matter only `needs` is applied, and only with your
-grant (above): `check`, `scope` and `template` are stored and shown,
-never used, so a research squad's scope is still the squad's own
-`--scope`.
+Of a type's front matter `needs` is applied only with your grant
+(below), and `check` replaces the project's test command for the
+squad's work and joins the lead's Bash allow list, as the project's test
+command does (below); `scope` and `template` are stored and shown, never
+used, so a research squad's scope is still the squad's own `--scope`.
 
 ### What each worker gets
 
@@ -268,10 +270,110 @@ and every launch or resume refused because of its type or a tool not
 granted (`squad_launch_refused`, dry runs too) is an event: `pm log`
 shows them, and so does the board's activity feed.
 
+## What checks a squad's work
+
+"The tests pass" is how a `build` squad's work is checked. A type
+replaces it with what its file says: its own check command, its Done-when
+checklist answered at review, a second worker's review, your acceptance.
+
+### The check command
+
+`pm test`, `pm review`, `pm merge` (into the base or `--into
+squad/NAME`) and `pm squad integrate` run the project's test command. For
+the work of a squad whose type has a `check`, they run that command
+instead, the same way (the same folder, timeout and environment), and say
+which check ran and where it came from:
+
+```text
+merged pm/a into squad/docs (1a2b3c4) in ..., check passed (0.4s); a done
+check: `python3 scripts/check_budget.py`, from squad docs's type grant (your own file, sha256:...), run instead of the project's test command
+```
+
+`--json` adds `check: {source, squad, type, origin, digest, cmd, ran,
+nothing}` (the merge and integrate events too). A failing check refuses
+the merge as failing tests do, with its output ("squad docs's check (type
+grant) failed after merging pm/a (rc 1); ... Check output tail: ...").
+`--no-tests` skips it ("check skipped"). `pm test` knows whose work it is
+from the branch the folder has checked out: a task's branch (its squad),
+or `squad/NAME`. A batch (`pm merge A B`, `--prepare`) refuses a task
+whose squad's type has a check: merge it on its own.
+
+A type with no `check` (`build` and `qa` among them) runs the project's
+test command exactly as before, and prints what it printed before. So
+does a task in no squad.
+
+**A check runs only when pm may use the type.** It is a shell command
+run on your computer, written in a file that can come from your pm home
+or the repository. pm runs it only for a built-in type (pm's own: none of
+them has a check today) or one you accepted, at the file's current
+digest. For a squad whose type you haven't accepted, that changed since
+you accepted it, or that is broken, the four paths are refused before
+anything runs, with the acceptance sentence, for example:
+
+```text
+pm review ran nothing for squad docs: its type can't be used, and pm runs neither a check from it nor the project's test command in its place: squad type grant comes from your own file ~/.../grant.md, not from pm: a type that isn't built in needs your acceptance of that exact file before a squad uses it. Read it and accept it with `pm squad type accept grant`, run by you in a terminal, or give the squad one of pm's built-in types (build, qa, design, research, writing)
+```
+
+pm never falls back to the project's command. A check holding text pm
+masks (it looks like a secret) is refused too: pm never runs a command it
+can't show you.
+
+### Nothing to run
+
+A type with no `check` that isn't reviewed by `tests` (`design`,
+`research`, `writing`), in a project with no test command, has nothing to
+run. The paths never say "tests passed" for it: `pm test` exits 2 and the
+others print "nothing was run" with the reason and what reviews the work
+instead:
+
+```text
+check: nothing was run: squad docs's type research names no check and project grant has no test command, so nothing checked the work here; it is reviewed by the type's Done-when checklist, answered at review (`pm review` prints it); a review by a worker other than the author instead
+```
+
+That alone doesn't refuse a merge (the spike asks no more): a type that
+lists `user` is merged only after your acceptance (below), and the
+checklist's answers are the lead's.
+
+### The checklist at review
+
+`pm review SLUG` prints the type's `## Done when` items (every type but
+`build`) for the lead to answer, each yes or no with its evidence, and
+`--json` carries them as `checklist: {type, items, record}`. An agent
+reads them fenced, as the type file's words. The lead records its answers
+in a comment on the task (`pm comment add SLUG "..."`, one line per item)
+and sums them up in the run's verdict (`pm run finish SLUG --verdict
+...`), as the spike decided; pm checks no answer, and a merge doesn't
+wait for them.
+
+### Your acceptance (`review: user`)
+
+A task of a squad whose type lists `user` (the built-in `design` and
+`writing`) is merged only after you said to merge that branch as it is.
+The path is the existing question: the lead moves the task to review
+owned by you (`pm task move SLUG review --owner you`), Needs you asks
+"Merge this?", and your "Merge it" (on the board, or `pm task answer SLUG
+--choice "Merge it"` in a terminal) is recorded with the branch's head
+commit. Until then `pm merge`, with or without `--into`, refuses:
+
+```text
+task a can't be merged yet: squad docs's type writing is reviewed by the user (review: user), and the user hasn't said to merge this branch. Move it to review owned by you (`pm task move a review --owner you`): Needs you asks the user "Merge this?", and their "Merge it" for the branch as it is then lets the merge go ahead. Only the user answers; --force doesn't skip this
+```
+
+Your answer counts for the commit it was given for, for 24 hours (the
+rule that keeps "Merge this?" from being asked again): a new commit on the
+branch ("the user said to merge pm/a at commit 1a2b3c4, and it is at
+5d6e7f8 now") or an older answer needs a new one; an answer taken back
+(`--undo`) or "Send it back" accepts nothing. A merge choice of a question
+asked with `pm task ask` counts as well. Only you answer: `pm task answer`
+and the board's answer refuse the PM, a lead and a worker.
+
+`pm merge --force` still skips only what it skipped before (a task done,
+held by you, blocked or in backlog); it doesn't skip your acceptance, a
+type pm can't use, or a plugin's veto. A batch refuses a task waiting for
+your acceptance.
+
 ## Not built yet
 
-- The `check` command replacing the project's test command, and the
-  review kinds.
 - `pm worker launch` adds no web tools for a squad granted web; whether
   the Agent-tool workers of a lead with web tools get them is not
   verified yet.
@@ -280,3 +382,8 @@ shows them, and so does the board's activity feed.
 - The skill's squad-lead text still has its own QA paragraph; the `qa`
   type says the same things (and the lead reads both).
 - No editing of types on the board, and no type on the Squads page yet.
+- The skill doesn't tell leads yet to answer the checklist `pm review`
+  prints or to move a `user` squad's task to review owned by you (task
+  `squad-types-skill`); the type's own text says so.
+- A worker's allow list (`pm worker launch`) doesn't get the type's check
+  as a Bash entry; workers run it with `pm test`.

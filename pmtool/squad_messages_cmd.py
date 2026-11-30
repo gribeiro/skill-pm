@@ -3,7 +3,7 @@ thread (:mod:`pmtool.squad_messages`, contract in
 ``docs/squad-messages.md``)::
 
     pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]
-    pm squad say NAME TEXT|-               (you, the PM, the squad's lead)
+    pm squad say NAME TEXT|- [--no-wake]   (you, the PM, the squad's lead)
     pm squad ask NAME --file F|--data JSON (the squad's lead)
     pm squad answer NAME --file F|--data JSON   (you)
     pm squad read NAME [--upto ID]         (you, the PM, the squad's lead)
@@ -146,13 +146,15 @@ def _with(ctx, name, key, value, text):
         ctx.conn, ctx.project, sm.view(ctx.conn, ctx.project, name))}, text
 
 
-def _kick(ctx, name, by, data, text):
+def _kick(ctx, name, by, data, text, wake=True):
     """After a message from you or the PM: wake a stopped lead
-    (docs/squad-messages.md, section 12.2)."""
+    (docs/squad-messages.md, section 12.2), unless ``wake`` is False
+    (``--no-wake``) or the lead was stopped on purpose (12.9)."""
     if by == sm.LEAD:
         return data, text
     from pmtool import squad_reach
-    state = squad_reach.kick(ctx.conn, ctx.project, name, repo=ctx.repo)
+    state = squad_reach.kick(ctx.conn, ctx.project, name, repo=ctx.repo,
+                             wake=wake)
     data["lead"] = state
     if state in ("waking", "unreachable"):
         data["thread"] = squad_reach.extend(ctx.conn, ctx.project,
@@ -220,7 +222,7 @@ def cmd_say(ctx, args):
     data, out = _with(ctx, name, "message", m, "said in squad %s's thread "
                                               "(message %d)"
                       % (name, m["id"]))
-    return _kick(ctx, name, by, data, out)
+    return _kick(ctx, name, by, data, out, wake=not args.no_wake)
 
 
 def cmd_ask(ctx, args):
@@ -301,6 +303,9 @@ def register(ssub):
                         "squad's thread")
     s.add_argument("name")
     s.add_argument("text", help="the message ('-' reads stdin)")
+    s.add_argument("--no-wake", dest="no_wake", action="store_true",
+                   help="store it without waking a stopped lead: it reads "
+                        "it when it is next resumed")
     a = cli.add_command(ssub, "ask", cmd_ask,
                         "the squad's lead only: multiple-choice questions "
                         "for the user")
