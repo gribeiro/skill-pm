@@ -53,7 +53,7 @@ def prefix_breaches(links):
 class TestStatic(unittest.TestCase):
     def test_nav_room_stops_at_the_first_link_that_gives_way(self):
         js = read("nav-room.js")
-        self.assertIn("var level = 0, gone = false;", js)
+        self.assertIn("var level = floor, gone = false;", js)   # floor: 0, or the Board's steps off the Board
         self.assertIn("if (gone) return;", js)
         self.assertIn("if (!place(a)) level = top;", js)   # the current page's never gives way
 

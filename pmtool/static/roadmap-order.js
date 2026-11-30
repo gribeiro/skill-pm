@@ -8,7 +8,11 @@
 //   - mouse, pen and touch: drag a goal by its grip (pointer events, so it
 //     works on touch screens too); a line shows where it would go, Esc
 //     cancels, and the drop sends one move.
-// Nothing here writes: it works out the `to` and hands it to a callback.
+// Planned goals (their sprint has not started) move too, by sprint: the
+// body is {before}, {after} or {top} (plannedStep, plannedAt); the rows of
+// the active sprint and of sprints with no goal are fixed (data-fixed) and
+// never a drop target, so nothing is dropped above a sprint that started.
+// Nothing here writes: it works out the body and hands it to a callback.
 import { el } from "/core.js";
 
 var DRAG_PX = 4;
@@ -30,6 +34,47 @@ export function stepTo(list, it, dir, far) {
   var j = i + dir;
   if (j < 0 || j >= list.length) return null;
   return dir < 0 ? placeBetween(it, null, list[j]) : placeBetween(it, list[j], null);
+}
+
+// Planned goals move as their sprint's block (docs/roadmap.md, section
+// 15): `rows` are the planned group's rows in run order, {n, id, sprint,
+// movable}. The move's body that puts goal `id` one block up or down
+// (far: to the top, or after the last), or at row number `n` (the
+// page's own numbers); null when it is already there.
+function blocks(rows) {
+  var out = [];
+  rows.forEach(function (r) {
+    if (!r.movable) return;
+    var b = out[out.length - 1];
+    if (b && b.sprint === r.sprint) b.ids.push(r.id); else out.push({ sprint: r.sprint, ids: [r.id], n: r.n });
+  });
+  return out;
+}
+
+function blockOf(bs, id) {
+  for (var i = 0; i < bs.length; i++) if (bs[i].ids.indexOf(id) >= 0) return i;
+  return -1;
+}
+
+export function plannedStep(rows, id, dir, far) {
+  var bs = blocks(rows), i = blockOf(bs, id);
+  if (i < 0) return null;
+  if (dir < 0) return i === 0 ? null : far ? { top: true } : { before: bs[i - 1].ids[0] };
+  if (i === bs.length - 1) return null;
+  var to = far ? bs[bs.length - 1] : bs[i + 1];
+  return { after: to.ids[to.ids.length - 1] };
+}
+
+export function plannedAt(rows, id, n) {
+  var bs = blocks(rows), i = blockOf(bs, id);
+  if (i < 0) return null;
+  var me = bs[i];
+  if (n < me.n) {
+    var up = bs.filter(function (b) { return b.n >= n && b.n < me.n; })[0];
+    return up ? { before: up.ids[0] } : null;
+  }
+  var down = bs.filter(function (b) { return b.n <= n && b.n > me.n; }).pop();
+  return down ? { after: down.ids[down.ids.length - 1] } : null;
 }
 
 // The key of a keyboard move, or null: {dir, far}.
@@ -107,7 +152,7 @@ export function startDrag(e, li, onDrop) {
   if (e.button !== 0 || drag) return;
   var ol = li.parentNode;
   drag = { li: li, ol: ol, pointer: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, index: 0, onDrop: onDrop,
-           others: Array.prototype.filter.call(ol.children, function (n) { return n !== li && n.dataset.id; }) };
+           others: Array.prototype.filter.call(ol.children, function (n) { return n !== li && n.dataset.id && !n.dataset.fixed; }) };
   window.addEventListener("pointermove", onMove, true);
   window.addEventListener("pointerup", onUp, true);
   window.addEventListener("pointercancel", onCancel, true);
