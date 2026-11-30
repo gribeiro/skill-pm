@@ -31,6 +31,15 @@ placeholders ``{worktree} {brief_file} {brief} {model} {base_url}
 the key and base URL go in. ``allow``: extra ``--allowedTools`` entries
 (``claude``).
 
+Tools a squad's type asks for (``needs: web``): a worker on a task of a
+squad the user granted the tool gets exactly the tools the grant maps to
+(:data:`pmtool.squad_grants.TOOLS`), as the squad's lead does: after
+:data:`WORKER_TOOLS` in ``--tools`` and at the end of ``--allowedTools``
+(:func:`granted_tools`). Without the grant it gets none and runs as
+before; the dry run says which. Only the ``claude`` runner's own command
+line takes them: ``codex`` and an ``options.command`` line have no such
+flags, and the dry run says the grant isn't applied there.
+
 **The API key reaches the child only through its environment**: never
 argv, the brief, a file written here, the run record or an event. Dry
 runs and records show env var *names* only.
@@ -140,9 +149,11 @@ def runner_kind(m, override=None):
     return kind
 
 
-def _template(m, kind, allowed):
+def _template(m, kind, allowed, tools=()):
     """``(argv template, stdin)`` for ``kind``; ``options.command``
-    overrides the template."""
+    overrides the template. ``tools``: the tools a granted need of the
+    task's squad's type adds (:func:`granted_tools`), for the ``claude``
+    template only; none, and the line is what it always was."""
     opts = m.get("options") or {}
     cmd = opts.get("command")
     stdin = {"codex": "brief"}.get(kind, "none")
@@ -159,11 +170,14 @@ def _template(m, kind, allowed):
                              "list of strings" % m["name"])
         tpl = list(cmd)
     elif kind == "claude":
+        tools = [t for t in tools or () if t not in WORKER_TOOLS]
         tpl = [claude_bin(), "-p", "{brief}", "--model", "{model}",
                "--max-turns", "{max_turns}", "--output-format",
                "stream-json", "--verbose", "--permission-mode", "dontAsk",
-               "--strict-mcp-config", "--tools", ",".join(WORKER_TOOLS),
-               "--allowedTools"] + list(allowed)
+               "--strict-mcp-config", "--tools",
+               ",".join(list(WORKER_TOOLS) + tools),
+               "--allowedTools"] + list(allowed) + [
+                   t for t in tools if t not in allowed]
     elif kind == "codex":
         tpl = [codex_bin(), "exec", "--model", "{model}", "--cd",
                "{worktree}", "--sandbox", "workspace-write", "--json",
@@ -196,6 +210,23 @@ def allow_list(test_cmd=None, extra=()):
         if a not in out:
             out.append(a)
     return out
+
+
+def granted_tools(type_info):
+    """The tools a worker on a task of a squad gets from the user's grants
+    (``type_info``: the squad's type summary, ``squad_type_use.
+    for_worker``; None for no squad): exactly what the granted needs map
+    to (``grants.adds``), [] when nothing is needed or granted."""
+    if not type_info or not type_info.get("usable"):
+        return []
+    return list((type_info.get("grants") or {}).get("adds") or [])
+
+
+def tools_applied(m, kind):
+    """Does this runner's command line take :func:`granted_tools`? Only
+    the ``claude`` template's (not ``codex``, not ``options.command``)."""
+    return kind == "claude" and (m.get("options") or {}).get(
+        "command") is None
 
 
 def fill(tpl, values):
@@ -242,13 +273,15 @@ def child_env(conn, m, kind, extra):
     return env, sorted(names), dropped, bool(key)
 
 
-def build(ctx, m, kind, slug, worktree, brief_file, brief, max_turns):
+def build(ctx, m, kind, slug, worktree, brief_file, brief, max_turns,
+          tools=()):
     """``(argv, shown_argv, stdin)``: ``shown_argv`` has the brief text
-    replaced by a pointer to its file (what records and dry runs show)."""
+    replaced by a pointer to its file (what records and dry runs show).
+    ``tools``: :func:`granted_tools` (the ``claude`` template only)."""
     proj = db.get_project(ctx.conn, ctx.project) or {}
     allowed = allow_list(proj.get("test_cmd"),
                          (m.get("options") or {}).get("allow") or ())
-    tpl, stdin = _template(m, kind, allowed)
+    tpl, stdin = _template(m, kind, allowed, tools)
     values = {"worktree": worktree, "brief_file": brief_file,
               "brief": brief, "model": m.get("model_id") or m["name"],
               "base_url": m.get("base_url") or "",
@@ -461,6 +494,11 @@ def cmd_launch(ctx, args):
     # that brief's heading and keep it out.
     type_block, type_info = squad_type_use.for_worker(ctx.conn, ctx.project,
                                                       t, root)
+    # The tools the user granted the squad, as its lead gets them; none
+    # for a runner whose command line has no tool flags (said in a dry
+    # run).
+    granted = granted_tools(type_info)
+    tools = granted if tools_applied(m, kind) else []
 
     sizes = {}
 
@@ -476,7 +514,7 @@ def cmd_launch(ctx, args):
     def describe(full, wt):
         type_chars = sizes["type"]
         argv, shown, stdin = build(ctx, m, kind, slug, wt, brief_file, full,
-                                   max_turns)
+                                   max_turns, tools)
         info = {"slug": slug, "run": n, "model": m["name"], "runner": kind,
                 "routed_model": route_extra["routed_model"],
                 "routed_by": route_extra["routed_by"],
@@ -485,7 +523,8 @@ def cmd_launch(ctx, args):
                 "transcript": transcript, "stdin": stdin, "env_set": env_set,
                 "env_dropped": dropped, "has_key": has_key, "format": fmt,
                 "kb_chars": sizes["kb"],
-                "type": type_info, "type_chars": type_chars}
+                "type": type_info, "type_chars": type_chars,
+                "tools_added": list(tools)}
         return argv, shown, stdin, info
 
     if args.dry_run:
@@ -514,6 +553,9 @@ def cmd_launch(ctx, args):
                 type_info["name"], "adds %d characters to the brief"
                 % info["type_chars"] if info["type_chars"] else
                 "adds nothing to the brief"))
+            line = tools_line(t["squad"], type_info, granted, tools, kind)
+            if line:
+                lines.append(line)
         return info, "\n".join(lines)
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
@@ -579,6 +621,26 @@ def cmd_launch(ctx, args):
                       "  worktree: %s\n  transcript: %s"
                       % (slug, m["name"], pid, started["run"], kind, wt,
                          transcript))
+
+
+def tools_line(squad, type_info, granted, tools, kind):
+    """The dry run's line about the tools the squad's type asks for, or
+    None when it asks for none."""
+    g = (type_info or {}).get("grants") or {}
+    if not g.get("needed"):
+        return None
+    if tools:
+        return ("tools you granted squad %s add %s"
+                % (squad, ", ".join(tools)))
+    if granted:
+        return ("tools you granted squad %s (%s) are not added: runner %s's "
+                "command line has no tool flags" % (squad, ", ".join(granted),
+                                                    kind))
+    cmds = " and ".join("`pm squad grant %s %s`" % (squad, x)
+                        for x in g["missing"])
+    return ("squad %s's type asks for %s access, not granted: the worker "
+            "runs without it (%s, run by you in a terminal, grants it)"
+            % (squad, ", ".join(g["missing"]), cmds))
 
 
 ROW_KEYS = ("slug", "run", "model", "runner", "status", "pid", "alive",

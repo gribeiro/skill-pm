@@ -1519,6 +1519,8 @@ def cmd_status(ctx, args):
         lines.append(_fmt_from_user(data["from_user_unstarted"], user=user))
     from pmtool import squad_reach  # the leads' questions: needs you
     squad_reach.add_questions(ctx, data, data["exists"], lines, user=user)
+    from pmtool import squad_setup  # a type to accept, a tool to grant
+    squad_setup.add_status(ctx, data, data["exists"], lines)
     _add_knowledge(ctx, data, data["exists"], lines)
     _add_pm_role(ctx, data, data["exists"], lines)
     return data, ref_fence.framed("\n".join(lines), user=user)
