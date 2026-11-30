@@ -4,7 +4,7 @@
 
 20 | `pm kb attempt ENTRY --change C [--rationale R] [--predicted P] [--file PATH]... [--outcome STATUS [--observed O] [--observer TEXT]]` | append an attempt (numbered 1, 2, ...); write `--predicted` before checking; an outcome recorded with it is a claim |
 
-30 | `pm kb brief [--task SLUG] [--run N] [--max-chars N] [--for worker\|lead\|pm\|qa\|assistant]` | the knowledge an agent starts with: whole entries chosen for the task within a size limit (default 16,000 characters), framed as reference data, with what was left out and how to record attempts and outcomes; with no entries yet (or none for the task) one line saying so and how to record, so the first entries get written |
+30 | `pm kb brief [--task SLUG] [--run N] [--max-chars N] [--for worker\|lead\|pm\|qa\|assistant]` | the knowledge an agent starts with: whole entries chosen for the task within a size limit (default 16,000 characters), framed as reference data, with what was left out and how to record attempts and outcomes (with no entries yet: one line and how to record) |
 
 40 | `pm kb confirm ENTRY ATTEMPT --observed O [--status STATUS] [--observed-by TASK[#RUN]]` | record what someone other than the change's author saw: the claimed status confirms it, another `--status` refutes it (the claim is kept); refused when it would be another claim (see "Claimed and observed") |
 
@@ -26,7 +26,7 @@
 
 130 | `pm kb show ENTRY [--history]` | an entry with every attempt and outcome, as Markdown; `--history` adds every add, edit, link and removal |
 
-140 | `pm kb spike SLUG\|--all [--from FILE] [--decision D] [--entry E] [--replace] [--dry-run] [--force]` | save a spike's write-up as its knowledge base page, by hand or as a backfill (`pm merge` and `pm task move SLUG done` do it themselves); SLUG must be a spike in review (read from its branch, the page marked "In review, not merged yet") or done; `--all` takes done spikes only; exit 1 with a `warning:` line when a spike has no page, 2 when the page is another task's (`--replace`: overwrite it) |
+140 | `pm kb spike SLUG\|--all [--from FILE] [--decision D] [--entry E] [--replace] [--dry-run] [--force]` | save a spike's write-up as its page by hand or as a backfill (`pm merge` does it itself); SLUG: a spike in review (from its branch, marked "In review, not merged yet") or done; exit 1 with a `warning:` line when a spike has no page, 2 when the page is another task's (`--replace`: overwrite it) |
 
 ## knowledge-base.notes
 

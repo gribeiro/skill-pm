@@ -120,6 +120,14 @@ class WorkerCase(CLITestCase):
             if proc is not None:
                 proc.wait(timeout=10)
 
+    @staticmethod
+    def own(text):
+        """The brief as given, without the knowledge base section pm
+        appends (an empty knowledge base still says how to record:
+        kb-starts-from-empty; tests/test_kb_brief.py tests that part)."""
+        return text.split("\n\n## Knowledge base (pm kb brief)\n")[0] + (
+            "\n" if "\n\n## Knowledge base (pm kb brief)\n" in text else "")
+
     def pj(self, *argv):
         return self.j(*self.P, *argv)
 
@@ -193,7 +201,8 @@ class WorkerLaunchTest(WorkerCase):
         # The brief lives in the run dir next to the DB, not the worktree.
         self.assertFalse(d["brief_file"].startswith(wt))
         with open(d["brief_file"]) as f:
-            self.assertEqual(f.read(), "Do task one. Commit on pm/t1.\n")
+            self.assertEqual(self.own(f.read()),
+                             "Do task one. Commit on pm/t1.\n")
         self.assertEqual(git(wt, "log", "-1", "--format=%s"), "worker commit")
         self.assertEqual(git(wt, "rev-parse", "--abbrev-ref", "HEAD"),
                          "pm/t1")
@@ -231,7 +240,7 @@ class WorkerLaunchTest(WorkerCase):
             d = self.pj("worker", "launch", "t1")
         self.pids.append(d["pid"])
         with open(d["brief_file"]) as f:
-            self.assertEqual(f.read(), "from stdin\n")
+            self.assertEqual(self.own(f.read()), "from stdin\n")
         self.wait_ended()
 
     def test_failure_is_recorded_and_reported(self):
@@ -313,7 +322,8 @@ class WorkerLaunchTest(WorkerCase):
         self.assertEqual((r["stop_reason"], r["turns"], r["cost_usd"]),
                          ("max_turns", 4, 0.5))
         argv = self.records()[0]["argv"]
-        self.assertEqual(argv[1:3], ["-p", "Do task one. Commit on pm/t1.\n"])
+        self.assertEqual([argv[1], self.own(argv[2])],
+                         ["-p", "Do task one. Commit on pm/t1.\n"])
         self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
         self.assertEqual(argv[argv.index("--max-turns") + 1], "7")
         logs = self.pm("worker", "logs", "t1")
@@ -441,7 +451,8 @@ class WorkerPlantedKeyTest(WorkerCase):
             self.assertIn(n, d["env_set"])
         rec = self.wait_for(self.records)[0]
         self.assertTrue(rec["key_ok"])  # the child got it in its env...
-        self.assertEqual(rec["stdin"], "Do task one. Commit on pm/t1.\n")
+        self.assertEqual(self.own(rec["stdin"]),
+                         "Do task one. Commit on pm/t1.\n")
         keep(json.dumps(rec["argv"]))   # ...and not on argv
         keep(self.ok(*self.P, "worker", "ps"))
         keep(self.ok(*self.P, "--json", "worker", "ps"))
