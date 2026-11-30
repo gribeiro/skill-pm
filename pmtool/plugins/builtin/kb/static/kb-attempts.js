@@ -93,12 +93,15 @@ export function origin(o) {
   return [o.basis === "observed" ? "observed" : "claimed", cap(o.check || "claimed")];
 }
 
-// The attempt's current basis, beside its status: "Claimed, not yet
-// observed" while a claim waits, "Observed by QA" once someone else saw it.
+// The attempt's current basis, beside its status: the server's words
+// (kb.basis_words): "Claimed, not yet observed" while a claim waits,
+// "Observed by qa" once someone else saw it, and for an imported outcome
+// what its file says ("Imported claim, not yet observed; the file says observed by qa").
 function basisTag(a) {
   var o = a.outcome;
   if (!o) return null;
-  var word = o.basis === "observed" ? cap(o.check || "observed") : a.awaiting ? "Claimed, not yet observed" : "Claimed";
+  var word = a.basis_label ? cap(a.basis_label)
+    : o.basis === "observed" ? cap(o.check || "observed") : a.awaiting ? "Claimed, not yet observed" : "Claimed";
   var t = el("span", "kb-basis", word);
   t.dataset.basis = o.basis || "claimed";
   return t;
@@ -124,8 +127,10 @@ function outcomeBox(o, a, i, ctx, transcripts) {
   box.append(o.observed && o.observed.trim() ? textBlock(o.observed, ctx.project)
     : el("p", "kb-none-text", "No evidence written."));
   // Who a claim says will observe it (its author's text, shown as text), or
-  // that the claim waiting now names nobody.
-  if (o.basis !== "observed" && (o.expected_observer || (a.awaiting && i === a.outcomes.length - 1))) {
+  // that the claim waiting now names nobody (an imported claim whose file
+  // says who saw it names someone: kb.said_observed).
+  var said = o.file_says && o.file_says !== "claimed";
+  if (o.basis !== "observed" && (o.expected_observer || (a.awaiting && i === a.outcomes.length - 1 && !said))) {
     var ob = el("p", "kb-expect");
     ob.dataset.named = o.expected_observer ? "true" : "false";
     if (o.expected_observer) ob.append(el("span", "kb-label", "To be observed by "), o.expected_observer);

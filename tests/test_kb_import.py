@@ -87,9 +87,11 @@ class TestImport(ImportCase):
                       "(links: flaky)", out)
         self.assertIn("attempt +1 [retry] Retry the merge 3 times (worker, "
                       "task old-task, commit 48173d5, 2026-11-20)", out)
-        self.assertIn("outcome failed (imported; recorded by qa, 2026-11-21)",
-                      out)
-        self.assertIn("outcome worked (imported; recorded by agent)", out)
+        self.assertIn("outcome failed (imported; the file says recorded by "
+                      "qa, 2026-11-21)", out)
+        self.assertIn("outcome worked (imported; the file says recorded by "
+                      "agent)", out)
+        self.assertIn("Imported outcomes are claims here", out)
         self.assertIn("tasks named as provenance but not in project demo "
                       "(kept as the file's claims): old-task", out)
         self.assertIn("Summary: would add 2 entries (1 problem, 1 page), 2 "
@@ -176,8 +178,12 @@ class TestImport(ImportCase):
                          ("qa", "import", "2026-11-21"))
         # No checked_by: an agent's, not a reviewer's.
         self.assertEqual(o2["provenance"]["author"], "agent")
-        # checked_by qa: QA saw it; no author: an agent's own claim.
-        self.assertEqual((o1["basis"], o2["basis"]), ("observed", "claimed"))
+        # checked_by qa: the file says QA saw it, which pm can't know: a
+        # claim here, shown as the file's statement; no author: an
+        # agent's own claim (qa-bug-kb-import-heading-says-observed).
+        self.assertEqual((o1["basis"], o2["basis"]), ("claimed", "claimed"))
+        self.assertEqual((o1["observer"], o1["file_says"], o2["file_says"]),
+                         (None, "observed by qa", "claimed"))
         self.assertEqual(kb.check_label(o1),
                          "the file says it was observed by qa")
         self.assertEqual(kb.check_label(o2), "the file says it was claimed")
@@ -187,6 +193,10 @@ class TestImport(ImportCase):
         self.assertIn("worked (the file says it was claimed; no observer "
                       "named)", md)
         self.assertIn("failed (the file says it was observed by qa)", md)
+        self.assertIn("### 1. failed (imported, the file says observed by "
+                      "qa): ", md)
+        self.assertIn("### 2. worked (imported claim, not yet observed): ",
+                      md)
         self.assertEqual(e["history"][0]["provenance"]["host"], "import")
         # Who ran it, the file and the key are in the events.
         ev = [d for k, d in self.events() if k == "kb_attempt"]
@@ -386,8 +396,13 @@ class TestSeed(ImportCase):
         self.assertEqual(b["mode"], "selected")
         self.assertLessEqual(b["chars"], b["max_chars"])
         slugs = [e["slug"] for e in b["entries"]]
-        self.assertIn("secret-masking-forms-keep-slipping", slugs)
         self.assertIn("secret-over-masking", slugs)
+        # The next masking entry is in the brief, or named in its
+        # "Left out" line when it no longer fits (its imported outcomes'
+        # headings say what the file says: a few characters more each).
+        left = [e["slug"] for e in b["left_out"]]
+        self.assertIn("secret-masking-forms-keep-slipping", slugs + left)
+        self.assertIn("secret-masking-forms-keep-slipping", b["text"])
         for e in kb.list_entries(self.conn, "servicepm"):
             md = kb.entry_markdown(kb.get_entry(self.conn, "servicepm",
                                                 e["slug"]))
@@ -456,7 +471,8 @@ class TestEndToEnd(WorkerCase):
         d = self.launch("--model", "agent")
         text = open(d["brief_file"], encoding="utf-8").read()
         self.assertIn("- `merge-lock` (linked to this task)", text)
-        self.assertIn("### 1. failed (claimed): Retry the merge 3 times", text)
+        self.assertIn("### 1. failed (imported claim): Retry the merge 3 "
+                      "times", text)
         self.wait_ended()
         conn = db.connect()
         self.addCleanup(conn.close)
@@ -496,6 +512,8 @@ class TestEndToEnd(WorkerCase):
         self.assertRegex(b["text"], r"pm \([a-z-]+, task t1 run 1\), "
                          r"\S+\)")
         self.assertIn("failed (the file says it was claimed)", b["text"])
+        self.assertIn("### 1. failed (imported claim): Retry the merge 3 "
+                      "times", b["text"])
 
 
 # ---------------------------------------------------------------- board
