@@ -207,7 +207,7 @@ it off stops every check: no fetch, no git command, nothing.
 - **The update** is `pm update --json` in a new process (the server still
   runs the old code), so it is exactly the manual one: a database backup,
   the switch, the record, one `app_update` event (with `"by": "auto"`;
-  Activity shows "Updated SkillPM from 0.3.0 to 0.4.0 automatically"), and
+  Activity shows "Updated SkillPM from 1.2.0 to 1.3.0 automatically"), and
   the board moved to the new code. Open pages show their new-version
   reload notice. Two board servers on one home, or a board and a `pm
   update` you run, never both update: each check holds
