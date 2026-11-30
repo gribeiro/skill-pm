@@ -104,7 +104,8 @@ def get_task(req):
        unknown/closed -> 400; ``labels`` a list of names (the whole new set;
        invalid -> 400); ``model`` a registered, enabled model or "" (route
        by the rules), ``size`` S, M, L or "" (``pmtool.routing``);
-       a spike moved to done also saves its knowledge base page and the
+       a spike moved to done (or to review while auto_merge is off,
+       marked not merged yet) also saves its knowledge base page and the
        answer has ``kb_spike`` (as ``pm task move --json``)""")
 def edit_task(req):
     project, slug = req.params["project"], req.params["slug"]
