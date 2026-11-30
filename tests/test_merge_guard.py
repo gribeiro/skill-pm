@@ -1,6 +1,6 @@
-"""``pm merge`` refuses tasks the user is holding (owner ``you``, status
-``backlog``/``blocked``) or that are already done, unless ``--force``; a
-successful merge closes the task's open worker run."""
+"""``pm merge`` refuses tasks the user is holding (owner ``you``), blocked,
+in backlog or already done, unless ``--force``, saying which; a successful
+merge closes the task's open worker run."""
 
 import json
 
@@ -43,7 +43,8 @@ class MergeGuardTest(SquadMergeTestCase):
         self.task("a", ["a.txt"], squad=None)
         self.ok(*self.G, "task", "move", "a", "blocked")
         msg = self.refused("a")
-        self.assertIn("task a is in blocked", msg)
+        self.assertIn("task a is blocked", msg)
+        self.assertNotIn("holding", msg)
 
     def test_done_refused(self):
         self.task("a", ["a.txt"], squad=None)

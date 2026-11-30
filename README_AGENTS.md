@@ -209,7 +209,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, b78d3f36 -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, f5601c0f -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -224,7 +224,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm task add SLUG TITLE` | add a task |
 | `pm task answer SLUG [--choice N\|LABEL ...] [--text T] [--confirm] [--undo] [--data JSON]` | the user: show the question waiting on you about a task, answer it, or take the answer back while it hasn't been read (see [Needs you and escalations](#needs-you-and-escalations)) |
 | `pm task answers [--no-mark]` | the PM: the user's answers in Needs you it hasn't read; reading them here marks them read |
-| `pm task ask SLUG --data JSON\|--file F` | the PM, or a squad's lead about its own squad's task: put a question with 2 to 4 choices to the user (`{"questions": [...]}`, the request assistant's schema); the task moves to them (owner `you`, `blocked` unless in `review`) |
+| `pm task ask SLUG --data JSON\|--file F` | the PM, or a squad's lead about its own squad's task: put a question with 2 to 4 choices to the user (`{"questions": [...]}`, the request assistant's schema); the task moves to them (owner `you`, `blocked` unless in `review`); the answer puts it back where it was (docs/needs-you.md, 3.1) |
 | `pm task lint SLUG ...` / `pm task lint --all-open` | check tasks have a done definition and no unfilled `[[...]]` template blanks; exit 1 when one hasn't (see [Task templates](#task-templates)) |
 | `pm task list [--status S] [--archived\|--all]` | list tasks (archived ones left out and counted; `--archived` only them, `--all` everything) |
 | `pm task show SLUG [--events N]` | a task, its recent events (default 20), runs and `comments`; says when it is archived |
@@ -773,7 +773,7 @@ The board lets you change a task's status (drag a card by its grip, the dotted h
 
 ### Needs you and escalations
 
-The "Needs you" strip and toggle list the tasks waiting on you: in review, owned by `you`, or blocked with an owner other than `pm`. Badges say why ("Blocked", "Review", "Assigned to you"), in `pm status` order. One rule (`db.needs_you`) drives the board, `pm status` (`needs_you`), `pm status --all` and `pm status --squads`. A blocked task owned by `pm` is an escalation instead (waiting on the PM, or a squad lead's supervisor): it stays in the Blocked lane with an "Escalation" badge and is listed under `escalations` in `pm status --json` and `--all`.
+The "Needs you" strip and toggle list the tasks waiting on you: in review, owned by `you`, or blocked with an owner other than `pm`. Badges say why ("Blocked", "Review", "Assigned to you"), in `pm status` order. One rule (`db.needs_you`) drives the board, `pm status` (`needs_you`), `pm status --all` and `pm status --squads`. A task in review that is not owned by `you` keeps its badge but asks nothing in the strip: it is the PM's (or a worker's or lead's) to merge, so "Merge this?" is asked only for a task in review owned by `you`, and not again for a branch head you already said to merge (docs/needs-you.md, 3.2). A blocked task owned by `pm` is an escalation instead (waiting on the PM, or a squad lead's supervisor): it stays in the Blocked lane with an "Escalation" badge and is listed under `escalations` in `pm status --json` and `--all`.
 
 **Every item is a question** ([docs/needs-you.md](docs/needs-you.md); `pmtool/needs_ask.py`): someone asks, you pick, it moves on. Each row says who asks and what ("The PM asks: Merge this?") with its choices under it; a choice (or its number key on the row, or Enter) opens the question in place with each choice's one-line description, the recommended one first and your own words where they help; "Send answer" (Enter) sends it, a choice that throws work away asks you to confirm first, and Esc closes it. The row leaves the list, and under the list "Sent to the PM: Merge it on <task>. Not read yet" with Undo stays until its reader has read it ("Read"). Where the questions come from: `pm task ask` (the PM or a lead, any question with choices); else a built-in one from the task's state: in review "Merge this?" (Merge it, Send it back, Look at it first, Drop the work) or, with no branch, "Is this done?"; blocked: its note as the question (Answer it, Hand it back to the PM); a squad's request handed to you (`From squad NAME:` in its detail): "Squad NAME needs a decision: ..."; assigned to you: "This is yours: what next?" (Done, Hand it back to the PM, Keep it). A squad lead's open round and the assistant's questions on your requests are rows of the same list (the separate "Squad leads ask you" strip is gone), and the header's Needs you count counts every row. What each answer does to the task, and how it reaches whoever asked (the PM through `needs_pm` until `pm task answers`; a lead through its squad's thread), is in the doc. A task you answered leaves the list until someone moves it (`pm status` still counts a task in review); the Inbox lists the same items.
 

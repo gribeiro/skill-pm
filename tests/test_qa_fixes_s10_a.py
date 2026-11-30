@@ -456,7 +456,7 @@ class TestInboxLimitAndWaitingLine(CLITestCase):
         super().setUp()
         for slug in ("r1", "r2"):
             self.ok(*self.A, "task", "add", slug, slug.upper())
-            self.ok(*self.A, "task", "move", slug, "review")
+            self.ok(*self.A, "task", "move", slug, "review", "--owner", "you")
 
     def fail_with(self, *argv):
         rc, out, err = self.run_pm(*argv)
