@@ -1960,8 +1960,10 @@ def active_sprint(conn, project):
 
 
 @atomic
-def start_sprint(conn, project, name):
-    """Make ``name`` the active sprint; only one may be active at a time."""
+def start_sprint(conn, project, name, extra=None):
+    """Make ``name`` the active sprint; only one may be active at a time.
+    ``extra``: more keys for the ``sprint_start`` event (``pm sprint start
+    --out-of-order`` records ``out_of_order`` and ``next_was``)."""
     s = _require_sprint(conn, project, name)
     if s["status"] == "active":
         return s
@@ -1976,7 +1978,8 @@ def start_sprint(conn, project, name):
     with conn:
         conn.execute("UPDATE sprints SET status = 'active', started = ?,"
                      " updated = ? WHERE id = ?", (ts, ts, s["id"]))
-        _log(conn, project, "sprint_start", None, {"sprint": s["name"]})
+        _log(conn, project, "sprint_start", None,
+             dict(extra or {}, sprint=s["name"]))
         _sync_order(conn, project)  # started out of order: it runs now
     return get_sprint(conn, project, s["name"])
 
