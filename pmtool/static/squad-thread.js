@@ -28,6 +28,8 @@ var cur = null;              // {project, name}
 var data = null;             // {thread, delivery}
 var sig = "", qSig = "", seen = null, timer = null, loading = 0, opener = null;
 var listeners = [];
+var held = {};               // "project/name#id" -> the write's `held` line
+function heldKey(at, id) { return [at.project, at.name].join("/") + "#" + id; }
 
 function key(p, n) { return "pm-squad-say:" + p + "/" + n; }
 function readDraft(p, n) { try { return sessionStorage.getItem(key(p, n)) || ""; } catch (e) { return ""; } }
@@ -212,6 +214,10 @@ function msgNode(m, open) {
   } else {
     li.append(el("p", "sq-msg-body", m.body));
   }
+  // Sent to a lead stopped on purpose: stored, not woken (the POST's
+  // `held`; docs/squad-messages.md 12.9). Kept for this page's life.
+  var h = cur && held[heldKey(cur, m.id)];
+  if (h) li.append(el("p", "sq-msg-body sq-held", h));
   if (m.author !== "lead") li.append(el("p", "sq-receipt"));
   return li;
 }
@@ -298,12 +304,18 @@ function maybeRead() {
 // After a write: the thread from the response, and what the write did for
 // the lead (the POST's `lead`: kick() in pmtool/squad_reach.py).
 function afterWrite(at, r) {
+  if (r && r.held && r.message) {
+    var line = r.held;
+    held[heldKey(at, r.message.id)] = line;
+    if (at === cur) sig = "";  // a poll may have drawn the message already
+  }
   noteWrite(at.project, at.name, r && r.lead, r && r.thread);
   if (at === cur && r && r.thread) paint({ thread: r.thread, delivery: data && data.delivery });
   var st = r && r.lead;
   return st === "waking" ? ": its lead had stopped and is being woken up to read it"
     : st === "running" ? ": its lead reads it between tasks"
     : st === "none" ? ": its lead reads it when the squad is launched"
+    : st === "held" ? ": stored; the lead was stopped by you and stays stopped"
     : st === "unreachable" ? ", but its lead can't be reached: pm squad wake " + at.name + " tries again" : "";
 }
 

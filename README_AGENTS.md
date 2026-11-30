@@ -701,7 +701,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 0ae863bb -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, d6d72b30 -->
 | command | does |
 |---|---|
 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) or one you accepted (default `build`) |
@@ -715,6 +715,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad grant SQUAD web [--revoke]` | only you, at a terminal (agents refused as for `pm plugin enable`): allow a squad the tool its type asks for (`needs: web`); its launch and resume then add WebFetch and WebSearch; without it they refuse. A tool the type doesn't ask for adds nothing |
 | `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents) |
 | `pm squad say NAME TEXT\|-` | a message in the squad's thread (you, the PM, the squad's own lead) |
+| `pm squad say NAME TEXT --no-wake` | store the message without waking a stopped lead: it reads it at its next resume. A lead stopped on purpose (`pm squad stop`, the board's Stop) is never woken by a message: it is stored until `pm squad resume NAME` ([docs/squad-messages.md](docs/squad-messages.md), 12.9) |
 | `pm squad ask NAME --file F\|--data JSON` | the squad's lead only: multiple-choice questions for the user (one round open at a time) |
 | `pm squad answer NAME --file F\|--data JSON` | you: answer the lead's open questions |
 | `pm squad read NAME [--upto ID]` | mark the thread read (you, the PM, the squad's own lead) |
