@@ -321,7 +321,8 @@ class Commands(Base):
         self.assertEqual(set(v), {"project", "vision", "vision_updated",
                                   "messages", "questions", "items",
                                   "counts", "created", "updated",
-                                  "run"})  # run: roadmap-owner-run
+                                  "run",  # run: roadmap-owner-run
+                                  "pm_order"})  # roadmap-reorder-pm
 
     def test_errors(self):
         self.refuse("user", "roadmap", "item", "update", "1", "--title", "x")

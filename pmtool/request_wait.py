@@ -213,6 +213,9 @@ def fmt(out, project):
             lines.append("roadmap goal #%s approved by the user, to plan: %s"
                          % ((g.get("id"), qt(g.get("title")))
                             if isinstance(g, dict) else ("?", qt(g))))
+        from pmtool import roadmap_order_pm
+        for o in n.get("roadmap_order", []):
+            lines.append(roadmap_order_pm.text(o, user=user))
         for q in n.get("squads", []):
             lines.append("squad %s's lead wrote %d message%s you haven't "
                          "read (#%d to #%d)" % (
@@ -235,6 +238,8 @@ def fmt(out, project):
         if n["roadmap_to_plan"]:
             todo.append("ack each roadmap goal now (pm roadmap ack ID "
                         "--note \"when you'll plan it\")")
+        if n.get("roadmap_order"):
+            todo.append(roadmap_order_pm.TODO)
         if n.get("squads"):
             todo.append("read each squad's thread (pm squad thread NAME) "
                         "and answer its lead (pm squad say NAME \"...\")")
