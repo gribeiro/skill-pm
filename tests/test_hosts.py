@@ -486,6 +486,7 @@ COMMANDS = [
     (["roadmap", "planned", "9", "--sprint", "S9"], "AARRRR"),  # no item 9
     # The user is refused by the roadmap's own check (only the PM acks).
     (["roadmap", "ack", "9"], "RARRRR"),  # no item 9
+    (["pm", "hold", "--reason", "a rename first"], "AARRRR"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["recover"], "AAAAAA"),

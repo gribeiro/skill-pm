@@ -1229,6 +1229,8 @@ def cmd_serve(ctx, args):
         # terminal never does (its page shows the banner instead).
         server.watcher = serve_handover.Watcher(server)
         server.watcher.start()
+        from pmtool import auto_update  # the daily update check
+        auto_update.start(server)
     if handover:
         serve_handover.say_ready(handover, server)
     out = sys.stderr if ctx.json else sys.stdout

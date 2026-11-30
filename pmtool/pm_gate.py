@@ -53,6 +53,8 @@ PM_ONLY = {
     # Approved roadmap goals become sprints: the PM's (docs/roadmap.md).
     "pmtool.roadmap_cli.cmd_planned": (PM, "pm roadmap planned", None),
     "pmtool.roadmap_cli.cmd_ack": (PM, "pm roadmap ack", None),
+    # Why worker slots stay free (pmtool/idle_slots.py).
+    "pmtool.slots_hold_cli.cmd_hold": (PM, "pm pm hold", None),
 }
 
 # The roadmap's product owner run (``PM_ROADMAP``, docs/roadmap.md) only

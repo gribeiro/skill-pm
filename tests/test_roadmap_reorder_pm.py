@@ -314,8 +314,10 @@ class Leads(WaitBase):
 
     def setUp(self):
         super().setUp()
+        # One worker slot, which feat's run fills: the idle-slots line
+        # (pmtool/idle_slots.py) stays out of what this test reads.
         self.ok(*self.P, "project", "set", "--base", "main", "--test-cmd",
-                "true")
+                "true", "--max-workers", "1")
         self.ok(*self.P, "task", "add", "feat", "Add feature", "--detail",
                 "Done when: feat.txt exists.")
         self.ok(*self.P, "task", "move", "feat", "in_progress", "--branch",
@@ -352,6 +354,10 @@ class Leads(WaitBase):
                     self.assertEqual(k[0]["next_sprint"], "Sprint 25")
         self.ok(*self.P, "roadmap", "ack", "--order", "--note",
                 "Sprint 25 starts after Sprint 20")
+        # Its one worker slot full again (run finish closed feat's run):
+        # the idle-slots line (pmtool/idle_slots.py) is not what this
+        # test reads.
+        self.ok(*self.P, "run", "start", "feat")
         for argv in (("status",), ("next",), ("orient",)):
             with self.subTest(after_ack=argv):
                 out = self.ok(*self.P, *argv)
