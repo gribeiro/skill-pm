@@ -426,7 +426,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Git: review, test, merge, recover, gc
 
-<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, 415aba50 -->
+<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, b119bff4 -->
 | command | does |
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
@@ -436,6 +436,8 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
 | `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone |
+| a squad's work in `pm test`, `pm review`, `pm merge` (`--into` too) and `pm squad integrate` | its type's `check` runs instead of `test_cmd`, saying which (`check` in `--json`), only for a built-in or accepted type; a type pm can't use is refused. `pm review` prints the type's checklist ([squad types](docs/squad-types.md)) |
+| `pm merge SLUG` of a squad task whose type has `review: user` | refused, `--force` too, until the user said "Merge it" in Needs you for the branch's current head (less than 24 hours ago); a batch refuses it too |
 
 **`pm review`** runs in a scratch worktree, against the base, or against `squad/NAME` for a task in a squad once that branch exists (what `pm merge --into` will hit); `--against BRANCH` overrides the target, and the output names it. Tests run on the branch merged into the target (`--test-branch-only`: the branch alone; `--no-tests`: none). Commits, files, diff stat and the squad scope check cover only the branch's own work: base commits the target lacks, and merges the worker made of the base or target, are left out (the output says how many base commits the merge also brings into the target). For a task in a squad it also warns about files outside the squad's scope (see [Review scope](#review-scope)).
 
@@ -701,7 +703,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 0ae863bb -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, d6d72b30 -->
 | command | does |
 |---|---|
 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) or one you accepted (default `build`) |
@@ -715,6 +717,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad grant SQUAD web [--revoke]` | only you, at a terminal (agents refused as for `pm plugin enable`): allow a squad the tool its type asks for (`needs: web`); its launch and resume then add WebFetch and WebSearch; without it they refuse. A tool the type doesn't ask for adds nothing |
 | `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents) |
 | `pm squad say NAME TEXT\|-` | a message in the squad's thread (you, the PM, the squad's own lead) |
+| `pm squad say NAME TEXT --no-wake` | store the message without waking a stopped lead: it reads it at its next resume. A lead stopped on purpose (`pm squad stop`, the board's Stop) is never woken by a message: it is stored until `pm squad resume NAME` ([docs/squad-messages.md](docs/squad-messages.md), 12.9) |
 | `pm squad ask NAME --file F\|--data JSON` | the squad's lead only: multiple-choice questions for the user (one round open at a time) |
 | `pm squad answer NAME --file F\|--data JSON` | you: answer the lead's open questions |
 | `pm squad read NAME [--upto ID]` | mark the thread read (you, the PM, the squad's own lead) |
@@ -884,7 +887,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 610c32d9 -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, f0554400 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -918,6 +921,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `type` | each squad row's type: `{name, origin, built_in, path, digest, description, delivers, review, check, needs, scope, template, default, usable, problem}` (`path` null for a built-in); null on the supervisor row |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `type.acceptance`, `type.grants` | `acceptance`: `{state, digest, accepted_digest}`, state `built in`, `accepted`, `not accepted` or `changed`; `grants`: `{needed, granted, missing, adds}` (the tools the type asks for, those you granted the squad, those missing, what the launch adds) |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `lead_action`, `lead_controls` | in each squad row: last board start, stop or resume (`{action, state, ok, pid, was_running, reason, why, text, fix, current, ...}`, or null) and `{liveness, can_start, can_resume, can_stop, budget, budget_text, cap}` ([from the board](#starting-stopping-and-resuming-a-lead-from-the-board)) |
+| `GET /api/squad-types/<name>` | one type's text, masked: `{type: {name, origin, built_in, path, digest, description, delivers, review, check, needs, scope, template, lead, worker, done_when, done_items, masked, bytes}}`; pm's and your pm home's types only; `path` null for a built-in; 404 unknown or broken; read only |
 | `GET /api/squads/<project>/<name>/archive` | what archiving the squad would meet, without doing it: `{squad, archived, archived_at, refused: {reason, message}\|null, open: [{kind, text, ...}]}` ([Archiving a squad](#archiving-a-squad)) |
 | `POST /api/squads/<project>/<name>/archive` / `POST /api/squads/<project>/<name>/restore` | `{confirm?}`: archive it as you; 409 `{error, reason: "open", open}` unless `confirm` (stops a running lead); 200 `{squad, archived_at, open, stopped}` / `{}`: restore it; 409 `{error, reason: "scope", conflicts}`; 200 `{squad, overlaps}`. Refusals: [Archiving a squad](#archiving-a-squad) |
 | `POST /api/squads/<project>/<name>/start` / `.../resume` / `.../stop` | as you: `pm squad launch`, `resume` (`{message?}`, at most 2000 characters, inside the prompt) or `stop`, with the stored flags; 202 `{action, squad}` while it runs, 200 when done, 409 `{error, reason, why, fix, action}`; from this computer or a logged-in network device (`pmtool/lan_rules.py`) |

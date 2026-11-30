@@ -9,7 +9,12 @@ you), docs (can't check now), mobile (not started), plugins (running), qa
 (has work again), release (ended early), theory (stopped), the supervisor's
 tasks and the archived spike. Project ``every`` holds the other states:
 turn limit, budget, error, can't be woken, starting, waking up, stopping,
-and has work again after a Stop with a task in progress.
+and has work again after a Stop with a task in progress. Project ``types``
+holds a squad of each squad type case (tests/test_squads_page_type.py):
+each built-in type, a type of the user's not accepted (its text full of
+tags, quotes and a script element), one changed since it was accepted, a
+research squad without its web grant and one with it, and a type only the
+repository has (the board can't see it); see :data:`TYPES`.
 
 Nothing real is started and nothing outlives the test: the patches are
 undone by the caller's cleanup."""
@@ -93,6 +98,7 @@ def seed(conn, tmp, procs):
         _demo(s)
     with mock.patch.object(tpd, "P", "every"):
         _every(s)
+    _types(s)
 
 
 def squad(s, name, goal, *tasks):
@@ -184,6 +190,58 @@ def _every(s):
     _lead(s, "wake", 700, exit={})
     # A pending wake that is still open: woken, the lead not yet running.
     squad_reach._add_pending(c, "every", squads.get_squad(c, "every", "wake"), 1, 1)
+
+
+# A type of the user's whose text must show as characters, never markup.
+HOSTILE = """---
+description: Plans an event <b>bold</b> & "quoted" 'too'
+delivers: document
+review: checklist, user
+---
+## Lead
+
+Plan the event. <script>window.__typeXss = 1</script> Say "hello" & 'bye'.
+<img src=x onerror="window.__typeXss = 2">
+
+## Worker
+
+Write <em>plans</em> in Markdown & keep "quotes".
+
+## Done when
+
+- The plan has a date <i>and</i> a venue.
+"""
+PROPOSAL = HOSTILE.replace("Plans an event", "Writes a proposal").replace("Plan the event.", "Write it.")
+# squad -> (stored type or None for the default, granted tools)
+TYPES = {"app": (None, []), "check": ("qa", []), "looks": ("design", []),
+         "survey": ("research", ["web"]), "paper": ("writing", []),
+         "party": ("event", []), "pitch": ("proposal", []), "web": ("research", []),
+         "handbook": ("handbook", [])}
+
+
+def _types(s):
+    """Project ``types``: :data:`TYPES`. ``event`` is the user's and not
+    accepted; ``proposal`` the user's, accepted at another digest
+    (changed); ``handbook`` exists nowhere the board looks."""
+    from pmtool import squad_grants, squad_type_use, squad_types
+    c, p = s.conn, "types"
+    db.upsert_project(c, p)
+    db.add_sprint(c, p, SPRINT)
+    db.start_sprint(c, p, SPRINT)
+    d = squad_types.user_dir()
+    os.makedirs(d, exist_ok=True)
+    for name, text in (("event", HOSTILE), ("proposal", PROPOSAL)):
+        with open(os.path.join(d, name + ".md"), "w", encoding="utf-8") as f:
+            f.write(text)
+    squad_grants.accept(c, p, {"name": "proposal", "digest": "sha256:" + "0" * 64, "origin": "user",
+                               "path": os.path.join(d, "proposal.md")})
+    for name, (kind, tools) in sorted(TYPES.items()):
+        squads.add_squad(c, p, name, goal="Squad of type %s" % (kind or "build (none set)"))
+        db.add_task(c, p, name + "-1", "First task of " + name, sprint=SPRINT, squad=name)
+        if kind:
+            squad_type_use.set_type(c, p, name, kind)
+        if tools:
+            squad_grants.set_grants(c, p, name, tools, "squad_grant", tools[0])
 
 
 # The words each seeded squad shows: (state key, word, action label or None).

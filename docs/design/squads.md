@@ -434,6 +434,7 @@ every sprint). The build adds, per squad row (`squads-page-data`):
 | `ready_titles`, `running` | the tasks | titles for the sentence |
 | `last_active` | the lead log's mtime, else the squad's last event | |
 | `spend`: `{cost_usd, runs, turns, denials, denied, run_cost_usd, budget}` | `session_totals()` per run, summed; cached by (log path, size, mtime) | the board polls: never read a whole log on every poll |
+| `type`: `{name, origin, digest, default, usable, problem, acceptance, grants, ...}` | the pref `squad.<name>.type` (`squad_type_use.for_squads`, one statement for every squad) | in brief only: the type's text is a separate read, `GET /api/squad-types/<name>`, fetched when its disclosure opens (`squads-page-type`) |
 
 The words live in one module, `static/squad-state.js` (state key, word,
 tone, sentence parts, action), used by the list and the squad's page.
@@ -668,3 +669,20 @@ note:
 - **The empty states** are the board's centred `.empty` boxes: "No squads
   yet" with Ask the PM, and "All 2 squads in this project are archived"
   with Show archived in the page head above it.
+- **The squad's type** (`squads-page-type`; `squad-type.js`,
+  `squad-type-words.js`, `css/878-squad-type.css`): a quiet tag (the chip
+  family's neutral `.tag`, no colour of its own) with the type's name
+  beside the squad's name on the list, left out for `build` (every squad
+  that names no type is `build`: on every row it would be noise); on the
+  squad's page "Type NAME" always, at the end of the lead panel's top line,
+  a button (`aria-expanded`) that opens the type's facts (where it comes
+  from, the digest, short with Copy, your acceptance, what it delivers,
+  how it is reviewed, what it asks for) and its Lead, Worker and Done when
+  text as plain text, fetched once per digest from
+  `GET /api/squad-types/<name>`. A type not accepted, changed since you
+  accepted it, or asking for a tool the squad wasn't granted gets a line
+  in `--error` where refusals show, with `pm squad type accept NAME` or
+  `pm squad grant SQUAD web` and Copy (the board can't accept or grant); a
+  type only the repository has gets a muted line (the board can't see it)
+  with `pm squad type show NAME`. The disclosure is on the squad's page
+  only (the spike's follow-up 7), not on the list.

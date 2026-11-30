@@ -831,7 +831,7 @@ class BoardRestartTest(UpdateWorld):
     def test_board_moves_to_the_new_code(self):
         from tests.test_serve_ensure import free_port
         from pmtool import server
-        env = {"PM_SERVE_RECHECK_S": "70.2", "PM_SERVE_SETTLE_S": "70.4"}
+        env = {"PM_SERVE_RECHECK_S": "0.2", "PM_SERVE_SETTLE_S": "0.4"}
         self.seed_db()
         p = self.pm("--json", "serve", "--ensure", "--port", str(free_port()),
                     env=env)
@@ -867,7 +867,7 @@ class BoardRestartTest(UpdateWorld):
             info = server._info("127.0.0.1", port)
             if info and info.get("build") == want:
                 break
-            time.sleep(70.1)
+            time.sleep(0.1)
         self.assertEqual(info.get("build"), want)
         self.assertNotEqual(info.get("pid"), before.get("pid"))
         pids.add(info.get("pid"))
