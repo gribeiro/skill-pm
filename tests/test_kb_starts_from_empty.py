@@ -309,6 +309,21 @@ class TestSpikeInReview(SpikeBase):
         self.assertEqual(kb_spike.mark_of(kb.get_entry(
             self.conn, "demo", "att")), kb_spike.REVIEW_MARK)
 
+    def test_board_move_to_review_saves_it_with_auto_merge_off(self):
+        self.spike(move=False)
+        t = db.update_task(self.conn, "demo", "att", status="review",
+                           branch="pm/att")
+        # auto_merge on: the merge will save it.
+        self.assertIsNone(kb_spike.after_board_move(self.conn, "demo", t,
+                                                    "backlog", self.repo))
+        self.ok(*self.P, "project", "set", "--no-auto-merge")
+        res = kb_spike.after_board_move(self.conn, "demo", t, "backlog",
+                                        self.repo)
+        self.assertEqual((res["action"], res["in_review"]), ("add", True))
+        # From done back to review: nothing (it was merged).
+        self.assertIsNone(kb_spike.after_board_move(self.conn, "demo", t,
+                                                    "done", self.repo))
+
     def test_refusals_say_what_to_do(self):
         # Not a spike.
         err = self.pm_err("kb", "spike", "widget")

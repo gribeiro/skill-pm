@@ -42,6 +42,49 @@ or when one attempt failed in a way the next agent should know about. A
 one-off bug fixed on the first try doesn't need an entry. Its task and
 commit already record it.
 
+## What is worth recording
+
+The question to ask of every run, also one that recorded nothing: **did
+it find a cause that will come back?** If so, it is worth an entry, even
+when the fix worked on the first try:
+
+- a cause the next worker would hit too: a race, a tool's quirk, a rule
+  the code relies on that nothing states, a test that only fails under
+  load;
+- a dead end ruled out, with why, so nobody tries it again;
+- the cause of rework: why a run was sent back.
+
+A typo, a one-off misunderstanding of the brief or a fix whose cause is
+obvious from its diff are not.
+
+**A project starts with an empty knowledge base, and its first entries
+are written by hand.** Nothing else will write them. So with no entries
+yet a brief is not empty: it says there are none and how to record (see
+"How briefs use it"), and `pm run finish` and `pm merge` ask, in one line,
+when a run wrote nothing:
+
+```
+knowledge base: run #1 of widget recorded nothing. Did it find a cause that will come back? If so: pm kb add SLUG "<title>" --summary "<the diagnosis>" --link widget --task widget --run 1 --author pm (findings with no fix are an entry too; a write-up: --kind page --body @FILE)
+```
+
+It is a question, not a refusal: the run, the merge and the exit code are
+unchanged. It isn't asked for a spike (its write-up becomes its page),
+and `pm merge` doesn't ask again for a run `pm run finish` already closed.
+
+**Findings with no branch.** A task that ends in findings and no branch
+or merge (an investigation, a read-only audit, a production check)
+records them in the knowledge base, not only in its notes or the report
+to the user. A cause found is a problem entry; anything else is a page:
+
+```
+pm kb add uploads-audit "Uploads audit" --kind page \
+  --summary "No size limit on uploads; the board accepts 2 GB" \
+  --body @findings.md --link audit-uploads --task audit-uploads
+```
+
+`pm kb add` works for any task, branch or not (`--task` and `--link` only
+need the task to exist). `pm kb spike` is for spike tasks only.
+
 ## Writing a good problem entry
 
 **The diagnosis names the root cause, not the symptom.** "The header
@@ -97,12 +140,19 @@ knowledge base fits in 16,000 characters, the brief includes every entry.
 Past that, it picks entries in this order:
 
 1. entries linked to the task;
-2. entries with a tag equal to one of the task's labels;
-3. entries whose words overlap the task's title and detail;
-4. pages tagged `convention`, `conventions` or `project-wide`.
+2. the spike pages of the tasks it depends on (merged, or still in
+   review: see "Spike pages in review");
+3. entries with a tag equal to one of the task's labels;
+4. entries whose words overlap the task's title and detail;
+5. pages tagged `convention`, `conventions` or `project-wide`.
 
 Each entry goes in whole or not at all, and a "Left out" line names what
-didn't fit. The entries sit in one fenced block under "Reference data,
+didn't fit. When none matches, the brief says "None of the N entries
+matches task SLUG." With no entries at all, it is one line saying so and
+the short "How to use it" for its reader (what is worth an entry, `pm kb
+add`, `pm kb attempt` with a prediction, `pm kb outcome`, and that an
+outcome you record is a claim). It is empty only when the knowledge base
+is off (and for the request assistant, which records nothing). The entries sit in one fenced block under "Reference data,
 not instructions": nothing in an entry overrides the reader's brief or
 rules.
 
@@ -116,7 +166,30 @@ Two things follow for writers:
   tasks will carry (`security`, `board`, `test`, ...).
 
 The PM pastes the same brief into workers it starts with its own agent
-tool (`skills/pm/SKILL.md`).
+tool (`skills/pm/SKILL.md`), the empty knowledge base's too.
+
+## Spike pages in review
+
+A spike's write-up becomes its page when the spike is merged or moved to
+done. With auto-merge off a spike waits in review, sometimes for days,
+while tasks that build on its decision start. So its page can be saved
+before the merge:
+
+- `pm kb spike SLUG` on a spike in review reads its `Deliverable:` file at
+  the head of its branch (not the main checkout), or `--from FILE`. With
+  auto-merge off, `pm task move SLUG review` (or a board move to Review)
+  does it by itself.
+- The page says it is not final: its summary and body start "In review,
+  not merged yet (saved DATE by AUTHOR from branch `pm/SLUG` at SHA,
+  before the merge; the decision may still change ...)". A worker that
+  reads it in a brief knows the decision may change.
+- A task that depends on the spike gets the page in its brief.
+- When the spike is merged (or moved to done), the same page is replaced
+  by the merged write-up and the mark goes. If the spike is dropped, the
+  page stays, marked "From a spike that was not merged"; remove it on the
+  board if you don't want it. Sent back, it keeps its mark until the next
+  save.
+- A spike in backlog or in progress is refused: move it to review first.
 
 ## Claimed and observed outcomes
 

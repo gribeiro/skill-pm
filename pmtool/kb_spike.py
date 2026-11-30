@@ -18,6 +18,12 @@ then the checkout) and creates or updates the page (:func:`save`). It
 never blocks the merge or the move: when the doc or its decision line is
 missing it says so, with the command that adds the page by hand
 (``pm kb spike SLUG --from FILE``, :func:`cmd_spike`, also the backfill).
+A spike in review can have its page saved before the merge (by hand, or
+by ``pm task move SLUG review`` while ``auto_merge`` is off), read from
+its branch and marked :data:`REVIEW_MARK`; the merge's save replaces it
+and drops the mark, and ``pm task drop`` keeps it marked
+:data:`DROPPED_MARK` (:func:`after_drop`; docs/kb/design.md section 12,
+"In review").
 
 **The page.** Kind ``page``, tag ``spike``, linked to the task, slug the
 page holding this task's write-up (:func:`owner`: each save records its
