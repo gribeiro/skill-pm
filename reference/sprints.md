@@ -4,7 +4,7 @@
 
 20 | `pm sprint list` | sprints in run order (by position: the roadmap's order for sprints planned from a goal, which can differ from their names; a line says when it does) with task counts, plus unscheduled tasks; grouped by milestone when the project has any; `--json` adds `next_sprint` and `run_order_note` |
 
-30 | `pm sprint start NAME [--out-of-order]` | make a planned sprint active (at most one per project); refused, naming the next one, when another planned sprint is next in run order; `--out-of-order` starts it anyway (logged on `sprint_start`; docs/roadmap.md, section 16) |
+30 | `pm sprint start NAME [--out-of-order]` | make a planned sprint active (at most one per project); refused, naming the next one, when another planned sprint is next in run order and a roadmap goal's order is at stake (the sprint, or one before it, was planned from a goal; sprints with no goal start in any order); `--out-of-order` starts it anyway (logged on `sprint_start`; docs/roadmap.md, section 16) |
 
 40 | `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint and print its retro; `next_sprint` in `--json`: the sprint to start now |
 
