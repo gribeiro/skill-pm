@@ -85,6 +85,12 @@ def status_text(s):
                          _tilde(inst["app_target"] or inst["running_from"]),
                          _tilde(os.path.join(s["new_home"], home.APP_LINK))))
     lines.append("pm runs from: %s" % _tilde(inst["running_from"]))
+    last = s.get("last_update")
+    if last:
+        lines.append("Last update: %s to %s, %s%s." % (
+            last.get("from"), last.get("to"), _when(last.get("at")),
+            "; database backup %s" % _tilde(last["backup"])
+            if last.get("backup") else ""))
     lines += [w if w.lower().startswith("warning") else "Warning: " + w
               for w in s["warnings"]]
     return "\n".join(lines)

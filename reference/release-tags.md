@@ -4,4 +4,4 @@
 
 ## docs.list
 
-135 - `docs/releasing.md`: how a release is cut at each sprint close (`scripts/release.py`), what the version means before 1.0, and how to undo a tag.
+135 - `docs/releasing.md`: how a release is cut at each sprint close (`scripts/release.py`), what the version means before 1.0, how to undo a tag, and how `pm update` moves an install to a release (and what it trusts).
