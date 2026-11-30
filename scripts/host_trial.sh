@@ -453,7 +453,10 @@ fi
 
 # The install check: install.sh with HOME inside the trial, never yours.
 install_log="$T/install-check.log"
-if env HOME="$T/home" PATH="/usr/bin:/bin:/usr/sbin:/sbin" bash "$repo/install.sh" > "$install_log" 2>&1; then
+# --force: the trial's HOME is its own, so installing from a linked
+# worktree is fine there (it does nothing for an agent, which install.sh
+# refuses from a worktree whatever the flags).
+if env HOME="$T/home" PATH="/usr/bin:/bin:/usr/sbin:/sbin" bash "$repo/install.sh" --force > "$install_log" 2>&1; then
   install_rc=0
 else
   install_rc=$?
