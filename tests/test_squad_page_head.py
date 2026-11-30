@@ -248,7 +248,7 @@ class SquadPageHeadSeededChromeTest(_HeadChrome):
         self.assertEqual((m["since"], m["action"], m["primary"], m["facts"]), ("never run", "Start", False, ""))
         self.assertIn("The lead has never run.", m["say"])
         self.assertIn("last known: running", self.page("docs").js(HEAD)["say"])
-        self.assertIn("pm squad resume turns --max-turns N", self.page("turns", "every").js(HEAD)["cap"])
+        self.assertIn("pm squad resume turns --max-turns 800", self.page("turns", "every").js(HEAD)["cap"])
         self.assertIn("pm squad resume money --budget USD", self.page("money", "every").js(HEAD)["cap"])
 
     def test_3_heights_and_no_overflow_at_390(self):

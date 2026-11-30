@@ -143,9 +143,10 @@ function questionWords(q) {
   return words.join(" ") || "a question";
 }
 
-export function sentence(key, row, question, word0) {
+export function sentence(key, row, question, word0, now) {
   var s = row.sprint || {}, run = row.running || [], ready = row.ready_titles || [];
   var c = row.lead_controls || {}, n = left(row), lead = row.lead || {};
+  if (now === undefined) now = Date.now();
   var where = s.name ? " of " + s.name : "";
   switch (key) {
     case "waiting":
@@ -155,6 +156,12 @@ export function sentence(key, row, question, word0) {
       return ["The lead stopped while " + plural(run.length, "task was", "tasks were") + " in progress: "]
         .concat(tasks(run), [". Their workers were probably cut off. Resume tells the lead to look for unsaved work and restart them."]);
     case "max_turns":
+      // The stored cap (lead_controls.max_turns); without it, the old words.
+      var cap = c.max_turns;
+      if (cap) {
+        return ["The lead stopped at its limit of " + cap.toLocaleString("en") + " turns with " + plural(n, "task", "tasks") +
+                " left. Resume gives it another " + cap.toLocaleString("en") + "."];
+      }
       return ["The lead stopped at its turn limit with " + plural(n, "task", "tasks") +
               " left. Resume gives it the same number of turns again."];
     case "budget":
@@ -165,6 +172,12 @@ export function sentence(key, row, question, word0) {
       return ["The lead's last run ended with an error, with " + plural(n, "task", "tasks") + " left. ",
               { code: "pm squad logs " + row.name }, " shows why; Resume tries again."];
     case "unreachable":
+      // The last failed wake's cause (row.wake_failed.why), as its notice says it.
+      var why = row.wake_failed && row.wake_failed.why;
+      if (why) {
+        return ["Your messages are waiting, but the lead could not be woken: " + why.replace(/[.\s]+$/, "") +
+                ". See why opens the thread at the notice that says what to do."];
+      }
       return ["Your messages are waiting, but the lead could not be woken. See why opens the thread at the notice that says why."];
     case "has_work":
       var out = ["The lead is stopped and "], r = s.ready || ready.length;
@@ -193,8 +206,11 @@ export function sentence(key, row, question, word0) {
       return ["The lead has never run. " + plural(r2, "task is", "tasks are") + " ready: "]
         .concat(tasks(ready, r2), [". Start it when you want the squad to work."]);
     case "stopped":
-      var done = s.total && s.done === s.total ? "Finished its tasks" + where + ". " : "";
-      return [done + "Nothing to do: no task" + where + " is ready. Writing to the squad wakes the lead."];
+      var fin = s.finished ? agoText(s.finished, now) : "";
+      var done = s.total && s.done === s.total ? "Finished its tasks" + where + (fin ? " " + fin : "") + ". " : "";
+      // Stopped by you (row.held): a message is stored and wakes nobody.
+      return [done + "Nothing to do: no task" + where + " is ready. " +
+              (row.held ? "You stopped the lead, so a message is stored and doesn't wake it." : "Writing to the squad wakes the lead.")];
     case "archived":
       return ["Its tasks, runs and thread stay readable. Its lead isn't started or woken until you restore it."];
   }
@@ -219,12 +235,15 @@ export function leadView(row, question, now) {
   var act = t[4] ? Object.assign({ kind: t[4] }, ACTIONS[t[4]]) : null;
   if (act && act.post) {
     act.enabled = !c || (act.post === "start" ? !!c.can_start : !!c.can_resume);
+    // Its type stops it (lead_controls.type_refusal): shown, disabled, with
+    // the type's line under the actions as the reason (squad-type.js).
+    act.refused = !!(c && c.type_refusal);
   }
   var transit = key === "starting" || key === "stopping" || key === "waking" || key === "unknown";
   var alive = (c ? c.liveness : row.liveness) === "alive";
   return {
     key: key, word: t[0], tone: t[1], live: key === "running", rule: t[2], since: since,
-    sentence: sentence(key, row, question, t[0]),
+    sentence: sentence(key, row, question, t[0], now),
     action: act,
     stop: !transit && key !== "archived" && alive && (!c || !!c.can_stop),
     cap: (key === "budget" || key === "max_turns") && c && c.cap ? c.cap : null

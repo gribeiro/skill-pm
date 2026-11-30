@@ -177,7 +177,10 @@ export function paintActions(r, v, p) {
     act.setAttribute("aria-label", label.replace("…", "") + " squad " + name);
     var off = !!running || (a.post && !a.enabled);
     if (off) act.setAttribute("aria-disabled", "true"); else act.removeAttribute("aria-disabled");
-    act.title = a.post && !a.enabled && !running ? "Not now: the board can't " + a.post + " this lead in its current state" : "";
+    act.title = !a.post || a.enabled || running ? ""
+      : a.refused ? "Its type stops it: the line under the actions says what to run in a terminal"
+      : "Not now: the board can't " + a.post + " this lead in its current state";
+    act.dataset.refused = a.refused && !running ? "type" : "";
   } else if (act) {
     act.remove();
   }
@@ -226,7 +229,13 @@ function activate(name, b) {
   var kind = b.dataset.kind;
   if (kind === "answer") { openThread(name, { from: b, question: !!questionFor(name) }); return; }
   if (kind === "see") { openThread(name, { from: b }); return; }
-  if (b.getAttribute("aria-disabled") === "true" && !pending[name]) return;
+  if (b.getAttribute("aria-disabled") === "true" && !pending[name]) {
+    // Refused because of its type: say why (the line under the actions).
+    var why = b.dataset.refused && b.getAttribute("aria-describedby");
+    var line = why && document.getElementById(why);
+    if (line) announce("Squad " + name + ": " + line.textContent);
+    return;
+  }
   if (!r) return;
   run(name, kind === "start" ? "start" : "resume");
 }
