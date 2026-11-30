@@ -24,13 +24,10 @@ clears a stuck one by hand. See docs/storage.md, "Making a claim atomic".
 """
 
 import contextlib
-import hashlib
 import json
 import os
 import re
-import socket
 import time
-import uuid
 
 from pmtool import db
 
@@ -46,6 +43,7 @@ _KEY_RE = re.compile(r"^[a-z0-9._-]{1,64}$")
 def key(kind, name):
     """The prefs key of ``kind``'s (``squad``/``worker``) claim on
     ``name``; a name that doesn't fit a pref key is hashed."""
+    import hashlib
     k = "%s%s.%s" % (PREFIX, kind, name)
     if _KEY_RE.match(k):
         return k
@@ -66,6 +64,7 @@ def _pid_alive(pid):
 def fresh(holder, now=None):
     """True while ``holder`` (a claim's value) still counts: younger than
     :data:`TTL_S` and, on this host, its process still exists."""
+    import socket
     now = time.time() if now is None else now
     try:
         age = now - float(holder.get("t", 0))
@@ -106,6 +105,8 @@ def claim(conn, project, kind, name, still_free=None):
     :func:`release`). Raises :class:`db.Conflict`, with nothing written,
     when a fresh claim is held or ``still_free(conn)`` (called inside the
     transaction) returns a refusal message."""
+    import socket
+    import uuid
     if kind not in KINDS:
         raise ValueError("unknown launch kind %r" % kind)
     k = key(kind, name)

@@ -52,8 +52,9 @@ a name can start. Standard library only.
 import base64
 import binascii
 import bisect
-import re
 import unicodedata
+
+from pmtool import lazy_re as re  # re.compile compiles on first use
 
 # A key may be joined to a word by '_', '-', '.' or anything but a letter
 # or digit (rotate_AKIA..., OLD_ghp_..., ghp_..._old): no letter or digit

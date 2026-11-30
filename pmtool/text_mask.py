@@ -50,9 +50,9 @@ stored before this. Standard library only.
 
 import json
 import os
-import re
 import sys
 
+from pmtool import lazy_re as re  # re.compile compiles on first use
 from pmtool import mask_rules
 from pmtool import transcript_mask as tm
 
