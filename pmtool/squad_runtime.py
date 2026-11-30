@@ -726,7 +726,12 @@ def cut_off_message(name, slugs):
 
 
 def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
-               resume=False, rules=None):
+               resume=False, rules=None, tools=()):
+    """The lead's ``claude`` command line. ``tools``: the tools a granted
+    need of the squad's type adds (``pmtool.squad_grants.TOOLS``), after
+    :data:`LEAD_TOOLS` in ``--tools`` and after ``allowed`` in
+    ``--allowedTools``; none, and the line is what it always was."""
+    tools = [t for t in tools or () if t not in LEAD_TOOLS]
     # The prompt is claude's positional argument: one that starts with a
     # dash would be read as an option (pm squad resume --message=-x).
     if prompt.startswith("-"):
@@ -742,8 +747,9 @@ def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
         argv += ["--append-system-prompt", rules]
     argv += ["--output-format", "stream-json", "--verbose",
              "--permission-mode", "dontAsk", "--strict-mcp-config",
-             "--tools", ",".join(LEAD_TOOLS),
-             "--allowedTools"] + list(allowed)
+             "--tools", ",".join(list(LEAD_TOOLS) + tools),
+             "--allowedTools"] + list(allowed) + [
+                 t for t in tools if t not in allowed]
     for a in argv:
         if any(f in a for f in FORBIDDEN_FLAGS):
             raise ValueError("refusing to pass %r to claude" % a)
@@ -968,11 +974,14 @@ def _type_line(typed):
     """The dry run's line on the squad's type and what it adds."""
     from pmtool import squad_type_use
     t = typed["res"]["type"]
+    tools = ("; tools you granted it add %s" % ", ".join(typed["tools"])
+             if typed.get("tools") else "")
     if not typed["block"]:
-        return "type: %s (adds nothing to the lead's system prompt)" \
-            % t["name"]
+        return "type: %s (adds nothing to the lead's system prompt)%s" \
+            % (t["name"], tools)
     return "type: %s; its block in the lead's system prompt: %d " \
-        "characters" % (squad_type_use.describe(t), len(typed["block"]))
+        "characters%s" % (squad_type_use.describe(t), len(typed["block"]),
+                          tools)
 
 
 def _budget(args, base):
@@ -1014,11 +1023,21 @@ def cmd_launch(ctx, args):
     goal = (args.goal or sq.get("goal") or "").strip()
     if not goal:
         raise ValueError("no goal: pass --goal TEXT (the squad has none)")
+    args.typed = _typed(ctx, sq, args)
     if args.dry_run:
         return _launch(ctx, sq, args, goal)
     _refuse_if_running(ctx, sq)
     with _claim(ctx, sq):
         return _launch(ctx, sq, args, goal)
+
+
+def _typed(ctx, sq, args):
+    """The squad's type for this launch or resume, checked before the
+    running check and any claim: refused when pm can't use it or it asks
+    for a tool the user didn't grant the squad
+    (``pmtool.squad_type_use.for_launch``)."""
+    from pmtool import squad_type_use
+    return squad_type_use.for_launch(ctx, sq, args.dry_run)
 
 
 def _claim(ctx, sq):
@@ -1054,9 +1073,9 @@ def _claim(ctx, sq):
 
 def _launch(ctx, sq, args, goal):
     from pmtool import squad_messages, squad_reach, squad_type_use
-    # The squad's type, refused here before anything is claimed or
-    # started when pm can't use it (pmtool/squad_type_use.py).
-    typed = squad_type_use.for_launch(ctx, sq)
+    # The squad's type, checked by cmd_launch before anything is claimed
+    # or started (pmtool/squad_type_use.py, pmtool/squad_grants.py).
+    typed = getattr(args, "typed", None) or _typed(ctx, sq, args)
     opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
     opts["type"] = squad_type_use.record(typed)
@@ -1085,7 +1104,8 @@ def _launch(ctx, sq, args, goal):
                           opts["model"], opts["max_turns"], opts["budget"],
                           allowed,
                           rules=lead_rules(ctx, sq, goal, args.dry_run,
-                                           typed["block"]))
+                                           typed["block"]),
+                          tools=typed["tools"])
         out = _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes,
                    run_extra=extra, typed=typed)
     except BaseException:
@@ -1103,6 +1123,7 @@ def cmd_resume(ctx, args):
     if not sid:
         raise cli.PMError("squad %r has no lead session to resume; use "
                           "`pm squad launch`" % sq["name"])
+    args.typed = _typed(ctx, sq, args)
     if args.dry_run:
         return _resume(ctx, sq, args, sid)
     _refuse_if_running(ctx, sq)
@@ -1112,7 +1133,9 @@ def cmd_resume(ctx, args):
 
 def _resume(ctx, sq, args, sid):
     from pmtool import squad_type_use
-    typed = squad_type_use.for_launch(ctx, sq)
+    # Checked by cmd_resume before any claim; a wake (pmtool.squad_reach)
+    # calls this directly, so it is checked here then.
+    typed = getattr(args, "typed", None) or _typed(ctx, sq, args)
     st = read_state(ctx.project, sq["name"])
     opts, allowed, notes = _opts(ctx, sq, args, base=st)
     now = opts["type"] = squad_type_use.record(typed)
@@ -1129,7 +1152,8 @@ def _resume(ctx, sq, args, sid):
                       opts["model"], opts["max_turns"], opts["budget"],
                       allowed, resume=True,
                       rules=lead_rules(ctx, sq, sq.get("goal") or "",
-                                       args.dry_run, typed["block"]))
+                                       args.dry_run, typed["block"]),
+                      tools=typed["tools"])
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes,
                 run_extra=getattr(args, "run_extra", None), typed=typed)
 

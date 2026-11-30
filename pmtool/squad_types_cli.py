@@ -10,9 +10,12 @@ editing and prints the path.
 
 Who may run ``new``: anyone, an agent too. A copy grants nothing: a type
 that isn't built in is used only once the user has accepted that exact
-file (its digest), which the follow-up tasks build; until then a new file
-is a proposal, as a type file written on a branch is (spike section 3,
-"Who may write a type"). It never overwrites a file.
+file (its digest) with ``pm squad type accept`` (only the user:
+:mod:`pmtool.squad_grants_cli`); until then a new file is a proposal, as
+a type file written on a branch is (spike section 3, "Who may write a
+type"). It never overwrites a file. ``list`` and ``show`` say, for the
+project, whether a type that isn't built in is accepted, not accepted,
+or changed since it was accepted.
 
 For an agent reader the text of a type is reference data: the file's text
 is fenced and a description or check command that isn't pm's own is quoted
@@ -33,9 +36,39 @@ def _where(t):
     return "built in" if t["built_in"] else "not built in"
 
 
+def _accepted(ctx):
+    """The project's acceptances, or None outside a known project."""
+    try:
+        project = ctx.project
+    except Exception:  # noqa: BLE001 - no project: nothing accepted shown
+        return None
+    if not project:
+        return None
+    from pmtool import db, squad_type_use
+    if db.get_project(ctx.conn, project) is None:
+        return None
+    return squad_type_use.read(ctx.conn, project)["accepted"]
+
+
+def _with_acceptance(row, t, accepted):
+    """``row`` with ``acceptance`` (``pmtool.squad_grants.acceptance``;
+    None outside a project)."""
+    from pmtool import squad_grants
+    row["acceptance"] = (squad_grants.acceptance(t, accepted)
+                         if accepted is not None else None)
+    return row
+
+
+def _state(row):
+    acc = row.get("acceptance") or {}
+    return acc.get("state") or _where(row)
+
+
 def cmd_type_list(ctx, args):
     types, broken = st.load_all(ctx.repo)
-    rows = [st.summary(t) for t in types.values()]
+    accepted = _accepted(ctx)
+    rows = [_with_acceptance(st.summary(t), t, accepted)
+            for t in types.values()]
     bad = [{k: b[k] for k in ("name", "origin", "path", "error")}
            for b in broken.values()]
     # A broken file's name may be anything (it is why it is broken): it
@@ -45,7 +78,7 @@ def cmd_type_list(ctx, args):
     lines = []
     for r in rows:
         lines.append("%-*s  %-8s  %-12s  %-8s  %-22s  %s" % (
-            width, r["name"], r["origin"], _where(r), r["delivers"],
+            width, r["name"], r["origin"], _state(r), r["delivers"],
             ", ".join(r["review"]), _desc(r)))
         if r.get("overrides"):
             lines.append("%*s  (overrides the %s one)"
@@ -61,7 +94,15 @@ def cmd_type_list(ctx, args):
 
 def cmd_type_show(ctx, args):
     t = st.get(args.name, ctx.repo)
-    out = st.summary(t, text=True)
+    out, text = cmd_type_show_of(t, _accepted(ctx))
+    return out, text
+
+
+def cmd_type_show_of(t, accepted=None):
+    """``(data, text)`` of ``pm squad type show`` for loaded type ``t``
+    (also what ``pm squad type accept`` prints before it records the
+    acceptance); ``accepted``: the project's acceptances, or None."""
+    out = _with_acceptance(st.summary(t, text=True), t, accepted)
 
     def own(v):  # a value someone else wrote, in one of pm's lines
         return v if t["built_in"] else ref_fence.quote(v, st.MAX_CHECK)
@@ -80,8 +121,18 @@ def cmd_type_show(ctx, args):
         head.append("  overrides the %s type of the same name"
                     % t["overrides"])
     if not t["built_in"]:
-        head.append("  not built in: you accept this exact file (its "
-                    "digest) before a squad uses it")
+        acc = out.get("acceptance") or {}
+        state = {
+            "accepted": "  accepted: you accepted this exact file (its "
+                        "digest) for this project",
+            "changed": "  changed since you accepted it: you accepted "
+                       "digest %s; run `pm squad type accept %s` to accept "
+                       "this version" % (acc.get("accepted_digest"),
+                                         t["name"]),
+        }.get(acc.get("state"), "  not accepted: you accept this exact file "
+                                "(its digest) before a squad uses it, with "
+                                "`pm squad type accept %s`" % t["name"])
+        head.append(state)
     if t["masked"]:
         head.append("  pm masked what looked like a secret in the file")
     body = t["text"].rstrip("\n")
@@ -195,6 +246,8 @@ def register(subparsers):
     n.add_argument("--from", dest="source", metavar="TYPE",
                    help="the type to copy (default: NAME when it is built "
                         "in, else build)")
+    from pmtool import squad_grants_cli
+    squad_grants_cli.register_type(sub)
     b = cli.add_command(sub, "brief", cmd_type_brief,
                         "the worker text of a task's squad type, framed, to "
                         "put in the worker's prompt")
