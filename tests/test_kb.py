@@ -595,8 +595,8 @@ class TestReadAndExport(KBTestCase):
                   "updated", "created_by"):
             self.assertIn(k, e)
         a = self.pj("kb", "attempt", "merge-lock", "--change", "c")
-        self.assertEqual(sorted(a), ["awaiting", "basis", "change",
-                                     "created", "entry", "files",
+        self.assertEqual(sorted(a), ["awaiting", "basis", "basis_label",
+                                     "change", "created", "entry", "files",
                                      "outcome", "outcomes", "predicted",
                                      "provenance", "rationale", "seq",
                                      "status_label"])
