@@ -1,5 +1,5 @@
 // PM local board: the confirm in place before stopping a squad's lead from
-// its row (docs/design/squads.md section 7), with the archive confirm's
+// its row or its page's head (docs/design/squads.md section 7), with the archive confirm's
 // look (css/860-squad-archive.css): the warning first and focused, what
 // stopping loses, then Cancel and "Stop the lead" (the primary, last). Esc
 // or Cancel closes it and focus goes back to Stop. One confirm per squad,
@@ -55,11 +55,14 @@ function build(name) {
     li.textContent = w.item;
     after.textContent = w.after;
   };
-  c.show = function (from) {
+  // `hold`: where it opens (a row's .sq-conf, or the squad page's lead
+  // panel); else under the row of the button that opened it.
+  c.show = function (from, hold) {
     c.from = from || c.from;
     c.shown = true;
     if (c.from) c.from.setAttribute("aria-expanded", "true");
-    var holder = c.from && c.from.closest(".sq-row") && c.from.closest(".sq-row").querySelector(".sq-conf");
+    var row = c.from && c.from.closest(".sq-row");
+    var holder = hold || (row && row.querySelector(".sq-conf"));
     if (holder && node.parentNode !== holder) holder.append(node);
     msg.focus({ preventScroll: true });
     node.scrollIntoView({ block: "nearest" });
@@ -91,7 +94,7 @@ export function stopConfirm(name, r) {
   c.update(r);
   return {
     node: c.node,
-    open: function (from) { c.show(from); },
+    open: function (from, hold) { c.show(from, hold); },
     close: function (refocus) { c.close(refocus); },
     isOpen: function () { return c.shown; },
     update: function (row) { c.update(row); }

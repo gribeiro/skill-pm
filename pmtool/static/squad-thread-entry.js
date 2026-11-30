@@ -4,8 +4,9 @@
 //     state's action: "Messages" and your unread count ("2 new"); the
 //     lead's open question is the row's state ("Waiting for you", with
 //     Answer: squad-state.js), so it is not repeated on this button;
-//   - on a squad's board, beside its name in the crumb: the same button,
-//     with "Question for you" while its lead's question waits;
+//   - on a squad's board, in the crumb's action group (squad-page-head.js
+//     puts it there): the same button; the question is the head's state
+//     ("Waiting for you", with Answer), so it is not repeated here either;
 //   - a lead's open question is a row of Needs you (needs-rows.js).
 // The counts come from GET /api/squad-messages/<project> (every squad in
 // brief), fetched when the project changes, on squad_message events, after
@@ -36,11 +37,9 @@ function load() {
 
 function realSquad(name) { return !!name && name !== ALL && name !== SUPERVISOR; }
 
-// "Messages", "2 new" (and "Question for you" in the crumb); named for
-// screen readers.
+// "Messages", "2 new"; named for screen readers.
 function fill(btn, name) {
-  var n = unreadFor(name), q = btn.classList.contains("sq-crumb-btn") && !!questionFor(name);
-  var s = [n, q].join("/");
+  var n = unreadFor(name), s = String(n);
   if (btn.dataset.sig !== s) {
     btn.dataset.sig = s;
     var parts = [el("span", "sq-btn-word", "Messages")];
@@ -49,14 +48,9 @@ function fill(btn, name) {
       c.dataset.tone = "accent";
       parts.push(c);
     }
-    if (q) {
-      var b = el("span", "badge", "Question for you");
-      b.dataset.tone = "you";
-      parts.push(b);
-    }
     btn.replaceChildren.apply(btn, parts);
   }
-  var label = "Messages with squad " + name + (n ? ", " + n + " new" : "") + (q ? ", its lead asks you a question" : "");
+  var label = "Messages with squad " + name + (n ? ", " + n + " new" : "");
   if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
   btn.dataset.unread = String(n);
 }
@@ -119,9 +113,12 @@ function paint() {
 }
 
 // The counts or a question changed: on the Squads page the rows' states
-// too (a full render, which paints the buttons again), else the buttons.
+// too (a full render, which paints the buttons again), else the buttons
+// and a squad page's head (its state reads questionFor() too).
 function repaint() {
-  if (state.view === "squads" && ui.render) ui.render(); else paint();
+  if (state.view === "squads" && ui.render) { ui.render(); return; }
+  paint();
+  if (ui.paintSquadHead) ui.paintSquadHead();
 }
 
 function render() {

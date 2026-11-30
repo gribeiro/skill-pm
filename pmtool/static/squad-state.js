@@ -6,7 +6,8 @@
 // word, its tone, since when, one sentence, the one action and whether
 // Stop shows: pure functions over one table, no DOM, no fetch, no imports,
 // so node can run it (tests/test_squads_list_rows.py) and the squad's page
-// can use the same words.
+// can use the same words (squad-page-head.js: the badge, the action group
+// and the lead panel with its facts line).
 //
 // A sentence is a list of parts: a string, {task: {slug, title}} (a task
 // link), {quote: text} (the lead's question) or {code: text}.
@@ -238,6 +239,60 @@ export function plain(parts) {
     if (p.quote) return "\u201C" + p.quote + "\u201D";
     return p.code || "";
   }).join("");
+}
+
+// ------------------------------------------------------------ the squad's page
+
+// The lead panel's "since" (the note's section 14): "waiting for 2 h",
+// "running for 25 min", "stopped 40 min ago", "never run"; "" where the
+// badge says it all (starting, stopping, waking up, archived).
+export function panelSince(v) {
+  var s = v.since;
+  switch (v.key) {
+    case "waiting": return "waiting" + (s ? " " + s : "");
+    case "running": return "running" + (s ? " " + s : "");
+    case "unknown": return s ? "not checked " + s : "";
+    case "unreachable": return s ? "couldn't be woken " + s : "";
+    case "not_started": return "never run";
+    case "starting": case "stopping": case "waking": case "archived": return "";
+  }
+  return "stopped" + (s ? " " + s : "");
+}
+
+function cents(v) {
+  return "$" + Number(v).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function count(n, one, many) { return Number(n).toLocaleString("en") + " " + (n === 1 ? one : many); }
+
+function capMoney(v) { v = Number(v); return v === Math.round(v) ? "$" + v.toLocaleString("en") : cents(v); }
+
+// The lead panel's facts line (section 6), as [{text, title}]: "Last
+// active 2 days ago", "$251.40 so far over 14 runs", "4,210 turns",
+// "budget $30 a run" (while running: "this run $4.10 of its $20.00
+// budget"), "2 commands refused" (the commands in its title). Nothing for
+// a lead that never ran: the panel's "never run" says it.
+export function facts(row, key, now) {
+  var out = [], sp = row.spend || null, c = row.lead_controls || {};
+  if (row.last_active) out.push({ text: "Last active " + agoText(row.last_active, now) });
+  if (!sp) return out;
+  if (sp.cost_usd !== null && sp.cost_usd !== undefined) {
+    out.push({ text: cents(sp.cost_usd) + " so far" + (sp.runs ? " over " + count(sp.runs, "run", "runs") : "") });
+  }
+  if (sp.turns) out.push({ text: count(sp.turns, "turn", "turns") });
+  var b = c.budget !== undefined && c.budget !== null ? c.budget : sp.budget;
+  var capped = b !== null && b !== undefined && Number(b) > 0;
+  if (key === "running" && sp.run_cost_usd !== null && sp.run_cost_usd !== undefined) {
+    out.push({ text: "this run " + cents(sp.run_cost_usd) + (capped ? " of its " + cents(b) + " budget" : " so far") });
+  } else if (capped) {
+    out.push({ text: "budget " + capMoney(b) + " a run" });
+  }
+  if (sp.denials) {
+    var names = (sp.denied || []).filter(Boolean);
+    out.push({ text: plural(sp.denials, "command", "commands") + " refused",
+               title: names.length ? "Refused: " + names.join(", ") : "" });
+  }
+  return out;
 }
 
 // ------------------------------------------------------------ the page head
