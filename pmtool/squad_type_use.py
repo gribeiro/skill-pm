@@ -440,20 +440,13 @@ def for_launch(ctx, sq, dry_run=False):
         print("pm: warning: squad %s: %s" % (sq["name"], res["problem"]),
               file=sys.stderr)
     block = lead_block(sq, res["type"]) if adds_text(res) else ""
+    # No Bash entry for the type's check: the lead and its workers run it
+    # with `pm test <worktree>` (Bash(pm *)), and pm test, pm review and
+    # pm merge run it themselves (docs/squad-types.md, "What checks a
+    # squad's work"). A `Bash(CHECK*)` entry let `make test` also allow
+    # `make test-other`, in the lead's cwd, the wrong tree.
     return {"summary": summ, "res": res, "block": block,
-            "tools": list(grants["adds"]), "allow": check_allow(res)}
-
-
-def check_allow(res):
-    """The Bash allow entry for the type's ``check`` (as the project's
-    test_cmd has one), for a type pm may use; none for a type with no
-    check or one whose check holds masked text (pmtool/squad_checks.py
-    refuses to run it)."""
-    from pmtool import text_mask
-    check = ((res.get("type") or {}).get("check") or "").strip()
-    if not res.get("usable") or not check or text_mask.MASK in check:
-        return []
-    return ["Bash(%s*)" % check]
+            "tools": list(grants["adds"])}
 
 
 def record(launch):
