@@ -68,8 +68,10 @@ live knowledge base, transcripts, or the web.
   - Sprint 17: 12 (sprint-15.md:14-16)
   - Sprint 18: 19 (sprint-18.md:5-8)
 
-  Total: 354 tasks over Sprints 9 to 18, using the brief's 23 for Sprint 14
-  and the 10 done for Sprint 16. These are the reports' numbers. The repo
+  Total: 327 tasks over Sprints 9 to 18, using the brief's 23 for Sprint 14
+  and the 10 done for Sprint 16 (334 with Sprint 14's 30). *Corrected in
+  review: the draft said 354, which the listed figures do not add to; each
+  figure was re-read at its file:line and holds.* These are the reports' numbers. The repo
   cannot recompute them: they came from `pm sprint show` on the live store.
 - **Changelog:** 182 fragments in `changes/` (`ls changes/*.md | wc -l`),
   plus 65 bullets in CHANGELOG.md written before the fragment rule
@@ -140,6 +142,10 @@ live knowledge base, transcripts, or the web.
     eight in Sprints 18-24 (sprint-18.md:21-30).
   - QA ran from Sprint 9 on: "No earlier sprint had QA scripts"
     (sprint-9.md:194).
+- **What a lead may run** *(added in review)*: every lead runs with
+  `--permission-mode dontAsk`; under `tight` its allowed Bash is `git *`,
+  `pm *` and the project's test command; under `broad`, the default,
+  `python3 *` as well (README_AGENTS.md:1017-1020).
 - **Mid-run worker sessions.** One squad-lead dogfood on a toy repository
   ran two headless leads with 7 squad tasks for $2.78 and 92 turns
   (docs/squad-live-dogfood.md:11-17, :177-179). That run is the only record
@@ -247,6 +253,15 @@ QA's sentences about them (docs/qa/sprint-18.md:489-504).
   in the repo.
 - **The QA reports' own caveat.** "consistent with that rate, not proof of
   zero" (sprint-18.md:197-198, :531-533).
+- **After the pinned sha** *(added in review)*: main's next merges after
+  `f91e6dd` include `d72a53c`, "Secret masker: write down the forms it
+  promises to catch, test exactly those, and stop extending it per QA
+  sample" (`git log --oneline --first-parent f91e6dd..main` on 2026-11-29).
+  The masking story continued past this record.
+- **The per-pass counts are not like for like.** Each pass's security part
+  chose its own generators, seeds and form lists (for example round 8's
+  14,103 values against the follow-up's 42,349, sprint-18.md:289), so the
+  sequence 18, 7, 7, 9, 6, 8, 1, 0 is of bugs filed, not of a fixed test.
 
 ### 4.2 Nudges that did not reach their reader
 
@@ -283,6 +298,17 @@ QA's sentences about them (docs/qa/sprint-18.md:489-504).
         [ -n "$(git show --cc --format= --name-only $h)" ] && echo $h
       done | wc -l
 
+- **Where they were resolved** *(added in review)*: of the 286, 19 are on
+  main's first-parent line, 262 are merges of main into a branch (subject
+  `Merge branch 'main' into ...` or `Merge main into ...`), and 5 are
+  other merges (into squad branches, a pull request). Same loop, classifying
+  each hit by `git rev-list --first-parent --merges $R` membership and the
+  subject. So most conflicts were resolved by workers and leads bringing
+  main into their branch, before review. The same split over the spike's
+  last 300 merges at `47bbb35` is 3 on main's first-parent line, 111 main
+  into a branch, 3 other; docs/spikes/tech-stack.md:108's "56 into `main`,
+  61 of `main` into a worker branch" appears to count the 50
+  `Merge main into pm/...` merges as merges into main.
 - **The files in them:** README.md 128, README_AGENTS.md 110,
   skills/pm/SKILL.md 57, pmtool/cli.py 52, CHANGELOG.md 42,
   pmtool/cli_index.json 24. Get them with the same loop, printing
@@ -323,9 +349,14 @@ QA's sentences about them (docs/qa/sprint-18.md:489-504).
 - **Seed attempts.** The seed lists 4 attempts (lines 419-485): 1 failed,
   then 3 worked, all three observed by QA. Two of the flakes "were real pm
   serve bugs" (process identity), and a third was a third bug (line 418).
-- **What QA observed.** QA re-ran the six named tests 5 times each under
-  load (70 OK), against the worker's claim of 30 times
-  (docs/qa/sprint-10.md:75).
+- **What QA observed.** QA passed six named test targets (three test
+  classes and three single tests), each listed 5 times, to one
+  `scripts/run_tests.py` run under load: 70 test cases, all OK, in 138 s.
+  The worker had said it ran them 30 times each. QA ran fewer repetitions;
+  it did not contradict the worker's 30 (docs/qa/sprint-10.md:75,
+  docs/qa/sprint-10/cli.md:37). *Corrected in review: "six named tests 5
+  times each (70 OK)" read as 30 runs giving 70; the 70 counts test cases
+  inside the listed classes, over 5 repetitions.*
 - **Making flakes visible.** `pm merge` now prints a FLAKY line and files
   each flaky test in triage (seed lines 452-466, observed in
   sprint-11.md:95). A flake QA hit later is triage #53
@@ -431,7 +462,11 @@ The repo records cost in a few places only.
   - The engine's figures behind this were: 13 outcomes recorded in the
     same minute as their change, 10 of them "worked", against 24 observed
     later (9 worked, 8 partly, 7 failed)
-    (docs/design/mocks/insights-2/data.js:59-65). Those figures come from
+    (docs/design/mocks/insights-2/data.js:59-65). *Corrected in review:
+    these are the attempts of the five problems in that finding ("Outcomes
+    of the five problems' 37 attempts", data.js:62), not the whole live
+    knowledge base, and the file is a design mock's data, said to match the
+    engine's output (docs/insights-check.md:219-226).* Those figures come from
     the live knowledge base on 29 Nov (docs/insights-check.md:223-226) and
     cannot be re-derived from the committed seed.
   - The response was a rule: every outcome now says "claimed" or
