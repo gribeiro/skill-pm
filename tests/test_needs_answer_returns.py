@@ -16,9 +16,12 @@ says, for the PM to act on."""
 import contextlib
 import json
 import os
+import time
+import unittest
 from unittest import mock
 
 from pmtool import db, inbox_feed, needs_ask as na, plugin_trust, runs
+from tests.test_board_leftovers_3 import BROWSER
 from tests.test_cli import commit, git
 from tests.test_squad_merge import SquadMergeTestCase
 
@@ -46,7 +49,7 @@ def _env(who):
     return env
 
 
-class Steps(SquadMergeTestCase):
+class AnswerStepsCase(SquadMergeTestCase):
     """A repository ``proj`` with tasks whose branches have commits, and
     the user's and the PM's commands run as each."""
 
@@ -114,7 +117,7 @@ class Steps(SquadMergeTestCase):
         return self.user(*argv)
 
 
-class TestTheIncident(Steps):
+class TestTheIncident(AnswerStepsCase):
     def test_accept_and_merge_then_pm_merge_works(self):
         self.finished("a")
         self.assertEqual(self.state("a"), ("in_progress", "worker"))
@@ -153,7 +156,7 @@ class TestTheIncident(Steps):
         self.assertNotIn("task:a", self.keys())
 
 
-class TestWhereTheAnswerReturns(Steps):
+class TestWhereTheAnswerReturns(AnswerStepsCase):
     """Each status the PM may ask from, and back to it after the answer."""
 
     def round_trip(self, slug, status, owner, asked=("blocked", "you"),
@@ -247,13 +250,18 @@ class TestWhereTheAnswerReturns(Steps):
         self.assertEqual(self.state("a"), ("in_progress", "worker"))
 
 
-class TestWhenMergeThisIsAsked(Steps):
+class TestWhenMergeThisIsAsked(AnswerStepsCase):
     def test_only_for_a_task_owned_by_you(self):
         for slug, owner in (("p", "pm"), ("w", "worker"), ("y", "you")):
             self.task(slug, [slug + ".txt"], squad=None)
             self.pm("task", "move", slug, "review", "--owner", owner)
         self.assertEqual([k for k in self.keys() if k.startswith("task:")],
                          ["task:y"])
+        # The board's strip leaves out what is in kept (needs.js).
+        kept = na.items(self.conn(), PROJ, hint=self.repo)["kept"]
+        ids = {s: self.show(s)["id"] for s in "pwy"}
+        self.assertEqual(sorted(ids[s] for s in "pw"),
+                         sorted(i for i in kept if i in ids.values()))
         waiting = [i["key"] for i in inbox_feed.build(self.conn(), PROJ)[0]
                    if i["needs_you"]]
         self.assertNotIn("task:p", waiting)
@@ -316,7 +324,7 @@ class TestWhenMergeThisIsAsked(Steps):
         self.assertIn("task:c", self.keys())
 
 
-class TestMergeRefusalSentences(Steps):
+class TestMergeRefusalSentences(AnswerStepsCase):
     def refused(self, slug):
         return self.refused_as("pm", "merge", slug)
 
@@ -362,7 +370,7 @@ class TestMergeRefusalSentences(Steps):
                          d["merge_sha"])
 
 
-class TestEachBuiltInAnswer(Steps):
+class TestEachBuiltInAnswer(AnswerStepsCase):
     """Where each built-in answer leaves the task, that the PM is told,
     and that what the PM then does works or is refused with the real
     reason (docs/needs-you.md, section 1)."""
@@ -432,3 +440,103 @@ class TestEachBuiltInAnswer(Steps):
         self.answer("m", "Done")
         self.assertEqual(self.state("m"), ("done", "you"))
         self.told("m", "Done")
+
+
+# ------------------------------------------------------------ Chrome
+
+def _chrome_seed(conn):
+    """The demo board with its own needs-you tasks closed, then: a task in
+    progress the PM asked about (n-ask), one in review owned by you
+    (n-you) and one in review owned by the PM (n-pm, never a question)."""
+    from tests.test_needs_ask_board import P as DEMO
+    S = db.active_sprint(conn, DEMO)["name"]
+    for t in db.list_tasks(conn, DEMO):
+        if db.needs_you(t):
+            db.update_task(conn, DEMO, t["slug"], status="done")
+    db.add_task(conn, DEMO, "n-ask", "Contract text", sprint=S, priority="P1")
+    db.update_task(conn, DEMO, "n-ask", status="in_progress", owner="worker",
+                   branch="pm/n-ask")
+    na.ask(conn, DEMO, "n-ask", CONTRACT)
+    db.add_task(conn, DEMO, "n-you", "Merge the nav", sprint=S, priority="P2")
+    db.update_task(conn, DEMO, "n-you", status="review", owner="you",
+                   branch="pm/n-you")
+    db.add_task(conn, DEMO, "n-pm", "The PM's to merge", sprint=S,
+                priority="P0")
+    db.update_task(conn, DEMO, "n-pm", status="review", owner="pm",
+                   branch="pm/n-pm")
+
+
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class TestAnsweredStaysAnsweredInChrome(unittest.TestCase):
+    """The Needs you strip at 1440 and 390 px: a task in review owned by
+    the PM is not in it; the answered question leaves it and doesn't come
+    back when the PM moves the task to review and merges it."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_board_leftovers_4 import Browser
+        cls.b = Browser(cls, n_tasks=6, prepare=_chrome_seed)
+
+    def conn(self):
+        c = db.connect(self.b.db_path)
+        self.addCleanup(c.close)
+        return c
+
+    def load(self, w):
+        b = self.b
+        b.size(w, 900)
+        b.open("/?project=demo")
+        b.js("sessionStorage.setItem('pm-needs-expanded', '1'), 1")
+        b.open("/?project=demo")
+        b.wait("document.querySelectorAll('#needs-list .needs-q').length "
+               ">= 1", 10)
+        time.sleep(0.3)
+        self.assertFalse(b.js("document.documentElement.scrollWidth > "
+                              "innerWidth"), "overflow at %d" % w)
+        return b
+
+    def rows(self):
+        return self.b.js("[...document.querySelectorAll('#needs-list > li >"
+                         " .needs-row')].map(n => n.dataset.id)")
+
+    def test_answer_then_the_pm_merges(self):
+        from tests.test_needs_ask_board import digit, enter
+        b = self.load(1440)
+        self.assertEqual(sorted(self.rows()), ["demo--n-ask", "demo--n-you"])
+        self.assertEqual(b.js("document.getElementById('needs-count')"
+                              ".textContent"), "2")
+        self.assertNotIn("The PM's to merge", b.js(
+            "document.getElementById('needs-strip').innerText"))
+        b.shot("answered-1440-before")
+        sel = '.needs-row[data-id="demo--n-ask"]'
+        b.js("document.querySelector(%s).focus(), 1" % json.dumps(sel))
+        digit(b, 1)
+        b.wait("document.activeElement.classList.contains('needs-send')")
+        b.shot("answered-1440-open")
+        enter(b)
+        b.wait("!document.querySelector(%s)" % json.dumps(sel), 8)
+        t = db.get_task(self.conn(), "demo", "n-ask")
+        self.assertEqual((t["status"], t["owner"]), ("in_progress", "worker"))
+        b.wait("document.querySelector('.needs-sent') && document"
+               ".querySelector('.needs-sent').innerText.indexOf('Accept and "
+               "merge') >= 0", 5)
+        b.shot("answered-1440-sent")
+        # The PM moves it to review (owner pm), then merges it: it never
+        # comes back.
+        db.update_task(self.conn(), "demo", "n-ask", status="review",
+                       owner="pm")
+        b.wait("document.getElementById('board').innerText.indexOf("
+               "'Contract text') >= 0", 10)
+        time.sleep(3)  # a poll or two
+        self.assertEqual(self.rows(), ["demo--n-you"])
+        db.update_task(self.conn(), "demo", "n-ask", status="done")
+        time.sleep(3)
+        self.assertEqual(self.rows(), ["demo--n-you"])
+        b.shot("answered-1440-after-merge")
+        self.load(390)
+        self.assertEqual(self.rows(), ["demo--n-you"])
+        self.assertEqual(b.js("document.getElementById('needs-count')"
+                              ".textContent"), "1")
+        b.shot("answered-390-after-merge")
