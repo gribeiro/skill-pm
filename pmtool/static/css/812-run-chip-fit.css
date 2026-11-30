@@ -1,0 +1,7 @@
+/* The running chip on a card ("Running, run 1, under a minute", runs.js):
+   each phrase is one unbroken box, so where the card is narrower than the
+   whole sentence (1024 px: five lanes) the time moves under "Running,
+   run 1," as a whole instead of being cut ("under / a minute"). Nothing
+   is shortened or hidden. */
+.run-chip.running .run-what,
+.run-chip.running .since { white-space: nowrap; }

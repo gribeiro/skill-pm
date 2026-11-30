@@ -59,6 +59,12 @@ def fmt_item(i, long=True):
     if long and not i.get("pm_waiting") and \
             (i.get("pm_ack") or {}).get("note"):
         out.append("      the PM: " + i["pm_ack"]["note"])
+    pg = i.get("progress")
+    if long and i["state"] == "planned" and pg:
+        out.append("      tasks: %d/%d done%s" % (
+            pg["done"], pg["total"], "" if not pg["shared_with"] else
+            " (filed for this goal; its sprint is shared with %s)"
+            % " and ".join("#%d" % n for n in pg["shared_with"])))
     return "\n".join(out)
 
 
@@ -113,6 +119,10 @@ def fmt_view(v):
     if gone:
         out.append("Removed: " + "; ".join("#%d %s" % (i["id"], i["title"])
                                            for i in gone))
+    from pmtool import roadmap_one_goal  # sprints holding two goals (old)
+    shared = roadmap_one_goal.shared_text(v.get("shared_sprints"))
+    if shared:
+        out.append(shared)
     return "\n".join(out)
 
 
