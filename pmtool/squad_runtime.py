@@ -732,6 +732,10 @@ def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
     :data:`LEAD_TOOLS` in ``--tools`` and after ``allowed`` in
     ``--allowedTools``; none, and the line is what it always was."""
     tools = [t for t in tools or () if t not in LEAD_TOOLS]
+    # The prompt is claude's positional argument: one that starts with a
+    # dash would be read as an option (pm squad resume --message=-x).
+    if prompt.startswith("-"):
+        prompt = "\n" + prompt
     argv = [claude_bin(), "-p", prompt]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     argv += ["--name", name, "--model", model,

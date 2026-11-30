@@ -9,7 +9,7 @@ Every write returns ``{<what changed>, thread}`` with the whole thread
 (the ``GET``'s body). Bad values -> 400, an unknown project or squad ->
 404."""
 
-from pmtool import db, squad_messages as sm, squads, text_mask
+from pmtool import db, lan_rules, squad_messages as sm, squads, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -93,6 +93,7 @@ def get_thread(req):
 @route("POST", "squads/<project>/<name>/messages", doc="""{body}: your
        message in the squad's thread; 201 + {message, thread, lead (what the write did
        for the lead: none, running, waking, stopped, unreachable, or null)}""")
+@lan_rules.agent_action("squad_wake", started=lan_rules.lead_woken)
 def post_message(req):
     p, name = _squad(req)
     body = _fields(req.body, ("body",))
@@ -106,6 +107,7 @@ def post_message(req):
        [{selected: [label], other}]}, one per question of the lead's open
        round; 201 + {message, thread, lead (what the write did
        for the lead: none, running, waking, stopped, unreachable, or null)}""")
+@lan_rules.agent_action("squad_wake", started=lan_rules.lead_woken)
 def post_answers(req):
     p, name = _squad(req)
     body = _fields(req.body, ("answers",))

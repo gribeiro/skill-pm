@@ -16,7 +16,8 @@ claim (``pm squad launch|resume|wake`` under way) and no pending wake
 (a message just woke the lead) is there; the loser is refused with the
 first one's state. The thread drops the record and logs one
 ``squad_board`` event (``source: local-board``) with the result, in one
-transaction. A record whose thread is gone (the board stopped or
+transaction; ``device`` names the network device that asked
+(:func:`pmtool.lan_rules.public`), when one did. A record whose thread is gone (the board stopped or
 restarted meanwhile) is settled by the next reader, once, the same way.
 
 Standard library only.
@@ -138,15 +139,18 @@ def _other_start(conn, project, sq):
     return None
 
 
-def begin(conn, project, sq, action):
-    """Write the board action record for ``action`` on squad ``sq``;
-    raises :class:`Busy` (nothing written) when one is under way."""
+def begin(conn, project, sq, action, device=None):
+    """Write the board action record for ``action`` on squad ``sq``
+    (``device``: the network device that asked, or None); raises
+    :class:`Busy` (nothing written) when one is under way."""
     from pmtool import squad_reach
     squad_reach.settle(conn, project, sq)  # a wake that died: said first
     settle(conn, project, sq["name"])
     rec = {"token": uuid.uuid4().hex, "boot": BOOT, "action": action,
            "t": time.time(), "started": db.now(), "host": socket.gethostname(),
            "pid": os.getpid()}
+    if device:
+        rec["device"] = device
     # Counted as this process's running action before it is written: a
     # request of this process that reads it meanwhile sees it live.
     with _LOCK:
@@ -182,6 +186,8 @@ def _finish(conn, project, name, rec, data):
     transaction; the event id."""
     data = dict(data, squad=name, action=rec["action"], source=SOURCE,
                 by="you", started=rec.get("started"))
+    if rec.get("device"):
+        data["device"] = rec["device"]
     with db.write_tx(conn):
         _drop(conn, project, name, rec["token"])
         return db.log_event(conn, project, KIND, None, data)
@@ -222,6 +228,8 @@ def settle(conn, project, name):
             _drop(conn, project, name, rec["token"])
             data = dict(out, squad=name, action=rec.get("action"),
                         source=SOURCE, by="you", started=rec.get("started"))
+            if rec.get("device"):
+                data["device"] = rec["device"]
             db.log_event(conn, project, KIND, None, data)
         return True
     except Exception:  # noqa: BLE001 - the row still shows
@@ -418,9 +426,9 @@ def _run(db_path, project, name, rec, repo, message, no_plugins):
         conn.close()
 
 
-def start(server, project, sq, action, message=None):
-    """Begin ``action`` on squad ``sq`` as the board; returns ``(rec,
-    thread)``. Raises :class:`Busy` (one is under way),
+def start(server, project, sq, action, message=None, device=None):
+    """Begin ``action`` on squad ``sq`` as the board (``device``: the
+    network device that asked, or None); returns ``(rec, thread)``. Raises :class:`Busy` (one is under way),
     :class:`squads.Archived`, or :class:`Refusal` for what is known before
     anything starts."""
     from pmtool import squad_reach, squad_runtime as sr
@@ -448,7 +456,7 @@ def start(server, project, sq, action, message=None):
                 raise Refusal("no_repo", None)
         else:
             repo = st.get("cwd") or getattr(server, "repo_hint", None)
-        rec = begin(conn, project, sq, action)
+        rec = begin(conn, project, sq, action, device)
     finally:
         conn.close()
     try:
@@ -551,16 +559,19 @@ def action_for(conn, project, name, latest=None, rec=_UNREAD):
                        (board,)).fetchone()
     d = json.loads(row["data"] or "{}")
     keep = ("action", "state", "ok", "pid", "session", "was_running",
-            "signals", "reason", "why", "text", "fix", "started", "source")
+            "signals", "reason", "why", "text", "fix", "started", "source",
+            "device")
     out = {k: d.get(k) for k in keep}
     out.update({"finished": row["ts"], "event": board,
                 "current": lead < board})
     return out
 
 
-def controls(sq, row, project):
+def controls(sq, row, project, may=True):
     """``lead_controls``: which of start, stop and resume apply now, the
-    lead's liveness and its stored budget (and a cap it stopped at)."""
+    lead's liveness and its stored budget (and a cap it stopped at).
+    ``may``: whether the client asking may start and stop agents at all
+    (:func:`pmtool.lan_rules.allowed`)."""
     from pmtool import squad_reach, squad_runtime as sr
     # One source: the row's liveness, from board_rows' one ps for every
     # lead (pmtool/squad_state.py); checked here only for a row without it.
@@ -571,10 +582,11 @@ def controls(sq, row, project):
     st = sr.read_state(project, sq["name"])
     archived = bool(sq.get("archived"))
     out = {"liveness": liveness, "archived": archived,
-           "can_start": not archived and liveness == "dead",
-           "can_resume": (not archived and liveness == "dead"
+           "can_start": may and not archived and liveness == "dead",
+           "can_resume": (may and not archived and liveness == "dead"
                           and bool(sq.get("lead_session"))),
-           "can_stop": liveness != "dead" or sq.get("status") == "running",
+           "can_stop": may and (liveness != "dead"
+                                or sq.get("status") == "running"),
            "budget": st.get("budget"),
            "budget_text": sr.budget_text(st.get("budget")),
            "cap": None}
@@ -591,10 +603,14 @@ def controls(sq, row, project):
     return out
 
 
-def decorate(conn, project, rows):
+def decorate(conn, project, rows, client=None):
     """Add ``lead_action`` and ``lead_controls`` to each squad row of
     :func:`squads.board_rows` (in place; the supervisor row gets None).
-    Never raises: the rows still show."""
+    ``client``: the request the rows answer, whose ``can_*`` follow the
+    one rule (:func:`pmtool.lan_rules.allowed`). Never raises: the rows
+    still show."""
+    from pmtool import lan_rules
+    may = client is None or lan_rules.allowed(client, "squad_start")
     try:
         latest, recs = _board_state(conn, project)
     except Exception:  # noqa: BLE001
@@ -609,7 +625,7 @@ def decorate(conn, project, rows):
                 conn, project, row["name"], latest,
                 _UNREAD if recs is None else recs.get(_key(row["name"])))
             row["lead_controls"] = controls(dict(sq, project=project), row,
-                                            project)
+                                            project, may)
         except Exception:  # noqa: BLE001
             pass
     return rows

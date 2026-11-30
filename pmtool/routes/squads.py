@@ -18,7 +18,8 @@ def _flag(req, key):
        only with ``archived=1`` (each row has ``archived``,
        ``archived_at``); ``archived: {count, shown, names}`` either way;
        each squad row has ``lead_action`` and ``lead_controls``
-       (``routes/squad_actions.py``)""")
+       (``routes/squad_actions.py``; its ``can_*`` say what the client
+       asking may do)""")
 def squad_rows(req):
     project = require_project(req.conn, req.query.get("project"), "squads")
     sprint = req.query.get("sprint") or "*"
@@ -26,7 +27,7 @@ def squad_rows(req):
     names = []
     rows = squads.board_rows(req.conn, project, sprint, archived=shown,
                              hidden=names)
-    squad_actions.decorate(req.conn, project, rows)
+    squad_actions.decorate(req.conn, project, rows, client=req)
     return {"project": project, "sprint": None if sprint == "*" else sprint,
             "squads": rows,
             "archived": {"count": len(names), "shown": shown,
@@ -47,7 +48,7 @@ def squad_row(req):
         name = sq["name"]
     row = [r for r in squads.board_rows(conn, project, archived=True)
            if r["name"] == name][0]
-    squad_actions.decorate(conn, project, [row])
+    squad_actions.decorate(conn, project, [row], client=req)
     return {"project": project, "squad": row}
 
 

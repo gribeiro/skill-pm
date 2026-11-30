@@ -140,7 +140,7 @@
 
 700 | `GET /api/needs?project=` | Needs you as questions ([docs/needs-you.md](docs/needs-you.md), section 5): `{project, items, answered, kept, count}`; each item has `key` (`task:SLUG`, `squad:NAME`, `request:ID`), `kind`, `asker`, `question` and `questions` with their choices; no `project`: every project |
 
-710 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread; both return `needs` |
+710 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread (also `squad`, `lead`); both return `needs` |
 
 720 | `GET /api/inbox?project=&unread=&limit=&before=&snoozed=` | the Inbox, as `pm inbox --json`: `sections` (`id`, `title`, `count`, `items`), `summary` (`counts`, `text`), `waiting` (the badge), `items` (each with `key`, `section`, `title`, `unread`, a roll-up's `members`...), `more`; `before`: the last item's `event_id` |
 
