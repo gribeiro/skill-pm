@@ -1,6 +1,6 @@
 ## knowledge-base.commands
 
-135 | `pm kb setup [--force]` | add pm's own page (`setup`, or `pm-setup` when that slug is taken: how pm is set up on this project, from its stored settings) or bring its facts up to date; idempotent ("is up to date"); for a project whose knowledge base already has entries this is the only way it is added; `--force` rewrites the facts block even when someone edited inside it (the old text stays in the history); exit 2 when the knowledge base is off |
+135 | `pm kb setup [--force]` | add pm's own page (`setup`, or `pm-setup` if taken: how pm is set up here, from its settings) or bring its facts up to date; idempotent; the only way it is added once there are entries; `--force` rewrites a hand-edited facts block |
 
 ## knowledge-base.notes
 

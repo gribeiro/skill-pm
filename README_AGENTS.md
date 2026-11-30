@@ -309,7 +309,7 @@ Progress counts the tasks in the milestone's sprints as `pm stats` does (a task 
 
 `pm kb` is the project's knowledge base: shared knowledge for agents, readable by the user. A **problem** entry is something that keeps coming back, with its diagnosis and the ordered record of every attempt to fix it (the change, why, what it should do, what it did, who did it where), failed attempts included; a **page** is a plain wiki page (how the project works, a convention). It is the built-in plugin `kb`, on by default: `pm plugin disable kb --this-project` turns it off for one project (its entries are kept), and then every `pm kb` command fails with "the knowledge base is off: ..." (exit 2), as it does under `--no-plugins`. How to write good entries, how briefs use them, masking and what it is not are in the guide, [`docs/kb/guide.md`](docs/kb/guide.md); the design, and the paper it follows, are in [`docs/kb/design.md`](docs/kb/design.md).
 
-<!-- generated: knowledge-base.commands from reference/ by scripts/reference.py, c6669ea2 -->
+<!-- generated: knowledge-base.commands from reference/ by scripts/reference.py, 949e87cd -->
 | command | does |
 |---|---|
 | `pm kb add SLUG TITLE [--kind problem\|page] [--summary S] [--body B] [--tag T]... [--link TASK]...` | add an entry; `--summary` is a problem's diagnosis, `--body` a page's text |
@@ -325,7 +325,7 @@ Progress counts the tasks in the milestone's sprints as `pm stats` does (a task 
 | `pm kb remove ENTRY [--purge]` / `pm kb restore ENTRY` | you only: hide an entry (undo with `restore`); `--purge` deletes a removed entry and its history for good |
 | `pm kb search WORD... [--kind K] [--limit N]` | plain-text search (every word must match) over titles, slugs, tags, summaries, pages and attempts, best first |
 | `pm kb show ENTRY [--history]` | an entry with every attempt and outcome, as Markdown; `--history` adds every add, edit, link and removal |
-| `pm kb setup [--force]` | add pm's own page (`setup`, or `pm-setup` when that slug is taken: how pm is set up on this project, from its stored settings) or bring its facts up to date; idempotent ("is up to date"); for a project whose knowledge base already has entries this is the only way it is added; `--force` rewrites the facts block even when someone edited inside it (the old text stays in the history); exit 2 when the knowledge base is off |
+| `pm kb setup [--force]` | add pm's own page (`setup`, or `pm-setup` if taken: how pm is set up here, from its settings) or bring its facts up to date; idempotent; the only way it is added once there are entries; `--force` rewrites a hand-edited facts block |
 | `pm kb spike SLUG\|--all [--from FILE] [--decision D] [--entry E] [--replace] [--dry-run] [--force]` | save a spike's write-up as its page by hand or as a backfill (`pm merge` does it itself); SLUG: a spike in review (from its branch, marked "In review, not merged yet") or done; exit 1 with a `warning:` line when a spike has no page, 2 when the page is another task's (`--replace`: overwrite it) |
 
 <!-- generated: knowledge-base.notes from reference/ by scripts/reference.py, 39db5478 -->
