@@ -1158,7 +1158,7 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, ce7b7567 -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, 8c876adb -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1170,6 +1170,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/spikes/tech-stack.md`: spike on whether the stack needs architecture changes, a library or parts in Rust (decision: keep the stack, no dependency and no Rust; four targeted architecture tasks), with the measurements.
 - `scripts/spike/bench_serve.py` and `scripts/spike/bench_cpu.py`: that spike's benchmarks. `bench_serve.py build DIR` makes a synthetic board of 5,000 tasks and 50,000 events (and the demo story), `time DB PROJECT` times the board's reads on it (wall, CPU, size, statements, with the load average), `compare DB PROJECT` checks `pm stats` against the reads it replaced; `bench_cpu.py N DB PROJECT` times `pm` commands. Both refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB` (`scripts/spike/bench_guard.py`, through `pmtool/install_guard.py`).
 - `docs/storage.md`: the tables and the module and functions each board feature uses, where pm's files live (the SkillPM home and its migration), and how to make a claim atomic (current, unlike the records above).
+- `docs/masking-contract.md`: what the secret masker promises (by position after a secret's name, provider key shapes, private keys, URL passwords, random-looking runs and the judge's exact conditions, hex and UUIDs by context, wrapped forms), its documented limits with their measured rates, what it promises not to mask, what is out of scope, and how the contract changes; `tests/test_masking_contract.py` is its executable form and `scripts/mask/` the measurements a proposal carries (they refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB`) (current).
 - `docs/hosts.md`: connected host sessions and the PM role: what a session is, who may run what, the claim rules and windows, the heartbeat's cost, the upgrade of a running system (current).
 - `docs/hosts-checklist.md`: the checklist to run after each release on a real Claude Code, Codex and Antigravity session (install, the PM role, sub-agents, `pm worker launch`, transcripts, cost, `pm request wait`, review, merge, close), with a result column per host; `scripts/host_trial.sh` makes its trial project and `scripts/host_trial_report.py` fills a host's column from the trial's data (current).
 - `docs/roadmap.md`: the roadmap ("Plan future sprints"): the decisions, the data model, the roadmap's JSON, the state machine, who may do what, every command and API route, and the events: the contract the Roadmap view, the product owner run and the PM's hand-off build on (current).

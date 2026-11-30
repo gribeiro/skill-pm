@@ -162,6 +162,19 @@ def done_definition(detail):
     return text or "(no done definition in the task's detail)"
 
 
+# How QA judges a secret the masker kept (docs/masking-contract.md, "How
+# the contract changes"): two sentences of every sprint's brief.
+MASKING_CONTRACT = "docs/masking-contract.md"
+MASKING_LABEL = "masking-contract"
+MASKING_RULE = (
+    "Secrets: a secret the masker kept that is inside %s's promises is a "
+    "bug, at the priority its promise states. Outside them, file a "
+    "proposal to change the contract instead (a supervisor-level task "
+    "labelled %s, with the sample, the form generalised and its measured "
+    "cost, as that file says), not a P0 bug." % (MASKING_CONTRACT,
+                                                MASKING_LABEL))
+
+
 def build_brief(sprint, delivered, carried, squad_name, base):
     """The QA task's detail. ``delivered``: dicts with ``slug``, ``title``,
     ``done_definition``, ``merge_sha``; ``carried``: slugs."""
@@ -186,6 +199,7 @@ def build_brief(sprint, delivered, carried, squad_name, base):
               "Bugs: one supervisor-level task each (no --squad), labels qa "
               "+ bug, with steps to reproduce, expected, actual and a "
               "screenshot or log path; P0 if it breaks a done definition.",
+              MASKING_RULE,
               "Report: %s (pass/fail table, base sha tested, bugs filed). "
               "Regression scripts for what you verified go in squad %s's "
               "scope." % (report_path(name), squad_name),
