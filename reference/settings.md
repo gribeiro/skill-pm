@@ -12,6 +12,6 @@
 
 60 - **Server:** the address, database, build and process of the running `pm serve`, and where keys are stored.
 
-70 - **Data:** where pm keeps its data (`GET /api/home`, as `pm home status`): the data folder, the database, why that one (one line, "Set by PM_DB in the server's environment.", when `PM_DB` or `PM_HOME` chose it), and warnings; while the data is still in `~/.claude/pm` it says a move is available and gives the commands (there is no button: `pm home migrate` needs the board stopped).
+70 - **Data:** where pm keeps its data (`GET /api/home`, as `pm home status`): the data folder, the database, why that one (one line, "Set by PM_DB in the server's environment.", when `PM_DB` or `PM_HOME` chose it), and warnings; while the data is still in an older home (`~/.servicepm` or `~/.claude/pm`) it says a move to `~/.skillpm` is available and gives the commands (there is no button: `pm home migrate` needs the board stopped).
 
 80 - **Plugins:** the installed [plugins](#plugins) with their status; turn one on or off (installing stays `pm plugin add`), and the settings sections plugins add.
