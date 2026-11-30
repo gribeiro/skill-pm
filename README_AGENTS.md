@@ -209,7 +209,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, f5601c0f -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, 9281707f -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -217,6 +217,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm project show` | show the project brief |
 | `pm project list` | list all projects |
 | `pm project rename OLD NEW [--dry-run] [--force] [--db-only]` | change a project's id everywhere: tasks, events, folders, worktrees and how pm finds it in the repo (see [Renaming a project](#renaming-a-project)) |
+| `pm project init-repo [--dry-run] [--many-files] [--user-said TEXT]` | the user's command: make this plain folder a git repository (branch `main`, `git config pm.project`, a starter `.gitignore` if none) and one first commit, after showing what it will do; your files stay as they are. An agent asks first (docs/plain-folders.md) |
 | `pm comment add SLUG [TEXT] [--author pm\|worker\|you]` | comment on a task (author `pm` by default; TEXT or stdin); `pm task comment SLUG TEXT` does the same |
 | `pm comment list [SLUG] [--author A] [--since EVENT_ID\|TIME]` | a task's comments, or the whole project's (with `--author`/`--since`), oldest first, plus `latest_event_id` |
 | `pm comment edit ID [TEXT]` / `pm comment delete ID` | replace a comment's text / delete it |
@@ -238,8 +239,9 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm status [--sprint NAME\|all] [--all] [--squads] [--archived]` | standup summary by column (archived done tasks left out and counted unless `--archived`) |
 | `pm log [--task SLUG] [--limit N]` | recent events (every write is logged; default 20) |
 
-<!-- generated: project-and-tasks.notes from reference/ by scripts/reference.py, 34d0578f -->
+<!-- generated: project-and-tasks.notes from reference/ by scripts/reference.py, 85e3227b -->
 - `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--archive-after DAYS`, `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...`, `--qa-budget USD` (`-` clears it) (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
+- A plain folder (no git repository): `pm orient` exits 0 with `git: null`, `no_repository: {folder, message, command}` and the project named after the folder (never the home folder or `/`); the task store, `pm kb` and the board work; commands that need a repository (`pm review`, `pm merge`, `pm test`, `pm gc`, `pm recover` with work in progress, `pm squad launch|integrate`, `pm worker launch`) refuse with one sentence naming `pm project init-repo`. `synced` (null, or `{service, root, warning}`) warns when iCloud Drive, Dropbox, OneDrive or Google Drive syncs the folder; it never blocks (docs/plain-folders.md).
 - Tasks have a status (`backlog`, `in_progress`, `review`, `blocked`, `done`), a priority (`P0`, `P1`, `P2`), an owner (`pm`, `worker`, `you`), a branch, notes, dependencies, a sprint and an optional squad. `pm task add` takes `--detail`, `--priority`, `--owner`, `--dep SLUG` (repeatable, or `a,b`), `--squad NAME`, `--sprint NAME` `--request N` (filed for request N: its `task_add` event records `source: "request:<N>"`, as for the tasks a request's assistant files) and `--roadmap ID` (filed for approved roadmap goal ID, into its sprint: `source: "roadmap:<ID>"`; refused for a goal that isn't approved, into another sprint than a planned goal's, or by an agent that isn't the PM; `pm task show --json` has `roadmap_item: {id, title, state, sprint}`) and `--insight ID` (filed from Insights finding ID, as `pm insights --json` gives it: its `task_add` event records `insight: "<ID>"` beside its usual source, and the finding's `followup` then shows the task), or `--insight-run RUN --insight KEY` (filed from the analyst's insight KEY of run RUN, by you or the PM: its `task_add` event records `insight_run`, `insight_key` and `insight_id`, and the insight records it as acted in the same transaction: "Filed as SLUG", or "The PM filed SLUG from this"); new tasks default to the active sprint, and `--sprint ""` leaves a task unscheduled.
 - `pm task move` takes `--owner` and `--branch`. `--note TEXT` sets the notes and logs a `note` event; `--append-note TEXT` adds TEXT on a new line instead.
 - `pm task update` takes `--title`, `--detail`, `--priority`, `--owner`, `--branch`, `--deps SLUG,...` (replaces them; `""` clears), `--squad NAME|-` (`-`: supervisor-level), `--sprint NAME` (`""` unschedules), `--model NAME|-` and `--size S|M|L|-` (`pm task add` takes both too; see [Model routing](#model-routing)). `--notes TEXT` replaces the notes and `--append-notes TEXT` adds TEXT on a new line. `--before OTHER`, `--after OTHER`, `--top` or `--bottom` (one of them) places the task in the manual order (top and bottom of its lane) and prints its position, e.g. "position 2 of 5 in Backlog".
@@ -1264,7 +1266,7 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, 9dc678fe -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, af8194dc -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1294,3 +1296,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/design/insights-2.md`: the second Insights design: an AI analyst's three to five conclusions above the first design's findings, every figure linked to a receipt that `pm` checks, trends only beside a claim, dismiss and "this is wrong" remembered in the knowledge base, the analyst run and its build tasks; its static mock is `docs/design/mocks/insights-2/` (open `index.html` from a checkout).
 - `docs/paper/`: a short paper on the design (`harness-within-a-harness.md`, written by the theory squad) and its working notes in `docs/paper/notes/`: the survey of prior work with every source opened and quoted, the evidence from this repository, and the review.
 - `docs/lan.md`: reaching the board from another device (`pm serve --lan`): the decisions, what a device can reach before it logs in, the loopback rule, plain HTTP and the threats covered and not covered.
+- `docs/plain-folders.md`: a project folder with no git repository: what works without one, `pm project init-repo` (who may run it, what goes into the first commit and what is left out, its refusals) and the warning for a folder a sync service copies.

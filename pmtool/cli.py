@@ -169,10 +169,13 @@ class Context:
             self._conn = None
 
     def repo_root(self):
+        """The repository's top level; in a plain folder the one sentence
+        that says what is missing and the command that makes it one
+        (``pmtool.no_repo.NoRepository``, a GitError)."""
         root = gitops.repo_root(self.repo)
         if root is None:
-            raise GitError(["rev-parse", "--show-toplevel"], 128,
-                           "not a git repository: %s" % self.repo)
+            from pmtool import no_repo
+            raise no_repo.error(self.repo)
         return root
 
     @property
@@ -186,10 +189,16 @@ class Context:
                 self._project = name.strip()
             else:
                 self._project = detect_project(self.repo)
+                if not self._project and gitops.repo_root(self.repo) is None:
+                    # A plain folder: its own name (never the home folder
+                    # or /), as a repository's folder gives its name.
+                    from pmtool import no_repo
+                    self._project = no_repo.folder_project(self.repo)
                 if not self._project:
                     raise PMError(
                         "no project: pass --project NAME or run inside a "
-                        "git repository (looked at %s)" % self.repo)
+                        "git repository or your project's folder (looked "
+                        "at %s)" % self.repo)
         return self._project
 
     def require_project(self):
@@ -1621,7 +1630,12 @@ def register_views(sub):
 # ---------------------------------------------------------------- git
 
 def cmd_orient(ctx, args):
-    g = gitops.orient(ctx.repo)
+    # A plain folder: git is null, and what is missing is said once, with
+    # the command that fixes it (pmtool/no_repo.py; docs/plain-folders.md).
+    from pmtool import no_repo
+    folder = os.path.abspath(ctx.repo)
+    plain = gitops.repo_root(ctx.repo) is None
+    g = None if plain else gitops.orient(ctx.repo)
     name = ctx.project
     proj = db.get_project(ctx.conn, name)
     open_counts = {s: 0 for s in STATUS_ORDER if s != "done"}
@@ -1630,7 +1644,13 @@ def cmd_orient(ctx, args):
             if t["status"] in open_counts:
                 open_counts[t["status"]] += 1
     from pmtool import qa
+    sync = no_repo.sync_warning(folder if plain else g["root"], name)
     data = {"git": g,
+            "no_repository": ({"folder": folder,
+                               "message": no_repo.sentence(folder),
+                               "command": no_repo.COMMAND}
+                              if plain else None),
+            "synced": sync,
             "project": {"name": name, "exists": proj is not None,
                         "brief": _project_out(proj),
                         "qa": (qa.settings(ctx.conn, name)
@@ -1640,14 +1660,22 @@ def cmd_orient(ctx, args):
     _add_requests_waiting(ctx, data["project"], proj is not None)
     from pmtool import ref_fence
     user = ref_fence.for_user()  # an agent reads others' text quoted
-    lines = ["repo: %s" % g["root"],
-             "base: %s  current: %s  commits: %s"
-             % (g["base"], g["current_branch"],
-                "yes" if g["has_commits"] else "no"),
-             "dirty: %d file(s)" % len(g["dirty"])]
-    for b in g["pm_branches"]:
-        lines.append("  %s  ahead %s behind %s"
-                     % (b["name"], b["ahead"], b["behind"]))
+    if plain:
+        lines = ["folder: %s (no git repository)" % folder,
+                 no_repo.sentence(folder),
+                 "Planning and tracking work here without one: the task "
+                 "store, the board and the knowledge base don't need it."]
+    else:
+        lines = ["repo: %s" % g["root"],
+                 "base: %s  current: %s  commits: %s"
+                 % (g["base"], g["current_branch"],
+                    "yes" if g["has_commits"] else "no"),
+                 "dirty: %d file(s)" % len(g["dirty"])]
+        for b in g["pm_branches"]:
+            lines.append("  %s  ahead %s behind %s"
+                         % (b["name"], b["ahead"], b["behind"]))
+    if sync:
+        lines.append(sync["warning"])
     if proj is None:
         lines.append("project %s: not in the DB" % name)
     else:
