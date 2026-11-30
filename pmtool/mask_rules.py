@@ -421,7 +421,8 @@ AWS_WINDOW = 300
 # (smtp://me@example.com:pw@smtp.example.com).
 # The host must end the authority: a path, query or fragment, a blank, a
 # quote or bracket that ends the URL in text, the end, or prose
-# punctuation before a blank or the end (postgres://a:b@db.example.com.),
+# punctuation or Markdown emphasis before a blank or the end
+# (postgres://a:b@db.example.com., **redis://:pw@cache**),
 # or a comma and the next host (mongodb://a:b@h1:27017,h2:27017/db); a
 # host may hold '_' (a compose service: db_primary);
 # so in a:pw@abc!x@db.example.com the '@abc' is part of the password, '!'
@@ -432,9 +433,15 @@ _URL_HOST = (r"(?:[A-Za-z0-9._\-]{1,253}|"
              r"\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9]{1,16})?\])")
 # (also a backslash: an escaped quote, \"redis://:pw@cache\" in escaped
 # JSON; and '|': a markdown table cell)
+_URL_TAIL = r"(?:[\s\"'<>`|]|\\(?=[\"'])|\Z)"
+# Markdown emphasis closing right after the host (**url**, ~~url~~,
+# *url*): one to three '*' or one or two '~', with prose punctuation
+# around them, then a blank, a quote, '|' or the end, as prose
+# punctuation alone ends it ('*' and '~' are no host's characters).
 _URL_END = (r"(?::[0-9]{1,5})?"
             r"(?:[/?#\s\"'<>`|]|\\(?=[\"'])|\Z|"
-            r"[.,;:!?)\]]+(?:[\s\"'<>`|]|\\(?=[\"'])|\Z)|"
+            r"[.,;:!?)\]]+" + _URL_TAIL + r"|"
+            r"[.,;:!?)\]]*(?:\*{1,3}|~{1,2})[.,;:!?)\]]*" + _URL_TAIL + r"|"
             r"," + _URL_HOST + r")")
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
                       r"[^\s:/?#\[\]\"'<>]{0,1024}:"
