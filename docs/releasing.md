@@ -170,8 +170,55 @@ someone with a stolen token) can make your next `pm update` run their code;
 the checks above only stop a stray tag (lightweight, renamed, or on a side
 branch), not an attacker with push access. Keep push access to the
 repository as tight as access to your machine, use `pm update --check` and
-read the changelog it prints before updating, and run it yourself rather
-than on a schedule if that matters to you.
+read the changelog it prints before updating, and turn the automatic
+update off (below) and run it yourself if that matters to you.
+
+**The automatic update.** The board server that `pm serve --ensure`
+starts (the one that restarts itself on new code) runs `pm update` for
+you, about once a day, when nothing is running. It runs whatever is tagged
+on the repository's default branch, exactly as `pm update` would. Turning
+it off stops every check: no fetch, no git command, nothing.
+
+- **The switch:** Settings > Updates, "Update automatically", or the
+  global pref `update.auto` (`pm prefs set update.auto false --global`;
+  `true` or unset is on, the default). It is one setting for the install,
+  never per project.
+- **When:** the first check comes 10 to 60 minutes after the board server
+  first sees the switch on; after that, every 24 hours plus up to an hour
+  of jitter, so installs don't all fetch at the same minute. The time is
+  kept in `<home>/auto-update.json`, so restarting the board never checks
+  again at once.
+- **Busy:** while a worker, squad lead, merge or request assistant runs
+  (`pm update`'s own refusal, with no way round it), git is half done in
+  the checkout, or another `pm update` holds its lock, nothing is updated
+  and the next try is about an hour later, until pm is idle.
+- **Every other refusal is a quiet skip** until the next daily check: local
+  changes, local commits, a development checkout ahead of the release (the
+  maintainer's checkout: never moved), no origin, no release tag, an
+  untracked file in the way, or a failed fetch (offline, or a private
+  repository git can't read without asking for a password: it never
+  prompts). Settings > Updates shows the reason in plain words; nothing
+  else on the board does, and nothing is retried before the next day.
+- **Never here:** a board that runs from a checkout that is not the
+  installed app (a worktree, another clone), a board started in a
+  terminal (`pm serve`: Check now still works there), a test or a
+  temporary `HOME` or data folder, or `PM_AUTO_UPDATE=0` in the server's
+  environment. Settings says which.
+- **The update** is `pm update --json` in a new process (the server still
+  runs the old code), so it is exactly the manual one: a database backup,
+  the switch, the record, one `app_update` event (with `"by": "auto"`;
+  Activity shows "Updated SkillPM from 1.2.0 to 1.3.0 automatically"), and
+  the board moved to the new code. Open pages show their new-version
+  reload notice. Two board servers on one home, or a board and a `pm
+  update` you run, never both update: each check holds
+  `<home>/auto-update.lock`, and `pm update` holds its own lock.
+- **Backups:** after an automatic update, pm keeps the newest 5
+  `pm-before-update-<from>-to-<to>-<time>.db` files in `<home>/backups/`
+  and removes older ones of that name. Nothing else in that folder is ever
+  removed. A `pm update` you run removes nothing.
+- **Check now** (Settings > Updates) checks at once; with the switch on
+  and nothing running it also updates. With the switch off it only
+  checks.
 
 **For code that updates by itself** (the automatic update): call
 `pmtool.update.check()` for the data `pm update --check --json` prints (it
