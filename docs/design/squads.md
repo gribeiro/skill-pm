@@ -451,6 +451,9 @@ the order puts steps 5 and 6 above step 7, a Resume pressed on a row in
 those states keeps that state until the lead is recorded running (about
 a second; the button's own "Resuming…" covers it). Step 7 shows for a
 Start, a Stop, a wake, and a Resume of a lead with nothing left to do.
+`lead_controls.cap` stays set for a lead that stopped at a cap with
+nothing left (its state is then `stopped`); the page shows the cap note
+only in the `budget` and `max_turns` states.
 
 ## 12. What stays the same (muscle memory)
 
