@@ -2566,6 +2566,11 @@ def main(argv=None):
         finally:
             _flush_deferred(deferred, argv)
             _flush_plugin_events(argv)
+            # A --json run must not leave the next in-process caller (a
+            # handler called directly, a test) rendering as for the user.
+            fence = sys.modules.get("pmtool.ref_fence")
+            if fence is not None:
+                fence.json_run(False)
 
 
 def _main(argv, plugins=True, deferred=None):
