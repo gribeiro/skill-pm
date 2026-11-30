@@ -42,8 +42,8 @@ readable (still only when the masker itself does not mask them).
 caller typed is judged as before.
 """
 
-import re
 
+from pmtool import lazy_re as re  # re.compile compiles on first use
 from pmtool import mask_rules, text_mask
 
 MASK = text_mask.MASK

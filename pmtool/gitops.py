@@ -7,14 +7,15 @@ lists and scalars. Failures raise :class:`GitError` carrying git's stderr.
 
 import os
 import re
-import shutil
 import signal
 import subprocess
-import tempfile
 import threading
 import time
 
 from pmtool import checkout_lock
+
+# shutil and tempfile are imported by the merges and test runs that use
+# them: every pm call imports this module (tests/test_startup_imports.py).
 
 __all__ = [
     "GitError",
@@ -380,6 +381,8 @@ def _merge_check_merge_tree(repo, base, branch):
 
 def _merge_check_worktree(repo, base, branch):
     """Fallback for git < 2.38: dry merge inside a throwaway worktree."""
+    import shutil
+    import tempfile
     tmp = tempfile.mkdtemp(prefix="pm-merge-")
     wt = os.path.join(tmp, "wt")
     try:
@@ -417,6 +420,7 @@ def merge_check(repo, base, branch):
 
 
 def _remove_worktree(repo, path):
+    import shutil
     _git(repo, ["worktree", "remove", "--force", "--force", path], check=False)
     if os.path.exists(path):
         shutil.rmtree(path, ignore_errors=True)
@@ -444,6 +448,8 @@ def run_tests_in_worktree(repo, branch, cmd, timeout=900):
     process group is killed and ``returncode`` is -1. The worktree is always
     removed.
     """
+    import shutil
+    import tempfile
     tmp = tempfile.mkdtemp(prefix="pm-test-")
     wt = os.path.join(tmp, "wt")
     start = time.monotonic()
@@ -497,6 +503,8 @@ def run_tests_on_merge(repo, base, branch, cmd, timeout=900):
     :func:`run_tests_in_worktree`; no ref, index or other checkout changes
     (the merge commit is an unreferenced object in the detached worktree).
     """
+    import shutil
+    import tempfile
     for ref in (base, branch):
         if not _ref_exists(repo, ref):
             raise GitError(["rev-parse", "--verify", ref], 128,
@@ -1078,6 +1086,8 @@ def _merge_tested_aside(root, where, target, label, branch, head, msg,
     it passes fast-forward ``target`` (in ``where``) to it. ``target`` never
     points at an untested merge. Returns ``(merge_sha, tests, regen
     info)``."""
+    import shutil
+    import tempfile
     tmp = tempfile.mkdtemp(prefix="pm-merge-")
     wt = os.path.join(tmp, "wt")
     try:

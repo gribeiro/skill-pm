@@ -1,0 +1,370 @@
+"""What ``pm``'s cheap commands import, so its start-up does not grow back.
+
+Agents run ``pm`` about 700 times a sprint and the test suite starts it
+thousands of times; most of a call's CPU used to be imports (the secret
+masker's regexes, the model registry's HTTP stack, the plugin kernel and
+its state read) that ``pm --version``, ``pm --help`` and the reading
+commands never use. Each test runs one command in a fresh process (through
+``bin/pm``, as agents do) and checks, by module name rather than by
+milliseconds (time is flaky under load), what it loaded.
+
+When one fails: a module named here started being imported at module
+level on the command's path. Import it inside the function that needs it
+(see the comments at the top of ``pmtool/cli.py`` and ``pmtool/db.py``);
+``python3 -X importtime bin/pm ARGS`` shows which module pulls it in.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from pmtool import cli, db, hosts, lazy_re, plugin_trust
+from tests.test_plugin_wiring import WiringTestCase
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PM = os.path.join(ROOT, "bin", "pm")
+MASKER = ("pmtool.mask_rules", "pmtool.transcript_mask", "pmtool.text_mask",
+          "pmtool.usage_mask")
+
+# Runs bin/pm ARGV in this process, then reports what it loaded: the module
+# names and how many of the masker's patterns were compiled.
+CHILD = r"""
+import contextlib, io, json, runpy, sys
+argv = json.loads(sys.argv[1])
+sys.argv = [%(pm)r] + argv
+rc = None
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    try:
+        runpy.run_path(%(pm)r, run_name="__main__")
+    except SystemExit as e:
+        rc = e.code
+compiled = 0
+lazy = sys.modules.get("pmtool.lazy_re")
+if lazy is not None:
+    for name in %(masker)r:
+        mod = sys.modules.get(name)
+        for v in (vars(mod).values() if mod is not None else ()):
+            items = v if isinstance(v, (list, tuple)) else [v]
+            for x in items:
+                x = x[-1] if isinstance(x, tuple) and x else x
+                if isinstance(x, lazy.LazyPattern) and "_rx" in vars(x):
+                    compiled += 1
+print(json.dumps({"rc": rc, "out": out.getvalue(), "compiled": compiled,
+                  "modules": sorted(sys.modules)}))
+"""
+
+# Never on the path of a command below: the board server, the network
+# stack the model registry tests models with, thread pools (pm merge),
+# the plugin kernel and its hooks (mounted only when a plugin can run:
+# cli._READS), argparse's colours when nothing can show them.
+EVERY = ("pmtool.server", "pmtool.routes", "http.server", "http.client",
+         "socketserver", "ssl", "urllib.request", "concurrent.futures",
+         "logging", "pmtool.worker_runtime", "pmtool.model_registry",
+         "pmtool.plugins.kernel", "pmtool.plugins.hooks", "_colorize")
+
+# pm --version answers in bin/pm, before the CLI loads.
+VERSION = EVERY + MASKER + ("pmtool.cli", "pmtool.db", "argparse", "sqlite3",
+                            "subprocess", "pmtool.lazy_parser",
+                            "pmtool.plugins.state")
+
+# pm --help builds the parser (stubs from pmtool.cli_index) and opens no
+# database: no masker, no database guard, no plugin state, no request or
+# squad code.
+HELP = EVERY + MASKER + ("pmtool.install_guard", "pmtool.home", "ctypes",
+                         "pmtool.plugins.state", "pmtool.assistant",
+                         "pmtool.squad_runtime", "pmtool.kb",
+                         "pmtool.roadmap_order")
+
+# pm task --help also imports the modules that add to pm task (some load
+# the masker's modules; their patterns stay uncompiled).
+GROUP_HELP = EVERY + ("pmtool.install_guard", "pmtool.plugins.state")
+
+# The reading commands. They load the masker's modules and compile the
+# patterns they use: a pref read checks its key (pmtool/prefs.py), a host
+# session's id is checked (pmtool/hosts.py). pm status reads the knowledge
+# base's plugin state (pmtool.plugins.state) on its own connection.
+READ = EVERY
+
+
+class StartupImportsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        conn = db.connect()
+        try:
+            db.upsert_project(conn, "demo")
+            if db.get_task(conn, "demo", "first") is None:
+                db.add_task(conn, "demo", "first", "The first task")
+            conn.commit()
+        finally:
+            conn.close()
+        cls.cwd = tempfile.mkdtemp()  # not a repository: -p names it
+        # The user at a terminal (no agent or host session: the suite may
+        # run inside one), with nothing forcing colours.
+        drop = {"FORCE_COLOR", "PYTHON_COLORS", "PM_NO_PLUGINS",
+                hosts.PARENT_ENV}
+        drop.update(plugin_trust.AGENT_ENVS, hosts.SESSION_ENVS.values(),
+                    hosts.PID_ENVS.values())
+        cls.env = {k: v for k, v in os.environ.items() if k not in drop}
+
+    def run_pm(self, *argv):
+        code = CHILD % {"pm": PM, "masker": MASKER}
+        r = subprocess.run([sys.executable, "-c", code, json.dumps(argv)],
+                           cwd=self.cwd, env=self.env, capture_output=True,
+                           text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    def check(self, argv, forbidden, rcs=(0,), compiles=False):
+        got = self.run_pm(*argv)
+        self.assertIn(got["rc"], rcs, got["out"])
+        mods = set(got["modules"])
+        found = sorted(m for m in mods if any(
+            m == f or m.startswith(f + ".") for f in forbidden))
+        self.assertEqual(found, [], (
+            "pm %s imported %s. Import it inside the function that needs "
+            "it (python3 -X importtime bin/pm %s shows which module pulls "
+            "it in; see tests/test_startup_imports.py)."
+            % (" ".join(argv), ", ".join(found), " ".join(argv))))
+        if compiles:
+            return got
+        self.assertEqual(got["compiled"], 0, (
+            "pm %s compiled %d of the masker's patterns: something checks "
+            "or masks text on this path, or a pattern is used at import "
+            "time (pmtool/lazy_re.py)" % (" ".join(argv), got["compiled"])))
+        return got
+
+    def test_version(self):
+        got = self.check(["--version"], VERSION)
+        self.assertEqual(got["out"], "pm %s\n" % __import__("pmtool")
+                         .__version__)
+
+    def test_help(self):
+        got = self.check(["--help"], HELP)
+        self.assertIn("SkillPM project manager", got["out"])
+
+    def test_task_help(self):
+        self.check(["task", "--help"], GROUP_HELP)
+
+    def test_status(self):
+        self.check(["-p", "demo", "status"], READ, compiles=True)
+
+    def test_status_json(self):
+        self.check(["-p", "demo", "--json", "status"], READ, compiles=True)
+
+    def test_next(self):
+        self.check(["-p", "demo", "--json", "next"], READ, compiles=True)
+
+    def test_task_show(self):
+        self.check(["-p", "demo", "task", "show", "first"], READ, compiles=True)
+
+    def test_task_list(self):
+        self.check(["-p", "demo", "task", "list"], READ, compiles=True)
+
+    def test_request_wait_once(self):
+        # 1: nothing waits on the PM (pmtool/request_wait.py)
+        self.check(["-p", "demo", "request", "wait", "--timeout", "0"], READ,
+                   rcs=(0, 1), compiles=True)
+
+    def test_version_fast_path_matches_the_parser(self):
+        # bin/pm answers --version itself; it must print what argparse does.
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["--version"]), 0)
+        self.assertEqual(self.run_pm("--version")["out"], out.getvalue())
+
+
+class HostSessionTest(StartupImportsTest):
+    """The same commands run by an agent in a host session (pm_gate checks
+    its id: pmtool/hosts.py): the same imports."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env = dict(cls.env, CLAUDECODE="1",
+                       CLAUDE_CODE_SESSION_ID="0f8fad5b-d9cb-469f-a165-"
+                                              "70867728950e")
+
+    def check(self, argv, forbidden, rcs=(0,), compiles=True):
+        return super().check(argv, forbidden, rcs, compiles=True)
+
+
+# Runs cli.main(ARGV) in a fresh process (no plugin kernel yet, as for an
+# agent's pm call); with PROBE, pm next first logs an event, as a read
+# that writes one would. Prints the plugin modules it loaded.
+PLUGIN_CHILD = r"""
+import contextlib, io, json, sys
+sys.path.insert(0, %(root)r)
+argv, probe = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+from pmtool import cli, db
+if probe:
+    real = cli.cmd_next
+
+    def cmd_next(ctx, args):
+        db.log_event(ctx.conn, ctx.project, "startup_probe", None, {})
+        return real(ctx, args)
+    cmd_next.__module__ = real.__module__   # the same handler: still a read
+    cli.cmd_next = cmd_next
+with contextlib.redirect_stdout(io.StringIO()):
+    rc = cli.main(argv)
+print(json.dumps({"rc": rc, "modules": sorted(
+    m for m in sys.modules if m.startswith(("pm_plugin", "pmtool.plugins.")))}))
+"""
+
+
+class DeferredPluginsTest(WiringTestCase):
+    """A read (cli._READS) reads no plugin state and imports no plugin
+    code unless it logs an event; then the event hooks still get it."""
+
+    def child(self, *argv, probe=False):
+        code = PLUGIN_CHILD % {"root": ROOT}
+        r = subprocess.run([sys.executable, "-c", code,
+                            json.dumps(list(argv) + list(self.G)),
+                            json.dumps(probe)], cwd=self.repo,
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual(got["rc"], 0, r.stderr)
+        return got["modules"]
+
+    def test_reads_mount_nothing(self):
+        self.gate()
+        self.ok("task", "add", "a", "Do A")
+        before = self.seen()
+        for argv in (["status"], ["next"], ["task", "show", "a"],
+                     ["task", "list"], ["log"]):
+            with self.subTest(argv=argv):
+                mods = self.child(*argv)
+                self.assertNotIn("pmtool.plugins.kernel", mods)
+                self.assertFalse([m for m in mods
+                                  if m.startswith("pm_plugin")], mods)
+        self.assertEqual(self.seen(), before)
+
+    def test_a_read_that_logs_an_event_still_reaches_the_hooks(self):
+        self.gate()
+        mods = self.child("next", probe=True)
+        self.assertIn("pmtool.plugins.kernel", mods)
+        self.assertIn("cli startup_probe", self.seen())
+
+    def test_other_commands_mount_before_they_run(self):
+        self.gate()
+        mods = self.child("task", "add", "b", "Do B")
+        self.assertIn("pmtool.plugins.hooks", mods)
+        self.assertIn("cli task_add", self.seen())
+
+    def test_a_misread_command_line_mounts_as_before(self):
+        built = []
+        with mock.patch.object(cli, "build_parser",
+                               lambda *a, **k: built.append((a, k))):
+            args = cli.argparse.Namespace(func=cli.cmd_status)
+            deferred = [("pmtool.cli.cmd_next", None)]
+            cli._settle_plugins(deferred, args, ["status"], True)
+        self.assertEqual(built, [((["status"],), {"plugins": True})])
+        self.assertEqual(deferred, [])
+        self.assertIsNone(db._on_log)
+
+
+class MaskerCompilesOnFirstUseTest(unittest.TestCase):
+    def test_import_compiles_nothing(self):
+        code = ("import sys; sys.path.insert(0, %r)\n"
+                "from pmtool import lazy_re, text_mask, usage_mask\n"
+                "n = sum(1 for m in %r for v in vars(sys.modules[m]).values()"
+                " if isinstance(v, lazy_re.LazyPattern) and '_rx' in vars(v))"
+                "\nprint(n)" % (ROOT, MASKER))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                           text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "0")
+
+    def test_every_pattern_is_what_re_compiles(self):
+        # The same pattern string and flags as re.compile would have had,
+        # and it compiles (a typo would otherwise show at first use).
+        seen = 0
+        for name in MASKER:
+            mod = __import__(name, fromlist=["x"])
+            for v in list(vars(mod).values()):
+                items = v if isinstance(v, (list, tuple)) else [v]
+                for x in items:
+                    x = x[-1] if isinstance(x, tuple) and x else x
+                    if isinstance(x, lazy_re.LazyPattern):
+                        rx = re.compile(*x._args)
+                        self.assertEqual((x.pattern, x.flags),
+                                         (rx.pattern, rx.flags))
+                        seen += 1
+        self.assertGreater(seen, 100)
+
+
+class LazyPatternTest(unittest.TestCase):
+    def test_behaves_as_the_compiled_pattern(self):
+        p = lazy_re.compile(r"(?P<k>[a-z]+)=(\d+)", re.I)
+        rx = re.compile(r"(?P<k>[a-z]+)=(\d+)", re.I)
+        self.assertNotIn("_rx", vars(p))
+        text = "A=1 bb=22 c=x"
+        self.assertEqual(p.search(text).span(), rx.search(text).span())
+        self.assertEqual(p.findall(text), rx.findall(text))
+        self.assertEqual([m.group("k") for m in p.finditer(text)],
+                         [m.group("k") for m in rx.finditer(text)])
+        self.assertEqual(p.sub("-", text), rx.sub("-", text))
+        self.assertEqual(p.subn("-", text), rx.subn("-", text))
+        self.assertEqual(p.split(text), rx.split(text))
+        self.assertIsNone(p.match("=1"))
+        self.assertIsNotNone(p.fullmatch("abc=12"))
+        self.assertEqual((p.pattern, p.flags, p.groups, p.groupindex),
+                         (rx.pattern, rx.flags, rx.groups, rx.groupindex))
+        self.assertIs(p.compiled(), p.compiled())
+        self.assertEqual(repr(p), repr(rx))
+
+    def test_rest_of_re_is_re(self):
+        self.assertIs(lazy_re.S, re.S)
+        self.assertIs(lazy_re.escape, re.escape)
+        self.assertIs(lazy_re.error, re.error)
+        self.assertIs(lazy_re.sub, re.sub)
+        rx = re.compile("a")
+        self.assertIs(lazy_re.compile(rx), rx)
+        self.assertEqual(lazy_re.compile(lazy_re.compile("b")).pattern, "b")
+
+    def test_bad_pattern_raises_re_error_at_first_use(self):
+        p = lazy_re.compile("(")
+        with self.assertRaises(re.error):
+            p.search("x")
+
+    def test_read_only(self):
+        p = lazy_re.compile("a")
+        with self.assertRaises(AttributeError):
+            p.pattern = "b"
+
+    def test_first_use_from_many_threads_compiles_once(self):
+        p = lazy_re.compile(r"x+")
+        made = []
+        real = re.compile
+
+        def counting(*a, **k):
+            made.append(a)
+            return real(*a, **k)
+
+        go = threading.Barrier(8)
+        results = []
+
+        def use():
+            go.wait()
+            results.append(p.search("axxb").group())
+
+        with mock.patch.object(lazy_re._re, "compile", counting):
+            threads = [threading.Thread(target=use) for _ in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(results, ["xx"] * 8)
+        self.assertEqual(len(made), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

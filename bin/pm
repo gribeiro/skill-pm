@@ -7,6 +7,13 @@ _root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if _root not in sys.path:
     sys.path.insert(0, _root)
 
+if __name__ == "__main__" and sys.argv[1:] == ["--version"]:
+    # The line argparse prints for it, without loading the CLI, its
+    # parser and the database layer (tests/test_startup_imports.py).
+    import pmtool
+    sys.stdout.write("pm %s\n" % pmtool.__version__)
+    sys.exit(0)
+
 from pmtool.cli import main  # noqa: E402
 
 if __name__ == "__main__":

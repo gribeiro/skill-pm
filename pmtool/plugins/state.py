@@ -13,12 +13,13 @@ default-enabled built-ins mount). Writers (:func:`enable`, :func:`disable`,
 ...) are what ``pm plugin`` calls. Standard library only.
 """
 
-import hashlib
 import json
 import os
 import sqlite3
 import time
-import traceback
+
+# hashlib and traceback are imported where used: pm status reads plugin
+# state for the knowledge base (tests/test_startup_imports.py).
 
 ENABLED_KEY = "plugins.enabled"
 DISABLED_KEY = "plugins.disabled"
@@ -65,6 +66,7 @@ def digest(root):
     """``"sha256:<hex>"`` over the sorted relative paths and contents of
     every file under ``root``, skipping dotfiles and ``__pycache__``.
     DigestError over 2 MiB of content."""
+    import hashlib
     files = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames
@@ -262,6 +264,7 @@ def forget(conn, name):
 def log(message, exc=None, home=None):
     """Append one line (plus ``exc``'s traceback) to the plugins log.
     Rotates to ``plugins.log.1`` past 1 MiB. Never raises."""
+    import traceback
     try:
         d = user_dir(home)
         os.makedirs(d, exist_ok=True)

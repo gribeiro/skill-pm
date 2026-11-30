@@ -74,7 +74,9 @@ from pmtool import db, gitlinks, prefs, requests_store as rs
 from pmtool import request_goal, request_waiting, state_file
 from pmtool import squad_runtime as sr
 from pmtool import text_mask, transcript_mask
-from pmtool import worker_runtime as wr
+# worker_runtime (and its model registry) is imported where a run starts
+# or stops: pm status reads requests through this module
+# (tests/test_startup_imports.py).
 
 DEFAULT_MAX_TURNS = 40
 MAX_ROUNDS = 2
@@ -524,6 +526,7 @@ def _spawn(conn, project, rid, kind, prompt, sid, resume, hint, db_path):
 
 def _spawn_locked(conn, project, rid, kind, prompt, sid, resume, hint,
                   db_path):
+    from pmtool import worker_runtime as wr
     cfg = settings(conn, project)
     st = read_state(project, rid)
     log, err = _log_paths(project, rid, sid)
@@ -796,6 +799,7 @@ def _settle(run, seconds=5.0):
     """Let a run that already recorded its outcome exit; stop it if not.
     A wrapped run is signalled as a process group (the wrapper only notes
     signals; ``claude`` gets them)."""
+    from pmtool import worker_runtime as wr
     pid = run.get("pid") if run else None
     if not pid or not sr.pid_exists(pid):
         return
