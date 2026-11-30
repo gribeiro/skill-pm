@@ -4,7 +4,7 @@
 
 ## json-api.routes
 
-341 | `GET /api/auto-update` | `{enabled, source, key, installed, runs_here, why_not, can_check, checking, applying, last_check {at, kind, reason, detail?, installed, newest, by}, next_check, last_auto {from, to, at}, history}`: the automatic update's switch and state (Settings > Updates) |
+341 | `GET /api/auto-update` | `{enabled, source, key, installed, runs_here, why_not, can_check, checking, applying, last_check {at, kind, reason, detail?, ignored?, installed, newest, by}, next_check, last_auto {from, to, at}, history}`: the automatic update's switch and state (Settings > Updates) |
 
 342 | `POST /api/auto-update/check` | Check now: starts one check in the background (with `update.auto` on and nothing running, also the update) and answers 202 `{started, status}` at once; 409 when one runs already or this board never checks (it says why); loopback clients only |
 
