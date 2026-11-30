@@ -152,6 +152,28 @@ def cmd_type_new(ctx, args):
     return data_out, "\n".join(lines)
 
 
+def cmd_type_brief(ctx, args):
+    """The framed worker text of a task's squad type, for the lead to put
+    in the worker's prompt (``pm worker launch`` adds it by itself)."""
+    from pmtool import squad_type_use
+    ctx.require_project()
+    t = cli._get_task(ctx, args.task)
+    try:
+        repo = ctx.repo_root()
+    except Exception:  # noqa: BLE001 - no repository: the user's and pm's
+        repo = None
+    block, summ = squad_type_use.for_worker(ctx.conn, ctx.project, t, repo)
+    out = {"task": t["slug"], "squad": t.get("squad"), "type": summ,
+           "text": block, "chars": len(block)}
+    if block:
+        return out, block.rstrip("\n")
+    if not t.get("squad") or summ is None:
+        return out, ("task %s is in no squad: no squad type text to add"
+                     % t["slug"])
+    return out, ("squad %s is of type %s, which adds nothing to a worker's "
+                 "brief" % (t["squad"], summ["name"]))
+
+
 def register(subparsers):
     ssub = cli.subcommands(subparsers, "squad")
     p = cli.add_command(ssub, "type", None,
@@ -173,6 +195,11 @@ def register(subparsers):
     n.add_argument("--from", dest="source", metavar="TYPE",
                    help="the type to copy (default: NAME when it is built "
                         "in, else build)")
+    b = cli.add_command(sub, "brief", cmd_type_brief,
+                        "the worker text of a task's squad type, framed, to "
+                        "put in the worker's prompt")
+    b.add_argument("--task", required=True, metavar="SLUG",
+                   help="the task the worker is for")
     n.add_argument("--in-repo", dest="in_repo", action="store_true",
                    help="copy it into the repository's .pm/templates/squads/ "
                         "instead of your pm home")

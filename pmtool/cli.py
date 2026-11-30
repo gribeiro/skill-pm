@@ -1957,10 +1957,17 @@ def cmd_recover(ctx, args):
 HELD_STATUSES = ("backlog", "blocked")
 
 
+_BLOCKED_ON = {"pm": "waiting on the PM (an escalation)",
+               "worker": "waiting on a worker"}
+
+
 def _merge_guard(t):
-    """Raise PMError if ``t`` must not be merged: the user holds it (owner
-    ``you``, status ``backlog``/``blocked``) or it is already ``done``.
-    ``pm merge --force`` skips this check (and only this one)."""
+    """Raise PMError if ``t`` must not be merged, with the real reason:
+    already ``done``; owned by ``you`` (the user is holding it); blocked
+    (on whom, and its last note); or in ``backlog`` (nothing says its
+    work is finished). ``pm merge --force`` skips this check (and only
+    this one)."""
+    from pmtool import ref_fence
     slug = t["slug"]
     if t["status"] == "done":
         raise PMError("task %s is already done; nothing to merge (move it "
@@ -1969,10 +1976,22 @@ def _merge_guard(t):
         raise PMError("task %s is owned by you (the user is holding it); set "
                       "its owner back (e.g. `pm task move %s %s --owner pm`) "
                       "or pass --force" % (slug, slug, t["status"]))
-    if t["status"] in HELD_STATUSES:
-        raise PMError("task %s is in %s (the user is holding it); move it to "
-                      "review (`pm task move %s review`) or pass --force"
-                      % (slug, t["status"], slug))
+    if t["status"] == "blocked":
+        note = [ln for ln in (t.get("notes") or "").splitlines()
+                if ln.strip()]
+        raise PMError("task %s is blocked, %s%s; unblock it first (`pm task "
+                      "move %s review` once its branch is reviewed) or pass "
+                      "--force" % (
+                          slug, _BLOCKED_ON.get(t.get("owner"),
+                                                "owner %s" % t.get("owner")),
+                          ("; its note: %s" % ref_fence.quote(note[-1],
+                                                              cap=200))
+                          if note else "", slug))
+    if t["status"] == "backlog":
+        raise PMError("task %s is in backlog: nothing says its work is "
+                      "finished; once its branch is reviewed, move it to "
+                      "review or in_progress (`pm task move %s review`), or "
+                      "pass --force" % (slug, slug))
 
 
 def _close_run_after_merge(ctx, t, data, lines):
