@@ -115,7 +115,7 @@ def cmd_answer(ctx, args):
         out = na.undo(ctx.conn, ctx.project, slug, writer=writer)
         return out, "took back your answer on %s: it waits on you again" \
             % slug
-    item = na.find(ctx.conn, ctx.project, "task:" + slug)
+    item = na.find(ctx.conn, ctx.project, "task:" + slug, hint=ctx.repo)
     data = _input(args)
     if data is None and not args.choice and args.text is None:
         return {"item": item}, _show(item)
@@ -132,7 +132,7 @@ def cmd_answer(ctx, args):
             data.append({"selected": sel, "other": other})
     try:
         out = na.answer(ctx.conn, ctx.project, "task:" + slug, data,
-                        writer=writer, confirm=args.confirm)
+                        writer=writer, confirm=args.confirm, hint=ctx.repo)
     except na.NeedsConfirm as e:
         raise ValueError("%s Run it again with --confirm to go ahead."
                          % e.text) from None
