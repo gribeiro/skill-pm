@@ -51,8 +51,12 @@ def shortcut_rows():
 
 
 def readme_section():
-    with open(os.path.join(ROOT, "README_AGENTS.md"), encoding="utf-8") as f:
-        text = f.read()
+    # README_AGENTS.md as generated from reference/ (CONTRIBUTING: a branch's own rows count).
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("reference", os.path.join(ROOT, "scripts", "reference.py"))
+    reference = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reference)
+    text = reference.agents_text(ROOT)
     start = text.index("### Keyboard shortcuts")
     return text[start:text.index("\n### ", start + 1)]
 
