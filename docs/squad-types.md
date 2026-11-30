@@ -159,8 +159,8 @@ a `type:` line with the block's size.
 
 Of a type's front matter `needs` is applied only with your grant
 (below), and `check` replaces the project's test command for the
-squad's work and joins the lead's Bash allow list, as the project's test
-command does (below); `scope` and `template` are stored and shown, never
+squad's work (below), and no agent gets a Bash entry for it: the lead
+and its workers run it with `pm test <worktree>`; `scope` and `template` are stored and shown, never
 used, so a research squad's scope is still the squad's own `--scope`.
 
 ### What each worker gets
@@ -295,8 +295,26 @@ the merge as failing tests do, with its output ("squad docs's check (type
 grant) failed after merging pm/a (rc 1); ... Check output tail: ...").
 `--no-tests` skips it ("check skipped"). `pm test` knows whose work it is
 from the branch the folder has checked out: a task's branch (its squad),
-or `squad/NAME`. A batch (`pm merge A B`, `--prepare`) refuses a task
-whose squad's type has a check: merge it on its own.
+or `squad/NAME`; `pm test PATH --task SLUG` names the task instead, for a
+folder whose checkout doesn't say (a detached head), and refuses a folder
+holding another squad's branch. A batch (`pm merge A B`, `--prepare`)
+refuses a task whose squad's type has a check: merge it on its own.
+`--prepare` takes each squad task's command from the same plan as the
+other paths: a type with no check runs the project's test command, and a
+type with nothing to run says `check: nothing was run: ...` under the
+task's line (`check` in that task's `--json` row).
+
+**No allow-list entry for the check.** The lead's `--allowedTools` and a
+`pm worker launch` worker's get no `Bash(...)` entry for a type's check.
+`pm test`, `pm review`, `pm merge` and `pm squad integrate` run it
+themselves, and an agent runs it with `pm test <worktree>` (allowed by
+`Bash(pm *)`), which also runs it in the right folder: a Bash entry would
+run only in the lead's folder, the main checkout, since `cd X && ...` is
+denied. Until this was decided the entry was `Bash(<check>*)`, and a
+trailing `*` matches any text after the command, so `make test` also
+allowed `make test-other` or `make test FOO=x`. The project's test
+command still has its `Bash(<test_cmd>*)` entry, with the same width; it
+is left as it was.
 
 A type with no `check` (`build` and `qa` among them) runs the project's
 test command exactly as before, and prints what it printed before. So
@@ -418,5 +436,5 @@ the board shows the built-in.
 - The skill doesn't tell leads yet to answer the checklist `pm review`
   prints or to move a `user` squad's task to review owned by you (task
   `squad-types-skill`); the type's own text says so.
-- A worker's allow list (`pm worker launch`) doesn't get the type's check
-  as a Bash entry; workers run it with `pm test`.
+- Neither the lead's nor a worker's allow list gets the type's check as a
+  Bash entry (decided, above); they run it with `pm test <worktree>`.

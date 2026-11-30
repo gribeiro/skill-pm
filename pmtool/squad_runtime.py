@@ -1028,11 +1028,10 @@ def _opts(ctx, sq, args, base=None):
     from pmtool import qa
     budget, notes = _budget(args, base, qa.lead_budget(ctx.conn, ctx.project,
                                                        sq["name"]))
-    # An accepted type's check joins the Bash allow list as test_cmd does
-    # (pmtool/squad_checks.py); nothing for a type with none.
-    typed = getattr(args, "typed", None) or {}
-    allowed = allow_list(trust, proj.get("test_cmd"),
-                         allow + list(typed.get("allow") or ()))
+    # A type's check gets no Bash entry: pm test, pm review and pm merge
+    # run it (pmtool/squad_checks.py), and the lead's workers run it with
+    # `pm test <worktree>` (squad_type_use.for_launch says why).
+    allowed = allow_list(trust, proj.get("test_cmd"), allow)
     return {"trust": trust, "allow": allow, "model": model,
             "max_turns": max_turns, "budget": budget}, allowed, notes
 

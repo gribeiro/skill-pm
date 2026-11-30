@@ -12,8 +12,8 @@ or that changed since (a marker file it would write never exists), nor
 one holding masked text; a type with nothing to run saying so; the
 Done-when checklist in ``pm review`` (fenced for an agent); ``review:
 user`` merged only after the user's "Merge it" for the branch head, which
-no agent can give and ``--force`` doesn't skip; the accepted check in the
-lead's allow list.
+no agent can give and ``--force`` doesn't skip; no Bash entry for the
+accepted check in the lead's allow list.
 
 Commands run in this process (tests/test_cli.py), as the user or the PM
 (tests/test_needs_answer_returns.py). The user's acceptance of a type is
@@ -554,7 +554,9 @@ class TestTheUserAccepts(ChecksCase):
 
 
 class TestTheLeadsAllowList(ChecksCase):
-    def test_an_accepted_check_joins_it_and_build_is_unchanged(self):
+    def test_an_accepted_check_gets_no_entry_and_build_is_unchanged(self):
+        # The lead and its workers run the check with `pm test <worktree>`
+        # (tests/test_type_check_leftovers.py says why).
         stub = os.path.join(self.tmp, "claude")
         with open(stub, "w") as f:
             f.write("#!/bin/sh\nexit 0\n")
@@ -568,8 +570,7 @@ class TestTheLeadsAllowList(ChecksCase):
             ui = self.pmj("squad", "launch", "ui", "--dry-run",
                           "--goal", "g")["argv"]
         entry = "Bash(%s*)" % self.check_cmd
-        self.assertNotIn(entry, before)
-        self.assertIn(entry, after[after.index("--allowedTools"):])
-        self.assertNotIn(entry, ui)
-        self.assertNotIn(entry, " ".join(after[:after.index(
-            "--allowedTools")]))
+        for argv in (before, after, ui):
+            self.assertNotIn(entry, argv)
+        at = after.index("--allowedTools")
+        self.assertEqual(after[at:at + 8], before[at:at + 8])
