@@ -713,7 +713,7 @@ The details are under [Squads](#squads) below.
 
 ## The board
 
-The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, API routes in `pmtool/routes/`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It only listens on loopback and has no authentication.
+The board is a local web page served by `pm serve` from the same SQLite store (`pmtool/server.py`, API routes in `pmtool/routes/`, page in `pmtool/static/`). `/pm` starts it with `pm serve --ensure` and shows its URL (by default http://127.0.0.1:8765/). It only listens on loopback and has no authentication there; `pm serve --lan` adds a network listener behind a passcode login (see [Board server](#board-server) and [`docs/lan.md`](docs/lan.md)).
 
 ### What it shows
 
@@ -830,7 +830,7 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 
 ### Settings
 
-`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has seven sections, each also at `/settings/<section>`:
+`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has eight sections, each also at `/settings/<section>`:
 
 <!-- generated: settings.list from reference/ by scripts/reference.py, 6d778c54 -->
 - **Project:** every `pm project set` field for the project picked in the header, in four groups: *What the PM works from* (goal, conventions), *Branches and merging* (base branch, test command, [QA at sprint end](#qa-at-sprint-end), Insights at sprint end, merge without asking, push after each merge, pull requests), *Workers and the PM* (workers at once, worker model, the Preferred PM with who is the PM now and the connected hosts ([Hosts and the PM role](#hosts-and-the-pm-role))) and *Archive* (how many days done tasks stay before they are archived), under a read-only line with the project id and the `pm project rename` command that changes it. Each field saves on its own when it changes or loses focus, says "Saved" or shows the error under it; Esc puts a text field back. Changes are logged as `project` events with source `local-board`, and the PM treats them as instructions. The QA switch runs the code of `pm project set --qa/--no-qa` (turning it on creates the QA squad or adopts an existing one, and says so); the squad's name and scope are shown read-only and change with `--qa-squad`/`--qa-scope`.
@@ -968,6 +968,8 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404, a `plugins.*` or internal `launch.*` key: 403 |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, requires the page token on every write (below), caps request bodies at 64 KiB, and never sends CORS headers.
+
+With `pm serve --lan` a second listener serves the network address with its own Host/Origin list (its address and port, plus each `--lan-name`), its own page token, and the passcode gate in front of routing: before login a device gets only the login page or a 401 for every route, page, static file and the events poll ([`docs/lan.md`](docs/lan.md)). Routes that are "loopback clients only" stay refused there even after login, since a network client's address is not loopback. Agents (an agent marker in the environment) can't turn it on or set the passcode.
 
 Every write (any method but GET under `/api/`, plugin routes included) needs the page token in an `X-PM-Token` header, else it is refused with 403 ("use the board, or the pm CLI"). The server makes a new random token each time it starts and hands it out only inside the board page it serves (`<meta name="pm-write-token">`); it is never logged, stored or put in an event. The page sends it on every write; after a restart (`pm serve --ensure`, a merge) an open page's first write is refused, and the page fetches the new token and retries it, so nothing you typed is lost. Why: text written through the board is stored as you typed it (with a warning first), while `pm` masks secrets in agent text, and the server can't tell who is calling on this machine. The token keeps agents and scripts from writing through the API by accident or by habit (a `curl` with the right `Origin` is refused), and the agent instructions say to write only through `pm`. It is not a barrier against a local program that sets out to get around it: anything on this machine can fetch the page and read the token, the same way it could open the database file. Doing that is circumventing a control, not using the API.
 

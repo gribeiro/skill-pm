@@ -150,11 +150,12 @@ def _listener_class():
         """The network listener: a BoardServer with a Lan, sharing the
         loopback server's database, counters and watcher."""
 
-        def __init__(self, primary, lan, sock_fd=None):
+        def __init__(self, primary, lan, sock_fd=None, token=None):
             self.primary = primary
             super().__init__(port=lan.port, db_path=primary.db_path,
-                             sock_fd=sock_fd, lan=lan)
+                             sock_fd=sock_fd, lan=lan, token=token)
             lan.port = self.port
+            self.build = primary.build  # the code this process runs
             self.repo_hint = primary.repo_hint
             self.no_plugins = getattr(primary, "no_plugins", False)
 
@@ -229,24 +230,24 @@ def from_handover(data):
     return lan
 
 
-def attach(srv, lan, handover=None, out=None):
-    """Start the network listener next to the loopback server ``srv``."""
+def attach(srv, lan, handover=None, out=None, signals=True):
+    """Start the network listener next to the loopback server ``srv``
+    (``signals``: ``SIGUSR2`` closes it; in-process tests pass False)."""
     data = (handover or {}).get("lan") or {}
     if lan.port is None:
         lan.port = srv.port
     try:
-        lst = _listener_class()(srv, lan, sock_fd=data.get("fd"))
+        lst = _listener_class()(srv, lan, sock_fd=data.get("fd"),
+                                token=data.get("token"))
     except OSError as e:
         raise cli.PMError("could not listen on %s port %d: %s"
                           % (lan.address, lan.port, e.strerror or e)) from None
-    if data.get("token"):
-        lst.write_token = data["token"]
     t = threading.Thread(target=lst.serve_forever, args=(0.25,),
                          name="pm-lan-listener", daemon=True)
     lst.thread = t
     srv.lan_listener = lst
     t.start()
-    if threading.current_thread() is threading.main_thread():
+    if signals and threading.current_thread() is threading.main_thread():
         try:
             signal.signal(signal.SIGUSR2, lambda *_: threading.Thread(
                 target=stop, args=(srv,), daemon=True).start())
@@ -271,13 +272,14 @@ def stop(srv):
 
 def handover_fields(srv):
     """What the successor needs to keep the network listener: its socket
-    (passed with ``pass_fds``), settings and page token."""
+    (passed with ``pass_fds``) and settings (``server.handover_data`` adds
+    its page token)."""
     lst = getattr(srv, "lan_listener", None)
     if lst is None:
         return None
     lan = lst.lan
     return {"fd": lst.socket.fileno(), "address": lan.address,
-            "port": lan.port, "names": lan.names, "token": lst.write_token}
+            "port": lan.port, "names": lan.names}
 
 
 def handover_fds(srv):

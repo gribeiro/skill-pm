@@ -276,7 +276,9 @@ def login_html(next_path="/", error=None):
 
 def _headers(handler, extra=None):
     handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.send_header("Referrer-Policy", "no-referrer")
+    # Not no-referrer: under it a browser sends "Origin: null" with the
+    # form's POST, which the Origin check refuses (found in Chrome).
+    handler.send_header("Referrer-Policy", "same-origin")
     handler.send_header("Cache-Control", "no-store")
     handler.send_header("X-Frame-Options", "DENY")
     for k, v in (extra or {}).items():

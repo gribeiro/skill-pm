@@ -170,7 +170,7 @@ class BoardServer(http.server.ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
     def __init__(self, host="127.0.0.1", port=8765, db_path=None,
-                 sock_fd=None, lan=None):
+                 sock_fd=None, lan=None, token=None):
         # ``lan`` (a pmtool.lan_serve.Lan): this is the network listener of
         # `pm serve --lan`, behind the passcode gate (docs/lan.md).
         self.lan = lan
@@ -217,7 +217,9 @@ class BoardServer(http.server.ThreadingHTTPServer):
         self.url = "http://%s:%d/" % (_url_host(addr), self.port)
         # The page token board writes must carry (TOKEN_HEADER): new for
         # each server process, handed out only inside index.html.
-        self.write_token = secrets.token_urlsafe(32)
+        # (``token``: the one a hand-over passes on, for its network
+        # listener; the loopback one is set by cmd_serve.)
+        self.write_token = token or secrets.token_urlsafe(32)
 
     def connect(self):
         return db.connect(self.db_path)
@@ -1043,8 +1045,9 @@ def handover_data(srv, fd, ready_fd, build):
     data = {"fd": fd, "ready_fd": ready_fd, "build": build,
             "token": srv.write_token}
     if getattr(srv, "lan_listener", None) is not None:
-        from pmtool import lan_serve  # its socket, settings and token
-        data["lan"] = lan_serve.handover_fields(srv)
+        from pmtool import lan_serve  # its socket and settings
+        data["lan"] = dict(lan_serve.handover_fields(srv),
+                           token=srv.lan_listener.write_token)
     return json.dumps(data).encode()
 
 
@@ -1120,7 +1123,7 @@ def cmd_serve(ctx, args):
         from pmtool import board_refresh
         board = board_refresh.refresh()
         return {"board": board}, json.dumps(board)
-    if args.ensure and args.lan is not None:
+    if args.ensure and isinstance(getattr(args, "lan", None), str):
         from pmtool import lan_serve
         return lan_serve.ensure(ctx, args)
     if args.ensure:
@@ -1192,7 +1195,8 @@ def cmd_serve(ctx, args):
     handover = (serve_handover.read_handover()
                 if getattr(args, "handover", False) is True else None)
     lan = None  # `pm serve --lan`: checked before anything is bound
-    if args.lan is not None or (handover or {}).get("lan"):
+    if isinstance(getattr(args, "lan", None), str) or \
+            (handover or {}).get("lan"):
         from pmtool import lan_serve
         lan = (lan_serve.from_handover(handover["lan"]) if handover and
                handover.get("lan") else lan_serve.from_args(args))
