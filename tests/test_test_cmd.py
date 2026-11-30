@@ -96,7 +96,8 @@ class PmTestCase(CLITestCase):
 
     def test_path_outside_any_repo(self):
         out, err = self.pm_fail("test", self.plain)
-        self.assertIn("not inside a git work tree", err)
+        self.assertIn("is not a git repository", err)
+        self.assertIn("`pm project init-repo`", err)
         self.assertFalse(os.path.exists(self.out))
 
     def test_path_in_another_repo(self):
