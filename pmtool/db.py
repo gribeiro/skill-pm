@@ -2056,6 +2056,23 @@ def done_duplicate(task):
     return bool(task.get("duplicate_of")) and task.get("status") == "done"
 
 
+def count_tasks(tasks):
+    """``{"total": n, <status>: n, ..., "duplicates": n}`` for ``tasks``
+    counted by :func:`done_duplicate`'s rule: a task done as a duplicate is
+    in neither the total nor any status, only in ``duplicates``. What
+    ``pm sprint list`` / ``show`` and the Roadmap's task counts use;
+    ``static/sprint.js`` countTasks() is its twin."""
+    out = {s: 0 for s in STATUSES}
+    out["total"] = out["duplicates"] = 0
+    for t in tasks:
+        if done_duplicate(t):
+            out["duplicates"] += 1
+        else:
+            out["total"] += 1
+            out[t["status"]] = out.get(t["status"], 0) + 1
+    return out
+
+
 def cycle_seconds(task, status_events):
     """A done task's cycle time: first move into in_progress -> last move
     into done, in whole seconds; None if not done or either is missing.
