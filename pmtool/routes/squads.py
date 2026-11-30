@@ -1,6 +1,6 @@
 """Squad routes: ``/api/squads`` rows for the board's squad pages."""
 
-from pmtool import squads
+from pmtool import squad_actions, squads
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_project
 
@@ -16,7 +16,9 @@ def _flag(req, key):
        per squad plus the ``(supervisor)`` bucket: counts, needs-you,
        in-progress tasks (all tasks unless ``sprint``); archived squads
        only with ``archived=1`` (each row has ``archived``,
-       ``archived_at``); ``archived: {count, shown, names}`` either way""")
+       ``archived_at``); ``archived: {count, shown, names}`` either way;
+       each squad row has ``lead_action`` and ``lead_controls``
+       (``routes/squad_actions.py``)""")
 def squad_rows(req):
     project = require_project(req.conn, req.query.get("project"), "squads")
     sprint = req.query.get("sprint") or "*"
@@ -24,6 +26,7 @@ def squad_rows(req):
     names = []
     rows = squads.board_rows(req.conn, project, sprint, archived=shown,
                              hidden=names)
+    squad_actions.decorate(req.conn, project, rows)
     return {"project": project, "sprint": None if sprint == "*" else sprint,
             "squads": rows,
             "archived": {"count": len(names), "shown": shown,
@@ -44,6 +47,7 @@ def squad_row(req):
         name = sq["name"]
     row = [r for r in squads.board_rows(conn, project, archived=True)
            if r["name"] == name][0]
+    squad_actions.decorate(conn, project, [row])
     return {"project": project, "squad": row}
 
 
