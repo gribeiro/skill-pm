@@ -5,13 +5,14 @@
 //   - on a squad's board, beside its name in the crumb: the same button;
 //   - a lead's open question is a row of Needs you (needs-rows.js).
 // The counts come from GET /api/squad-messages/<project> (every squad in
-// brief), fetched when the project changes and on squad_message events. A
+// brief), fetched when the project changes, on squad_message events, after
+// your read mark is saved and when the tab is shown or focused again. A
 // new message from a lead whose thread isn't open is announced politely.
 // Movable on purpose: nothing here is in squads.js (the Squads page will
 // be redesigned); the card button is added after each render of the card.
 import { $, ALL, SUPERVISOR, el, feature, state } from "/core.js";
 import { announce } from "/keys.js";
-import { brief, loadBrief, questionFor, unreadFor } from "/squad-thread-data.js";
+import { brief, loadBrief, onRead, questionFor, unreadFor } from "/squad-thread-data.js";
 import { isOpen, onThreadChange, openThread } from "/squad-thread.js";
 
 var loadedFor = null, loading = null, again = false, cardFocus = null, crumbBtn = null;
@@ -131,5 +132,12 @@ function onEvents(events) {
 }
 
 onThreadChange(function () { paint(); });
+// Your read mark saved (this tab): the counts again, now that the server
+// has it. Read marks log no event, so another tab's mark is caught when
+// this tab is shown or focused again.
+onRead(function (project) { if (project === state.project) load(); });
+function back() { if (!document.hidden && state.ready && loadedFor === state.project) load(); }
+document.addEventListener("visibilitychange", back);
+window.addEventListener("focus", back);
 
 feature({ name: "squad-thread-entry", order: 831, onEvents: onEvents, render: render });
