@@ -425,7 +425,11 @@ class Scheduler:
                 return "applying"
             if not forced and not self._due(now, st):
                 return "not due"
-            r = self.check()
+            try:
+                r = self.check()
+            except Exception as e:  # noqa: BLE001 - a skip, not a loop
+                r = {"state": "refused", "refused": " ".join(
+                    str(e).split()) or type(e).__name__}
             kind, reason = classify(r)
             if kind == "update" and on:
                 return self._apply(r, now, forced)

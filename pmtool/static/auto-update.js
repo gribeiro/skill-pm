@@ -63,7 +63,7 @@ function show(s) {
   if (c.newest) fact("Newest release", c.newest);
   if (c.at) fact("Last check", when(c.at) + (c.by === "button" ? " (Check now)" : ""));
   if (s.enabled && s.next_check && !s.why_not) fact("Next check", "About " + when(s.next_check));
-  if (s.last_auto) fact("Last automatic update", (s.last_auto.from || "?") + " to " + (s.last_auto.to || "?") + ", " + when(s.last_auto.at));
+  if (s.last_auto) fact("Last update from the board", (s.last_auto.from || "?") + " to " + (s.last_auto.to || "?") + ", " + when(s.last_auto.at));
   var text = reason(s);
   if (row.reason.textContent !== text) row.reason.textContent = text;
   row.reason.dataset.kind = s.why_not ? "not-here" : (s.applying ? "updating" : (c.kind || "none"));
@@ -74,7 +74,7 @@ function show(s) {
   row.history.textContent = "";
   (s.history || []).forEach(function (h) {
     row.history.append(el("li", null, (h.from || "?") + " to " + (h.to || "?") + ", " + when(h.at) +
-      (h.by === "auto" ? " (automatic)" : " (pm update)")));
+      (h.by === "auto" ? " (from the board)" : " (pm update)")));
   });
   row.historyWrap.hidden = !(s.history || []).length;
 }

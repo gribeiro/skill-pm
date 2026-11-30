@@ -277,6 +277,18 @@ class TimerTest(SchedulerWorld):
         self.assertNotIn("last_auto", st)
         self.assertLess(st["next_check"] - self.clock(), 2 * 3600)
 
+    def test_a_check_that_raises_is_a_skip_not_a_loop(self):
+        self.due_now()
+
+        def boom():
+            raise ValueError("pm home migrate is moving this home")
+        self.check = boom
+        self.assertEqual(self.tick(), "refused")
+        st = self.state()
+        self.assertIn("pm home migrate is moving this home",
+                      st["last_check"]["reason"])
+        self.assertGreaterEqual(st["next_check"], self.clock() + DAY)
+
     def test_apply_crash_is_one_quiet_line(self):
         self.due_now()
         self.apply = lambda: (1, None, "Traceback...\nOSError: disk full\n")
