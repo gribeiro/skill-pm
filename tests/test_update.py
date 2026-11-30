@@ -49,7 +49,7 @@ def sh(cwd, *args, env=None, check=True, timeout=120):
 
 
 def _template(tmp, env):
-    """A repository with this checkout's code at version 0.3.0, tagged."""
+    """A repository with this checkout's code at version 70.3.0, tagged."""
     src = os.path.join(tmp, "template")
     skip = shutil.ignore_patterns("__pycache__", ".*")
     shutil.copytree(os.path.join(ROOT, "pmtool"),
@@ -63,12 +63,12 @@ def _template(tmp, env):
     os.chmod(os.path.join(src, "install.sh"), 0o755)
     with open(os.path.join(src, "CHANGELOG.md"), "w") as f:
         f.write("# Changelog\n")
-    set_version(src, "0.3.0")
+    set_version(src, "70.3.0")
     g = ["git", "-C", src]
     sh(src, "git", "init", "-q", "-b", "main", env=env)
     sh(src, *g, "add", "-A", env=env)
-    sh(src, *g, "commit", "-q", "-m", "Release v0.3.0", env=env)
-    sh(src, *g, "tag", "-a", "v0.3.0", "-m", "## [0.3.0] - 2026-11-29\n\n"
+    sh(src, *g, "commit", "-q", "-m", "Release v70.3.0", env=env)
+    sh(src, *g, "tag", "-a", "v70.3.0", "-m", "## [70.3.0] - 2026-11-29\n\n"
        "### Added\n\n- The first release.", env=env)
     # Build the CLI index once (pmtool/__pycache__, ignored by git): each
     # install clone gets a copy, so its first pm command doesn't rebuild it.
@@ -83,7 +83,7 @@ def set_version(repo, version):
         f.write('__version__ = "%s"\n' % version)
 
 
-class World(unittest.TestCase):
+class UpdateWorld(unittest.TestCase):
     """The world described in the module docstring, one per test."""
 
     @classmethod
@@ -250,24 +250,24 @@ class World(unittest.TestCase):
         self.assertEqual(self.events(), [])
 
 
-class MainCaseTest(World):
+class MainCaseTest(UpdateWorld):
     def test_behind_by_one_tag(self):
-        """The task's done line: a clone at v0.3.0 whose origin has
-        v0.4.0: 0.3.0 to 0.4.0, and the version command says 0.4.0."""
+        """The task's done line: a clone at v70.3.0 whose origin has
+        v70.4.0: 70.3.0 to 70.4.0, and the version command says 70.4.0."""
         self.seed_db()
         with open(os.path.join(self.co, "notes.txt"), "w") as f:
             f.write("untracked, not in the way\n")
-        commit = self.release("0.4.0")
-        self.assertEqual(self.version(), "pm 0.3.0")
+        commit = self.release("70.4.0")
+        self.assertEqual(self.version(), "pm 70.3.0")
         p = self.update()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("Updated SkillPM from 0.3.0 to 0.4.0 (v0.4.0).",
+        self.assertIn("Updated SkillPM from 70.3.0 to 70.4.0 (v70.4.0).",
                       p.stdout)
         self.assertIn("main in ", p.stdout)
-        self.assertIn("was fast-forwarded to v0.4.0", p.stdout)
-        self.assertIn("What is new in v0.4.0:", p.stdout)
-        self.assertIn("- Things in 0.4.0.", p.stdout)
-        self.assertEqual(self.version(), "pm 0.4.0")
+        self.assertIn("was fast-forwarded to v70.4.0", p.stdout)
+        self.assertIn("What is new in v70.4.0:", p.stdout)
+        self.assertIn("- Things in 70.4.0.", p.stdout)
+        self.assertEqual(self.version(), "pm 70.4.0")
         self.assertEqual(self.head(), commit)
         self.assertEqual(self.branch(), "main")
         self.assertTrue(os.path.exists(os.path.join(self.co, "notes.txt")))
@@ -275,7 +275,7 @@ class MainCaseTest(World):
         backups = os.listdir(os.path.join(self.pmhome, "backups"))
         self.assertEqual(len(backups), 1, backups)
         self.assertRegex(backups[0],
-                         r"^pm-before-update-0\.3\.0-to-0\.4\.0-\d{8}T\d{6}Z"
+                         r"^pm-before-update-70\.3\.0-to-70\.4\.0-\d{8}T\d{6}Z"
                          r"\.db$")
         self.assertIn("Database backup: ", p.stdout)
         bk = os.path.join(self.pmhome, "backups", backups[0])
@@ -288,45 +288,45 @@ class MainCaseTest(World):
         # The record and the event, once.
         last = update.last_update(self.pmhome)
         self.assertEqual((last["from"], last["to"], last["backup"]),
-                         ("0.3.0", "0.4.0", bk))
+                         ("70.3.0", "70.4.0", bk))
         ev = self.events()
         self.assertEqual(len(ev), 1)
-        self.assertEqual((ev[0]["from"], ev[0]["to"]), ("0.3.0", "0.4.0"))
+        self.assertEqual((ev[0]["from"], ev[0]["to"]), ("70.3.0", "70.4.0"))
         # Then --check and pm home status show it; nothing more to do.
         c = self.update("--check")
         self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
-        self.assertIn("SkillPM 0.4.0 is the newest release (v0.4.0)",
+        self.assertIn("SkillPM 70.4.0 is the newest release (v70.4.0)",
                       c.stdout)
-        self.assertIn("Last update: 0.3.0 to 0.4.0", c.stdout)
+        self.assertIn("Last update: 70.3.0 to 70.4.0", c.stdout)
         s = self.pm("home", "status")
-        self.assertIn("Last update: 0.3.0 to 0.4.0", s.stdout)
+        self.assertIn("Last update: 70.3.0 to 70.4.0", s.stdout)
         js = json.loads(self.pm("--json", "home", "status").stdout)
-        self.assertEqual(js["last_update"]["to"], "0.4.0")
+        self.assertEqual(js["last_update"]["to"], "70.4.0")
 
     def test_behind_by_three_highest_number_wins(self):
-        self.release("0.4.0")
-        self.release("0.9.0")
-        top = self.release("0.10.0")
+        self.release("70.4.0")
+        self.release("70.9.0")
+        top = self.release("70.10.0")
         # Not releases: a lightweight tag, a pre-release, two other forms.
         self.git(self.src, "commit", "-q", "--allow-empty", "-m", "x")
         self.git(self.src, "push", "-q", "origin", "main")
-        self.git(self.src, "tag", "v0.11.0")
+        self.git(self.src, "tag", "v70.11.0")
         self.git(self.src, "tag", "-a", "v1.0.0-rc1", "-m", "rc")
-        self.git(self.src, "tag", "-a", "v0.12", "-m", "short")
-        self.git(self.src, "tag", "-a", "v0.010.0", "-m", "zero")
+        self.git(self.src, "tag", "-a", "v70.12", "-m", "short")
+        self.git(self.src, "tag", "-a", "v70.010.0", "-m", "zero")
         self.git(self.src, "push", "-q", "origin", "--tags")
         p = self.update("--json")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         r = json.loads(p.stdout)
         self.assertEqual((r["state"], r["target"], r["record"]["from"]),
-                         ("updated", "v0.10.0", "0.3.0"))
+                         ("updated", "v70.10.0", "70.3.0"))
         self.assertEqual(self.head(), top)
-        self.assertEqual(self.version(), "pm 0.10.0")
+        self.assertEqual(self.version(), "pm 70.10.0")
 
     def test_parse_tag_compares_numbers(self):
-        self.assertGreater(update.parse_tag("v0.10.0"),
-                           update.parse_tag("v0.9.0"))
-        for bad in ("v0.10", "0.1.0", "v1.0.0-rc1", "v01.0.0", "v1.0.0.1",
+        self.assertGreater(update.parse_tag("v70.10.0"),
+                           update.parse_tag("v70.9.0"))
+        for bad in ("v70.10", "70.1.0", "v1.0.0-rc1", "v01.0.0", "v1.0.0.1",
                     "release-1"):
             self.assertIsNone(update.parse_tag(bad), bad)
 
@@ -338,7 +338,7 @@ class MainCaseTest(World):
         before = self.snapshot()
         p = self.update()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("SkillPM 0.3.0 is the newest release (v0.3.0); "
+        self.assertIn("SkillPM 70.3.0 is the newest release (v70.3.0); "
                       "nothing to update.", p.stdout)
         self.assertUnchanged(before)
 
@@ -352,24 +352,24 @@ class MainCaseTest(World):
         for args in ((), ("--check",)):
             p = self.update(*args)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-            self.assertIn("This is a development checkout ahead of v0.3.0; "
+            self.assertIn("This is a development checkout ahead of v70.3.0; "
                           "nothing to update.", p.stdout)
         self.assertUnchanged(before)
 
     def test_detached_when_not_on_the_default_branch(self):
         self.git(self.co, "checkout", "-q", "-b", "mine")
-        commit = self.release("0.4.0")
+        commit = self.release("70.4.0")
         p = self.update()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("is now detached at v0.4.0. To go back: git -C %s "
+        self.assertIn("is now detached at v70.4.0. To go back: git -C %s "
                       "switch mine" % self.co, p.stdout)
         self.assertEqual(self.head(), commit)
         self.assertIsNone(self.branch())
         self.assertNotEqual(self.out(self.co, "rev-parse", "mine"), commit)
-        self.assertEqual(self.version(), "pm 0.4.0")
+        self.assertEqual(self.version(), "pm 70.4.0")
 
 
-class RefusalTest(World):
+class RefusalTest(UpdateWorld):
     def refused(self, words, *args, env=None, setup=None):
         before = self.snapshot()
         p = self.update(*args, env=env)
@@ -379,18 +379,18 @@ class RefusalTest(World):
 
     def test_local_commit_on_top_and_a_newer_release(self):
         """The done line: a local commit on top refuses, nothing changes."""
-        self.release("0.4.0")
+        self.release("70.4.0")
         with open(os.path.join(self.co, "mine.txt"), "w") as f:
             f.write("mine\n")
         self.git(self.co, "add", "mine.txt")
         self.git(self.co, "commit", "-q", "-m", "mine")
         self.seed_db()
-        self.refused("HEAD has 1 commit that v0.4.0 does not contain")
+        self.refused("HEAD has 1 commit that v70.4.0 does not contain")
         p = self.update("--check")
-        self.assertRefused(p, "HEAD has 1 commit that v0.4.0 does not")
+        self.assertRefused(p, "HEAD has 1 commit that v70.4.0 does not")
 
     def test_local_changes(self):
-        self.release("0.4.0")
+        self.release("70.4.0")
         with open(os.path.join(self.co, "CHANGELOG.md"), "a") as f:
             f.write("edited\n")
         self.seed_db()
@@ -398,20 +398,20 @@ class RefusalTest(World):
                      "or stash them first")
 
     def test_untracked_file_in_the_way(self):
-        self.release("0.4.0", files={"docs/new.md": "new\n"})
+        self.release("70.4.0", files={"docs/new.md": "new\n"})
         os.makedirs(os.path.join(self.co, "docs"))
         with open(os.path.join(self.co, "docs", "new.md"), "w") as f:
             f.write("mine, untracked\n")
         self.refused("an untracked file is in the way: docs/new.md")
 
     def test_untracked_file_where_a_folder_comes(self):
-        self.release("0.4.0", files={"extra/inner.txt": "new\n"})
+        self.release("70.4.0", files={"extra/inner.txt": "new\n"})
         with open(os.path.join(self.co, "extra"), "w") as f:
             f.write("a file where a folder comes\n")
         self.refused("an untracked file is in the way: extra,")
 
     def test_a_merge_running(self):
-        self.release("0.4.0")
+        self.release("70.4.0")
         self.seed_db()
         lock = os.path.join(self.pmhome, "merge-demo-main.lock")
         holder = subprocess.Popen(
@@ -425,7 +425,7 @@ class RefusalTest(World):
         self.assertIn("running: a `pm merge` holds the merge lock", p.stdout)
 
     def test_a_worker_running(self):
-        self.release("0.4.0")
+        self.release("70.4.0")
         self.seed_db()
         w = subprocess.Popen([sys.executable, "-c",
                               "import time; time.sleep(120)", "worker_wrap"])
@@ -442,7 +442,7 @@ class RefusalTest(World):
         self.assertEqual(len(js["running"]), 1)
 
     def test_fetch_fails(self):
-        self.release("0.4.0")
+        self.release("70.4.0")
         missing = os.path.join(self.tmp, "gone.git")
         self.git(self.co, "remote", "set-url", "origin", missing)
         p = self.refused("could not reach origin (%s): " % missing)
@@ -450,7 +450,7 @@ class RefusalTest(World):
         self.assertIn("nothing was changed", p.stdout)
 
     def test_fetch_times_out(self):
-        self.release("0.4.0")
+        self.release("70.4.0")
         slow = os.path.join(self.tmp, "slow-upload-pack")
         with open(slow, "w") as f:
             f.write("#!/bin/sh\nsleep 60\nexec git-upload-pack \"$@\"\n")
@@ -464,29 +464,29 @@ class RefusalTest(World):
     def test_no_release_tags(self):
         for t in self.out(self.bare, "tag", "-l").split():
             self.git(self.bare, "tag", "-d", t)
-        self.git(self.co, "tag", "-d", "v0.3.0")
+        self.git(self.co, "tag", "-d", "v70.3.0")
         self.refused("has no release yet: no annotated vX.Y.Z tag")
 
     def test_only_a_lightweight_tag(self):
-        self.git(self.bare, "tag", "-d", "v0.3.0")
-        self.git(self.bare, "tag", "v0.3.0", "main")
+        self.git(self.bare, "tag", "-d", "v70.3.0")
+        self.git(self.bare, "tag", "v70.3.0", "main")
         self.refused("has no release yet")
 
     def test_tag_not_on_origin(self):
-        self.release("0.4.0", push=False)
-        self.git(self.co, "fetch", "-q", self.src, "refs/tags/v0.4.0:"
-                 "refs/tags/v0.4.0")
-        self.refused("v0.4.0 is not a release tag on origin (its releases: "
-                     "v0.3.0)", "--to", "v0.4.0")
+        self.release("70.4.0", push=False)
+        self.git(self.co, "fetch", "-q", self.src, "refs/tags/v70.4.0:"
+                 "refs/tags/v70.4.0")
+        self.refused("v70.4.0 is not a release tag on origin (its releases: "
+                     "v70.3.0)", "--to", "v70.4.0")
         # And the newest is origin's, whatever tags the clone has.
         p = self.update("--check")
-        self.assertIn("newest release (v0.3.0)", p.stdout)
+        self.assertIn("newest release (v70.3.0)", p.stdout)
 
     def test_tag_off_the_default_branch(self):
         self.git(self.src, "checkout", "-q", "-b", "side")
-        self.release("0.5.0", push=False)
-        self.git(self.src, "push", "-q", "origin", "side", "v0.5.0")
-        self.refused("v0.5.0 on origin is not on the history of origin's "
+        self.release("70.5.0", push=False)
+        self.git(self.src, "push", "-q", "origin", "side", "v70.5.0")
+        self.refused("v70.5.0 on origin is not on the history of origin's "
                      "default branch (main)")
 
     def test_not_a_link(self):
@@ -509,7 +509,7 @@ class RefusalTest(World):
         """Fail closed: this checkout's own pm, with a home whose app link
         is the temp clone, refuses to move that clone (and so a worktree
         can never move the real install)."""
-        self.release("0.4.0")
+        self.release("70.4.0")
         self.seed_db()
         before = self.snapshot()
         mine = os.path.join(ROOT, "bin", "pm")
@@ -530,7 +530,7 @@ class RefusalTest(World):
         self.refused("has no origin remote")
 
     def test_two_at_once(self):
-        self.release("0.4.0")
+        self.release("70.4.0")
         gd = self.out(self.co, "rev-parse", "--absolute-git-dir")
         with open(os.path.join(gd, update.LOCK), "a+") as f:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)
@@ -540,30 +540,30 @@ class RefusalTest(World):
 
     def test_switch_fails_midway_and_is_put_back(self):
         old = self.head()
-        self.release("0.4.0")
+        self.release("70.4.0")
         self.seed_db()
         p = self.update(env={update.FAULT_ENV: "after_move"})
-        self.assertRefused(p, "the switch to v0.4.0 failed (a test fault "
+        self.assertRefused(p, "the switch to v70.4.0 failed (a test fault "
                               "after the switch")
-        self.assertIn("the install is back on 0.3.0 as before", p.stdout)
+        self.assertIn("the install is back on 70.3.0 as before", p.stdout)
         self.assertEqual((self.head(), self.branch()), (old, "main"))
-        self.assertEqual(self.version(), "pm 0.3.0")
+        self.assertEqual(self.version(), "pm 70.3.0")
         self.assertEqual(self.events(), [])
         self.assertIsNone(update.last_update(self.pmhome))
 
 
-class CheckAndDryRunTest(World):
+class CheckAndDryRunTest(UpdateWorld):
     def test_check_dry_run_and_json_change_nothing(self):
         self.seed_db()
         os.makedirs(os.path.join(self.home, ".claude", "skills"))
         os.symlink(os.path.join(self.app, "skills", "pm"),
                    os.path.join(self.home, ".claude", "skills", "pm"))
-        self.release("0.4.0", files={"install.sh": INSTALL_STUB + "# v2\n"},
+        self.release("70.4.0", files={"install.sh": INSTALL_STUB + "# v2\n"},
                      migration=True)
         before = self.snapshot()
         c = self.update("--check")
         self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
-        self.assertIn("Installed: 0.3.0. Newest release: v0.4.0.", c.stdout)
+        self.assertIn("Installed: 70.3.0. Newest release: v70.4.0.", c.stdout)
         self.assertIn("pm update would fast-forward main in", c.stdout)
         self.assertIn("The next pm command would upgrade the database from "
                       "schema %d to %d" % (len(db.MIGRATIONS),
@@ -575,7 +575,7 @@ class CheckAndDryRunTest(World):
         j = json.loads(self.update("--json", "--check").stdout)
         self.assertEqual((j["state"], j["installed"], j["newest"], j["how"],
                           j["check"]),
-                         ("update", "0.3.0", "v0.4.0", "fast-forward", True))
+                         ("update", "70.3.0", "v70.4.0", "fast-forward", True))
         self.assertEqual(j["links"], {"changed": True, "flags": ["--claude"]})
         self.assertUnchanged(before)
         self.assertFalse(os.path.exists(os.path.join(self.home,
@@ -594,7 +594,7 @@ class CheckAndDryRunTest(World):
         os.makedirs(os.path.join(self.home, ".agents", "skills"))
         os.symlink(os.path.join(self.app, "skills", "pm"),
                    os.path.join(self.home, ".agents", "skills", "pm"))
-        self.release("0.4.0")
+        self.release("70.4.0")
         p = self.update("--json")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         r = json.loads(p.stdout)
@@ -603,13 +603,13 @@ class CheckAndDryRunTest(World):
                                                      "install-ran.log")))
 
 
-class ToTest(World):
+class ToTest(UpdateWorld):
     def test_forwards_backwards_and_past_a_migration(self):
         self.seed_db()
-        v4 = self.release("0.4.0")
-        v5 = self.release("0.5.0", migration=True)
+        v4 = self.release("70.4.0")
+        v5 = self.release("70.5.0", migration=True)
         # --to forwards, to the one asked for, not the newest.
-        p = self.update("--to", "0.4.0")
+        p = self.update("--to", "70.4.0")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual((self.head(), self.branch()), (v4, "main"))
         # Then to the newest; the next pm command migrates the database.
@@ -620,15 +620,15 @@ class ToTest(World):
                                            len(db.MIGRATIONS) + 1), p.stdout)
         self.assertEqual(self.head(), v5)
         backup = update.last_update(self.pmhome)["backup"]
-        self.assertIn("pm-before-update-0.4.0-to-0.5.0-", backup)
+        self.assertIn("pm-before-update-70.4.0-to-70.5.0-", backup)
         self.seed_more()
         self.assertEqual(update.db_schema(self.env["PM_DB"]),
                          len(db.MIGRATIONS) + 1)
         # Back past the migration: refused, naming the backup.
         before = self.snapshot()
-        p = self.update("--to", "v0.4.0")
+        p = self.update("--to", "v70.4.0")
         self.assertRefused(p, "older code cannot open a newer database")
-        self.assertIn("the backup pm update took before leaving 0.4.0 is %s"
+        self.assertIn("the backup pm update took before leaving 70.4.0 is %s"
                       % backup, p.stdout)
         self.assertEqual(self.snapshot(), before)
 
@@ -638,29 +638,29 @@ class ToTest(World):
 
     def test_backwards_from_a_release_detaches(self):
         self.seed_db()
-        v4 = self.release("0.4.0")
-        v5 = self.release("0.5.0")
+        v4 = self.release("70.4.0")
+        v5 = self.release("70.5.0")
         self.assertEqual(self.update().returncode, 0)
         self.assertEqual(self.head(), v5)
-        p = self.update("--to", "v0.4.0")
+        p = self.update("--to", "v70.4.0")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertIn("now detached at v0.4.0. To go back: git -C %s switch "
+        self.assertIn("now detached at v70.4.0. To go back: git -C %s switch "
                       "main" % self.co, p.stdout)
         self.assertEqual((self.head(), self.branch()), (v4, None))
         self.assertEqual(self.out(self.co, "rev-parse", "main"), v5)
-        self.assertEqual(self.version(), "pm 0.4.0")
+        self.assertEqual(self.version(), "pm 70.4.0")
         # Forward again from the detached release.
         p = self.update()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.head(), v5)
 
     def test_backwards_from_a_development_checkout_refused(self):
-        self.release("0.4.0")
+        self.release("70.4.0")
         self.git(self.co, "pull", "-q", "--ff-only", "origin", "main")
         self.git(self.co, "commit", "-q", "--allow-empty", "-m", "dev")
         before = self.snapshot()
-        p = self.update("--to", "v0.3.0")
-        self.assertRefused(p, "HEAD has 2 commits that v0.3.0 does not "
+        p = self.update("--to", "v70.3.0")
+        self.assertRefused(p, "HEAD has 2 commits that v70.3.0 does not "
                               "contain: this is a development checkout")
         self.assertUnchanged(before)
 
@@ -669,7 +669,7 @@ class ToTest(World):
         self.assertRefused(p, "latest is not a release name: use vX.Y.Z")
 
 
-class BoardRestartTest(World):
+class BoardRestartTest(UpdateWorld):
     """A running board server, started from the install, moves to the new
     code after the checkout moves (the existing hand-over: no second
     mechanism)."""
@@ -677,7 +677,7 @@ class BoardRestartTest(World):
     def test_board_moves_to_the_new_code(self):
         from tests.test_serve_ensure import free_port
         from pmtool import server
-        env = {"PM_SERVE_RECHECK_S": "0.2", "PM_SERVE_SETTLE_S": "0.4"}
+        env = {"PM_SERVE_RECHECK_S": "70.2", "PM_SERVE_SETTLE_S": "70.4"}
         self.seed_db()
         p = self.pm("--json", "serve", "--ensure", "--port", str(free_port()),
                     env=env)
@@ -699,7 +699,7 @@ class BoardRestartTest(World):
         self.addCleanup(stop)
         port = first["port"]
         before = server._info("127.0.0.1", port)
-        self.release("0.4.0", files={"pmtool/static/zz-update-test.txt":
+        self.release("70.4.0", files={"pmtool/static/zz-update-test.txt":
                                      "new code\n"})
         p = self.update("--json", env=env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -713,7 +713,7 @@ class BoardRestartTest(World):
             info = server._info("127.0.0.1", port)
             if info and info.get("build") == want:
                 break
-            time.sleep(0.1)
+            time.sleep(70.1)
         self.assertEqual(info.get("build"), want)
         self.assertNotEqual(info.get("pid"), before.get("pid"))
         pids.add(info.get("pid"))
