@@ -40,6 +40,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
   - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras (an Ask the PM button stays in the header); press it again to get the full board back.
   - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark) is separate: it picks the theme's light or dark version. It is in Settings > Board and the command menu ("Mode: Dark"), and at the right of the header on a wide screen when there is room. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
+  - **From your phone:** `pm lan passcode`, then `pm serve --ensure --lan`, opens the board to your home network behind a passcode login; plain HTTP, so only on a network you trust ([docs/lan.md](docs/lan.md)).
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor. A finished squad can be archived from its card on the Squads page (or `pm squad archive`): it leaves the lists with its history kept, Show archived lists it again, and Restore brings it back.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
@@ -61,7 +62,7 @@ cd skill-pm
 
 This installs SkillPM once, as `~/.skillpm/app` (a link to your clone, so a `git pull` updates it), and links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity (`~/.gemini/config/plugins/skillpm`), and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to link only those hosts, and `--uninstall` to remove the links (your data stays). It is safe to run again. Start a new session in each host to pick up the skill.
 
-`pm update` brings an install to the newest release.
+`pm update` brings an install to the newest release. With **Update automatically** on (Settings > Updates; on by default) the board does it for you about once a day when nothing is running; it installs whatever is tagged on the repository's default branch, and turning it off stops every check.
 
 You need Python 3.9 or newer (macOS's own `python3` is fine) and nothing else: no packages, no build step. Squads and Ask the PM also need the `claude` CLI on your `PATH`.
 
@@ -120,11 +121,12 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has seven sections, each also at `/settings/<section>`: Project, Milestones, Board, Models, Server, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has nine sections, each also at `/settings/<section>`: Project, Milestones, Board, Models, Server, Network, Updates, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 
-- The board server only listens on your own machine (loopback), checks that requests name it and come from its own page, and sends no CORS headers. It has no login.
+- The board server only listens on your own machine (loopback), checks that requests name it and come from its own page, and sends no CORS headers. It has no login there.
+- `pm serve --lan` also opens it to your local network, only after you set a passcode (`pm lan passcode`; stored as a salted hash). A device without the passcode gets a login page and nothing else. It is plain HTTP: anyone on the same network can read the traffic, the passcode at login included, and a device that logs in acts as you. Use it on a home network you trust, not a shared or public one. Agents can't turn it on ([docs/lan.md](docs/lan.md)).
 - Every change made through the board needs a write token that the server creates at each start and puts only in the board page. This keeps agents and scripts from writing through the board by accident; it does not stop a program on your machine that sets out to read the page, just as it could open the database file.
 - Masking is a safety net against accidents, not a barrier: `pm` masks secrets in what agents write, but an agent hiding a key on purpose (encoded, split up, look-alike letters) can get past it. What you type on the board is stored as typed, with a warning first. `pm doctor secrets` finds secrets stored earlier.
 - Plugins are local code that runs as you, with no sandbox, so only you can enable them, from a terminal.

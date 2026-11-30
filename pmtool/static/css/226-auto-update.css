@@ -1,0 +1,7 @@
+/* Settings > Updates, the automatic update (static/auto-update.js). */
+.settings-auto-update-facts { margin: var(--space-4) 0 var(--space-2); }
+.settings-auto-update-reason { font-size: var(--text-sm); }
+.settings-section > .settings-auto-update-actions { margin-top: var(--space-4); }
+.settings-auto-update-actions > button { align-self: flex-start; }
+.settings-section > .settings-auto-update-history { margin-top: var(--space-5); }
+.settings-auto-update-history ul { margin: 0; padding-left: var(--space-5); }

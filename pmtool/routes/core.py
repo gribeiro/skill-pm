@@ -8,6 +8,9 @@ from pmtool.routes import HTTPError, route
 
 EVENTS_DEFAULT_LIMIT = 100
 EVENTS_MAX_LIMIT = 500
+# Events logged under no project that every project's board shows: global
+# preference writes and pm update's ``app_update`` (pmtool/update.py).
+GLOBAL_KINDS = prefs.EVENT_KINDS + ("app_update",)
 
 
 @route("GET", "info", doc="""{pid, db, url, build, code, self_restart} of
@@ -56,7 +59,8 @@ def events(req):
     ``latest_id`` still counts every event. With ``project``, global
     preference writes (``pref_set``/``pref_unset`` under no project) come
     too, so a board showing one project hears about choices made in
-    another browser (static/prefs.js).
+    another browser (static/prefs.js), and so do updates of pm itself
+    (``app_update``, shown in Activity: static/auto-update.js).
     """
     conn, query = req.conn, req.query
     project = query.get("project") or None
@@ -64,7 +68,7 @@ def events(req):
                 EVENTS_MAX_LIMIT)
     since = int_param(query, "since", None)
     skip = [k for k in (query.get("skip") or "").split(",") if k][:100]
-    glob = prefs.EVENT_KINDS if project else ()
+    glob = GLOBAL_KINDS if project else ()
     latest_id = db.latest_event_id(conn, project, global_kinds=glob)
     if since is None:
         events = db.list_events(conn, project, limit=limit,

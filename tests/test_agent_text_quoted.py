@@ -170,6 +170,11 @@ COMMANDS = {
     ("kb", "spike"): ["kb", "spike", "--all", "--dry-run"],
     ("kb", "setup"): ["kb", "setup"],
     ("kb", "export"): ["kb", "export"],
+    ("lan", "status"): ["lan", "status"],
+    ("lan", "logout-all"): ["lan", "logout-all"],
+    ("lan", "off"): ["lan", "off"],
+    ("lan", "clear"): ["lan", "clear"],
+    ("lan", "passcode"): SKIP,
     ("milestone", "add"): ["milestone", "add", "M2", "--goal",
                            H("MKARGMSGOAL")],
     ("milestone", "list"): ["milestone", "list"],
@@ -327,6 +332,8 @@ COMMANDS = {
 
 # Why the commands marked SKIP are not run.
 SKIPPED = {
+    ("lan", "passcode"): "reads a passcode from a terminal or stdin and "
+                         "prints only its own text (tests/test_lan.py)",
     ("model", "set-key"): "stores a key in the macOS Keychain",
     ("model", "clear-key"): "removes a key from the macOS Keychain",
     ("model", "test"): "calls the model provider over the network",

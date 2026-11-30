@@ -101,7 +101,7 @@ it is shorter).
 | P3 | **New prefixes, by the judge.** A key with a prefix no rule lists is masked when its run, as written (prefix and joined words included), meets the standing judge (P5). No prefix is added for a new provider. | `PromiseUnlistedPrefix` |
 | P4 | **Private keys.** A `-----BEGIN ... PRIVATE KEY-----` block (any type, OpenSSH, PGP `PRIVATE KEY BLOCK`) up to its END line, or to the end of the text when it has none; key material that ends at an END line; 3 or more lines of 40-70 base64 characters (two of them 60+) with upper and lower case, digits and `+` or `/`, also behind a short prefix (`cat -n`, `# `, `> `, `+`, a quote); two lone body lines of 64 or 70. A certificate's or public key's body is not a private key. | `PromisePrivateKeys` |
 | P5 | **Random-looking runs standing alone** (`mask_rules.standing`). Every run of key characters (letters, digits, `- _ + / . ~`, `=` padding) of 16+ that the judge (`mask_rules.generated`) reads as generated is masked wherever it stands: after any header, separator or name, in brackets or quotes, in a URL path, on a line of its own. The judge's conditions, all of them: the run with `. _ - ~ /` stripped from its ends (and a trailing file extension) is **16+** characters; not all hex (`0-9 a-f _ -`); **8+ letters**; at least **two of** lower case, upper case, digits; **8+ different** characters; not standard base64 holding `+` or `/`; at least **`STANDING_NOISE = 8`** letters outside word-like parts **and** at least **`STANDING_SHARE = 0.5`** of its letters (waived for one case broken by digits in 4+ places with no `_ . + ~`, as base32 ids are written); not a placeholder, an alphabet or counting run, a path, a dotted or `UPPER_CASE` name, lower-case words joined by `-`/`_`, an ISO date, or base64 of text. A run holding `/` is judged by its pieces between `/` and `.`. One without `/` is judged whole first, then by its `.` pieces. | `PromiseStanding` |
-| P6 | **URL passwords.** The password in `scheme://user:password@host`: 3+ characters, not a placeholder or a number. It may hold anything but a blank, a quote, `<`, `>` or a backquote (`/ # ? ] ( ) \| & ; , =` included). The user may be empty or an e-mail, the host a name, a bracketed IPv6 address or `name_with_underscores`, with a port. The host must be followed by what ends an authority: a path, query or fragment, a blank, a quote or bracket, `\|`, the end, or prose punctuation before a blank or the end. A password holding `@` is read to the last `@` before a dotted host with a port. Only the password is masked. | `PromiseUrlPasswords` |
+| P6 | **URL passwords.** The password in `scheme://user:password@host`: 3+ characters, not a placeholder or a number. It may hold anything but a blank, a quote, `<`, `>` or a backquote (`/ # ? ] ( ) \| & ; , =` included). The user may be empty or an e-mail, the host a name, a bracketed IPv6 address or `name_with_underscores`, with a port. The host must be followed by what ends an authority: a path, query or fragment, a blank, a quote or bracket, `\|`, the end, or prose punctuation or Markdown emphasis (one to three `*`, one or two `~`: `**url**`, `~~url~~`) before a blank or the end. A password holding `@` is read to the last `@` before a dotted host with a port. Only the password is masked. | `PromiseUrlPasswords` |
 | P7 | **Hex, UUIDs and base64 by context.** A hex string of 16+ characters (letters and digits) or a UUID after a secret's name that doesn't describe it (no META word after the secret word: `token: <hex>`, `api_key: <uuid>`); 32+ hex after a header or name whose last word holds a key (`Ocp-Apim-Subscription-Key:`, `x-functions-key:`, `X-Shopify-Access-Token:`), unless a word of it says lookup or hash (`cache_key`); 32+ hex joined to a word of 1-24 characters that names no hash (`shpat_`, `key-`, `dapi`); a URL path segment of 32+ hex on a host that is not a code host, after no commit or object segment. Base64: see P4 and the limits. | `PromiseHexUuidByContext` |
 | P8 | **Multi-line and wrapped.** A masked secret that reaches the end of a line **40+** wide continues on the next lines that are one run of 4+ key characters, no wider, not plainly something else (`mask_rules.continued`). A run alone on its line, followed by a line of one run, is judged joined. A YAML block scalar's first line (`password: \|`). A double-quoted value across a line break. | `PromiseMultiLine` |
 | P9 | **Invisible characters and escapes.** Every rule also reads the text with format and default-ignorable characters, control characters (other than tab and line breaks) and combining marks on key characters removed, NFKC folding (full-width letters), `\uXXXX`, `\xXX` and `%XX` escapes of key characters and quotes decoded, and HTML entities of quotes read as quotes. The span is masked whole in the original text. | `PromiseInvisible` |
@@ -191,13 +191,19 @@ A limit is the price of not losing those.
 
 ### Gaps: promises the code does not keep yet
 
-| Gap | Sample | Test |
-| --- | --- | --- |
-| A URL followed right after its host by Markdown emphasis (`**`, `~~`): nothing the URL rule lists ends the authority there, so only the standing judge can mask the password. It misses one under 16, one holding symbols, or one after a user named like an id (`svc_user:` reads as `user: value`). `tests/test_mask_standing.py`'s markdown-bold case (`qa-bug-url-password-before-markdown-brace-semico`) passes only because its password is 20 letters and digits after `app` | `**postgres://app:D5YwMo7dHcjn3@localhost**` is stored as written | `GapUrlPasswordBeforeMarkdown` (an expected failure: it fails the day the gap closes) |
+None at this commit. A gap is listed here with a sample and an expected
+failure in `tests/test_masking_contract.py`; a sample of a listed gap is
+a known P1, not news.
 
-A sample of a listed gap is a known P1, not news. Whether to close it
-(add `*` and `~` to what ends a URL) is a contract decision with its cost
-measured, like any other.
+The last one, a URL followed right after its host by Markdown emphasis
+(`**postgres://app:D5YwMo7dHcjn3@localhost**` was stored as written),
+closed when `*` and `~` joined what ends an authority (P6,
+`PromiseUrlPasswords.test_markdown_after_the_host`). Its cost, measured
+with `scripts/mask/measure_candidate.py`: no new span in the fixture, the
+commit messages or the demo database, and in the repository only the
+gap's own four samples; `KeepContract.test_markdown_after_an_at` keeps
+e-mail addresses, mentions, packages, digests and URLs with no password
+in emphasis byte for byte.
 
 ## 4. The other guard: what it promises not to mask
 

@@ -95,6 +95,27 @@ def internal(key):
     return isinstance(key, str) and key.startswith(INTERNAL_PREFIXES)
 
 
+# Keys pm itself reads that are one choice for every project: set only at
+# the global scope (``--global``; a project value would never be read) and
+# only to a value of the given type. ``update.auto``: the automatic update
+# (pmtool/auto_update.py), on unless ``false``.
+GLOBAL_KEYS = {"update.auto": bool}
+
+
+def check_global_key(key, scope, value=None):
+    """ValueError when ``key`` is a :data:`GLOBAL_KEYS` key and ``scope``
+    is not ``global`` or ``value`` (when given) has the wrong type."""
+    want = GLOBAL_KEYS.get(key)
+    if want is None:
+        return
+    if scope != "global":
+        raise ValueError("%s is one setting for every project: add --global "
+                         "(e.g. pm prefs set %s false --global)" % (key, key))
+    if value is not None and not isinstance(value, want):
+        raise ValueError("%s takes %s" % (key, "true or false"
+                                          if want is bool else want.__name__))
+
+
 def _scope(conn, scope, project):
     """The stored project column for ``scope``/``project``, or an error."""
     check_choice("pref scope", scope, SCOPES)
@@ -153,6 +174,7 @@ def set_pref(conn, scope, key, value, project=None):
     stored value. Unchanged values are a no-op (no event)."""
     check_key(key)
     proj = _scope(conn, scope, project)
+    check_global_key(key, scope, value)
     if value is None:
         unset_pref(conn, scope, key, project)
         return None
@@ -186,6 +208,7 @@ def unset_pref(conn, scope, key, project=None):
     event)."""
     check_key(key)
     proj = _scope(conn, scope, project)
+    check_global_key(key, scope)
     with conn:
         n = conn.execute("DELETE FROM prefs WHERE scope = ? AND project = ?"
                          " AND key = ?", (scope, proj, key)).rowcount
