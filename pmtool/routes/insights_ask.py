@@ -6,7 +6,7 @@ first). The thread comes back on every read of the insight (``GET
 .../current``: ``thread``, ``ask``, ``earlier``)."""
 
 from pmtool import db, insights_ask_run as qr, insights_store as st, \
-    text_mask
+    lan_rules, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -25,6 +25,7 @@ def _project(req):
        an empty question, the sixth one (at most 5 per insight), a folded
        insight, the assistant off; 404 unknown insight; 409 while the
        analyst answers this insight's last question""")
+@lan_rules.agent_action("insights_ask")
 def post_ask(req):
     p = _project(req)
     raw = req.params["insight"]

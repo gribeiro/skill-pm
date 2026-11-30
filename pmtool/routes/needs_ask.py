@@ -3,7 +3,7 @@ docs/needs-you.md). The board reads and answers as you (the user): what you
 type is stored as typed. Agents never use this API: the PM and leads ask
 with ``pm task ask``."""
 
-from pmtool import db, needs_ask as na, text_mask
+from pmtool import db, lan_rules, needs_ask as na, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -52,6 +52,7 @@ def get_needs(req):
        {answer: {key, kind, said, reader, choice}, needs}; 409 {error,
        confirm} when the choice throws work away and ``confirm`` isn't
        true, or {error, stale: true} when the question changed""")
+@lan_rules.agent_action("squad_wake", started=lan_rules.answer_started)
 def post_answer(req):
     p = _project(req, req.params["project"])
     body = req.body
@@ -79,14 +80,20 @@ def post_answer(req):
 
 @route("POST", "needs/<project>/undo", doc="""{key: task:SLUG}: take back
        your last answer on that task while its reader hasn't read it; 200
-       {needs}; 400 once it was read or the task moved""")
+       {undo, needs, squad, lead (what it did for that squad's lead, as
+       the answer's; both null when the PM reads it)}; 400 once it was
+       read or the task moved""")
+@lan_rules.agent_action("squad_wake", started=lan_rules.lead_woken)
 def post_undo(req):
     p = _project(req, req.params["project"])
     key = req.body.get("key")
     if not isinstance(key, str) or not key.startswith("task:"):
         raise HTTPError(400, "key must be task:SLUG", field="key")
     out = na.undo(req.conn, p, key.split(":", 1)[1], writer=text_mask.USER)
+    lead = squad = None
     if out.get("reader") == na.LEAD:
         from pmtool import squad_reach
-        squad_reach.kick(req.conn, p, out["squad"])
-    return {"undo": out["undo"], "needs": _all(req, p)}
+        squad = out["squad"]
+        lead = squad_reach.kick(req.conn, p, squad)
+    return {"undo": out["undo"], "needs": _all(req, p), "squad": squad,
+            "lead": lead}

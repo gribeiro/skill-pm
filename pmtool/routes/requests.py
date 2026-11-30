@@ -1,6 +1,6 @@
 """``/api/requests``: Ask the PM (``pmtool.assistant``)."""
 
-from pmtool import assistant, db, requests_store, text_mask
+from pmtool import assistant, db, lan_rules, requests_store, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -56,6 +56,8 @@ def _older(req, p):
        ``assistant`` is false); ``insight``: the id of the Insights finding
        it asks about (pmtool/findings_followup.py; a bad one: 400); 201 +
        its view""")
+@lan_rules.agent_action("assistant", started=lambda req, body: (
+    req.body or {}).get("assistant", True) is not False)
 def add_request(req):
     body = req.body
     p = _project(req, body.get("project", ""))
@@ -86,6 +88,7 @@ def get_request(req):
 @route("POST", "requests/<project>/<id>/answers", doc="""{answers:
        [{selected: [label], other}]} for the pending questions; resumes
        the assistant; the view""")
+@lan_rules.agent_action("assistant")
 def post_answers(req):
     p, rid = _project(req, req.params["project"]), _rid(req)
     assistant.answer(req.conn, p, rid, req.body.get("answers"), **_ctx(req))
@@ -95,6 +98,7 @@ def post_answers(req):
 
 @route("POST", "requests/<project>/<id>/retry", doc="""start the
        assistant again on a failed request; the view""")
+@lan_rules.agent_action("assistant")
 def post_retry(req):
     p, rid = _project(req, req.params["project"]), _rid(req)
     assistant.retry(req.conn, p, rid, **_ctx(req))

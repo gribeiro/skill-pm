@@ -10,27 +10,16 @@ reason, fix, action}`` when it failed or was refused. The squad's row
 (``GET /api/squads...``) carries the same ``lead_action`` afterwards,
 and ``lead_controls``.
 
-Loopback clients only: a lead is an agent that spends money and runs
-commands on this computer, so a device that logged in through the
-network listener (docs/lan.md) can't start, resume or stop one, as it
-can't set model keys or turn plugins on. An unknown project or squad is a
-404; a field the route doesn't take is a 400."""
+Who may: :func:`pmtool.lan_rules.may_start_agents`, the one rule for
+every route that starts or stops an agent: the user at this computer and
+a device that logged in through the network listener (docs/lan.md); an
+action from such a device also logs a ``lan_action`` event. An unknown
+project or squad is a 404; a field the route doesn't take is a 400."""
 
-from pmtool import db, model_api, squad_actions as sa, squads
+from pmtool import db, lan_rules, model_api, squad_actions as sa, squads
 from pmtool.routes import HTTPError, route
 
 WAIT_S = 1.0   # how long a request waits for a quick answer
-LOOPBACK_TEXT = ("Starting, stopping and resuming a squad's lead can only "
-                 "be done on the computer that runs the board: a lead is an "
-                 "agent that spends money and runs commands there")
-
-
-def _loopback_only(req):
-    # The network listener has a ``lan`` (docs/lan.md); its clients are
-    # refused even when logged in, whatever their address.
-    if getattr(req.server, "lan", None) is not None or \
-            not model_api._loopback_client(req):
-        raise HTTPError(403, LOOPBACK_TEXT)
 
 
 def _squad(req):
@@ -61,7 +50,8 @@ def _message(body):
 def _row(req, project, name):
     rows = [r for r in squads.board_rows(req.conn, project, archived=True)
             if r["name"] == name]
-    return sa.decorate(req.conn, project, rows)[0] if rows else None
+    return sa.decorate(req.conn, project, rows, client=req)[0] \
+        if rows else None
 
 
 def _refused(req, p, name, status, reason, why, action=None, fix=None,
@@ -81,7 +71,9 @@ def _act(req, action):
     message = _message(body) if action == "resume" else None
     name = sq["name"]
     try:
-        rec, thread = sa.start(req.server, p, sq, action, message)
+        dev = lan_rules.device(req)
+        rec, thread = sa.start(req.server, p, sq, action, message,
+                               device=lan_rules.public(dev) if dev else None)
     except squads.Archived as e:
         return _refused(req, p, name, 409, "archived", str(e), act=action)
     except sa.Refusal as e:
@@ -112,26 +104,29 @@ _SHAPE = """202 ``{action: {action, state: starting|stopping, ok: null,
        loopback clients only"""
 
 
-@route("POST", "squads/<project>/<name>/start", guard=_loopback_only,
+@route("POST", "squads/<project>/<name>/start",
        doc="""{}: start the squad's lead as you (``pm squad launch NAME``,
        its stored flags, no cost cap unless one is stored); """ + _SHAPE)
+@lan_rules.agent_action("squad_start")
 def post_start(req):
     return _act(req, "start")
 
 
-@route("POST", "squads/<project>/<name>/resume", guard=_loopback_only,
+@route("POST", "squads/<project>/<name>/resume",
        doc="""{message?}: resume the stopped lead as you (``pm squad
        resume NAME``; ``message``, at most 2000 characters, goes in its
        prompt after a fixed line); """ + _SHAPE)
+@lan_rules.agent_action("squad_resume")
 def post_resume(req):
     return _act(req, "resume")
 
 
-@route("POST", "squads/<project>/<name>/stop", guard=_loopback_only,
+@route("POST", "squads/<project>/<name>/stop",
        doc="""{}: stop the lead as you (``pm squad stop NAME``: SIGINT,
        then SIGTERM and SIGKILL; its workers' uncommitted work stays in
        their worktrees, tasks in progress stay in progress); idempotent:
        a lead that wasn't running gives ``action.was_running: false``; """
        + _SHAPE)
+@lan_rules.agent_action("squad_stop")
 def post_stop(req):
     return _act(req, "stop")
