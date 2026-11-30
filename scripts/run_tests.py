@@ -34,6 +34,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -52,11 +53,24 @@ UNIT_TIMEOUT = 900
 PER_MODULE_TIMEOUT = 120
 
 
+# A unit that is still running at its timeout is first sent this signal,
+# on which the child prints every thread's traceback (faulthandler), so the
+# report says where it was waiting; then it is killed.
+DUMP_SIGNAL = getattr(signal, "SIGUSR1", None)
+DUMP_WAIT = 5
+
+
 def unit_timeout(names):
-    """Seconds a unit running ``names`` may take: UNIT_TIMEOUT for one
-    module, PER_MODULE_TIMEOUT per module when that is more."""
+    """Seconds a unit running ``names`` may take: UNIT_TIMEOUT (or
+    $PM_TEST_UNIT_TIMEOUT, which scripts/browser_sweep.py sets from its
+    --timeout) for one module, PER_MODULE_TIMEOUT per module when that is
+    more."""
+    try:
+        base = int(os.environ.get("PM_TEST_UNIT_TIMEOUT") or UNIT_TIMEOUT)
+    except ValueError:
+        base = UNIT_TIMEOUT
     modules = {n.split(".")[0] for n in names}
-    return max(UNIT_TIMEOUT, PER_MODULE_TIMEOUT * len(modules))
+    return max(base, PER_MODULE_TIMEOUT * len(modules))
 
 
 def setup_path():
@@ -193,6 +207,12 @@ def iter_tests(suite):
 
 def child_main(out_path, names, verbosity):
     setup_path()
+    if DUMP_SIGNAL is not None:
+        import faulthandler
+        try:
+            faulthandler.register(DUMP_SIGNAL, all_threads=True)
+        except (ValueError, OSError, RuntimeError):
+            pass
     loader = unittest.TestLoader()
     keys = {}
     if names:
@@ -270,17 +290,35 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
 
 def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):
     """Run the child command ``cmd`` as a new process: (output, rc)."""
+    pipe = None if live else subprocess.PIPE
+    proc = subprocess.Popen(cmd, cwd=str(work), env=env, stdout=pipe,
+                            stderr=None if live else subprocess.STDOUT,
+                            text=True, errors="replace",
+                            stdin=subprocess.DEVNULL)
     try:
-        pipe = None if live else subprocess.PIPE
-        proc = subprocess.run(cmd, cwd=str(work), env=env, timeout=timeout,
-                              stdout=pipe,
-                              stderr=None if live else subprocess.STDOUT,
-                              text=True, errors="replace",
-                              stdin=subprocess.DEVNULL)
-        return proc.stdout or "", proc.returncode
-    except subprocess.TimeoutExpired as e:
-        output = (e.stdout or "") if isinstance(e.stdout, str) else ""
-        return output + f"\n[run_tests] timed out after {timeout}s", -1
+        out, _ = proc.communicate(timeout=timeout)
+        return out or "", proc.returncode
+    except subprocess.TimeoutExpired:
+        pass
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    # Still running: ask for its tracebacks (where it waits), then kill it.
+    out = ""
+    if DUMP_SIGNAL is not None:
+        try:
+            proc.send_signal(DUMP_SIGNAL)
+            out, _ = proc.communicate(timeout=DUMP_WAIT)
+        except subprocess.TimeoutExpired:
+            pass
+        except OSError:
+            pass
+    if proc.poll() is None:
+        proc.kill()
+        out, _ = proc.communicate()
+    output = out or ""
+    return output + f"\n[run_tests] timed out after {timeout}s", -1
 
 
 # --- fork server -----------------------------------------------------------
