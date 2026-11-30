@@ -20,6 +20,7 @@ import { facts, leadView, panelSince } from "/squad-state.js";
 import { paintActions } from "/squad-lead-actions.js";
 import { archiveFoot } from "/squad-archive.js";
 import { sayParts } from "/squads.js";
+import { paintTypeHead } from "/squad-type.js";
 
 var h = null;   // the head's nodes, made once
 var refusedOpen = false;   // the refused commands' names shown (a tap)
@@ -164,6 +165,7 @@ export function paintHead() {
   h.refused.hidden = !(names && refusedOpen);
   place(name);
   paintActions(r, v, { acts: h.acts, conf: h.conf });
+  paintTypeHead(r, h);   // "Type research" in the top line, its text a click away
   // A state change took the focused button away: Messages, never the page.
   if (had && (!document.activeElement || document.activeElement === document.body)) {
     var m = h.acts.querySelector(".sq-crumb-btn");

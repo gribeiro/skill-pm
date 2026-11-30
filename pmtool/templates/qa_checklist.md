@@ -34,8 +34,13 @@ their merge shas and done definitions):
 
 ## 4. Regression
 
-- [ ] Re-run the QA scripts earlier sprints added (under `tests/qa/` or
-      wherever this project keeps them).
+- [ ] Run the QA suites the brief lists, in parallel up to the squad's
+      worker limit, and no others: a sprint's QA is targeted (the suites
+      that cover what the sprint changed, from the squad's suite table),
+      and a full regression of every suite is its own task, once per
+      release (`pm qa plan --full`).
+- [ ] Keep the suite table (`suites.md` in the squad's scope, columns
+      Suite, Run with, Covers) up to date with the suites you add.
 
 ## 5. Bugs
 
@@ -58,6 +63,9 @@ pm task add <slug> "<what is wrong>" --priority P0 --label qa --label bug \
 - [ ] Write `docs/qa/<sprint-slug>.md`: the sprint, the base sha you
       tested, a pass/fail table (one row per delivered task and per
       checklist section) and the list of bugs filed.
+- [ ] Add a "Not run, and why" section: each suite the brief lists as
+      not run, and anything else you did not run (the cost cap was near,
+      a tool was missing), with the reason.
 - [ ] Add regression tests or scripts for what you verified, inside the
       QA squad's scope, so the next sprint's QA re-runs them.
 - [ ] Commit the report and scripts on your own branch; the supervisor
