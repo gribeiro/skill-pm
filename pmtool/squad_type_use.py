@@ -6,23 +6,31 @@ Where it is stored: the project pref ``squad.<name>.type`` (no
 migration). A squad with none is ``build``, except the project's QA squad
 while QA is on (``qa.enabled``, ``qa.squad``), which is ``qa``.
 
-What pm may use, until the user can accept a type (the follow-up task
-``squad-type-grants``): only pm's built-in types. A type whose winning
-file is the user's or the repository's (one that overrides a built-in's
-name too) is refused by ``pm squad add|update --type`` and at launch with
-:func:`not_built_in`. One exception keeps every existing squad running:
-``build``, the type of every squad with none, adds nothing to a lead's or
-a worker's prompt, so a squad of type ``build`` launches as before even
-when a ``build.md`` of the user's or the repository's exists: pm uses its
-own built-in ``build`` and says that file was left out (``problem``).
+What pm may use: pm's built-in types, and a type whose winning file is
+the user's or the repository's (one that overrides a built-in's name too)
+once the user accepted that exact file for the project (its digest,
+:mod:`pmtool.squad_grants`). Until then, or once the file changed, it is
+refused by ``pm squad add|update --type``, at launch and resume and for
+workers, with :func:`not_accepted`. One exception keeps every existing
+squad running: ``build``, the type of every squad with none, adds nothing
+to a lead's or a worker's prompt, so a squad of type ``build`` launches as
+before even when a ``build.md`` of the user's or the repository's exists:
+pm uses its own built-in ``build`` and says that file was left out
+(``problem``); such a file can't be accepted (``pm squad type accept``
+says to give it another name).
+
+Tools a type asks for (``needs``): the launch and resume refuse before
+anything is claimed when one wasn't granted to the squad by the user
+(:func:`for_launch`), and add exactly the tools
+:data:`pmtool.squad_grants.TOOLS` maps a granted need to.
 
 What reaches the lead and the workers: the type's text, fenced, under a
 heading and a frame of pm's own words saying which type it is, where its
 file came from, its digest, and that it can't grant tools or permissions,
 widen the squad's scope or change the rules above it. ``build`` adds no
 block, so a ``build`` squad's command line is unchanged byte for byte.
-Nothing in a type's front matter is applied here (``check``, ``needs``,
-``scope``, ``template``): stored and shown only.
+Of a type's front matter only ``needs`` is applied, and only with the
+user's grant; ``check``, ``scope`` and ``template`` are stored and shown.
 
 Cheap commands never import this module (tests/test_startup_imports.py).
 Standard library only."""
@@ -50,19 +58,25 @@ def key(squad):
 
 # ---------------------------------------------------------------- stored
 
-def stored(conn, project):
-    """``(types, qa_squad)`` in one statement: ``{squad: stored value}``
-    from the project's ``squad.<name>.type`` prefs, and the QA squad's
-    name while QA is on (else None)."""
+def read(conn, project):
+    """Everything about the project's squads' types in one statement:
+    ``{types, qa_squad, accepted, grants}``: ``{squad: stored value}``
+    from the ``squad.<name>.type`` prefs, the QA squad's name while QA is
+    on (else None), and the user's acceptances and grants
+    (:func:`pmtool.squad_grants.parse`)."""
+    from pmtool import squad_grants
     from pmtool.storage import load_json
     rows = conn.execute(
         "SELECT key, value FROM prefs WHERE scope = 'project' AND"
-        " project = ? AND (key LIKE 'squad.%.type' OR key IN"
-        " ('qa.enabled', 'qa.squad'))", (project,)).fetchall()
-    types, qa = {}, {}
+        " project = ? AND (key LIKE 'squad.%.type' OR key LIKE"
+        " 'squads.%' OR key IN ('qa.enabled', 'qa.squad'))",
+        (project,)).fetchall()
+    types, qa, reserved = {}, {}, []
     for k, v in rows:
         value = load_json(v, None)
-        if k.startswith(PREFIX) and k.endswith(SUFFIX):
+        if squad_grants.reserved(k):
+            reserved.append((k, value))
+        elif k.startswith(PREFIX) and k.endswith(SUFFIX):
             types[k[len(PREFIX):-len(SUFFIX)]] = value
         else:
             qa[k] = value
@@ -70,7 +84,15 @@ def stored(conn, project):
     if qa.get("qa.enabled") is True:
         from pmtool import db
         qa_squad = db.slugify(str(qa.get("qa.squad") or "")) or "qa"
-    return types, qa_squad
+    accepted, grants = squad_grants.parse(reserved)
+    return {"types": types, "qa_squad": qa_squad, "accepted": accepted,
+            "grants": grants}
+
+
+def stored(conn, project):
+    """``(types, qa_squad)`` of :func:`read`."""
+    r = read(conn, project)
+    return r["types"], r["qa_squad"]
 
 
 def chosen(squad, types, qa_squad):
@@ -144,16 +166,29 @@ def _origin_text(t):
         t.get("origin"), "a file")
 
 
-def not_built_in(t):
-    """Why a type that isn't built in can't be used yet: one sentence."""
+def not_accepted(t, rec=None):
+    """Why a type that isn't built in can't be used: one sentence naming
+    the command the user runs. ``rec``: the acceptance on record (of
+    another version of the file: the sentence names both digests)."""
     over = (" (it overrides pm's built-in %s)" % t["name"]
             if t["name"] in st.BUILTINS else "")
-    return ("squad type %s comes from %s %s%s, not from pm: a type that "
-            "isn't built in needs your acceptance of that exact file before "
-            "a squad uses it, and pm can't record that acceptance yet. Give "
+    where = "squad type %s comes from %s %s%s, not from pm" % (
+        t["name"], _origin_text(t), st._shown_path(t.get("path")), over)
+    if rec is not None and rec.get("digest") != t["digest"]:
+        from pmtool import usage_mask  # digests stay readable in an error
+        usage_mask.own(rec.get("digest"))
+        usage_mask.own(t["digest"])
+        return ("%s, and it changed since you accepted it (you accepted "
+                "digest %s; the file's digest is now %s): read it and "
+                "accept this version with `pm squad type accept %s`, run by "
+                "you in a terminal, or give the squad one of pm's built-in "
+                "types (%s)" % (where, rec.get("digest"), t["digest"],
+                                t["name"], ", ".join(st.BUILTINS)))
+    return ("%s: a type that isn't built in needs your acceptance of that "
+            "exact file before a squad uses it. Read it and accept it with "
+            "`pm squad type accept %s`, run by you in a terminal, or give "
             "the squad one of pm's built-in types (%s)"
-            % (t["name"], _origin_text(t), st._shown_path(t.get("path")),
-               over, ", ".join(st.BUILTINS)))
+            % (where, t["name"], ", ".join(st.BUILTINS)))
 
 
 def _builtin(name):
@@ -161,12 +196,14 @@ def _builtin(name):
                         "built-in")
 
 
-def resolve(name, loaded):
+def resolve(name, loaded, accepted=None):
     """What pm does with type ``name`` given ``loaded`` (``load_all``'s
-    ``(types, broken)``): ``{name, type, usable, problem}``. ``type`` is
-    the loaded type pm uses (None when it can't); ``problem`` one sentence
-    or None. ``build`` is always usable: pm's own when another file
-    would win (``problem`` says which was left out)."""
+    ``(types, broken)``) and ``accepted`` (the project's acceptances,
+    :func:`pmtool.squad_grants.parse`): ``{name, type, usable, problem}``.
+    ``type`` is the loaded type pm uses (None when it can't); ``problem``
+    one sentence or None. A type that isn't built in is usable when the
+    user accepted its file's digest. ``build`` is always usable: pm's own
+    when another file would win (``problem`` says which was left out)."""
     from pmtool import ref_fence
     types, broken = loaded
     if not isinstance(name, str) or not st.NAME_RE.match(name):
@@ -183,7 +220,12 @@ def resolve(name, loaded):
         problem = "no squad type %s; types: %s" % (
             name, ", ".join(types) or "none")
     elif not t["built_in"]:
-        problem = not_built_in(t)
+        rec = (accepted or {}).get(name)
+        if name != DEFAULT and rec is not None and \
+                rec.get("digest") == t["digest"]:
+            return {"name": name, "type": t, "usable": True,
+                    "problem": None}
+        problem = not_accepted(t, rec)
     else:
         return {"name": name, "type": t, "usable": True, "problem": None}
     if name == DEFAULT:
@@ -195,30 +237,39 @@ def resolve(name, loaded):
                                st._shown_path(left.get("path")),
                                "pm won't use a broken type file"
                                if left.get("broken") else
-                               "a type that isn't built in needs your "
-                               "acceptance, which pm can't record yet")}
+                               "pm always uses its own build for a squad "
+                               "of type build; to use that file, give it "
+                               "another name and accept it")}
     return {"name": name, "type": t if t and not t.get("broken") else None,
             "usable": False, "problem": problem}
 
 
-def check_settable(name, repo):
-    """The type ``pm squad add|update --type NAME`` may set, as resolved;
-    ValueError with the reason when it can't be used."""
+def check_settable(name, repo, conn=None, project=None):
+    """The type ``pm squad add|update --type NAME`` may set, as resolved
+    with the project's acceptances; ValueError with the reason when it
+    can't be used."""
     from pmtool import ref_fence
     if not st.NAME_RE.match(name or ""):
         raise ValueError("%s is not a squad type's name (pm squad type list)"
                          % ref_fence.named(name))
-    res = resolve(name, load(repo))
+    accepted = read(conn, project)["accepted"] if conn is not None and \
+        project else None
+    res = resolve(name, load(repo), accepted)
     if not res["usable"]:
         raise ValueError(res["problem"])
     return res
 
 
-def summary(name, default, res):
+def summary(name, default, res, accepted=None, granted=None,
+            loaded_type=None):
     """The ``type`` field of a squad in ``--json`` and the board's squads rows:
     :func:`pmtool.squad_types.summary` of the type pm uses (its keys None
     when there is none) plus ``default`` (the squad names no type),
-    ``usable`` and ``problem``."""
+    ``usable``, ``problem``, ``acceptance`` (:func:`pmtool.squad_grants.
+    acceptance` of the file the name finds, ``loaded_type``) and
+    ``grants`` (:func:`pmtool.squad_grants.access`: needed, granted,
+    missing, adds)."""
+    from pmtool import squad_grants
     t = res["type"]
     out = st.summary(t) if t else {k: None for k in _KEYS}
     out["name"] = res["name"] if t is None else t["name"]
@@ -227,6 +278,10 @@ def summary(name, default, res):
         out["name"] = name
     out.update(default=default, usable=res["usable"],
                problem=res["problem"])
+    shown = t or loaded_type
+    out["acceptance"] = squad_grants.acceptance(shown, accepted)
+    out["grants"] = squad_grants.access(
+        (shown or {}).get("needs") or [], granted)
     return out
 
 
@@ -234,27 +289,36 @@ def for_squads(conn, project, names, repo=None, paths=True):
     """``{squad: type summary}`` for ``names``: one statement and one
     load of the types for all of them. ``paths`` False: a built-in type's
     ``path`` (where pm is installed) is None, as the board shows it."""
-    types, qa_squad = stored(conn, project)
+    r = read(conn, project)
     loaded, out, memo = None, {}, {}
     for n in names:
-        name, default = chosen(n, types, qa_squad)
+        name, default = chosen(n, r["types"], r["qa_squad"])
         k = name if isinstance(name, str) else repr(name)
         if k not in memo:
             if loaded is None:
                 loaded = load(repo)
-            memo[k] = resolve(name, loaded)
-        out[n] = summary(name, default, memo[k])
+            memo[k] = (resolve(name, loaded, r["accepted"]),
+                       _found(name, loaded))
+        out[n] = summary(name, default, memo[k][0], r["accepted"],
+                         r["grants"].get(n), memo[k][1])
         if not paths and out[n]["built_in"]:
             out[n]["path"] = None
     return out
 
 
+def _found(name, loaded):
+    """The loaded type ``name`` finds (also one pm won't use), or None."""
+    return loaded[0].get(name) if isinstance(name, str) else None
+
+
 def of_squad(conn, project, squad, repo=None):
     """``(summary, resolved)`` for one squad."""
-    types, qa_squad = stored(conn, project)
-    name, default = chosen(squad, types, qa_squad)
-    res = resolve(name, load(repo))
-    return summary(name, default, res), res
+    r = read(conn, project)
+    name, default = chosen(squad, r["types"], r["qa_squad"])
+    loaded = load(repo)
+    res = resolve(name, loaded, r["accepted"])
+    return summary(name, default, res, r["accepted"],
+                   r["grants"].get(squad), _found(name, loaded)), res
 
 
 def adds_text(res):
@@ -340,27 +404,42 @@ def inject_worker(brief, block):
 
 # ---------------------------------------------------------------- launch
 
-def for_launch(ctx, sq):
-    """The type squad ``sq``'s lead runs with: ``{summary, res, block}``;
-    :class:`pmtool.cli.PMError` when pm can't use it (the launch is
-    refused before anything starts). A ``build`` squad whose ``build`` was
-    left out (another file would win) is launched with a warning on
-    stderr."""
+def for_launch(ctx, sq, dry_run=False):
+    """The type squad ``sq``'s lead runs with: ``{summary, res, block,
+    tools}``; :class:`pmtool.cli.PMError` when pm can't use it, or when it
+    asks for a tool the user didn't grant the squad (the launch or resume
+    is refused before anything is claimed or started, and the refusal is
+    a ``squad_launch_refused`` event). ``tools``: exactly the tools the
+    granted needs add (:data:`pmtool.squad_grants.TOOLS`), nothing for a
+    type that needs nothing. A ``build`` squad whose ``build`` was left
+    out (another file would win) is launched with a warning on stderr."""
     import sys
-    from pmtool import cli
+    from pmtool import cli, squad_grants
     try:
         repo = ctx.repo_root()
     except Exception:  # noqa: BLE001 - no repository: the launch says so
         repo = None
     summ, res = of_squad(ctx.conn, ctx.project, sq["name"], repo)
     if not res["usable"]:
+        squad_grants.log_refused(ctx.conn, ctx.project, sq["name"],
+                                 res["problem"], summ.get("name"),
+                                 dry_run=dry_run)
         raise cli.PMError("squad %s wasn't launched: %s"
                           % (sq["name"], res["problem"]))
+    grants = summ["grants"]
+    if grants["missing"]:
+        why = squad_grants.missing_sentence(sq["name"], res["type"]["name"],
+                                            grants["missing"])
+        squad_grants.log_refused(ctx.conn, ctx.project, sq["name"], why,
+                                 res["type"]["name"], grants["missing"],
+                                 dry_run=dry_run)
+        raise cli.PMError("squad %s wasn't launched: %s" % (sq["name"], why))
     if res["problem"]:
         print("pm: warning: squad %s: %s" % (sq["name"], res["problem"]),
               file=sys.stderr)
     block = lead_block(sq, res["type"]) if adds_text(res) else ""
-    return {"summary": summ, "res": res, "block": block}
+    return {"summary": summ, "res": res, "block": block,
+            "tools": list(grants["adds"])}
 
 
 def record(launch):

@@ -513,8 +513,9 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm prefs set KEY VALUE [--global]` | set a project pref (`--global`: a global one); VALUE is JSON (`true`, `3`, `"x"`, `[1]`), other text is a string; `board.theme-name` takes only a listed theme's id or `default` |
 | `pm prefs unset KEY [--global]` | delete a pref |
 
-<!-- generated: preferences.notes from reference/ by scripts/reference.py, 27082963 -->
+<!-- generated: preferences.notes from reference/ by scripts/reference.py, 1cabe78d -->
 - Agents can't write two families of keys: `hosts.*` (who is the PM: the user's choice, `pm pm set`) and `launch.*` (pm's own launch claims, written while a squad lead or worker starts; a stuck one is cleared by the user with `pm prefs unset KEY`). `plugins.*` is refused for everyone ([Plugins](#plugins)).
+- Keys under `squads.` (the squad types you accepted, `squads.accepted.<type>`, and the tools granted to a squad, `squads.grants.<squad>`) are refused to `pm prefs set|unset` and `PUT /api/prefs` for everyone: only `pm squad type accept` and `pm squad grant` write them.
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 - `update.auto` (global only, `true`/`false`; `pm prefs set update.auto false --global`): the automatic update, on unless `false`. On, the board server `pm serve --ensure` started checks about once a day (with jitter; the time is kept in `<home>/auto-update.json`, so a restart does not check again) and, when a newer release exists and no worker, squad lead, merge or request assistant runs, does what `pm update` does; busy, it tries again about every hour. Every refusal of `pm update` (local changes, a development checkout ahead of the release, no origin, no tags, a failed fetch) is a quiet skip until the next day, shown on Settings > Updates. It keeps the last 5 `pm-before-update-*` backups. Off: no check and no fetch at all. A project value is refused. It installs whatever is tagged on the repository's default branch (docs/releasing.md, "What it trusts").
 
@@ -700,17 +701,18 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 8f345ccc -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 0ae863bb -->
 | command | does |
 |---|---|
-| `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) (default `build`) |
+| `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) or one you accepted (default `build`) |
 | `pm squad list [--archived]` | list squads (archived ones only with `--archived`, marked; otherwise a line says how many were left out) |
 | `pm squad show NAME` | a squad, its type, its tasks and counts (`--json`: `type`, as in `pm squad list --json` and `pm squad ps --json`) |
-| `pm squad update NAME [--type TYPE]` | edit a squad's fields; `--type` changes its type (a built-in one; the lead gets it at its next launch or resume) |
+| `pm squad update NAME [--type TYPE]` | edit a squad's fields; `--type` changes its type (a built-in one or one you accepted; the lead gets it at its next launch or resume) |
 | `pm squad remove NAME [--force]` | delete a squad |
 | `pm squad archive NAME [--yes]` / `pm squad restore NAME` | hide a squad from the lists, history kept (refused with what is still open unless `--yes`, which stops a running lead first) / bring it back. You or the PM only ([Archiving a squad](#archiving-a-squad)) |
 | `pm squad assign SLUG NAME\|-` | put a task in a squad (`-`: supervisor-level) |
 | `pm squad which PATH` | which squad owns a path |
+| `pm squad grant SQUAD web [--revoke]` | only you, at a terminal (agents refused as for `pm plugin enable`): allow a squad the tool its type asks for (`needs: web`); its launch and resume then add WebFetch and WebSearch; without it they refuse. A tool the type doesn't ask for adds nothing |
 | `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents) |
 | `pm squad say NAME TEXT\|-` | a message in the squad's thread (you, the PM, the squad's own lead) |
 | `pm squad ask NAME --file F\|--data JSON` | the squad's lead only: multiple-choice questions for the user (one round open at a time) |
@@ -726,6 +728,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad integrate NAME [--no-tests] [--no-push] [--no-serve] [--no-triage] [--wait [SECONDS]]` | review a squad's integration branch and merge it into the base (holds the squad's and the base's merge locks; `--wait` as for `pm merge`) |
 | `pm squad type list` | the squad types: name, where from (`built-in`, `user`, `project`), built in or not, what it delivers, how it is reviewed, its description; a name whose file pm won't use is listed as broken, with the sentence saying why ([docs/squad-types.md](docs/squad-types.md)) |
 | `pm squad type show NAME` | a squad type's whole file as pm read it, with its path and `sha256:` digest (fenced as reference data for agents); refused with the file's line when the file is broken |
+| `pm squad type accept NAME [--digest D] [--withdraw]` | only you, at a terminal: print a type that isn't built in, whole, with its origin, path and digest, and accept that exact file for the project; a changed file needs it again. `--digest`: refuse unless it is that one. `build` can't be accepted |
 | `pm squad type new NAME [--from TYPE] [--in-repo]` | copy a type's file byte for byte (default: NAME when built in, else `build`) to `<pm home>/templates/squads/` (or the repository's `.pm/templates/squads/`) to edit; never overwrites; may override a built-in by name |
 | `pm squad type brief --task SLUG` | the worker text of the task's squad type, framed, for the lead to put in the worker's prompt (`--json`: `text`, `chars`, `type`); nothing for no squad or `build`; `pm worker launch` adds it by itself |
 
@@ -881,7 +884,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 6c9c3795 -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 610c32d9 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -913,6 +916,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `liveness`, `lead` | in each squad row: `liveness` `alive`, `dead` or `unknown` (`ps` failed: never dead); `lead` `{state, since, was}`, from one function in a fixed order ([The lead's state](#the-leads-state)); both null on the supervisor row |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `sprint`, `ready_titles`, `last_active`, `spend` | the active sprint's `{name, counts, total, done, ready, in_progress, empty}` (name null: none active), up to 5 ready `{slug, title}`, `last_active`, and `spend` `{cost_usd, runs, sessions, turns, denials, denied, run_cost_usd, budget}` summed over the lead's runs |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `type` | each squad row's type: `{name, origin, built_in, path, digest, description, delivers, review, check, needs, scope, template, default, usable, problem}` (`path` null for a built-in); null on the supervisor row |
+| `GET /api/squads` / `GET /api/squads/<project>/<name>`: `type.acceptance`, `type.grants` | `acceptance`: `{state, digest, accepted_digest}`, state `built in`, `accepted`, `not accepted` or `changed`; `grants`: `{needed, granted, missing, adds}` (the tools the type asks for, those you granted the squad, those missing, what the launch adds) |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `lead_action`, `lead_controls` | in each squad row: last board start, stop or resume (`{action, state, ok, pid, was_running, reason, why, text, fix, current, ...}`, or null) and `{liveness, can_start, can_resume, can_stop, budget, budget_text, cap}` ([from the board](#starting-stopping-and-resuming-a-lead-from-the-board)) |
 | `GET /api/squads/<project>/<name>/archive` | what archiving the squad would meet, without doing it: `{squad, archived, archived_at, refused: {reason, message}\|null, open: [{kind, text, ...}]}` ([Archiving a squad](#archiving-a-squad)) |
 | `POST /api/squads/<project>/<name>/archive` / `POST /api/squads/<project>/<name>/restore` | `{confirm?}`: archive it as you; 409 `{error, reason: "open", open}` unless `confirm` (stops a running lead); 200 `{squad, archived_at, open, stopped}` / `{}`: restore it; 409 `{error, reason: "scope", conflicts}`; 200 `{squad, overlaps}`. Refusals: [Archiving a squad](#archiving-a-squad) |
@@ -999,7 +1003,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/route-rules/<project>/<n>` / `DELETE .../<n>` / `POST .../<n>/move` | change rule `n` (a condition sent as `[]` is dropped) / remove it / move it (`{to: N}` or `{by: -1\|1}`); each returns the listing |
 | `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}`, plus `model_ids` (the ids the provider listed, sorted, at most 500) |
 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
-| `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404, a `plugins.*` or internal `launch.*` key: 403 |
+| `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404, a `plugins.*`, `squads.*` or internal `launch.*` key: 403 |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, requires the page token on every write (below), caps request bodies at 64 KiB, and never sends CORS headers.
 

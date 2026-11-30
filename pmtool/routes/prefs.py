@@ -16,7 +16,8 @@ def get_prefs(req):
 @route("PUT", "prefs", doc="""{scope, project?, key, value}:
        ``prefs.set_pref``; ``value`` null deletes; 200 + the GET payload for
        that project. Bad scope/key/value -> 400, unknown project -> 404,
-       a reserved ``plugins.`` key, a plugin's trust-gated setting
+       a reserved ``plugins.`` or ``squads.`` key (squad type
+       acceptances and grants), a plugin's trust-gated setting
        (``prefs.check_writable``) or an internal ``launch.`` key -> 403""")
 def put_prefs(req):
     """Set (or, with ``value: null``, delete) one pref; returns the

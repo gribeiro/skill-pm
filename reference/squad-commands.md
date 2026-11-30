@@ -1,12 +1,12 @@
 ## squad-commands.commands
 
-10 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) (default `build`) |
+10 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) or one you accepted (default `build`) |
 
 20 | `pm squad list [--archived]` | list squads (archived ones only with `--archived`, marked; otherwise a line says how many were left out) |
 
 30 | `pm squad show NAME` | a squad, its type, its tasks and counts (`--json`: `type`, as in `pm squad list --json` and `pm squad ps --json`) |
 
-40 | `pm squad update NAME [--type TYPE]` | edit a squad's fields; `--type` changes its type (a built-in one; the lead gets it at its next launch or resume) |
+40 | `pm squad update NAME [--type TYPE]` | edit a squad's fields; `--type` changes its type (a built-in one or one you accepted; the lead gets it at its next launch or resume) |
 
 50 | `pm squad remove NAME [--force]` | delete a squad |
 
