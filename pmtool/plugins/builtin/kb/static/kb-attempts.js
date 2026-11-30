@@ -23,7 +23,7 @@ import { button, stamp } from "./kb-list.js";
 var STATUS = { worked: ["Worked", "accent"], failed: ["Failed", "danger"], mixed: ["Mixed", "amber"],
                unknown: ["Unknown", "neutral"], pending: ["Awaiting outcome", "progress"] };
 var AUTHOR = { you: "you", pm: "the PM", worker: "a worker", lead: "a squad lead", assistant: "the request assistant",
-               qa: "QA", agent: "an agent" };
+               qa: "QA", agent: "an agent", "pm-facts": "pm itself, from stored facts" };
 var HOST = { terminal: "in a terminal", "claude-code": "in Claude Code", codex: "in Codex", antigravity: "in Antigravity",
              "pm-agent": "in an agent pm started", script: "from a script", board: "on the board",
              "import": "(imported from a file)" };

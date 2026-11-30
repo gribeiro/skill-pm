@@ -992,3 +992,56 @@ result": the page as a link and its decision line, or what will make one.
 `pm kb list --tag spike` lists them; the Activity feed shows the page's
 `kb_add`.
 
+## 13. pm's own page
+
+(kb-starter-entry-on-setup.) The user, after a project on another
+machine kept an empty knowledge base: "installing pm should generate a kb
+item". The knowledge base is per project and `./install.sh` is global, so
+the item is made when pm is first used on a project
+(`pmtool/kb_setup.py`): one page of facts pm has stored or can see, so the
+first worker's brief has something true in it and shows what an entry
+looks like.
+
+- **Facts only.** Each line of the page comes from one field
+  (`kb_setup.lines()` returns `(source, text)` pairs, and the tests check
+  that the block is exactly those lines). Values someone typed (the
+  conventions, a test command or path with a backtick or a line break) are
+  quoted line by line, `  > ...`, so no line of theirs can be a heading, a
+  fence, a list item or one of the page's markers. The goal is not on the
+  page (it changes with every plan and the brief carries it).
+- **Ownership is data.** The author is `pm-facts` (shown "pm itself, from
+  stored facts"), which `--author` and import files cannot name, and every
+  write pm makes to the page carries `setup: {block, version, versions,
+  root, host}` in its event, as a spike's saves carry `spike`
+  (section 12). `block` is a hash of the facts block pm last wrote.
+- **A marked block, not a note.** Two choices were open for a page someone
+  edited: leave it and add a note that the facts changed, or keep the
+  facts in a marked block and rewrite only that. A project's people will
+  add to this page (how to run the app, who to ask), and notes piling up
+  under an outdated block would make it less true over time, so pm keeps
+  its facts in the block and never touches the rest. When the block
+  itself was edited (its hash differs) or its markers are gone, pm can't
+  tell what the person meant, so it leaves the page and says so; `pm kb
+  setup --force` rewrites the block (a page without markers gets it on
+  top, the old text kept below). Either way nothing hand-written is lost,
+  and the history keeps every version.
+- **When.** At creation; at a `pm project set` or a board Settings change
+  of the base branch, test command or conventions; at `pm project set` of
+  any field while the knowledge base is empty; on demand (`pm kb setup`).
+  Turning the knowledge base on has no hook of its own: the next `pm
+  project set` adds the page.
+- **Versions, cheaply.** `install.sh` cannot write to a project, so the
+  block records pm's version, and `kb_setup.notice()` compares it where a
+  brief is built and logged (one indexed read of the page; nothing in `pm
+  status`, `pm next` or `pm --version`, pinned by
+  `tests/test_startup_imports.py`). A change adds "OLD to NEW, seen DATE"
+  (the last three kept). `pm update` does not write it: after the
+  checkout moves, the updating process may import nothing of the new
+  version and exits right after its report (`pmtool/update.py`), and a
+  write there with the old code's idea of the version is what that rule
+  is for. So the line is written by the first brief after the update (a
+  worker launch, `pm kb brief`), in a process running the new code.
+  `kb_setup.record_version(conn, project)` stays for a caller that runs
+  the new code (the automatic update's follow-up process, if it wants
+  the line at once).
+

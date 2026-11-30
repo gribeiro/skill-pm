@@ -542,6 +542,39 @@ class SuggestTest(RepoCase):
         self.assertIn("nothing to release", lines[0])
 
 
+class SkillVersionLineTest(RepoCase):
+    """The skill's "written for pm X.Y.Z" line is a version file: a release
+    bumps it with the others, and a skill that names another version than
+    pmtool is refused like any disagreement (kb-starter-entry-on-setup)."""
+
+    SKILL = ("---\nname: pm\n---\n\n# Project manager\n\nThis text is "
+             "written for pm %s. When `pm --version` prints a newer version "
+             "than that, re-read the skill.\n")
+
+    def make_files(self):
+        super().make_files()
+        self.write("skills/pm/SKILL.md", self.SKILL % self.version)
+
+    def test_release_bumps_the_skill_line(self):
+        res = self.release("0.3.0")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(release.read_versions(self.repo),
+                         {"pmtool/__init__.py": "0.3.0",
+                          "plugin.json": "0.3.0",
+                          "skills/pm/SKILL.md": "0.3.0"})
+        self.assertIn("This text is written for pm 0.3.0. When `pm "
+                      "--version`", self.read("skills/pm/SKILL.md"))
+        self.assertIn("skills/pm/SKILL.md", self.out(
+            "show", "--name-only", "--format=", "HEAD"))
+
+    def test_skill_line_disagreeing_is_refused(self):
+        self.write("skills/pm/SKILL.md", self.SKILL % "0.1.9")
+        self.commit_all()
+        before = self.out("rev-parse", "HEAD")
+        self.assertRefused(self.release("0.3.0"), "make them agree")
+        self.assertEqual(self.out("rev-parse", "HEAD"), before)
+
+
 class BreakingAfterOneTest(RepoCase):
     version = "1.2.3"
 
