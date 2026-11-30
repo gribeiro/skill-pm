@@ -311,7 +311,8 @@ def checks(args, repo):
             check=False)
     if f.returncode != 0:
         raise Refusal("Could not fetch %s from %s: %s"
-                      % (base, REMOTE, f.stderr.strip().splitlines()[-1:]))
+                      % (base, REMOTE, (f.stderr.strip().splitlines()
+                                        or ["no output"])[-1]))
     counts = out(repo, "rev-list", "--left-right", "--count",
                  "%s...%s/%s" % (base, REMOTE, base)).split()
     ahead, behind = int(counts[0]), int(counts[1])
