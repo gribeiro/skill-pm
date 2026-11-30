@@ -332,9 +332,16 @@ def set_settings(conn, project, preferred=None, connected_minutes=None,
 def get_role(conn, project):
     """The PM of ``project``: ``{host, session, pid, since, how,
     last_seen}`` (``last_seen`` from its heartbeat, else ``since``), or
-    None."""
+    None. ``pid`` is the host process of the session's latest heartbeat
+    (:func:`touch` records it with every command), not the one that
+    claimed: a resumed session (``claude --resume``) keeps its id in a new
+    process, and the claim's pid then names a process that ended, which
+    made a live PM read as ``ended`` (task
+    no-pm-session-alert-while-pm-runs). The claim's pid stands in only
+    when the heartbeat recorded none."""
     r = conn.execute(
-        "SELECT r.host, r.session_id, r.pid, r.since, r.how, s.last_seen"
+        "SELECT r.host, r.session_id, COALESCE(s.pid, r.pid) AS pid,"
+        " r.since, r.how, s.last_seen"
         " FROM pm_roles r LEFT JOIN host_sessions s ON s.project = r.project"
         " AND s.host = r.host AND s.session_id = r.session_id"
         " WHERE r.project = ?", (project,)).fetchone()
