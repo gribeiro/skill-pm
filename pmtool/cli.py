@@ -2099,12 +2099,14 @@ def _squad_check(ctx, args, t, into=""):
     from pmtool import squad_checks
     squad = t.get("squad") or (into[len("squad/"):]
                                if into.startswith("squad/") else None)
-    root = gitops.main_worktree(ctx.repo_root())
     p = squad_checks.for_task(ctx, t, "pm merge", skip=args.no_tests,
                               squad=squad, repo=ctx.repo_root())
-    why = squad_checks.acceptance_problem(ctx.conn, ctx.project, t, root, p)
-    if why:
-        raise PMError(why)
+    if p["user"]:  # git is asked only when the type needs it
+        why = squad_checks.acceptance_problem(
+            ctx.conn, ctx.project, t, gitops.main_worktree(ctx.repo_root()),
+            p)
+        if why:
+            raise PMError(why)
     return p
 
 

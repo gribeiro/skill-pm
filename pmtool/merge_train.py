@@ -741,7 +741,7 @@ def _squad_refusal(ctx, args, t):
                       "task, so merge it on its own (`pm merge %s --into "
                       "squad/%s`)" % (t["slug"], p["squad"], p["type"],
                                       t["slug"], p["squad"]))
-    if not args.prepare:
+    if not args.prepare and p["user"]:
         why = squad_checks.acceptance_problem(
             ctx.conn, ctx.project, t, gitops.main_worktree(ctx.repo_root()),
             p)
