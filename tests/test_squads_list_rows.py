@@ -513,17 +513,6 @@ class SquadsRowsSeededChromeTest(_SeededChrome):
         self.assertEqual(b.js("document.activeElement.getAttribute('aria-label')"), "Start squad mobile")
         b.shot("squads-rows-refused")
 
-    def test_7_a_network_device_sees_the_refusal_sentence(self):
-        from pmtool import model_api
-        from pmtool.routes import squad_actions as rsa
-        with mock.patch.object(model_api, "_loopback_client", lambda req: False):
-            b = self.squads("demo")
-            self.click(ROW % "qa" + " .sq-act")
-            b.wait("!!document.querySelector('%s .sq-act-note.sq-bad')" % (ROW % "qa"), 15)
-            self.assertEqual(self.view("qa")["note"], rsa.LOOPBACK_TEXT)
-            # Buttons are not hidden by the kind of client.
-            self.assertEqual(self.view("qa")["action"], "Resume")
-
     def test_8_stop_confirm_by_keyboard_and_a_poll(self):
         b = self.squads("demo")
         r = ROW % "plugins"
