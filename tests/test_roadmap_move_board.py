@@ -84,11 +84,8 @@ class TestStatic(unittest.TestCase):
     def test_shortcuts_and_changelog(self):
         html = read("shortcuts/800-roadmap.html")
         self.assertIn("its sprint moves with it", html)
-        import os
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "changes",
-                            "roadmap-reorder-board.md")
-        with open(path, encoding="utf-8") as f:
-            self.assertIn("Roadmap", f.read())
+        from tests.changelog_entry import entry
+        self.assertIn("Roadmap", entry("roadmap-reorder-board"))
 
 
 # ------------------------------------------------------------ Chrome
