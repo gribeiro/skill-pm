@@ -60,10 +60,8 @@ SUMMARY = ("Written by pm from its stored settings and what it sees on "
            "tests, conventions, how workers work, where pm and its data "
            "are.")
 OWNER_KEY = "setup"
-START = ("<!-- pm facts: start. pm rewrites the lines up to the end marker "
-         "when the project's settings or pm's version change -->")
-END = ("<!-- pm facts: end. Write your own notes below this line: pm never "
-       "changes them -->")
+START = "<!-- pm facts: start (pm rewrites this block when they change) -->"
+END = "<!-- pm facts: end (write your notes below; pm never changes them) -->"
 NOTES = ("## Notes from this project\n\n"
          "(Add what pm can't know here: how to run the app, who to ask, "
          "what to avoid.)")
@@ -119,10 +117,15 @@ def _runs_from(environ=None):
     return {"kind": "checkout", "path": path, "link": link}
 
 
-def _guide(checkout):
-    """The knowledge base guide next to the running pm, or None."""
-    p = os.path.join(checkout, "docs", "kb", "guide.md")
-    return p if os.path.isfile(p) else None
+def _guide(runs):
+    """The knowledge base guide next to the running pm (through the
+    install link when pm runs as the installed app), or None."""
+    p = os.path.join(runs["path"], "docs", "kb", "guide.md")
+    if not os.path.isfile(p):
+        return None
+    if runs["kind"] == "installed":
+        return os.path.join(runs["link"], "docs", "kb", "guide.md")
+    return p
 
 
 def facts(conn, project, repo=None, state=None, host=None, environ=None):
@@ -154,7 +157,7 @@ def facts(conn, project, repo=None, state=None, host=None, environ=None):
         "db": dbf,
         "worktrees": worker_runtime.worktree_path(project, "<slug>"),
         "board_port": BOARD_PORT,
-        "guide": _guide(runs["path"]),
+        "guide": _guide(runs),
         "host": st.get("host") or host,
     }
 

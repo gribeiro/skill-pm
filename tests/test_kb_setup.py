@@ -156,6 +156,28 @@ class TestNewProject(SetupCase):
         self.assertIn('"pm-facts": "pm itself, from stored facts"', js)
 
 
+class TestWherePmRuns(KBTestCase):
+    def test_the_installed_app_is_named_by_its_link(self):
+        from pmtool import install_guard
+        h = os.path.join(self.tmp, "h")
+        os.makedirs(os.path.join(h, ".skillpm"))
+        link = os.path.join(h, ".skillpm", "app")
+        os.symlink(install_guard.running_checkout(), link)
+        r = kb_setup._runs_from({"HOME": h})
+        self.assertEqual((r["kind"], r["link"]), ("installed", link))
+        self.assertEqual(kb_setup._guide(r),
+                         os.path.join(link, "docs", "kb", "guide.md"))
+        f = dict(kb_setup.facts(self.conn, "demo"), runs_from=r)
+        self.assertIn("- pm runs from the installed app, `%s`:"
+                      % kb_setup._tilde(link), dict(kb_setup.lines(f))
+                      ["runs_from"])
+        # Another checkout: named as one; no guide there, no pointer.
+        r = kb_setup._runs_from({"HOME": self.tmp})
+        self.assertEqual(r["kind"], "checkout")
+        f = dict(kb_setup.facts(self.conn, "demo"), guide=None)
+        self.assertNotIn("guide", dict(kb_setup.lines(f))["guide"])
+
+
 class TestNobodyElseWritesAsPm(KBTestCase):
     def test_argparse_refuses_the_author(self):
         rc, out, err = self.run_pm("-p", "demo", "kb", "add", "x", "X",
