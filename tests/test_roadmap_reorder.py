@@ -465,7 +465,10 @@ class Mixed(Base):
         self.holds()
 
     def test_goals_of_one_sprint_move_together(self):
-        rm.mark_planned(self.conn, "demo", 4, "SA", by=rm.PM)
+        # A sprint holds one goal since the rule (docs/roadmap.md, section
+        # 17), but an older database may hold two: they still move as one.
+        from tests.test_roadmap_one_goal import plan_as_before_the_rule
+        plan_as_before_the_rule(self.conn, "demo", 4, "SA")
         self.assertEqual(order(self.conn), [1, 4, 2, 3, 5])
         self.holds()
         ro.move(self.conn, "demo", 4, to=5)

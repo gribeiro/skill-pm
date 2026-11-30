@@ -178,7 +178,7 @@
 
 890 | `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
 
-900 | `GET /api/roadmap/<project>` | `pm roadmap show --json`: `{project, vision, vision_updated, messages, questions, items: [{id, position, title, goal, rationale, proposed_by, state, sprint, tasks, task_count, pm_ack, pm_waiting, ...}], counts, pm_order, updated}` (every field: [docs/roadmap.md](docs/roadmap.md)) |
+900 | `GET /api/roadmap/<project>` | `pm roadmap show --json`: `{project, vision, vision_updated, messages, questions, items: [{id, position, title, goal, rationale, proposed_by, state, sprint, tasks, task_count, progress, ...}], counts, pm_order, shared_sprints, updated}` (every field: [docs/roadmap.md](docs/roadmap.md)) |
 
 910 | `PUT /api/roadmap/<project>/vision` | `{vision}`: set the vision as you (`""` clears it); the roadmap |
 
