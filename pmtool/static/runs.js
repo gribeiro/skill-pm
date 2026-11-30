@@ -185,17 +185,21 @@ export function runChips(t) {
   var chips = [];
   if (i.open) {
     // One inline box inside the flex chip, so the space before "12m" stays.
-    var c = el("span", "run-chip running"), text = el("span", null, "running, run " + i.run);
+    // Sentence case (pass-2.md, "Run chip casing"); each phrase is a box
+    // of its own that never breaks (css/812-run-chip-fit.css), so a narrow
+    // card puts the time under "Running, run 1," instead of cutting it.
+    var c = el("span", "run-chip running"), text = el("span");
+    text.append(el("span", "run-what", "Running, run " + i.run + (i.started ? "," : "")));
     if (i.started) {
-      text.append(", ", since(i.started));
+      text.append(" ", since(i.started));
       c.title = "Run " + i.run + " started " + when(i.started);
     }
     c.append(text);
     chips.push(c);
   } else if (i.lastFailed) {
-    chips.push(el("span", "run-chip failed", "last run failed"));
+    chips.push(el("span", "run-chip failed", "Last run failed"));
   }
-  if (i.rework) chips.push(el("span", "run-chip rework", "rework " + i.rework));
+  if (i.rework) chips.push(el("span", "run-chip rework", "Rework " + i.rework));
   if (!chips.length) return null;
   var row = el("div", "runs");
   row.append.apply(row, chips);

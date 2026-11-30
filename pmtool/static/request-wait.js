@@ -6,7 +6,11 @@
 //     pm_waiting.since (a list row's waiting_since);
 //   - "The PM last checked 2 min ago" (pm_checked: when the PM session last
 //     ran pm status, pm orient or pm request list --open) or "No PM session
-//     has checked since you sent this";
+//     has checked since you sent this". The check is written at most once a
+//     minute (request_waiting.CHECK_EVERY_S), so a later check may be
+//     unrecorded for up to that minute: under it the line says "The PM
+//     checked in the last minute", and a check written up to a minute
+//     before the wait began is not taken as "none since";
 //   - whether a PM is there (pm_session, pmtool/pm_presence.py): waiting
 //     (a live pm request wait: within a minute), running (no wait, but it
 //     ran a pm command in the last 10 min: between waits), quiet (it may
@@ -27,6 +31,7 @@ import { api, el, enc, feature } from "/core.js";
 
 var TICK_MS = 30000;
 var START = "run /pm in your agent in this project";
+var CHECK_EVERY = 60000; // pmtool/request_waiting.py CHECK_EVERY_S
 var shown = [];          // [{node, r}]: the lines on the page
 var timer = null;
 
@@ -78,8 +83,8 @@ export function waitTexts(r, now) {
   out.wait = "Waiting for the PM for " + span(now - start);
   var s = r.pm_session, w = r.words || words(r.goals);
   if (!s) return out;  // hosts are off: nobody is recorded
-  var checked = ms(r.pm_checked), seen = checked !== null && checked >= start;
-  out.check = seen ? "The PM last checked " + since(r.pm_checked, now) : w.nocheck;
+  var checked = ms(r.pm_checked), seen = checked !== null && checked + CHECK_EVERY > start;
+  out.check = seen ? checkText(checked, now) : w.nocheck;
   if (s.state === "gone") {
     out.alert = true;
     if (!seen) out.check = "";  // the alert says it (requests and goals alike)
@@ -97,6 +102,13 @@ export function waitTexts(r, now) {
                ": it may be on long work, and " + w.reads + " when it next checks";
   }
   return out;
+}
+
+// True whatever the write limit hid: "The PM checked in the last minute"
+// while the stored check is under a minute old, else "The PM last checked
+// 2 min ago".
+function checkText(t, now) {
+  return now - t < CHECK_EVERY ? "The PM checked in the last minute" : "The PM last checked " + span(now - t) + " ago";
 }
 
 // "The PM replied after 6 min" (or "The PM replied" without the times).

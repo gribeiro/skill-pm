@@ -292,10 +292,15 @@ class Commands(Base):
         self.assertIn("roadmap item #1 planned as sprint S20", self.ok(
             "pm", "roadmap", "planned", "1", "--sprint", "S20"))
         self.ok("user", "roadmap", "approve", "2")
-        d = self.j("user", "roadmap", "planned", "2", "--sprint", "S20")
+        # One roadmap goal per sprint (section 17): S20 holds #1.
+        self.assertIn("Sprint S20 already holds roadmap goal #1 (Offline "
+                      "board)", self.refuse("user", "roadmap", "planned",
+                                            "2", "--sprint", "S20"))
+        db.add_sprint(self.conn, "demo", "S21", goal="second")
+        d = self.j("user", "roadmap", "planned", "2", "--sprint", "S21")
         self.assertEqual((d["item"]["state"], d["item"]["sprint"],
                           d["item"]["sprint_status"]),
-                         ("planned", "S20", "planned"))
+                         ("planned", "S21", "planned"))
 
         out = self.ok("user", "roadmap", "show")
         for line in ("Vision (updated ", "Offline\n  first", "Dialogue:",
@@ -306,7 +311,7 @@ class Commands(Base):
                      " 1. #1 [planned as sprint S20] Offline board  "
                      "(proposed by you)",
                      "      goal: Read offline", "      why: trains",
-                     " 2. #2 [planned as sprint S20] Phone first  (proposed "
+                     " 2. #2 [planned as sprint S21] Phone first  (proposed "
                      "by the product owner)\n"):
             self.assertIn(line, out)
         v = self.j("user", "roadmap", "show")
@@ -316,13 +321,15 @@ class Commands(Base):
             "id", "position", "title", "goal", "rationale", "proposed_by",
             "edited_by", "state", "sprint", "sprint_status", "tasks",
             "task_count", "approved_at", "planned_at", "created",
-            "updated", "pm_ack", "pm_waiting"})  # tasks, task_count: roadmap-handoff;
+            "updated", "pm_ack", "pm_waiting",
+            "progress"})  # tasks, task_count: roadmap-handoff; progress: section 17;
         # pm_ack, pm_waiting: roadmap-docs-e2e (docs/roadmap.md, section 14)
         self.assertEqual(set(v), {"project", "vision", "vision_updated",
                                   "messages", "questions", "items",
                                   "counts", "created", "updated",
                                   "run",  # run: roadmap-owner-run
-                                  "pm_order"})  # roadmap-reorder-pm
+                                  "pm_order",  # roadmap-reorder-pm
+                                  "shared_sprints"})  # section 17
 
     def test_errors(self):
         self.refuse("user", "roadmap", "item", "update", "1", "--title", "x")
