@@ -83,11 +83,15 @@ export function waitTexts(r, now) {
   out.wait = "Waiting for the PM for " + span(now - start);
   var s = r.pm_session, w = r.words || words(r.goals);
   if (!s) return out;  // hosts are off: nobody is recorded
-  var checked = ms(r.pm_checked), seen = checked !== null && checked + CHECK_EVERY > start;
-  out.check = seen ? checkText(checked, now) : w.nocheck;
+  // seen: a check surely after the start (the notes say what happens
+  // next only without one); maybe: one the write limit may have hidden
+  // after it, so the line gives the check's time, not "none since".
+  var checked = ms(r.pm_checked), seen = checked !== null && checked >= start;
+  var maybe = checked !== null && checked + CHECK_EVERY > start;
+  out.check = maybe ? checkText(checked, now) : w.nocheck;
   if (s.state === "gone") {
     out.alert = true;
-    if (!seen) out.check = "";  // the alert says it (requests and goals alike)
+    if (!maybe) out.check = "";  // the alert says it (requests and goals alike)
     out.note = s.why === "stale"
       ? "The PM session hasn't run a pm command for " + span(now - ms(s.last_seen)) + ": it may have stopped. " + w.ifso + START
       : w.nobody + START;

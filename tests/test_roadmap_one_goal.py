@@ -231,6 +231,7 @@ console.log(JSON.stringify({
   // Written 30 s before the wait began: a later check within that minute
   // may be unrecorded, so it is not "none since".
   hidden: waitTexts(r(4, 4.5), now).check,
+  hidden_note: waitTexts(r(4, 4.5), now).note,
   before: waitTexts(r(4, 6), now).check,
 }));
 """
@@ -255,6 +256,8 @@ class TestCheckWording(unittest.TestCase):
         self.assertEqual(o["fresh"], "The PM checked in the last minute")
         self.assertEqual(o["older"], "The PM last checked 2 min ago")
         self.assertEqual(o["hidden"], "The PM last checked 4 min ago")
+        # Not surely seen: it still says when the PM reads it.
+        self.assertIn("reads this at its next check", o["hidden_note"])
         self.assertEqual(o["before"], "No PM session has checked since you sent this")
         from pmtool import request_waiting
         self.assertEqual(request_waiting.CHECK_EVERY_S, 60)
