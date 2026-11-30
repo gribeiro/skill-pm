@@ -918,7 +918,7 @@ def register(sub):
     s.add_argument("--force", action="store_true",
                    help="add the page again although you deleted it for "
                         "good")
-    s.add_argument("--author", choices=kb.AUTHORS,
+    s.add_argument("--author", choices=kb.CLI_AUTHORS,
                    help="who is writing (default: you at a terminal, else "
                         "pm)")
     return s

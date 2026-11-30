@@ -165,6 +165,7 @@ COMMANDS = {
     ("kb", "import"): ["kb", "import", "{world}/kb-export.json",
                        "--dry-run"],
     ("kb", "spike"): ["kb", "spike", "--all", "--dry-run"],
+    ("kb", "setup"): ["kb", "setup"],
     ("kb", "export"): ["kb", "export"],
     ("lan", "status"): ["lan", "status"],
     ("lan", "logout-all"): ["lan", "logout-all"],
