@@ -214,10 +214,6 @@ function msgNode(m, open) {
   } else {
     li.append(el("p", "sq-msg-body", m.body));
   }
-  // Sent to a lead stopped on purpose: stored, not woken (the POST's
-  // `held`; docs/squad-messages.md 12.9). Kept for this page's life.
-  var h = cur && held[heldKey(cur, m.id)];
-  if (h) li.append(el("p", "sq-msg-body sq-held", h));
   if (m.author !== "lead") li.append(el("p", "sq-receipt"));
   return li;
 }
@@ -267,11 +263,26 @@ function paintList() {
   return near || first;
 }
 
+// Under each message the lead hasn't read while you keep it stopped, the
+// line "Stored. The lead was stopped by you ..." (the thread's `held`, so
+// it is there after a reload too); under one you just sent to it, the
+// POST's own line, kept for this page's life (docs/squad-messages.md 12.9).
+function heldLine(m, t) {
+  var mine = cur && held[heldKey(cur, m.id)];
+  if (mine) return mine;
+  var mark = (t.reads && t.reads.lead) || 0;
+  return t.held && m.author !== "lead" && m.id > mark ? t.held : "";
+}
+
 function paintReceipts() {
   var t = data.thread;
   list.querySelectorAll(".sq-msg[data-id]").forEach(function (li) {
     var m = t.messages.filter(function (x) { return String(x.id) === li.dataset.id; })[0];
     var r = m && receipt(m, t), p = li.querySelector(".sq-receipt");
+    var h = m ? heldLine(m, t) : "", hn = li.querySelector(".sq-held");
+    if (!h && hn) hn.remove();
+    else if (h && !hn) li.insertBefore(el("p", "sq-msg-body sq-held", h), p);
+    else if (h && hn.textContent !== h) hn.textContent = h;
     if (!r || !p) return;
     if (p.textContent !== r.text) p.textContent = r.text;
     p.dataset.read = r.read ? "yes" : "no";

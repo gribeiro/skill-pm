@@ -25,9 +25,13 @@ var texts = {};   // type name -> {digest, state: loading|ok|error, data, error}
 // ------------------------------------------------------------ the lines
 
 // The type's lines in a squad's `conf` (under the actions), after the
-// cap note and what came of an action; rebuilt only when they change.
-function paintNotes(squad, t, conf) {
+// cap note and what came of an action; rebuilt only when they change. The
+// first line that stops a launch describes the state's Start or Resume,
+// disabled while it stops it (lead_controls.type_refusal; `id` is unique
+// to this holder), so the reason is that line, not a second one.
+function paintNotes(squad, t, conf, acts, id) {
   var list = notes(squad, t);
+  describe(acts, list.some(function (x) { return x.bad; }) ? id : "");
   var have = [].slice.call(conf.querySelectorAll(":scope > .sq-type-note"));
   if (have.map(function (n) { return n.dataset.sig; }).join("\n") === list.map(function (x) { return JSON.stringify(x); }).join("\n")) return;
   var a = document.activeElement, back = a && have.some(function (n) { return n.contains(a); }) ? a.getAttribute("aria-label") : null;
@@ -35,8 +39,10 @@ function paintNotes(squad, t, conf) {
   var after = [].slice.call(conf.children).filter(function (n) {
     return n.classList.contains("sq-cap") || n.classList.contains("sq-act-note");
   }).pop();
+  var first = true;
   list.forEach(function (x) {
     var p = el("p", "sq-line sq-type-note" + (x.bad ? " sq-bad" : ""));
+    if (x.bad && first) { p.id = id; first = false; }
     p.dataset.sig = JSON.stringify(x);
     p.dataset.key = x.key;
     p.append(el("span", null, x.text));
@@ -49,6 +55,18 @@ function paintNotes(squad, t, conf) {
     if (b) b.focus({ preventScroll: true });
   }
 }
+
+// The state's Start or Resume, refused because of its type, is described
+// by the type's line; any other action is not.
+function describe(acts, id) {
+  var act = acts && acts.querySelector(":scope > .sq-act");
+  if (!act) return;
+  var want = id && act.dataset.refused === "type" ? id : "";
+  if ((act.getAttribute("aria-describedby") || "") === want) return;
+  if (want) act.setAttribute("aria-describedby", want); else act.removeAttribute("aria-describedby");
+}
+
+function safeId(name) { return String(name).replace(/[^\w-]/g, "_"); }
 
 // ------------------------------------------------------------ the list row
 
@@ -68,7 +86,7 @@ export function paintTypeRow(r, p) {
     if (wn.textContent !== word) wn.textContent = word;
     tag.title = "Squad type " + word + ": its text is on the squad's page";
   }
-  paintNotes(r.name, t, p.conf);
+  paintNotes(r.name, t, p.conf, p.acts, "sq-type-why-" + safeId(r.name));
 }
 
 // ------------------------------------------------------------ the squad's page
@@ -173,7 +191,7 @@ export function paintTypeHead(r, h) {
   last = { r: r, h: h };
   var t = r.type || null, x = head(h), name = h.name;
   x.wrap.hidden = !t || !t.name;
-  paintNotes(r.name, t, h.conf);
+  paintNotes(r.name, t, h.conf, h.acts, "sq-head-type-why");
   if (!t || !t.name) { x.box.hidden = true; return; }
   var isOpen = !!open[name];
   if (x.tag.textContent !== t.name) x.tag.textContent = t.name;

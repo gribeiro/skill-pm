@@ -569,7 +569,8 @@ def action_for(conn, project, name, latest=None, rec=_UNREAD):
 
 def controls(sq, row, project, may=True):
     """``lead_controls``: which of start, stop and resume apply now, the
-    lead's liveness and its stored budget (and a cap it stopped at).
+    lead's liveness and its stored budget (and a cap it stopped at), and
+    ``type_refusal`` (:func:`type_refusal`: start and resume don't apply).
     ``may``: whether the client asking may start and stop agents at all
     (:func:`pmtool.lan_rules.allowed`)."""
     from pmtool import squad_reach, squad_runtime as sr
@@ -589,18 +590,63 @@ def controls(sq, row, project, may=True):
                                 or sq.get("status") == "running"),
            "budget": st.get("budget"),
            "budget_text": sr.budget_text(st.get("budget")),
-           "cap": None}
+           "max_turns": _turns(st),
+           "cap": None, "type_refusal": type_refusal(sq["name"],
+                                                     row.get("type"))}
+    if out["type_refusal"]:
+        # The launch would refuse it (squad_type_use.for_launch): said
+        # before the click. The routes still refuse it themselves.
+        out["can_start"] = out["can_resume"] = False
     cap = row.get("stop_reason") if not alive else None
     if cap in squad_reach.CAP_FLAG:
+        turns = out["max_turns"]
+        said, flag = "", squad_reach.CAP_FLAG[cap]
+        if cap == "budget" and st.get("budget"):
+            said = " (%s)" % sr.budget_text(st.get("budget"))
+        elif cap == "max_turns" and turns:
+            # The stored cap, and a command Copy can run as it is.
+            said = " (%d turns)" % turns
+            flag = "--max-turns %d" % (turns * 2)
         out["cap"] = {
             "reason": cap,
             "text": "The lead %s%s. Raise it from a terminal, then resume."
-                    % (squad_reach.CAP_TEXT[cap],
-                       " (%s)" % sr.budget_text(st.get("budget"))
-                       if cap == "budget" and st.get("budget") else ""),
-            "fix": "pm squad resume %s %s" % (sq["name"],
-                                              squad_reach.CAP_FLAG[cap])}
+                    % (squad_reach.CAP_TEXT[cap], said),
+            "fix": "pm squad resume %s %s" % (sq["name"], flag)}
     return out
+
+
+def type_refusal(name, t):
+    """``{reason, why, missing}`` when a start or resume of squad
+    ``name``'s lead would be refused because of its type ``t`` (the row's
+    ``type``, :func:`pmtool.squad_type_use.summary`), else None: ``type``
+    when pm can't use it (not accepted, changed since, broken; ``why`` is
+    its ``problem``), ``grant`` when it asks for a tool the squad wasn't
+    granted (``missing``). A type the board can't see (a repository's own
+    file: the board has no checkout) is not counted: the launch, run in
+    the checkout, may find it. Nothing is read: the row has it all."""
+    from pmtool import squad_grants
+    if not t:
+        return None
+    if not t.get("usable"):
+        if not t.get("digest") and (t.get("problem") or "").startswith(
+                "no squad type "):
+            return None
+        return {"reason": "type", "missing": [],
+                "why": t.get("problem") or "pm can't use its type"}
+    missing = list(((t.get("grants") or {}).get("missing")) or [])
+    if missing:
+        return {"reason": "grant", "missing": missing,
+                "why": squad_grants.missing_sentence(name, t.get("name"),
+                                                     missing)}
+    return None
+
+
+def _turns(st):
+    """The turn cap stored for the lead's runs (its last launch or
+    resume's ``--max-turns``), or None when none was stored."""
+    v = st.get("max_turns")
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 \
+        else None
 
 
 def decorate(conn, project, rows, client=None):

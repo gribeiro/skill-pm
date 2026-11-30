@@ -37,7 +37,9 @@ def _all(req, project):
        questions: [{header, question, multi_select, other, options:
        [{label, description, said, text, confirm?, open?, keep?}]}],
        ask_id, since}], answered: [{key, task, choice, text, said,
-       reader_label, read, can_undo}], kept: [task id], count}; no
+       reader_label, read, can_undo, held (the line to show while its
+       squad's lead, stopped by you, hasn't read it, else null)}], kept:
+       [task id], count}; no
        ``project``: every project""")
 def get_needs(req):
     p = req.query.get("project", "")
@@ -49,7 +51,9 @@ def get_needs(req):
 @route("POST", "needs/<project>/answer", doc="""{key, answers:
        [{selected: [label], other}], confirm?, seen?: {ask_id, updated}}:
        answer what waits on you; the answer goes to whoever asked. 200
-       {answer: {key, kind, said, reader, choice}, needs}; 409 {error,
+       {answer: {key, kind, said, reader, choice, lead?, held? (the line
+       to show when its squad's lead was stopped by you: stored, not
+       woken)}, needs}; 409 {error,
        confirm} when the choice throws work away and ``confirm`` isn't
        true, or {error, stale: true} when the question changed""")
 @lan_rules.agent_action("squad_wake", started=lan_rules.answer_started)
@@ -74,6 +78,9 @@ def post_answer(req):
         # section 12.2), as the thread's own answers route does.
         from pmtool import squad_reach
         out["lead"] = squad_reach.kick(req.conn, p, out["squad"])
+        if out["lead"] == squad_reach.HELD:
+            # Stopped on purpose: stored, not woken (the thread's line).
+            out["held"] = squad_reach.HELD_NOTE
     out.pop("task", None)
     return {"answer": out, "needs": _all(req, p)}
 

@@ -614,8 +614,8 @@ filed; the others are new.
    `questionFor()`), the list of section 3 in `squads.js` (rewritten,
    under 400 lines; the supervisor row; the head sentence), the action
    group with Start, Resume, Stop and its confirm, the archive confirm and
-   Messages button kept in place, `css/9xx-squads-list.css` from the
-   mock's `squads.css`. *Done when:* every state of 4.1 renders with its
+   Messages button kept in place, `css/876-squads-list.css` from the
+   mock's `squads.css` (stylesheets stay under 900). *Done when:* every state of 4.1 renders with its
    words and only its action at 1440 and 1024 px, light and dark
    (`PM_BROWSER_TESTS=1`); Stop's confirm and a refused Resume work by
    keyboard; focus and an open confirm survive a poll; the tests of
@@ -646,12 +646,39 @@ note:
   right under it has it. Its sentence wraps at 90ch (the list's at 72ch).
 - **Since, on the squad page**, for "Can't be woken": "couldn't be woken
   5 min ago" (section 14 lists no wording for it).
-- **Data the server does not have, worded around:** the wake's cause (the
-  "Can't be woken" sentence says "See why opens the thread at the notice
-  that says why" instead of naming it), the stored turn cap ("Resume gives
-  it the same number of turns again" instead of "another 400"), and the
-  time a squad finished its tasks ("Finished its tasks" with no "2 days
-  ago").
+- **Data the server did not have, worded around until
+  `squads-rows-wake-cause-and-turn-cap` added it** (no new statement: the
+  squads read already loads each fact):
+  - the wake's cause: `wake_failed` `{at, why, cause}`, the thread notice's
+    `why`, short (the launch's "squad X wasn't launched: " head, the
+    command to run and where a log is left out; a folder cause in a few
+    words, as the thread's top line says it; at most 200 characters). The
+    sentence: "Your messages are waiting, but the lead could not be woken:
+    {why}. See why opens the thread at the notice that says what to do."
+  - the stored turn cap: `lead_controls.max_turns` (the state file's
+    `max_turns`, from the last launch or resume). The sentence: "The lead
+    stopped at its limit of 400 turns with 3 tasks left. Resume gives it
+    another 400."; the cap note: "The lead stopped at its turn cap (400
+    turns). Raise it from a terminal, then resume." with `pm squad resume
+    NAME --max-turns 800` (twice the cap: a command Copy can run as it is).
+  - when a squad finished its tasks: `sprint.finished`, the newest
+    `updated` of its active-sprint tasks once every one is done. The store
+    keeps no "done at" time, so a done task edited later moves it. The
+    sentence: "Finished its tasks of Sprint 21 2 days ago."
+
+  Each sentence keeps the old words when its fact is missing (a state file
+  from before the cap was stored, a wake event with no `why`).
+- **A lead stopped by you** (`thread-header-for-held-lead`): a message to
+  it is stored and wakes nobody (docs/squad-messages.md 12.9). The row's
+  `held` turns the Stopped sentence's "Writing to the squad wakes the
+  lead." into "You stopped the lead, so a message is stored and doesn't
+  wake it."; the thread's top line says "The lead was stopped by you and
+  stays stopped: your messages are stored; resume it to have it read
+  them.", and the line under a message sent to it shows under every
+  message it hasn't read, after a reload too.
+- **"1 task needs you"** sets Needs you before the route changes; Needs
+  you is still on once the squad's board has loaded and after a poll (the
+  URL carries it as `d=`), checked in Chrome.
 - **Phone (640 px and less)** was a plain stack until `squads-phone`; it
   is now section 3.4's row (name; state and since on one line; sentence;
   goal; sprint; meta; actions) with the state's action growing to the
@@ -686,3 +713,21 @@ note:
   type only the repository has gets a muted line (the board can't see it)
   with `pm squad type show NAME`. The disclosure is on the squad's page
   only (the spike's follow-up 7), not on the list.
+- **Start and Resume know the type** (`lead-controls-know-the-type`): when
+  the type would make the launch refuse (not accepted, changed, broken, a
+  grant missing; not a type the board can't see, which the launch from
+  the checkout may find), `lead_controls.type_refusal` `{reason, why,
+  missing}` says so (from the row's `type`: its `problem` and
+  `grants.missing`, no read of its own) and `can_start`/`can_resume` are
+  false. The state and its action stay (a refused action is shown, not
+  removed: section 7): Start or Resume is drawn disabled (`aria-disabled`),
+  its title "Its type stops it: the line under the actions says what to
+  run in a terminal", and `aria-describedby` points at the type's first
+  line in `--error` (its command and Copy), so there is no second line. A
+  click or Enter posts nothing and announces that line. Messages and Stop
+  are not about the type. The routes keep their own refusal. A message to
+  such a stopped lead: the wake is refused the same way (a `squad_wake`
+  that failed, its `why` naming the grant), and "Can't be woken" says it.
+- **Not done here:** a repository's file that overrides a built-in type's
+  name is still not seen by the board (it has no checkout), which shows
+  the built-in as usable and offers Start; the launch then refuses it.
