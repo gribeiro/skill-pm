@@ -531,6 +531,64 @@ class SquadsPageTypeChromeTest(_SeededChrome):
                     self.b.shot("squads-type-page-%s-%d-%s" % (name, w, scheme))
                     self.press("#sq-type-btn")
 
+    def test_5_start_refused_by_its_type_is_shown_disabled(self):
+        # lead-controls-know-the-type: Start stays in its place, disabled
+        # (aria-disabled), described by the type's own line; nothing posts.
+        act = r"""(n => { const r = document.querySelector('#squads-grid .squad-card[data-squad="' + n + '"]');
+          const a = r.querySelector('.sq-acts > .sq-act'), d = a && a.getAttribute('aria-describedby');
+          const line = d ? document.getElementById(d) : null;
+          return { label: a && a.textContent, off: a && a.getAttribute('aria-disabled'), title: a && a.title,
+                   why: line && line.closest('.squad-card') === r && line.classList.contains('sq-bad')
+                        ? line.querySelector('span').textContent : null,
+                   lines: r.querySelectorAll('.sq-conf > p').length }; })(%s)"""
+        for w, touch in ((1440, False), (1024, False), (390, True)):
+            for scheme in ("light", "dark"):
+                with self.subTest(w=w, scheme=scheme):
+                    self.squads_types(w, scheme, touch)
+                    for name in ("party", "pitch", "web"):
+                        v = self.b.js(act % json.dumps(name))
+                        self.assertEqual((v["label"], v["off"]), ("Start", "true"), name)
+                        self.assertTrue(v["why"] and v["why"].startswith("The lead won't start or resume: "), v)
+                        self.assertIn("Its type stops it", v["title"])
+                        self.assertEqual(v["lines"], 1, name)   # the type's line only: no second reason
+                    for name in ("survey", "handbook", "app"):
+                        v = self.b.js(act % json.dumps(name))
+                        self.assertEqual((v["label"], v["off"], v["why"]), ("Start", None, None), name)
+                    self.assertTrue(self.b.js(NO_OVERFLOW), w)
+                    self.assertEqual(self.b.js(WIDE), [], w)
+                    if w != 1024:
+                        self.b.shot("squads-type-refused-list-%d-%s" % (w, scheme))
+        # A click (and Enter) posts nothing and says why.
+        self.squads_types()
+        before = self.board_events()
+        self.click(ROW % "web" + " .sq-act")
+        self.b.wait("document.getElementById('announcer').textContent.indexOf('Squad web: The lead won') === 0", 5)
+        self.press(ROW % "web" + " .sq-act")
+        time.sleep(0.5)
+        self.assertEqual(self.board_events(), before)
+        self.assertFalse(self.b.js("!!document.querySelector('%s .sq-act-note')" % (ROW % "web")))
+        # Messages still works.
+        self.click(ROW % "web" + " .sq-card-btn")
+        self.b.wait("document.getElementById('sq-thread').open", 8)
+        self.b.key("Escape")
+        self.b.wait("!document.getElementById('sq-thread').open", 5)
+        # The squad's page: the head's Start, described by the panel's line.
+        for scheme in ("light", "dark"):
+            self.page("web", 1440, scheme)
+            got = self.b.js("""(() => { const a = document.querySelector('#crumb .sq-act');
+              const l = document.getElementById(a.getAttribute('aria-describedby') || '-');
+              return [a.textContent, a.getAttribute('aria-disabled'), l && l.closest('#sq-head-panel') ? l.id : null]; })()""")
+            self.assertEqual(got, ["Start", "true", "sq-head-type-why"])
+            self.assertTrue(self.b.js(NO_OVERFLOW))
+            self.b.shot("squads-type-refused-page-web-1440-%s" % scheme)
+
+    def board_events(self):
+        c = db.connect(self.db_path)
+        try:
+            return c.execute("SELECT COUNT(*) FROM events WHERE kind = 'squad_board'").fetchone()[0]
+        finally:
+            c.close()
+
     def test_4_phone(self):
         for w in (360, 390, 640):
             for scheme in ("light", "dark"):

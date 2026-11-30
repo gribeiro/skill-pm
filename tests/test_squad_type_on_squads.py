@@ -331,15 +331,16 @@ class SquadTypeQaSquadTest(TypeCase):
          "Never touch the user's real data or a running service"),
     )
 
-    def test_qa_lead_prompt_is_the_skill_paragraph_in_substance(self):
-        """The QA lead reads SKILL.md's QA paragraph (still there) and the
-        qa type's text: each point of the one is in the other, so they
-        don't contradict; the launch is the one before plus the block."""
+    def test_qa_lead_rules_moved_from_the_skill_to_the_type(self):
+        """SKILL.md's QA lead paragraph moved into the qa type: none of its
+        points is left in the skill, each is in the type's lead text, and
+        the launch is the one before plus the type's block."""
         with open(os.path.join(ROOT, "skills", "pm", "SKILL.md")) as f:
-            para = next(x for x in f if x.startswith("- **QA lead**"))
+            skill = " ".join(f.read().split())
+        self.assertNotIn("**QA lead**", skill)
         lead = " ".join(squad_types.get("qa")["lead"].split())
-        for skill, typ in self.SKILL_TO_TYPE:
-            self.assertIn(skill, para)
+        for old, typ in self.SKILL_TO_TYPE:
+            self.assertNotIn(old, skill)
             self.assertIn(typ, lead)
         worker = " ".join(squad_types.get("qa")["worker"].split())
         self.assertIn("unless the task's brief has its own rule for that "

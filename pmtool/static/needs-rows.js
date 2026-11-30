@@ -111,7 +111,8 @@ export function closePanel(li, b, refocus) {
 
 function sent(res, item, ctx) {
   openKey.key = null;
-  announce("Sent: " + (res.choice || "your answer") + ". " + (res.said || "") +
+  // To a lead stopped by you: stored, not woken (the POST's `held`).
+  announce("Sent: " + (res.choice || "your answer") + ". " + (res.held || res.said || "") +
            (item.task ? " You can take it back under the list until it's read." : ""));
   ctx.afterSend(item);
 }
@@ -133,7 +134,8 @@ function receipt(r, ctx) {
   var p = el("p", "needs-sent-text");
   p.append(el("span", "needs-sent-what", "Sent to " + (who === "The PM" ? "the PM" : who) + ": " + (r.words || r.choice)),
            " on ", el("span", "needs-sent-task", r.task.title), ". ");
-  var st = el("span", "needs-sent-state", r.read ? "Read" : "Not read yet");
+  // Not read because you stopped its squad's lead: the thread's own line.
+  var st = el("span", "needs-sent-state", r.read ? "Read" : r.held || "Not read yet");
   st.dataset.read = r.read ? "1" : "";
   if (r.time) st.title = "Sent " + when(r.time) + (r.time ? ", " + ago(r.time) : "");
   p.append(st);
