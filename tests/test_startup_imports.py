@@ -172,6 +172,13 @@ class StartupImportsTest(unittest.TestCase):
     def test_task_list(self):
         self.check(["-p", "demo", "task", "list"], READ, compiles=True)
 
+    def test_orient_in_a_plain_folder(self):
+        # The cwd is no repository: git is null, nothing heavy is loaded
+        # (pmtool/no_repo.py).
+        got = self.check(["-p", "demo", "--json", "orient"], READ,
+                         compiles=True)
+        self.assertIsNone(json.loads(got["out"])["git"])
+
     def test_request_wait_once(self):
         # 1: nothing waits on the PM (pmtool/request_wait.py)
         self.check(["-p", "demo", "request", "wait", "--timeout", "0"], READ,

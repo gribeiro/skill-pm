@@ -46,8 +46,9 @@ def cmd_test(ctx, args):
     if not os.path.isdir(path):
         raise ValueError("not a directory: %s" % path)
     path_root = gitops.repo_root(path)
-    if path_root is None:
-        raise ValueError("not inside a git work tree: %s" % path)
+    if path_root is None:  # the one sentence and command (no_repo)
+        from pmtool import no_repo
+        raise no_repo.error(path)
 
     # The project's repo: --repo, else the cwd's repo, else PATH's own.
     explicit_repo = getattr(args, "repo", None)
