@@ -194,11 +194,21 @@ function loadLayer(p) {
     if (p) adopt(p, res && res.overrides);
   }, function (err) {
     loading[p] = null;
-    if (err && err.status === 404) { migrated(p, {}, true); return; } // no such project (any more)
+    if (err && err.status === 404) { migrated(p, {}, true); forget(p); return; } // no such project (any more)
     // Offline: keep the cached values and ask again later.
     window.setTimeout(function () { loadLayer(p); }, RETRY_MS);
   }).then(function () { if (!p) readyResolve(); });
   return loading[p];
+}
+
+// A project that is gone (removed, or renamed: its prefs moved with it):
+// its cached layer goes too, so no first paint uses it again.
+function forget(p) {
+  var l = layers[p];
+  if (!p || !l) return;
+  delete layers[p];
+  saveCache();
+  Object.keys(l).forEach(function (k) { fire(k, null, p); });
 }
 
 // The server's values for layer `p`: what differs (and isn't being written
