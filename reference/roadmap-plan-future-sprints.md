@@ -16,7 +16,7 @@
 
 80 | `pm roadmap item update ID [--title T] [--goal T] [--rationale T]` | change a goal: you (proposed or approved), the product owner run (proposed only) |
 
-90 | `pm roadmap planned ID --sprint NAME` | the PM: an approved goal became this sprint (PM-only; the sprint must exist and be open) |
+90 | `pm roadmap planned ID --sprint NAME` | the PM: an approved goal became this sprint (PM-only; the sprint must exist, be open and hold no other roadmap goal: one goal per sprint) |
 
 100 | `pm roadmap propose [MESSAGE] [--wait SECONDS]` | you: start the product owner run, resume it with your message (said first), or retry it after a failure; while it runs, a message queues its next turn (docs/roadmap.md, section 13) |
 

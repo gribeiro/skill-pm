@@ -259,7 +259,8 @@ class TestOneCountInChrome(unittest.TestCase):
         rows = b.js(COUNTS)
         now = [t for t in rows if "Sprint Reminders" in t]
         self.assertTrue(now, rows)
-        self.assertIn("Sprint Reminders, 17 tasks", now[0])
+        # done/total, as the strip (roadmap-goal-per-sprint-and-leftovers).
+        self.assertIn("Sprint Reminders, 6/17 tasks done", now[0])
         self.assertNotIn("18 tasks", " ".join(rows))
         b.shot("nits-roadmap-1440")
 

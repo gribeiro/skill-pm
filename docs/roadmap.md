@@ -16,7 +16,9 @@ reach the PM through `pm status` and become sprints and tasks),
 "The board"). `roadmap-docs-e2e` walked the whole path end to end and
 added section 14 (the PM's acknowledgement, so an approved goal wakes the
 PM once). `roadmap-reorder-store` added section 15 (moving a planned goal
-moves its sprint: one order for the goals and the sprints). The shapes below are fixed. A task that needs more adds new keys
+moves its sprint: one order for the goals and the sprints).
+`roadmap-goal-per-sprint-and-leftovers` added section 17 (one roadmap goal
+per sprint, and what a planned goal counts). The shapes below are fixed. A task that needs more adds new keys
 or commands; it doesn't rename or remove these.
 
 Code: `pmtool/roadmap.py` (storage, rules, the permission check),
@@ -112,7 +114,9 @@ most 50 items that are not removed. Control characters are refused.
      "goal": "fix 390px", "rationale": "", "proposed_by": "owner",
      "edited_by": null, "state": "planned", "sprint": "Sprint 20",
      "sprint_status": "planned", "tasks": ["phone-grid", "phone-nav"],
-     "task_count": 2, "pm_ack": null, "pm_waiting": null,
+     "task_count": 2,
+     "progress": {"done": 1, "total": 3, "shared_with": []},
+     "pm_ack": null, "pm_waiting": null,
      "approved_at": "2026-11-28T21:41:35Z",
      "planned_at": "2026-11-28T21:41:36Z",
      "created": "2026-11-28T21:41:35Z", "updated": "2026-11-28T21:41:36Z"},
@@ -120,6 +124,7 @@ most 50 items that are not removed. Control characters are refused.
      "goal": "Service worker caches", "rationale": "users on trains",
      "proposed_by": "you", "edited_by": null, "state": "approved",
      "sprint": null, "sprint_status": null, "tasks": [], "task_count": 0,
+     "progress": {"done": 0, "total": 0, "shared_with": []},
      "pm_ack": {"at": "2026-11-28T21:45:02Z",
                 "note": "Planning this after Sprint 20."}, "pm_waiting": null,
      "approved_at": "2026-11-28T21:41:35Z", "planned_at": null,
@@ -127,12 +132,15 @@ most 50 items that are not removed. Control characters are refused.
     {"id": 3, "position": null, "title": "Third", "goal": "",
      "rationale": "", "proposed_by": "you", "edited_by": null,
      "state": "removed", "sprint": null, "sprint_status": null,
-     "tasks": [], "task_count": 0, "pm_ack": null, "pm_waiting": null,
+     "tasks": [], "task_count": 0,
+     "progress": {"done": 0, "total": 0, "shared_with": []},
+     "pm_ack": null, "pm_waiting": null,
      "approved_at": null,
      "planned_at": null,
      "created": "2026-11-28T21:41:36Z", "updated": "2026-11-28T21:41:36Z"}
   ],
   "counts": {"proposed": 0, "approved": 1, "planned": 1, "removed": 1},
+  "shared_sprints": [],
   "created": "2026-11-28T21:41:35Z",
   "updated": "2026-11-28T21:41:36Z"
 }
@@ -153,9 +161,17 @@ most 50 items that are not removed. Control characters are refused.
   tasks still there that were filed for the item with `pm task add
   --roadmap ID` (in filing order, in any sprint), and how many count: a
   task done as a duplicate stays in `tasks` but not in `task_count`, as
-  in every other count (`db.count_tasks()`). The Roadmap's planned row
-  shows `task_count`, or for a sprint with no goal the board's tasks in
-  it, by the same rule.
+  in every other count (`db.count_tasks()`).
+- `progress` (added by section 17): `{done, total, shared_with}`, what
+  the Roadmap's card shows ("1/3 tasks done"). For a planned goal alone in
+  its sprint: the sprint's tasks and the ones in `tasks`, each counted
+  once; for a goal sharing its sprint with another (planned before the
+  rule), only the ones in `tasks`, and `shared_with` lists the other goals'
+  ids; for any other goal, the ones in `tasks`. Same counting rule. A
+  sprint with no goal shows the board's tasks in it, by the same rule.
+- `shared_sprints` (added by section 17): `[{sprint, sprint_status,
+  items}]`, the sprints that hold more than one planned goal (rows from
+  before the one-goal rule; read only, `[]` normally).
 - `edited_by`: who last changed the text of an item (`null`: never
   changed since it was proposed).
 - `pm_ack`, `pm_waiting` (added by roadmap-docs-e2e, section 14): on an
@@ -221,6 +237,7 @@ Refused, exit 2 or HTTP 400 (the message says what to do):
 - `planned` of an item that is proposed ("only goals the user approved are
   planned"), removed or planned into another sprint
 - `planned` into a missing sprint or a closed sprint
+- `planned` into a sprint that already holds another goal (section 17)
 - `move` of a removed item, of a goal whose sprint started or closed, or
   in front of one (section 15)
 - `ack` of a proposed or removed item (all or none)
@@ -504,8 +521,9 @@ for `--request N`.
 - No "the sprint has a task tied to the item" check before `planned`
   (the PM's steps file them first; a goal request's close has that
   check).
-- Nothing stops the PM from planning two goals into one sprint; the
-  Roadmap view then shows one row per goal for that sprint.
+- ~~Nothing stops the PM from planning two goals into one sprint~~: a
+  sprint holds one goal since section 17; older sprints holding two keep
+  one row per goal on the Roadmap view.
 - No history of an item's earlier text, beyond the events (which keep the
   title).
 - No way for the PM to write in the dialogue: what it will do is the
@@ -1128,3 +1146,26 @@ follow the order. The PM never reorders.
 - `pm sprint close` does not lead with `needs_pm` (it is not one of
   `needs_pm.COMMANDS`); `pm status`, which the PM reads before starting
   the next sprint, does.
+
+## 17. One roadmap goal per sprint
+
+Code: `pmtool/roadmap_one_goal.py`; tests:
+`tests/test_roadmap_one_goal.py`. No migration: a check in code.
+
+| Question | Decision | Why |
+| --- | --- | --- |
+| May a sprint hold two goals | **No: one roadmap goal per sprint** (the user, 2026-11-30). | A sprint's tasks are then its goal's tasks, so the card counts them, and the run order is the goals' order with nothing to tie. |
+| Where it is enforced | `roadmap.mark_planned`, the only write that gives a goal its sprint (`pm roadmap planned`; no board route plans a goal). The same sprint again is still no change. | One place; a new route would go through it. |
+| The refusal (exit 2) | `Sprint 20 already holds roadmap goal #2 (Offline board), and a sprint holds one roadmap goal: plan goal #3 into its own sprint (pm sprint add NAME --goal ..., then pm roadmap planned 3 --sprint NAME)` | Names the sprint, the goal it holds and what to do. |
+| Rows from before the rule | Left as they are. `shared_sprints` in the roadmap read lists them, and `pm roadmap show` adds `Planned before the one-goal-per-sprint rule, left as they are: Sprint 20 holds goals #2 and #3. Their cards count only the tasks filed for each goal.` | A read-only check: deleting or moving a sprint is the PM's, with the user. |
+| What a planned goal counts | `progress` (section 3): its sprint's tasks plus the ones filed for it with `--roadmap`, each once. A goal that shares an old sprint counts only the tasks filed for it and says so. | Counting the sprint for each of two goals would count every task twice. |
+
+On the board, a planned row says "1/3 tasks done" ("No tasks yet" with
+none), and a goal sharing an old sprint adds "Shares its sprint with goal
+#3, counts its own tasks". The Done list adds the count of a closed
+sprint's goal ("Sprint 19, closed, 4/4 tasks done"). `pm roadmap show`
+adds `tasks: 1/3 done` under a planned goal (`(filed for this goal; its
+sprint is shared with #3)` for an old shared one).
+
+Moving a goal of an old shared sprint still moves the sprint's goals
+together (section 15).
