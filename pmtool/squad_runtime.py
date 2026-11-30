@@ -1011,7 +1011,11 @@ def _opts(ctx, sq, args, base=None):
     if max_turns < 1:
         raise ValueError("--max-turns must be at least 1")
     budget, notes = _budget(args, base)
-    allowed = allow_list(trust, proj.get("test_cmd"), allow)
+    # An accepted type's check joins the Bash allow list as test_cmd does
+    # (pmtool/squad_checks.py); nothing for a type with none.
+    typed = getattr(args, "typed", None) or {}
+    allowed = allow_list(trust, proj.get("test_cmd"),
+                         allow + list(typed.get("allow") or ()))
     return {"trust": trust, "allow": allow, "model": model,
             "max_turns": max_turns, "budget": budget}, allowed, notes
 
@@ -1037,7 +1041,8 @@ def _typed(ctx, sq, args):
     for a tool the user didn't grant the squad
     (``pmtool.squad_type_use.for_launch``)."""
     from pmtool import squad_type_use
-    return squad_type_use.for_launch(ctx, sq, args.dry_run)
+    args.typed = squad_type_use.for_launch(ctx, sq, args.dry_run)
+    return args.typed
 
 
 def _claim(ctx, sq):
