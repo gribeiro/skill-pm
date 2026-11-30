@@ -257,15 +257,56 @@ def lead_check(pid, exit_file=None):
     """
     if not pid:
         return False
+    pre = _lead_precheck(pid, exit_file)
+    if pre is not None:
+        return pre
+    return _lead_judge(ps_command(pid), exit_file)
+
+
+def _lead_precheck(pid, exit_file):
+    """False when lead ``pid`` is known dead without ``ps`` (its exit
+    record exists, or the pid is gone); None when ``ps`` must tell."""
     if exit_file and os.path.exists(exit_file):
         pid_exists(pid)                 # reap the wrapper if it is ours
         return False
     if not pid_exists(pid):
         return False
-    state, cmd = ps_command(pid)
+    return None
+
+
+def _lead_judge(answer, exit_file):
+    """:func:`lead_check`'s answer from a ``(state, cmd)`` of ``ps``."""
+    state, cmd = answer
     if state == "unknown":
         return None
     return state == "ok" and is_lead_cmd(cmd, bool(exit_file))
+
+
+def ps_commands(pids):
+    """``{pid: (state, cmd)}`` as :func:`ps_command` gives it, for every
+    pid in ``pids`` from ONE ``ps`` call (the board checks every lead on
+    each poll). When ``ps`` fails or times out, every pid is
+    ``("unknown", None)``: never taken as gone."""
+    pids = sorted({int(p) for p in pids})
+    if not pids:
+        return {}
+    unknown = {p: ("unknown", None) for p in pids}
+    try:
+        r = subprocess.run(["ps", "-o", "pid=,command=", "-p",
+                            ",".join(str(p) for p in pids)],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           text=True, timeout=PS_TIMEOUT)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return unknown
+    listed = {}
+    for line in (r.stdout or "").splitlines():
+        bits = line.strip().split(None, 1)
+        if bits and bits[0].isdigit():
+            listed[int(bits[0])] = bits[1] if len(bits) > 1 else ""
+    if not listed and r.returncode != 1:
+        return unknown                  # a crash or a signal: no answer
+    return {p: ("ok", listed[p]) if listed.get(p) else ("gone", None)
+            for p in pids}
 
 
 def lead_alive(pid, exit_file=None, unknown=True):
@@ -524,38 +565,77 @@ def session_totals(path):
     should it ever drop (a counter that restarted), the earlier value is
     carried forward instead of lost.
     """
-    turns = segments = denials = 0
-    denied, seen_ids = [], set()
-    base = prev = None
-    last = None
-    for ev in _events(_all_lines(path) if path else ()):
-        if ev.get("type") != "result":
-            continue
-        segments += 1
-        last = ev
-        turns += _num(ev.get("num_turns")) or 0
+    acc = SessionTotals()
+    for line in (_all_lines(path) if path else ()):
+        acc.feed(line)
+    return acc.totals()
+
+
+class SessionTotals:
+    """:func:`session_totals`, fed one log line at a time, so a reader
+    can keep it and feed only the lines a growing log added
+    (:mod:`pmtool.squad_spend`). ``marks``: ``(offset, cost)`` after each
+    ``result`` line, when :meth:`feed` is given the line's end offset."""
+
+    def __init__(self):
+        self.turns = self.segments = self.denials = 0
+        self.denied, self.seen_ids = [], set()
+        self.base = self.prev = None
+        self.last = None
+        self.marks = []
+
+    def cost(self):
+        if self.prev is None:
+            return None
+        return self.prev if self.base is None else \
+            round(self.base + self.prev, 6)
+
+    def feed(self, line, end=None):
+        if '"result"' not in line:      # cheap: most lines are not results
+            return
+        for ev in _events((line,)):
+            if ev.get("type") == "result":
+                self._result(ev)
+                if end is not None:
+                    self.marks.append((end, self.cost()))
+
+    def _result(self, ev):
+        self.segments += 1
+        self.last = ev
+        self.turns += _num(ev.get("num_turns")) or 0
         for d in _denials(ev):
             tid = d.get("tool_use_id")
-            if tid and tid in seen_ids:
+            if tid and tid in self.seen_ids:
                 continue
             if tid:
-                seen_ids.add(tid)
-            denials += 1
+                self.seen_ids.add(tid)
+            self.denials += 1
             label = _denied_label(d)
-            if label not in denied:
-                denied.append(label)
+            if label not in self.denied:
+                self.denied.append(label)
         cost = _num(ev.get("total_cost_usd"))
         if cost is not None:
-            if prev is not None and cost < prev:
-                base = (base or 0) + prev
-            prev = cost
-    cost = prev if base is None else round(base + prev, 6)
-    last = _result_summary(last) if last is not None else None
-    return {"turns": turns, "denials": denials,
-            "denied": denied[:DENIED_CAP],
-            "denied_distinct": len(denied),
-            "cost_usd": cost, "segments": segments,
-            "last": last, "stop_reason": stop_reason(last)}
+            if self.prev is not None and cost < self.prev:
+                self.base = (self.base or 0) + self.prev
+            self.prev = cost
+
+    def cost_before(self, offset):
+        """The session's cost when the log was ``offset`` bytes long (0
+        before its first result)."""
+        out = 0
+        for end, cost in self.marks:
+            if end > offset:
+                break
+            out = cost if cost is not None else out
+        return out
+
+    def totals(self):
+        last = _result_summary(self.last) if self.last is not None else None
+        return {"turns": self.turns, "denials": self.denials,
+                "denied": self.denied[:DENIED_CAP],
+                "denied_distinct": len(self.denied),
+                "cost_usd": self.cost(), "segments": self.segments,
+                "last": last, "stop_reason": stop_reason(last)}
 
 
 def _snip(text, n=160):
@@ -1071,7 +1151,8 @@ def _squad_row(ctx, sq):
     # exit record marks the lead stopped.
     alive, known = squads.lead_check(sq, st=st)
     log = lead_log(ctx.project, sq, st)
-    totals = session_totals(log)
+    from pmtool import squad_spend  # kept: the spend read below reuses it
+    totals = squad_spend.totals(log) or session_totals(None)
     status = sq["status"]
     exited = False
     if status == "running" and not alive:
@@ -1114,6 +1195,8 @@ def fmt_row(r):
     if r.get("archived"):
         bits.insert(0, "archived")
     line = "%s  (%s)" % (r["name"], "; ".join(bits))
+    if r.get("state_word"):
+        line += "\n  state: " + r["state_word"]
     if r["session"]:
         line += "\n  budget: " + budget_text(r.get("budget"))
     if r.get("exit"):
@@ -1163,6 +1246,17 @@ def cmd_ps(ctx, args):
         x = roll[r["name"]]
         r.update({k: x[k] for k in ("stop_reason", "needs_resume",
                                     "resume_reason", "resume_cmd")})
+    # The lead's state as the board has it (pmtool/squad_state.py).
+    from pmtool import squad_state
+    info = squad_state.lead_rows(
+        ctx.conn, ctx.project, [sq for sq in every if sq["name"] in roll
+                                and (shown or not sq["archived"])],
+        {r["name"]: (r["alive"], r["liveness"] != "unknown") for r in rows},
+        roll, squad_state.questions(ctx.conn, ctx.project))
+    for r in rows:
+        i = info[r["name"]]
+        r.update(lead=i["lead"], state_word=i["word"],
+                 last_active=i["last_active"], spend=i["spend"])
     from pmtool import squad_archive
     text = "\n".join(fmt_row(r) for r in rows) or "no squads"
     text = squad_archive.with_count(text, hidden, shown)
