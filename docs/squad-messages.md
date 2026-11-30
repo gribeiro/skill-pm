@@ -548,7 +548,9 @@ say` and `pm squad answer` (by you or the PM) and the board's `POST
 .../messages` and `POST .../answers` call `squad_reach.kick()` after the
 message is stored. `kick()` does nothing when the squad was never
 launched (its launch prompt will carry the messages: 12.3) or its lead is
-running (12.1 and 12.4 reach it); otherwise it starts `pm squad wake NAME`
+running (12.1 and 12.4 reach it), and wakes nobody when the lead was
+stopped on purpose or the writer passed `--no-wake` (12.9); otherwise it
+starts `pm squad wake NAME`
 detached (its own session, output appended to
 `<state>/squads/<project>/<name>-wake.log`), so the write returns at once,
 and it works at 3 am with no PM session and no terminal open. The wake is
@@ -714,6 +716,64 @@ the lead `stopped`; the next message wakes it.
 
 Tests: `tests/test_squad_wake_never_silent.py` (with the fake lead; the
 Chrome checks show "Can't be reached" with the reason).
+
+### 12.9 A note for a stopped lead without waking it
+
+Why: on 2026-11-30 the user said "Stop qa"; the PM stopped the lead and
+then wrote a note for its next resume, and the write woke the lead, which
+ran for about 40 seconds and cost about 2.60 dollars before it was stopped
+again.
+
+**A lead stopped on purpose stays stopped.** A lead was stopped on purpose
+when the newest of its squad's `squad_launch`, `squad_resume`,
+`squad_stop` and `squad_exit` events is a `squad_stop`: `pm squad stop`
+and the board's Stop (which runs it) write that event, a lead that ended
+by itself (finished, a turn or budget cap, an error) gets `squad_exit`
+when `pm squad ps`, a launch or the board notices it, and a start or a
+resume (a wake resumes too) writes a newer event, which clears it
+(`squad_reach.stopped_on_purpose()`, one statement). Nothing new is
+stored: no table, no migration. A squad stopped with `pm squad stop`
+before this change has that event already and counts as stopped on
+purpose too; a squad whose lead was never stopped that way behaves as
+before.
+
+A message to such a lead, from anyone (the user, the PM, from the CLI or
+the board, an answer to the lead's question), is stored and nothing is
+started: `kick()` returns `held`. `pm squad say|answer` add:
+
+```
+said in squad NAME's thread (message N); stored: the lead was stopped on purpose and stays stopped until it is resumed (pm squad resume NAME)
+```
+
+The board's `POST .../messages` and `POST .../answers` answer `lead:
+"held"` and `held`, the line the thread shows under the message: `Stored.
+The lead was stopped by you and stays stopped. Resume it to have it read
+this.` (`static/squad-thread.js`; the line stays while the page is open).
+The Resume button is the list row's and the squad page head's. A network
+device's message to such a lead starts nothing, so it logs no
+`lan_action`.
+
+A `pm squad wake` that a message started before the stop finds the lead
+stopped on purpose and resumes nothing (`why`: `the lead was stopped on
+purpose and stays stopped until it is resumed`). `pm squad wake NAME` run
+by hand still resumes it: that is the explicit way, with `pm squad resume
+NAME`, so there is no `--wake` flag on `pm squad say`.
+
+**`pm squad say NAME TEXT --no-wake`** (anyone who may say): stored, and
+no lead is woken whatever its state; `lead` is `not_woken` (or `held`,
+`running`, `none` as above) and the line ends `; stored without waking the
+lead: it reads it when it is next resumed (pm squad resume NAME)`. A
+running lead still reads it between tasks (12.1).
+
+**What a resume delivers.** `pm squad resume` (and the board's Resume)
+does not put the thread in its prompt; its default message tells the lead
+to run `pm recover --squad NAME`, whose output leads with every unread
+message, fenced and claimed as in 12.1. A resume with its own
+`--message` reaches them at the lead's first `pm next`, `pm status` or
+other command of 12.1.
+
+Tests: `tests/test_squad_note_held.py` (the fake lead's record shows that
+no process started; the resume's `pm recover` output holds the notes).
 
 ## 13. An archived squad's thread (squad-archive-core)
 
