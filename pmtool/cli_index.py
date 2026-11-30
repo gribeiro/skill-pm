@@ -43,7 +43,6 @@ import importlib
 import json
 import os
 import sys
-import tempfile
 import zlib
 
 PKG = os.path.dirname(os.path.abspath(__file__))
@@ -185,6 +184,7 @@ def build():
 
 def _write(data, path=INDEX_FILE):
     """Write ``data`` to ``path`` atomically (another pm may be reading)."""
+    import tempfile
     lines = [json.dumps(e, sort_keys=True, ensure_ascii=False)
              for e in data["modules"]]
     text = '{"comment": %s,\n "modules": [\n  %s\n]}\n' % (

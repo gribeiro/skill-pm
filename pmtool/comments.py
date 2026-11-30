@@ -11,7 +11,7 @@ preview}``, ``comment_edit`` ``{comment, preview}``, ``comment_delete``
 ``{comment, author}``. Standard library only.
 """
 
-from pmtool import db, text_mask
+from pmtool import db  # text_mask: where a comment is written
 from pmtool.storage import (MAX_BODY, check_choice, check_id, clean_body,
                             preview, require_project, require_task)
 
@@ -38,6 +38,7 @@ def add_comment(conn, project, slug, body, author="you", via=None,
     (``"triage_duplicate"``), recorded in the ``comment_add`` event so the
     Activity feed shows one row for the two. ``writer``: who wrote the
     body (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    from pmtool import text_mask
     check_choice("author", author, AUTHORS)
     body = text_mask.prepare(conn, writer,
                              clean_body("comment body", body, MAX_BODY))
@@ -91,6 +92,7 @@ def edit_comment(conn, project, comment_id, body, writer=None):
     """Replace a comment's body and set ``edited``; returns the comment.
     Unchanged text is a no-op (no event). ``writer``: as
     :func:`add_comment`."""
+    from pmtool import text_mask
     current = get_comment(conn, project, comment_id)
     body = text_mask.prepare(conn, writer,
                              clean_body("comment body", body, MAX_BODY))

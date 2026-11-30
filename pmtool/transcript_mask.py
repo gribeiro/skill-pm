@@ -46,10 +46,10 @@ library only.
 
 import bisect
 import os
-import re
 import threading
 import time
 
+from pmtool import lazy_re as re  # re.compile compiles on first use
 from pmtool import mask_rules
 
 MASK = "[masked]"

@@ -37,7 +37,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from pmtool import comments, db, text_mask
+from pmtool import comments, db  # text_mask: where triage text is written
 from pmtool.sprint_label import sprint_label
 from pmtool.storage import (MAX_BODY, check_choice, check_id, clean_body,
                             preview)
@@ -241,6 +241,7 @@ def add_item(conn, project, title, detail, source="pm", from_task=None,
     task it was found during (must exist). ValueError for bad input.
     ``writer``: who wrote the title and detail (:mod:`pmtool.text_mask`;
     None: an agent, masked)."""
+    from pmtool import text_mask
     _require_project(conn, project)
     title = text_mask.prepare(conn, writer, clean_title(title))
     detail = text_mask.prepare(conn, writer,
@@ -335,6 +336,7 @@ def accept(conn, project, item_id, slug=None, title=None, detail=None,
 def decline(conn, project, item_id, reason, by="pm", writer=None):
     """Decline the item; ``reason`` is required. Returns the item.
     ``writer``: who wrote the reason (:mod:`pmtool.text_mask`)."""
+    from pmtool import text_mask
     check_choice("by", by, DECIDERS)
     reason = text_mask.prepare(conn, writer, clean_body(
         "reason", reason if reason is not None else "", MAX_REASON))

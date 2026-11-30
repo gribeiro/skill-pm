@@ -41,7 +41,7 @@ import json
 import os
 import re
 
-from pmtool import db, hosts, squads, text_mask
+from pmtool import db, hosts, squads  # text_mask: where a message is written
 from pmtool.storage import MAX_BODY, clean_body, preview, require_project
 
 YOU, PM, LEAD, AGENT = "you", "pm", "lead", "agent"
@@ -171,6 +171,7 @@ def _by(by, action):
 
 def _writer(by, writer):
     """The PM's and a lead's text is an agent's, whatever was passed."""
+    from pmtool import text_mask
     return writer if by == YOU else text_mask.AGENT
 
 
@@ -359,6 +360,7 @@ def _dump(data):
 def say(conn, project, name, text, by=YOU, writer=None):
     """A text message in squad ``name``'s thread from ``by`` (``you``,
     ``pm`` or ``lead``); returns the message."""
+    from pmtool import text_mask
     _by(by, "say")
     sq = get(conn, project, name)
     body = text_mask.prepare(conn, _writer(by, writer),
@@ -372,6 +374,7 @@ def ask(conn, project, name, data, by=LEAD):
     [...]}`` or the list; :func:`pmtool.assistant.clean_questions`).
     Refused while an earlier round still waits on your answers. Returns
     the message."""
+    from pmtool import text_mask
     from pmtool import assistant
     _by(by, "ask")
     sq = get(conn, project, name)
@@ -394,6 +397,7 @@ def answer(conn, project, name, answers, by=YOU, writer=None):
     """Your answers to the open round (``{answers: [{selected, other}]}``
     or the list, one per question; :func:`pmtool.assistant.clean_answers`).
     Returns the message."""
+    from pmtool import text_mask
     from pmtool import assistant
     _by(by, "answer")
     sq = get(conn, project, name)

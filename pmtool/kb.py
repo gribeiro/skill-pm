@@ -36,6 +36,7 @@ for a project. The data stays when it is off. Standard library only.
 import json
 import os
 import re
+import sys
 
 from pmtool import db, storage, text_mask
 
@@ -87,15 +88,27 @@ class NotYours(ValueError):
 
 # ---------------------------------------------------------------- on/off
 
+def _builtin_dir():
+    """``pmtool.plugins.kernel.BUILTIN_DIR``, without importing the plugin
+    kernel when nothing has yet (``pm status`` asks; the kernel's imports
+    cost about 3 ms): what moves it (a test) has imported the kernel."""
+    kernel = sys.modules.get("pmtool.plugins.kernel")
+    if kernel is not None:
+        return kernel.BUILTIN_DIR
+    from pmtool import plugins
+    return os.path.join(os.path.dirname(os.path.abspath(plugins.__file__)),
+                        "builtin")
+
+
 def off_reason(conn, project, no_plugins=False):
     """Why the knowledge base is off for ``project``, or None when it is
     on: plugins off for this run (``--no-plugins``, ``PM_NO_PLUGINS``),
     the built-in plugin missing, or ``kb`` disabled (globally or for the
     project: ``pm plugin disable kb [--this-project]``)."""
-    from pmtool.plugins import boot, kernel, state
+    from pmtool.plugins import boot, state
     if no_plugins or boot.disabled():
         return "plugins are off for this run"
-    if not os.path.isfile(os.path.join(kernel.BUILTIN_DIR, PLUGIN,
+    if not os.path.isfile(os.path.join(_builtin_dir(), PLUGIN,
                                        "pm-plugin.json")):
         return "the built-in plugin kb is not installed"
     st = state.read_conn(conn, project)

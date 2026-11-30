@@ -1,1 +1,0 @@
-- README: a "Set it up with your agent" section near the top, with one block to paste into Claude Code, Codex or Antigravity: the agent checks git and Python, clones the repository, runs the installer, checks the install and tells you how to start.

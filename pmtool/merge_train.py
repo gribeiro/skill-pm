@@ -73,16 +73,15 @@ least one task is clean); 1 when nothing merged (or nothing is clean);
 2 for errors (refusals, lock held, git failures), as for every command.
 """
 
-import concurrent.futures
 import contextlib
 import math
 import os
 import re
-import shutil
-import tempfile
 import threading
-import uuid
 
+# concurrent.futures, shutil, tempfile and uuid are imported where a merge
+# uses them: every pm call imports this module to register pm merge's
+# --wait (tests/test_startup_imports.py).
 from pmtool import cli, db, flaky, gitops, runs
 from pmtool.cli import PMError
 from pmtool.gitops import GitError, MergeError, _git, run_git
@@ -391,6 +390,7 @@ class _Train:
     """The temporary worktree a batch is built and tested in."""
 
     def __init__(self, root, test_cmd, timeout, max_runs, regen=None):
+        import tempfile
         self.root = root
         self.test_cmd = test_cmd
         self.regen = regen
@@ -400,6 +400,7 @@ class _Train:
         self.runs = 0
         self.seconds = 0.0
         self.flaky = []
+        import uuid
         self.tmp = tempfile.mkdtemp(prefix="pm-train-")
         self.wt = os.path.join(self.tmp, "wt")
         self.branch = TRAIN_PREFIX + uuid.uuid4().hex[:12]
@@ -409,6 +410,7 @@ class _Train:
                          self.wt, start])
 
     def close(self):
+        import shutil
         gitops._remove_worktree(self.root, self.wt)
         _git(self.root, ["branch", "-D", self.branch], check=False)
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -604,6 +606,8 @@ def prepare_branch(root, base, branch, test_cmd=None, timeout=900):
     ``conflict`` (``files``), ``tests_failed`` (``returncode``,
     ``output_tail``), ``dirty`` (``files``), ``no_branch`` or ``error``.
     """
+    import tempfile
+    import shutil
     out = {"branch": branch}
     if not gitops.branch_exists(root, branch):
         return dict(out, status="no_branch")
@@ -758,6 +762,7 @@ def _prepare(ctx, args, root, base, tasks):
     jobs = args.jobs or os.cpu_count() or 2
     results = []
     if tasks:
+        import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor(
                 max_workers=min(jobs, len(tasks))) as ex:
             futs = [ex.submit(prepare_branch, root, base, _branch(t),
@@ -852,6 +857,7 @@ def _batch(ctx, args, root, base, tasks):
                                       "max_runs": 0, "exhausted": False}}
     r["dropped"] = vetoed + r["dropped"]
     tests = dict(r["tests"], test_cmd=test_cmd)
+    import uuid
     batch_id = uuid.uuid4().hex[:12]
     warnings, merged, lines = [], [], []
     for m in r["merged"]:

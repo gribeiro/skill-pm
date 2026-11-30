@@ -1,1 +1,0 @@
-- The product is now called ServicePM: the board's tab title and header, the Settings tab title, `pm --help` and the README heading say ServicePM. The `pm` command, the `pmtool` package, the `/pm` skill, project ids, saved keys and saved board choices are unchanged.

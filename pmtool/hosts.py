@@ -46,7 +46,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from pmtool import db, plugin_trust, text_mask
+from pmtool import db, plugin_trust  # text_mask: where a session id is read
 
 KINDS = ("claude-code", "codex", "antigravity")
 PREFERRED = ("any",) + KINDS
@@ -150,6 +150,7 @@ def detect(environ=None):
     """Who runs this process: ``{"role", "host", "session", "pid",
     "squad"}``; ``role`` is ``user``, ``host``, ``lead``, ``worker``,
     ``assistant``, ``owner`` or ``analyst`` (module docstring)."""
+    from pmtool import text_mask
     env = os.environ if environ is None else environ
     kind = plugin_trust.host_kind(env)
     out = {"role": "user", "host": kind, "session": None, "pid": None,
@@ -188,6 +189,7 @@ def parse_parent(raw, kind):
     """``PM_PARENT_SESSION``'s ``<host>:<id>`` for a session of host
     ``kind``: ``{host, session}``, or ``{error}`` when it isn't one (a
     bad shape, another host kind, an id that isn't one)."""
+    from pmtool import text_mask
     host, sep, sid = raw.partition(":")
     if not sep or host not in KINDS:
         return {"error": "%s must be <host>:<session id> with host one of "
@@ -673,6 +675,7 @@ def claim(conn, project, actor, implicit=False, force=False):
     logged only on a win. Returns ``{won, how, pm, replaced, reason}``.
     ValueError for a session with no id, KeyError for an unknown project.
     """
+    from pmtool import text_mask
     if actor.get("role") != "host":
         raise ValueError("only a host session (Claude Code, Codex, "
                          "Antigravity) can be the PM")

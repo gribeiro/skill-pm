@@ -39,8 +39,11 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
-from pmtool import (archive, db, gitops, lazy_parser, ranking, relations,
-                    text_mask, triage, usage_mask)
+# Only what most commands need is imported here: what one command needs
+# (the secret masker: text_mask, usage_mask) is imported where it is used,
+# so pm --version, --help and the reading commands stay cheap
+# (tests/test_startup_imports.py).
+from pmtool import archive, db, gitops, lazy_parser, ranking, relations, triage
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -74,10 +77,39 @@ class _UsageError(Exception):
     pass
 
 
+def _colour_possible():
+    """False when argparse's colours (Python 3.14+) could not show: neither
+    stdout nor stderr is a terminal and neither PYTHON_COLORS=1 nor
+    FORCE_COLOR is set. Then ``color=False`` gives the same text without
+    importing ``_colorize`` (about 15 ms; ``pm --version`` and ``--help``
+    from an agent or a test). Otherwise argparse decides, as before."""
+    env = os.environ
+    if env.get("FORCE_COLOR") or (env.get("PYTHON_COLORS") == "1" and
+                                  not sys.flags.ignore_environment):
+        return True
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None and os.isatty(stream.fileno()):
+                return True
+        except (AttributeError, OSError, ValueError):
+            pass
+    return False
+
+
+# ArgumentParser(color=...) exists from Python 3.14 (its default is on).
+_HAS_COLOR = sys.version_info >= (3, 14)
+
+
 class _Parser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        if _HAS_COLOR and kwargs.get("color") is None:
+            kwargs["color"] = _colour_possible()
+        super().__init__(*args, **kwargs)
+
     def error(self, message):
         # argparse repeats what was typed; a secret under a mistyped flag
         # must not reach the terminal (see pmtool.usage_mask)
+        from pmtool import usage_mask
         raise _UsageError(usage_mask.clean(message,
                                            getattr(self, "_pm_argv", None)),
                           self.format_usage().strip())
@@ -420,6 +452,7 @@ def fmt_project(p, user=None):
 # ---------------------------------------------------------------- project
 
 def cmd_project_set(ctx, args):
+    from pmtool import text_mask
     fields = {}
     for k in db.PROJECT_FIELDS:
         v = getattr(args, k, None)
@@ -514,6 +547,7 @@ def register_project(sub):
 # ---------------------------------------------------------------- task
 
 def cmd_task_add(ctx, args):
+    from pmtool import text_mask
     if db.get_project(ctx.conn, ctx.project) is None:
         db.upsert_project(ctx.conn, ctx.project)
     deps = _split_deps(args.dep)
@@ -656,6 +690,7 @@ def _note(ctx, t, note):
 
 
 def cmd_task_move(ctx, args):
+    from pmtool import text_mask
     t = _get_task(ctx, args.slug)
     fields = {"status": args.status}
     if args.owner is not None:
@@ -691,6 +726,7 @@ def _appended(notes, text):
 
 
 def cmd_task_update(ctx, args):
+    from pmtool import text_mask
     t = _get_task(ctx, args.slug)
     fields = {}
     for k in ("title", "detail", "priority", "owner", "branch", "notes",
@@ -904,6 +940,7 @@ def _pick_sprint(ctx, name):
 
 
 def cmd_sprint_add(ctx, args):
+    from pmtool import text_mask
     if db.get_project(ctx.conn, ctx.project) is None:
         db.upsert_project(ctx.conn, ctx.project)
     writer = text_mask.cli_writer()
@@ -2244,7 +2281,87 @@ def _command_name(argv):
 _HELP_FLAGS = ("-h", "--help")
 
 
-def _mount_plugins(sub, argv):
+# Built-in commands that only read. No plugin command, veto (before_merge,
+# before_run_start) or runner can apply to them; only an event hook could,
+# and only if the command logs an event. So pm main() reads no plugin state
+# for them (about 30 ms: the kernel, its state read, install_guard): the
+# events they log are kept, and plugins are mounted after the command only
+# if there are any (_flush_deferred). Keyed by command path, with the
+# handler argparse must pick (pm_gate.handler_name; status and task show
+# are wrapped by milestone_cli and comment_cli): another handler (a new
+# wrapper) mounts the plugins before the command, as before.
+_READS = {("status",): "pmtool.milestone_cli.cmd_status",
+          ("next",): "pmtool.cli.cmd_next",
+          ("log",): "pmtool.cli.cmd_log",
+          ("orient",): "pmtool.cli.cmd_orient",
+          ("task", "show"): "pmtool.comment_cli.cmd_task_show",
+          ("task", "list"): "pmtool.cli.cmd_task_list",
+          ("request", "wait"): "pmtool.request_wait.cmd_wait"}
+_DEFERRED_EVENTS = []   # (event id, kind) a read logged while it waited
+
+
+def _read_command(argv):
+    """The handler name of the :data:`_READS` command ``argv`` names, or
+    None (a pre-scan, before the parser exists)."""
+    tokens = list(argv)
+    i, first = lazy_parser.next_command(tokens, _TOP_VALUE_OPTS)
+    if first is None:
+        return None
+    if (first,) in _READS:
+        return _READS[(first,)]
+    _, second = lazy_parser.next_command(tokens[i + 1:], _TOP_VALUE_OPTS)
+    return _READS.get((first, second))
+
+
+def _note_deferred(event_id, kind=None):
+    """``db._on_log`` while a read's plugin mount waits."""
+    _DEFERRED_EVENTS.append((event_id, kind))
+
+
+def _settle_plugins(deferred, args, argv, plugins):
+    """After the parse: a deferred read (:data:`_READS`) keeps the events
+    it logs for :func:`_flush_deferred`; a command line the pre-scan
+    misread mounts the plugins now, as any other command does."""
+    if not deferred:
+        return
+    if _handler(args) != deferred[0][0]:
+        del deferred[:]
+        build_parser(argv, plugins=plugins)
+        return
+    del _DEFERRED_EVENTS[:]
+    if db._on_log is None:
+        db._on_log = _note_deferred
+
+
+def _handler(args):
+    from pmtool import pm_gate  # (main imports it first)
+    return pm_gate.handler_name(getattr(args, "func", None))
+
+
+def _flush_deferred(deferred, argv):
+    """After a read whose plugin mount waited: if it logged events, mount
+    the enabled plugins as :func:`_mount_plugins` would have before it and
+    hand them the events (``_flush_plugin_events`` dispatches them)."""
+    if db._on_log is _note_deferred:
+        db._on_log = None
+    noted = list(_DEFERRED_EVENTS)
+    del _DEFERRED_EVENTS[:]
+    if not deferred or not noted:
+        return
+    from pmtool.plugins import boot
+    if not boot.wanted():
+        return
+    project, root = _plugin_scope(argv)
+    try:
+        boot.mount_cli(deferred[0][1], project=project, repo_root=root)
+    except lazy_parser.NeedFull:
+        build_parser(argv)  # a plugin needs real parsers: mounts on them
+    from pmtool.plugins import hooks
+    for event_id, kind in noted:
+        hooks.note_event(event_id, kind)
+
+
+def _mount_plugins(sub, argv, defer=None):
     """Add the enabled plugins' commands (``pmtool.plugins.boot``). With
     no plugin enabled this costs one read-only pref read and imports no
     plugin code. ``pm plugin ...`` never mounts plugins, so a broken or
@@ -2254,12 +2371,21 @@ def _mount_plugins(sub, argv):
     (whose hooks may need the plugins) or names one that isn't built in
     (a plugin's own): a parser built with no command (``build_parser()``,
     ``build_parser([])``, ``pm``, ``pm --help``, ``pm --version``) and
-    help for a built-in command open no database."""
+    help for a built-in command open no database. With ``defer`` (a list,
+    from :func:`main`) and no plugin kernel in this process yet, a
+    :data:`_READS` command doesn't read it either: ``(handler, sub)`` is
+    appended to ``defer`` instead (:func:`_settle_plugins`)."""
     command = _command_name(argv) if argv is not None else None
     if command is None or command == "plugin":
         return
     if command in sub.choices and any(a in _HELP_FLAGS for a in argv):
         return
+    if (defer is not None and command in sub.choices and
+            "pmtool.plugins.kernel" not in sys.modules):
+        handler = _read_command(argv)
+        if handler:
+            defer.append((handler, sub))
+            return
     from pmtool.plugins import boot
     if boot.wanted():
         project, root = _plugin_scope(argv)
@@ -2273,7 +2399,7 @@ _TOP_VALUE_OPTS = {"-p", "--project", "--repo"}
 _SUBPARSERS = {"dest": "command", "metavar": "COMMAND", "required": True}
 
 
-def build_parser(argv=None, plugins=True, lazy=False):
+def build_parser(argv=None, plugins=True, lazy=False, defer=None):
     """The ``pm`` parser: the built-in commands, the ``*_cli`` modules'
     and, if ``plugins``, the enabled plugins' (``argv`` says which project
     and repo they mount for).
@@ -2281,7 +2407,8 @@ def build_parser(argv=None, plugins=True, lazy=False):
     ``lazy`` (what :func:`main` uses): real parsers only for the command
     ``argv`` names, stubs for the rest (``pmtool.lazy_parser``); a parse
     that lands on a stub sets ``lazy_parser.STUB`` and :func:`main`
-    builds everything. Without it every parser is built."""
+    builds everything. Without it every parser is built. ``defer``: see
+    :func:`_mount_plugins`."""
     import pmtool
     parser = _Parser(prog="pm", description="SkillPM project manager task store.",
                      epilog=_PLUGIN_EPILOG)
@@ -2291,17 +2418,19 @@ def build_parser(argv=None, plugins=True, lazy=False):
     if lazy and argv is not None:
         rec = lazy_parser.LazySubparsers(_SUBPARSERS)
         try:
-            _register_all(rec, argv, plugins)
+            _register_all(rec, argv, plugins, defer)
         except lazy_parser.NeedFull:
-            return build_parser(argv, plugins=plugins)
+            if defer is not None:
+                del defer[:]
+            return build_parser(argv, plugins=plugins, defer=defer)
         lazy_parser.build(rec, parser.add_subparsers(**_SUBPARSERS),
                           list(argv), add_command, _TOP_VALUE_OPTS)
         return parser
-    _register_all(parser.add_subparsers(**_SUBPARSERS), argv, plugins)
+    _register_all(parser.add_subparsers(**_SUBPARSERS), argv, plugins, defer)
     return parser
 
 
-def _register_all(sub, argv, plugins):
+def _register_all(sub, argv, plugins, defer=None):
     for register in REGISTRARS:
         register(sub)
     stubs = {}
@@ -2317,8 +2446,10 @@ def _register_all(sub, argv, plugins):
                 sub.add_stub(name, help)
         else:
             importlib.import_module(mod).register(sub)
-    if plugins:
+    if plugins and defer is None:
         _mount_plugins(sub, argv)
+    elif plugins:
+        _mount_plugins(sub, argv, defer)
 
 
 # ---------------------------------------------------------------- main
@@ -2334,6 +2465,7 @@ def _fail(msg, as_json, usage=None):
     # or transcripts, whatever raised the error (pmtool.usage_mask). Names
     # pm made itself (usage_mask.own) stay readable, except in a usage
     # error: that echoes what the caller typed.
+    from pmtool import usage_mask
     keep = usage_mask.take_own()
     msg = usage_mask.elide(" ".join(str(msg).split()),
                            keep=() if usage else keep) or "error"
@@ -2409,16 +2541,18 @@ def main(argv=None):
         argv = sys.argv[1:]
     argv = list(argv)
     off = _plugins_off(argv)
+    deferred = []  # a read's plugin mount, waiting (_mount_plugins)
     # Git answers that can't change during this command are asked once
     # (gitops.invocation_cache lists them); the next command asks again.
     with gitops.invocation_cache():
         try:
-            return _main(argv, plugins=not off)
+            return _main(argv, plugins=not off, deferred=deferred)
         finally:
+            _flush_deferred(deferred, argv)
             _flush_plugin_events(argv)
 
 
-def _main(argv, plugins=True):
+def _main(argv, plugins=True, deferred=None):
     from pmtool import pm_gate  # the PM-only commands (docs/hosts.md)
     from pmtool import ref_fence
     as_json = "--json" in argv
@@ -2426,12 +2560,16 @@ def _main(argv, plugins=True):
     ref_fence.json_run(as_json)
     argv, force_pm = pm_gate.take_force_flag(argv)
     try:
-        parser = build_parser(argv, plugins=plugins, lazy=True)
+        parser = build_parser(argv, plugins=plugins, lazy=True,
+                              defer=deferred)
         args = parser.parse_args(argv)
         if getattr(args, lazy_parser.STUB, False):
             # The pre-scan misread this command line: build every parser.
-            parser = build_parser(argv, plugins=plugins)
+            if deferred is not None:
+                del deferred[:]
+            parser = build_parser(argv, plugins=plugins, defer=deferred)
             args = parser.parse_args(argv)
+        _settle_plugins(deferred, args, argv, plugins)
     except _UsageError as e:
         # The home's refusal comes first, as for a line that parses.
         refused = _unsettled_home(argv)

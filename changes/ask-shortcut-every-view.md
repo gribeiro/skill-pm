@@ -1,3 +1,0 @@
-section: Fixed
-- Board: `C` opens Ask the PM on every view (Squads, Inbox, Insights, Triage, Settings, the Knowledge page and other plugin pages), not only the Board, as the shortcuts help says. The guards are unchanged: not while typing, not with a dialog or a menu open, not with Shift, Ctrl, Cmd or Alt, not on key repeat; Esc closes it and leaves you on the same view (`static/ask.js`).
-- Board: the Knowledge header link no longer disappears when Squads is open. The Squads summary line takes the spacer's place in the header and wraps to make room, but the header's fit check counted it as a fixed-size item and hid any plugin link that narrowed it. It now lets a link take the summary's room while the summary stays on at most two lines (`static/plugin-pages.js`).
