@@ -33,7 +33,7 @@ import unittest
 import uuid
 
 from pmtool import pm_gate
-from tests import repo_template
+from tests import install_flags, repo_template
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -190,7 +190,8 @@ class StandaloneCase(unittest.TestCase):
 
     def install(self, *flags, home=None):
         proc = subprocess.run(
-            ["bash", os.path.join(ROOT, "install.sh")] + list(flags),
+            ["bash", os.path.join(ROOT, "install.sh")] + list(flags)
+            + list(install_flags.FORCE),
             env={"HOME": home or self.home, "PATH": self.path}, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)

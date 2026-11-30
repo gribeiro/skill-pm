@@ -21,10 +21,18 @@ How it decides, in order (each refusal before anything is written):
    in it (:mod:`pmtool.checkout_lock`); no tracked file is changed.
 4. ``git ls-remote origin`` (no terminal prompt, a timeout) lists the
    tags: only annotated ``vX.Y.Z`` tags count, compared as numbers. Then
-   the chosen tag and origin's default branch are fetched into
-   ``refs/skillpm-update/`` (never over local tags or branches); the tag
-   must be an annotated tag object named as its ref, peeling to the commit
-   ``ls-remote`` said, on the default branch's history.
+   origin's default branch is fetched into ``refs/skillpm-update/``
+   (never over local tags or branches, whole history: a shallow clone is
+   unshallowed), and the newest release is the highest of those tags whose
+   commit is on that branch's history (:func:`_pick`: highest first,
+   stopping at the first on the branch; a commit the fetch did not bring
+   is not on it, so no other tag's history is ever fetched). A higher tag
+   off the branch is ignored, not refused, and the result names it
+   (``ignored``: ``--check`` and the automatic update's Settings line say
+   so). Then the chosen tag is fetched the same way; it must be an
+   annotated tag object named as its ref, peeling to the commit
+   ``ls-remote`` said, on the default branch's history (``--to`` naming a
+   tag off the branch is refused here).
 5. HEAD against the tag's commit: the same commit (current); HEAD
    contains it (a development checkout ahead of the release: nothing to
    update, exit 0); HEAD has commits the tag does not contain and the tag
@@ -79,6 +87,7 @@ HOST_LINKS = ((".claude", "skills", "pm"), (".agents", "skills", "pm"),
 HOST_FLAGS = ("--claude", "--codex", "--antigravity")
 CHANGELOG_LINES = 40
 HISTORY = 20
+ANCESTRY_CHECKS = 3   # then one rev-list of the default branch (_pick)
 FAULT_ENV = "PM_UPDATE_FAULT"   # tests: "after_move" fails the switch
 BY_ENV = "PM_UPDATE_BY"   # "auto": the automatic update ran it (the record)
 
@@ -118,19 +127,21 @@ def _git_env(net):
     return env
 
 
-def _run(repo, args, timeout=GIT_TIMEOUT_S, net=False):
-    """``(returncode, stdout, stderr)`` of ``git -C repo ARGS``; a timeout
-    kills git and whatever it started (its own process group)."""
+def _run(repo, args, timeout=GIT_TIMEOUT_S, net=False, stdin=None):
+    """``(returncode, stdout, stderr)`` of ``git -C repo ARGS`` (``stdin``:
+    text for its input); a timeout kills git and whatever it started (its
+    own process group)."""
     cmd = ["git", "-C", repo] + list(args)
     env = _git_env(net and not _ssh_configured(repo))
     try:
-        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if stdin is None
+                             else subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, env=env, start_new_session=True)
     except OSError as e:
         return 127, "", "could not run git: %s" % e
     try:
-        out, err = p.communicate(timeout=timeout)
+        out, err = p.communicate(input=stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
         with contextlib.suppress(OSError):
             os.killpg(p.pid, signal.SIGKILL)
@@ -448,28 +459,91 @@ def _remote_tags(checkout, url):
     return tags, default
 
 
-def _fetch(checkout, url, name, default, shallow):
-    refs = ["+refs/tags/%s:%stags/%s" % (name, NS, name)]
-    if default:
-        refs.append("+refs/heads/%s:%sdefault" % (default, NS))
+def _fetch(checkout, url, what, refspecs, shallow=False):
+    """Fetch ``refspecs`` (into :data:`NS` only, never local tags or
+    branches) from origin; ``what`` names them in a refusal."""
     args = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"]
     if shallow:
         args.append("--unshallow")
     try:
-        rc, out, err = _run(checkout, args + ["origin"] + refs,
+        rc, out, err = _run(checkout, args + ["origin"] + list(refspecs),
                             timeout=FETCH_TIMEOUT_S, net=True)
     except subprocess.TimeoutExpired:
         raise Refused("fetching %s from origin (%s) took more than %ds; "
                       "check your network and try again; nothing was "
-                      "changed" % (name, url, FETCH_TIMEOUT_S),
+                      "changed" % (what, url, FETCH_TIMEOUT_S),
                       fetch="timeout")
     if rc != 0:
         raise Refused("could not fetch %s from origin (%s): %s; nothing "
-                      "was changed" % (name, url, _last_line(err or out)),
+                      "was changed" % (what, url, _last_line(err or out)),
                       fetch="failed")
 
 
-def _verify_tag(checkout, name, obj, commit, default):
+def _fetch_default(checkout, url, default):
+    """Origin's default branch, whole history, as ``NS + "default"``."""
+    if not default:
+        raise Refused("origin (%s) does not say which branch is its default "
+                      "(its HEAD), so pm update can't tell which tags are "
+                      "releases; nothing was changed" % url)
+    shallow = _git(checkout, "rev-parse", "--is-shallow-repository") == "true"
+    _fetch(checkout, url, "the branch %s" % default,
+           ["+refs/heads/%s:%sdefault" % (default, NS)], shallow)
+
+
+def _fetch_tag(checkout, url, name):
+    _fetch(checkout, url, name, ["+refs/tags/%s:%stags/%s" % (name, NS, name)])
+
+
+def off_branch_why(default):
+    """Why a tag off the default branch is not a release (one clause)."""
+    return ("it is not on the history of origin's default branch (%s), so it "
+            "is not a release pm update installs" % default)
+
+
+def _pick(checkout, tags, default):
+    """``(newest, ignored)``: the highest tag whose commit is on the history
+    of the fetched default branch (None when none is), and the higher ones
+    that are not (``[{tag, version, why}]``, highest first). Highest first,
+    stopping at the first on the branch: one ``cat-file --batch-check`` for
+    which commits are here at all (the default branch's whole history was
+    just fetched, so a commit that isn't here is not on it), then one
+    ``merge-base --is-ancestor`` per tag that is here, until one is on the
+    branch; after :data:`ANCESTRY_CHECKS` of those, one ``rev-list`` of
+    the branch instead (many stray tags whose commits are here, from a
+    side branch fetched into the clone, cost one call, not one each).
+    Nothing more is fetched."""
+    order = sorted(tags, key=lambda n: tags[n][0], reverse=True)
+    rc, out, _ = _run(checkout, ["cat-file", "--batch-check"],
+                      stdin="".join("%s^{commit}\n" % tags[n][2]
+                                    for n in order))
+    lines = out.splitlines() if rc == 0 else []
+    here = set()
+    if len(lines) == len(order):
+        here = {tags[n][2] for n, line in zip(order, lines)
+                if not line.endswith(" missing")}
+    else:  # never expected: ask git one tag at a time
+        here = {tags[n][2] for n in order if _ok(
+            checkout, "cat-file", "-e", tags[n][2] + "^{commit}")}
+    ignored, checks, history = [], 0, None
+    for n in order:
+        commit = tags[n][2]
+        if commit in here:
+            if history is None and checks >= ANCESTRY_CHECKS:
+                history = set(_git(checkout, "rev-list",
+                                   NS + "default").split())
+            if history is not None:
+                if commit in history:
+                    return n, ignored
+            else:
+                checks += 1
+                if _ancestor(checkout, commit, NS + "default"):
+                    return n, ignored
+        ignored.append({"tag": n, "version": _vstr(tags[n][0]),
+                        "why": off_branch_why(default)})
+    return None, ignored
+
+
+def _verify_tag(checkout, name, obj, commit, default, newest=None):
     ref = NS + "tags/" + name
     if _git(checkout, "cat-file", "-t", ref) != "tag" or \
             _git(checkout, "rev-parse", ref) != obj:
@@ -485,7 +559,8 @@ def _verify_tag(checkout, name, obj, commit, default):
     if not default or not _ancestor(checkout, commit, NS + "default"):
         raise Refused("%s on origin is not on the history of origin's "
                       "default branch (%s), so it is not a release pm "
-                      "update installs" % (name, default or "unknown"))
+                      "update installs" % (name, default or "unknown"),
+                      newest=newest)
 
 
 def _message(checkout, name):
@@ -553,7 +628,14 @@ def plan(env=None, to=None):
     if not tags:
         raise Refused("origin (%s) has no release yet: no annotated vX.Y.Z "
                       "tag; nothing to update to" % url, newest=None)
-    newest = max(tags, key=lambda n: tags[n][0])
+    _fetch_default(checkout, url, default)
+    newest, ignored = _pick(checkout, tags, default)
+    if newest is None:
+        raise Refused("origin (%s) has no release on its default branch "
+                      "(%s): its release tags (%s) are not on that branch's "
+                      "history; nothing to update to" % (
+                          url, default, ", ".join(i["tag"] for i in ignored)),
+                      newest=None, ignored=ignored)
     if to:
         name = _norm_tag(to)
         if parse_tag(name) is None:
@@ -566,9 +648,8 @@ def plan(env=None, to=None):
     else:
         name = newest
     version, obj, commit = tags[name]
-    shallow = _git(checkout, "rev-parse", "--is-shallow-repository") == "true"
-    _fetch(checkout, url, name, default, shallow)
-    _verify_tag(checkout, name, obj, commit, default)
+    _fetch_tag(checkout, url, name)
+    _verify_tag(checkout, name, obj, commit, default, newest)
     head = _git(checkout, "rev-parse", "HEAD")
     rc, branch, _ = _run(checkout, ["symbolic-ref", "-q", "--short",
                                     "HEAD"])
@@ -578,7 +659,7 @@ def plan(env=None, to=None):
          "home": res.home, "db": res.db, "installed": installed,
          "newest": newest, "target": name, "target_version": _vstr(version),
          "head": head, "commit": commit, "branch": branch,
-         "default_branch": default, "_gd": gd}
+         "default_branch": default, "ignored": ignored, "_gd": gd}
     released = {c for (_, _, c) in tags.values()}
     if head == commit:
         return dict(p, state="current")
@@ -947,10 +1028,20 @@ def text(r):
         lines.append("")
         lines.append("What is new in %s:" % r["target"])
         lines += ["  " + x if x else "" for x in _clip(r["changelog"])]
+    lines += ignored_lines(r)
     last = _last_text(r.get("last_update")) if st != "updated" else None
     if last and r.get("check"):
         lines.append(last)
     return "\n".join(lines)
+
+
+def ignored_lines(r):
+    """One line per higher tag :func:`_pick` ignored (none when a refusal
+    already names them)."""
+    if r.get("state") == "refused":
+        return []
+    return ["Ignored %s on origin: %s." % (i["tag"], i["why"])
+            for i in r.get("ignored") or ()]
 
 
 def _after_lines(r, would):
