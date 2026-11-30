@@ -640,6 +640,15 @@ class RealTreeTest(unittest.TestCase):
 
         def g(*a, cwd=repo):
             return sh(cwd, "git", *a, env=env).stdout.strip()
+        # Right after a real release the tree has nothing pending, and the
+        # script (rightly) refuses an empty release: give the copy one entry.
+        pending = [n for n in os.listdir(os.path.join(repo, "changes"))
+                   if n.endswith(".md") and n != "README.md"]
+        if not pending:
+            with open(os.path.join(repo, "changes", "release-copy.md"), "w",
+                      encoding="utf-8") as f:
+                f.write("- An entry so that the copied tree has something "
+                        "to release.\n")
         g("init", "-q", "--bare", "-b", "main", bare, cwd=tmp)
         g("init", "-q", "-b", "main")
         g("add", "-A")
