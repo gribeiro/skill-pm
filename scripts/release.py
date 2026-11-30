@@ -259,20 +259,44 @@ def recorded_pass(db, project, tree):
     return rec if rec.get("tree") == tree else None
 
 
-def record_pass(db, project, tree, cmd):
-    path = record_path(db)
+@contextlib.contextmanager
+def _record_lock(path):
+    """Hold an exclusive lock on ``path + ".lock"`` while the record is
+    read, changed and written, so two release checks recording at once
+    (two dry runs, or a dry run and the real run) never drop each other's
+    pass. Without fcntl (not POSIX) the write is still atomic."""
     try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
-    data[project] = {"tree": tree, "cmd": cmd,
-                     "at": datetime.datetime.now(datetime.timezone.utc)
-                     .strftime("%Y-%m-%dT%H:%M:%SZ")}
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1, sort_keys=True)
-    os.replace(tmp, path)
+        import fcntl
+    except ImportError:  # pragma: no cover - not POSIX
+        yield
+        return
+    with open(path + ".lock", "a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def record_pass(db, project, tree, cmd):
+    """Record that the check passed on ``tree`` for ``project``. Each
+    write goes through a temp file of its own in the same folder and a
+    rename (``pmtool.state_file``): a shared ``.tmp`` name let one writer
+    rename another's file away (FileNotFoundError)."""
+    from pmtool import state_file
+    path = record_path(db)
+    with _record_lock(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        data[project] = {"tree": tree, "cmd": cmd,
+                         "at": datetime.datetime.now(datetime.timezone.utc)
+                         .strftime("%Y-%m-%dT%H:%M:%SZ")}
+        state_file.write_json(path, data, indent=1)
 
 
 def run_check(repo, cmd):
