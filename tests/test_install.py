@@ -1,7 +1,11 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
+
+from pmtool import plugin_trust
+from tests.install_flags import FORCE
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -17,7 +21,8 @@ class _InstallCase(unittest.TestCase):
     def install(self, path=None, *args, rc=0):
         env = {"HOME": self.home,
                "PATH": path or "/usr/bin:/bin:/usr/sbin:/sbin"}
-        proc = subprocess.run(["bash", os.path.join(ROOT, "install.sh"), *args],
+        proc = subprocess.run(["bash", os.path.join(ROOT, "install.sh"), *args,
+                               *FORCE],
                               env=env, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE)
         self.assertEqual(proc.returncode, rc, proc.stderr)
@@ -291,7 +296,7 @@ class InstallHomeTest(unittest.TestCase):
         if home is not None:
             env["HOME"] = home
         return subprocess.run(["bash", os.path.join(ROOT, "install.sh"),
-                               *args], env=env, text=True,
+                               *args, *FORCE], env=env, text=True,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def recorded(self):
@@ -433,6 +438,8 @@ class InstallHomeTest(unittest.TestCase):
         app = home + "/.skillpm/app"
         proc = self.run_install(home)
         self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Moving the install %s from %s to %s" % (
+            old_app, other, root), proc.stdout)
         rec = [ln for ln in self.recorded().splitlines()
                if ln.startswith(("ln ", "rm ", "mv "))]
         self.assertEqual(rec, [
@@ -444,12 +451,289 @@ class InstallHomeTest(unittest.TestCase):
             "rm -f %s/.gemini/config/plugins/servicepm" % home,
             "ln -sfn %s/bin/pm %s/.local/bin/pm" % (app, home)])
         os.unlink(self.calls)
+        # The stubs changed nothing: ~/.servicepm/app still points at the
+        # other checkout, so --uninstall from this one removes none of its
+        # links and says why for each.
+        proc = self.run_install(home, "--uninstall")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.recorded(), "")
+        for t in links:
+            self.assertIn("Left %s (" % t, proc.stdout)
+        self.assertIn("run ./install.sh --uninstall in %s" % other,
+                      proc.stdout)
+        # Pointed at this checkout (what the real ln would have done), they
+        # are all removed.
+        os.unlink(old_app)
+        os.symlink(root, old_app)
         proc = self.run_install(home, "--uninstall")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(sorted(self.recorded().splitlines()), sorted(
             "rm -f " + t for t in links))
         for line in self.recorded().splitlines():
             self.assertTrue(line.split()[-1].startswith(self.tmp), line)
+
+
+class WorktreeAndAgentInstallTest(unittest.TestCase):
+    """install.sh never moves the one install to a worktree's unmerged
+    code, never lets an agent move or remove it, and --uninstall removes
+    only links that point at the checkout it runs from
+    (install-from-worktree-moves-install). A throwaway repository holding a
+    copy of install.sh is the main clone, a second one another full clone,
+    and ``git worktree add`` of the first the worktree; HOME is a temp
+    folder and mkdir, ln, mv and rm are stubs that only record their
+    arguments, so a broken check changes nothing anywhere."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = os.path.realpath(self._tmp.name)
+        self.home = os.path.join(self.tmp, "home")
+        os.makedirs(self.home)
+        self.stubs = os.path.join(self.tmp, "stubs")
+        self.calls = os.path.join(self.tmp, "calls")
+        os.makedirs(self.stubs)
+        for cmd in ("mkdir", "ln", "mv", "rm"):
+            path = os.path.join(self.stubs, cmd)
+            with open(path, "w") as f:
+                f.write('#!/bin/sh\necho "%s $*" >> "%s"\n' % (cmd, self.calls))
+            os.chmod(path, 0o755)
+        git = shutil.which("git")
+        self.path = os.pathsep.join(dict.fromkeys(
+            [self.stubs, os.path.dirname(git), "/usr/bin", "/bin",
+             "/usr/sbin", "/sbin"]))
+        self.genv = {"PATH": "/usr/bin:/bin:" + os.path.dirname(git),
+                     "HOME": self.home, "GIT_CONFIG_NOSYSTEM": "1",
+                     "GIT_CONFIG_GLOBAL": os.devnull,
+                     "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@x",
+                     "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@x"}
+        self.main = self.clone("main")
+        self.other = self.clone("other")
+        self.wt = os.path.join(self.tmp, "wt")
+        self.git(self.main, "worktree", "add", "-q", self.wt, "-b", "pm/x")
+        self.app = os.path.join(self.home, ".skillpm", "app")
+        self.old_app = os.path.join(self.home, ".servicepm", "app")
+
+    def git(self, cwd, *args):
+        subprocess.run(["git", *args], cwd=cwd, env=self.genv, check=True,
+                       stdin=subprocess.DEVNULL, capture_output=True)
+
+    def clone(self, name):
+        repo = os.path.join(self.tmp, name)
+        os.makedirs(repo)
+        shutil.copy2(os.path.join(ROOT, "install.sh"), repo)
+        self.git(repo, "init", "-q", "-b", "main")
+        self.git(repo, "add", "install.sh")
+        self.git(repo, "commit", "-q", "-m", "init")
+        return repo
+
+    def run_from(self, checkout, *args, env=None):
+        if os.path.exists(self.calls):
+            os.unlink(self.calls)
+        e = {"PATH": self.path, "HOME": self.home}
+        e.update(env or {})
+        return subprocess.run(["bash", os.path.join(checkout, "install.sh"),
+                               *args], env=e, text=True, cwd=self.tmp,
+                              stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def recorded(self):
+        if not os.path.exists(self.calls):
+            return []
+        with open(self.calls) as f:
+            return f.read().splitlines()
+
+    def link(self, target, src):
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        os.symlink(src, target)
+
+    def assertRefused(self, proc, *words):
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertTrue(proc.stderr.startswith("install.sh: refused: "),
+                        proc.stderr)
+        self.assertTrue(proc.stderr.rstrip().endswith("Nothing was changed."),
+                        proc.stderr)
+        for w in words:
+            self.assertIn(w, proc.stderr)
+        self.assertEqual(proc.stdout, "")
+        self.assertEqual(self.recorded(), [])
+
+    # -- a linked worktree
+
+    def test_from_a_worktree_refused_unless_force(self):
+        self.link(self.app, self.main)
+        for args in ((), ("--claude",)):
+            with self.subTest(args=args):
+                p = self.run_from(self.wt, *args)
+                self.assertRefused(
+                    p, "%s is a linked git worktree of %s, and installing "
+                    "from it would make its unmerged code the installed app "
+                    "(%s). Run ./install.sh in %s instead, or ./install.sh "
+                    "--force here if you mean to install this worktree."
+                    % (self.wt, self.main, self.app, self.main))
+        self.assertEqual(os.readlink(self.app), self.main)
+        # --force, by a person: it moves the install, saying so first.
+        p = self.run_from(self.wt, "--force")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("Moving the install %s from %s to %s" % (
+            self.app, self.main, self.wt), p.stdout)
+        self.assertIn("ln -sfn %s %s" % (self.wt, self.app), self.recorded())
+
+    def test_a_full_clone_is_not_a_worktree(self):
+        p = self.run_from(self.main)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("ln -sfn %s %s" % (self.main, self.app), self.recorded())
+
+    def test_uninstall_from_a_worktree_removes_only_its_own_links(self):
+        self.link(self.app, self.main)
+        self.link(os.path.join(self.home, ".claude", "skills", "pm"),
+                  self.app + "/skills/pm")
+        p = self.run_from(self.wt, "--uninstall")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.recorded(), [])
+        self.assertIn("Left %s (it points at %s, not at this checkout; run "
+                      "./install.sh --uninstall in %s to remove it)"
+                      % (self.app, self.main, self.main), p.stdout)
+
+    # -- an agent
+
+    def test_agent_markers_are_pms(self):
+        """install.sh's list of agent markers is plugin_trust's, in the
+        same order (one place each, kept equal here)."""
+        with open(os.path.join(ROOT, "install.sh")) as f:
+            line = [x for x in f.read().splitlines()
+                    if x.startswith("AGENT_ENVS=")]
+        self.assertEqual(len(line), 1, line)
+        names = tuple(line[0].split("=", 1)[1].strip('"').split())
+        self.assertEqual(names, plugin_trust.AGENT_ENVS)
+
+    def test_agent_may_not_move_the_install_even_with_force(self):
+        self.link(self.app, self.other)
+        for name in plugin_trust.AGENT_ENVS:
+            for args in ((), ("--force",), ("--claude", "--force")):
+                with self.subTest(marker=name, args=args):
+                    p = self.run_from(self.main, *args, env={name: "1"})
+                    self.assertRefused(
+                        p, "an agent is running this (%s is set), and it "
+                        "would move the install %s from %s to %s"
+                        % (name, self.app, self.other, self.main),
+                        "Only the user moves the install: ask them to run "
+                        "./install.sh in %s themselves, at a terminal."
+                        % self.main)
+                    if "--force" in args:
+                        self.assertIn("(--force does not change this for "
+                                      "an agent)", p.stderr)
+        # The same for the link from before the rename.
+        os.unlink(self.app)
+        self.link(self.old_app, self.other)
+        p = self.run_from(self.main, env={"CLAUDECODE": "1"})
+        self.assertRefused(p, "would move the install %s" % self.old_app)
+        # A dangling app link counts as another install.
+        os.unlink(self.old_app)
+        self.link(self.app, os.path.join(self.tmp, "gone"))
+        p = self.run_from(self.main, env={"CLAUDECODE": "1"})
+        self.assertRefused(p, "(which does not exist)")
+
+    def test_agent_from_a_worktree_refused_even_with_force(self):
+        for args in ((), ("--force",)):
+            with self.subTest(args=args):
+                p = self.run_from(self.wt, *args, env={"PM_AGENT": "1"})
+                self.assertRefused(
+                    p, "an agent is running this (PM_AGENT is set) from %s, "
+                    "a linked git worktree of %s" % (self.wt, self.main),
+                    "Merge the work, then ask the user to run ./install.sh "
+                    "in %s." % self.main)
+        self.assertFalse(os.path.lexists(self.app))
+
+    def test_agent_may_not_uninstall(self):
+        self.link(self.app, self.main)
+        for args in (("--uninstall",), ("--uninstall", "--force"),
+                     ("--uninstall", "--claude")):
+            with self.subTest(args=args):
+                p = self.run_from(self.main, *args,
+                                  env={"CODEX_THREAD_ID": "t"})
+                self.assertRefused(
+                    p, "an agent is running this (CODEX_THREAD_ID is set), "
+                    "and removing the install's links is yours to do",
+                    "Run ./install.sh --uninstall yourself, at a terminal, in "
+                    "the checkout the install points at.")
+
+    def test_agent_may_install_first_or_again_from_the_install(self):
+        """The README's setup prompt has an agent run ./install.sh: a
+        first install, or again from the checkout the install points at,
+        changes no install, so it runs."""
+        p = self.run_from(self.main, env={"CLAUDECODE": "1"})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("ln -sfn %s %s" % (self.main, self.app), self.recorded())
+        self.link(self.app, self.main)
+        p = self.run_from(self.main, "--claude", env={"CLAUDECODE": "1"})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn("Moving", p.stdout)
+
+    # -- a person moving the install between full clones
+
+    def test_person_moves_the_install_and_is_told_first(self):
+        self.link(self.app, self.other)
+        p = self.run_from(self.main)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        lines = p.stdout.splitlines()
+        self.assertEqual(lines[0], "Moving the install %s from %s to %s (to "
+                         "move it back, run ./install.sh in %s)."
+                         % (self.app, self.other, self.main, self.other))
+        self.assertEqual(self.recorded()[:2], [
+            "mkdir -p %s" % os.path.dirname(self.app),
+            "ln -sfn %s %s" % (self.main, self.app)])
+
+    # -- --uninstall from another checkout
+
+    def test_uninstall_from_another_checkout_leaves_the_install(self):
+        """QA's case: --uninstall run from a checkout that is not the
+        install removes nothing of it, and says which links it left and
+        why; data is never touched."""
+        hosts = {os.path.join(self.home, ".claude", "skills", "pm"):
+                 self.app + "/skills/pm",
+                 os.path.join(self.home, ".agents", "skills", "pm"):
+                 self.app + "/skills/pm",
+                 os.path.join(self.home, ".gemini", "config", "plugins",
+                              "skillpm"): self.app,
+                 os.path.join(self.home, ".local", "bin", "pm"):
+                 self.app + "/bin/pm"}
+        self.link(self.app, self.main)
+        self.link(self.old_app, self.main)
+        for t, src in hosts.items():
+            self.link(t, src)
+        p = self.run_from(self.other, "--uninstall")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.recorded(), [])
+        for t in hosts:
+            self.assertIn("Left %s (it goes through %s, which points at %s, "
+                          "not at this checkout)" % (t, self.app, self.main),
+                          p.stdout)
+        for a in (self.app, self.old_app):
+            self.assertIn("Left %s (it points at %s, not at this checkout; "
+                          "run ./install.sh --uninstall in %s to remove it)"
+                          % (a, self.main, self.main), p.stdout)
+        self.assertIn("Your data is left as it is", p.stdout)
+        # From the checkout the install points at: every link goes.
+        p = self.run_from(self.main, "--uninstall")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(sorted(self.recorded()), sorted(
+            "rm -f " + t for t in list(hosts) + [self.app, self.old_app]))
+
+    def test_uninstall_leaves_a_dangling_app_link_with_how_to_remove_it(self):
+        gone = os.path.join(self.tmp, "gone")
+        self.link(self.app, gone)
+        p = self.run_from(self.main, "--uninstall")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.recorded(), [])
+        self.assertIn("Left %s (it points at %s, which does not exist; if "
+                      "that checkout is gone, remove the link yourself: rm "
+                      "%s)" % (self.app, gone, self.app), p.stdout)
+
+    def test_help_names_force(self):
+        p = self.run_from(self.main, "--help")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("[--force]", p.stdout)
+        self.assertIn("only the ones that point at this", p.stdout)
 
 
 if __name__ == "__main__":
