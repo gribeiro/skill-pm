@@ -632,3 +632,39 @@ filed; the others are new.
    Show archived on, a confirm open) and on a squad's page, light and dark;
    each row's controls are the element under their own centre; the
    no-squads state shows Ask the PM working.
+
+## 19. As built
+
+Where the built pages (`squads.js`, `squad-page-head.js`,
+`css/876-squads-list.css`, `css/877-squad-page-head.css`) differ from this
+note:
+
+- **Stylesheets** are numbered 876 and 877, not 9xx (stylesheets stay
+  under 900).
+- **The squad page's lead panel** has no sprint progress: the sprint strip
+  right under it has it. Its sentence wraps at 90ch (the list's at 72ch).
+- **Since, on the squad page**, for "Can't be woken": "couldn't be woken
+  5 min ago" (section 14 lists no wording for it).
+- **Data the server does not have, worded around:** the wake's cause (the
+  "Can't be woken" sentence says "See why opens the thread at the notice
+  that says why" instead of naming it), the stored turn cap ("Resume gives
+  it the same number of turns again" instead of "another 400"), and the
+  time a squad finished its tasks ("Finished its tasks" with no "2 days
+  ago").
+- **Phone (640 px and less)** was a plain stack until `squads-phone`; it
+  is now section 3.4's row (name; state and since on one line; sentence;
+  goal; sprint; meta; actions) with the state's action growing to the
+  row's free width, and section 9's head (actions on their own line under
+  the title, the state's action growing the same way, the panel's padding
+  12 px). Controls are 44 px tall on phones and on touch screens of any
+  width (`pointer: coarse`), "Ask the PM about squads" included; the name
+  and "1 task needs you" links are 24 px.
+- **The refused commands' names** (section 6, "in its tooltip") are also
+  a tap away: "2 commands refused" is a button that shows "Refused: ..."
+  on a line under the facts, and hides it again (`aria-expanded`); a
+  tooltip alone can't be reached by touch. Above 640 px with a mouse it
+  is drawn exactly as the plain words it replaced; on a phone or touch
+  screen it is 44 px tall with a dotted underline.
+- **The empty states** are the board's centred `.empty` boxes: "No squads
+  yet" with Ask the PM, and "All 2 squads in this project are archived"
+  with Show archived in the page head above it.
