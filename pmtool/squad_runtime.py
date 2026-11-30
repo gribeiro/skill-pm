@@ -727,6 +727,10 @@ def cut_off_message(name, slugs):
 
 def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
                resume=False, rules=None):
+    # The prompt is claude's positional argument: one that starts with a
+    # dash would be read as an option (pm squad resume --message=-x).
+    if prompt.startswith("-"):
+        prompt = "\n" + prompt
     argv = [claude_bin(), "-p", prompt]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     argv += ["--name", name, "--model", model,

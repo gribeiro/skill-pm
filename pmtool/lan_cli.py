@@ -98,8 +98,23 @@ def _boards():
     return out
 
 
+def _recent(ctx):
+    """The newest agent actions of network devices (``lan_action``), or
+    None when the database can't be read."""
+    from pmtool import lan_rules
+    try:
+        if not os.path.exists(str(db.db_path())):
+            return []   # never create the database to say nothing
+        return lan_rules.recent(ctx.conn, RECENT)
+    except Exception:  # noqa: BLE001 - the rest of the status still shows
+        return None
+
+
+RECENT = 10
+
+
 def cmd_status(ctx, args):
-    from pmtool import lan_passcode, lan_sessions
+    from pmtool import lan_passcode, lan_rules, lan_sessions
     rec = lan_passcode.load()
     pc = lan_passcode.record_id(rec)
     live = lan_sessions.Store(lan_sessions.path()).live(pc) if pc else []
@@ -111,7 +126,8 @@ def cmd_status(ctx, args):
                           "expires": _iso(s["expires"]),
                           "addr": s.get("addr"), "agent": s.get("agent")}
                          for s in sorted(live, key=lambda s: s["created"])],
-            "boards": boards}
+            "boards": boards, "can": lan_rules.DEVICE_CAN,
+            "agent_actions": _recent(ctx)}
     lines = ["Passcode: %s" % ("set %s" % (rec.get("set") or "")
                                if rec else "not set (`pm lan passcode`)")]
     on = [b for b in boards if b["lan"]]
@@ -127,6 +143,17 @@ def cmd_status(ctx, args):
         lines.append("  %s since %s, until %s%s" % (
             s["addr"] or "?", s["created"], s["expires"],
             (" (%s)" % s["agent"][:60]) if s["agent"] else ""))
+    lines.append(lan_rules.DEVICE_CAN)
+    acts = data["agent_actions"]
+    if acts:
+        lines.append("Agents started or stopped from a device on your "
+                     "network (newest first):")
+        for a in acts:
+            lines.append("  %s  %s: %s" % (a["time"], a["project"] or "-",
+                                           a["text"]))
+    elif acts is not None:
+        lines.append("No agent was started or stopped from a device on your "
+                     "network.")
     return data, "\n".join(lines)
 
 

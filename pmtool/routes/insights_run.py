@@ -4,7 +4,7 @@ failure), and read the launcher's side of the latest run
 (:mod:`pmtool.insights_run`; docs/insights-store.md, section 13). The
 board writes as you."""
 
-from pmtool import db, insights_run, insights_store as st
+from pmtool import db, insights_run, insights_store as st, lan_rules
 from pmtool.routes import HTTPError, route
 
 
@@ -21,6 +21,7 @@ def _project(req):
        launch: {session, log, max_turns, budget_usd, model}}; 409 while a
        run is running (or another pm is starting one), 400 when the
        assistant is off""")
+@lan_rules.agent_action("insights_run")
 def post_run(req):
     p = _project(req)
     body = req.body if isinstance(req.body, dict) else {}

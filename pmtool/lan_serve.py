@@ -30,9 +30,10 @@ WARNING = (
     "pm: it is plain HTTP: anyone on this network can read the traffic, the "
     "passcode at login and the session cookie too. Fine on a home network "
     "you trust, not on a shared or public one.\n"
-    "pm: a device that logs in acts as you: it can answer the PM, approve "
-    "goals and edit tasks. Stop it with `pm lan off` (or `pm serve --stop`, "
-    "or Ctrl-C).\n")
+    "pm: a device that logs in acts as you: it can start, resume and stop "
+    "agents, which spend money and run commands on this computer; it can't "
+    "change model keys, plugins or hosts. Stop it with `pm lan off` (or `pm "
+    "serve --stop`, or Ctrl-C).\n")
 
 
 def _test_mode():

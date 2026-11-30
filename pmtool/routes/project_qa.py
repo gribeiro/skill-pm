@@ -9,15 +9,16 @@ switch is writable here; the squad's name and scope stay with
 only (it can create a squad, which the PM then runs). 404 unknown project.
 """
 
-from pmtool import db, model_api, qa
+from pmtool import db, qa
 from pmtool.routes import HTTPError, route
 
 
 def _loopback_only(req):
-    # Looked up on the module each time, so tests can patch it.
-    if not model_api._loopback_client(req):
-        raise HTTPError(403, "QA can only be turned on or off from this "
-                             "machine")
+    # pmtool.lan_rules.LOOPBACK_ONLY; it looks model_api._loopback_client
+    # up on the module each time, so tests can patch it.
+    from pmtool import lan_rules
+    lan_rules.loopback_only(req, "QA can only be turned on or off from this "
+                                 "machine")
 
 
 def _project(req):
