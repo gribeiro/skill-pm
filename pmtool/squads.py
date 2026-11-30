@@ -670,6 +670,15 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None):
         info = squad_state.lead_rows(
             conn, project, shown, checks,
             {r["name"]: r for r in active if not r["supervisor"]})
+        # Each squad's type: one statement and one read of the type files
+        # for every row. The board has no checkout of the project, so a
+        # repository's own type files are not looked at here; the launch
+        # and pm squad show look at them (pmtool/squad_type_use.py). A
+        # built-in's path (where pm is installed) is left out.
+        from pmtool import squad_type_use
+        types = squad_type_use.for_squads(
+            conn, project, [r["name"] for r in rows if not r["supervisor"]],
+            paths=False)
     active = {r["name"]: r for r in active}
     every = {t["slug"]: t for t in tasks}
     titles = {t["slug"]: t for t in tasks
@@ -685,6 +694,7 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None):
         row["lead"] = lead.get("lead")
         row["last_active"] = lead.get("last_active")
         row["spend"] = lead.get("spend")
+        row["type"] = types.get(row["name"])
         # Progress: done duplicates left out, as every count but the lanes.
         row["total"] = sum(row["counts"].values()) - row["duplicates"]
         row["done"] = row["counts"].get("done", 0) - row["duplicates"]
