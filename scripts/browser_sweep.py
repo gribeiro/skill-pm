@@ -40,6 +40,7 @@ Standard library only.
 """
 
 import argparse
+import contextlib
 import fnmatch
 import hashlib
 import importlib.util
@@ -255,10 +256,15 @@ class Runner:
         self.proc = None
 
     def __call__(self, name):
-        """(return code, output) of running test class ``name``."""
+        """(return code, output) of running test class ``name``; the
+        Chrome launches and page loads it made are in :attr:`counts`."""
+        counts_file = os.path.join(self.env["TMPDIR"], "counts.txt")
+        with contextlib.suppress(OSError):
+            os.unlink(counts_file)
+        self.counts = {"launch": 0, "load": 0}
         self.proc = subprocess.Popen(
             [sys.executable, str(RUN_TESTS), name], cwd=str(ROOT),
-            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env=dict(self.env, PM_SWEEP_COUNTS=counts_file), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL, text=True, errors="replace",
             start_new_session=True)
         try:
@@ -275,6 +281,7 @@ class Runner:
         finally:
             self.proc = None
             stop_chromes(self.env)
+            self.counts = read_counts(counts_file)
         return rc, out or ""
 
     def stop(self):
@@ -291,6 +298,20 @@ class Runner:
                 return
             except subprocess.TimeoutExpired:
                 continue
+
+
+def read_counts(path):
+    """{"launch": n, "load": n} from a PM_SWEEP_COUNTS file
+    (scripts/board_shots.py writes one line per event)."""
+    out = {"launch": 0, "load": 0}
+    try:
+        with open(path) as f:
+            for line in f:
+                if line.strip() in out:
+                    out[line.strip()] += 1
+    except OSError:
+        pass
+    return out
 
 
 def stop_chromes(env):
@@ -369,6 +390,7 @@ def sweep(classes, runner, state=None, skip=(), log=None, clock=time.monotonic):
             log(f"[{i}/{len(classes)}] {name} ...")
         t0 = clock()
         status, run, first = parse(*runner(name))
+        used = dict(getattr(runner, "counts", None) or {})
         retry = ""
         if status == FAIL:
             if log:
@@ -380,7 +402,8 @@ def sweep(classes, runner, state=None, skip=(), log=None, clock=time.monotonic):
                 run = run2 or run
         res = {"class": name, "status": status,
                "seconds": round(clock() - t0, 1), "tests": run,
-               "first_failure": first}
+               "first_failure": first,
+               "launches": used.get("launch", 0), "loads": used.get("load", 0)}
         if status == FAIL:
             res["retry_failure"] = retry
         results.append(res)
