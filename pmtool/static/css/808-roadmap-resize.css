@@ -1,0 +1,55 @@
+/* The Roadmap's dialogue width (roadmap-resize.js). From 1024 px the
+   dialogue column is --rm-dlg-w (the width you chose, set on the root;
+   400 px by default) clamped here, not in JS: never under 320 px, never so
+   wide that the goals get under 480 px. A saved width the window can't
+   hold shows clamped and comes back when the window widens. The divider
+   fills the gap between the columns (24 px; 44 px on touch screens) and is
+   placed absolutely, so the grid keeps its two columns. At rest it shows a
+   short grip; a line the dialogue's height on hover, and in the accent while
+   focused or dragged. Below 1024 px it is not shown and nothing changes. */
+/* contrast: border on bg ui: the divider's grip at rest */
+/* contrast: muted on bg ui: the divider's line on hover */
+/* contrast: accent on bg ui: the divider's line while dragged */
+/* contrast: focus on bg ui: the divider's line and ring when focused */
+.rm-resize { display: none; }
+@media (min-width: 1024px) {
+  .rm-layout {
+    position: relative;
+    --rm-dlg-col: clamp(320px, var(--rm-dlg-w, 400px), 100% - 480px - var(--space-6));
+    grid-template-columns: minmax(0, 1fr) var(--rm-dlg-col);
+  }
+  .rm-resize {
+    --rm-hit: 24px;
+    display: block; position: absolute; top: 0; bottom: 0; z-index: 1;
+    right: calc(var(--rm-dlg-col) + var(--space-6) / 2 - var(--rm-hit) / 2);
+    width: var(--rm-hit);
+    cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none;
+    outline: none;
+  }
+  /* The visible part follows the dialogue: sticky at its top, its height. */
+  .rm-resize-line {
+    position: sticky; top: 72px; display: block; width: 100%;
+    height: var(--rm-line-h, calc(100dvh - 88px)); max-height: calc(100dvh - 88px);
+    pointer-events: none;
+  }
+  .rm-resize-line::before {
+    content: ""; position: absolute; top: var(--space-2); bottom: var(--space-2); left: 50%; width: 2px;
+    transform: translateX(-50%); border-radius: var(--radius-pill); background: transparent;
+  }
+  .rm-resize-line::after {
+    content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 28px; max-height: 50%;
+    transform: translate(-50%, -50%); border-radius: var(--radius-pill); background: var(--border);
+  }
+  .rm-resize:hover .rm-resize-line::before { background: var(--muted); }
+  .rm-resize:focus-visible .rm-resize-line::before { background: var(--focus); }
+  .rm-resize:focus-visible .rm-resize-line::after { background: var(--focus); outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+  html.rm-resizing .rm-resize-line::before, html.rm-resizing .rm-resize-line::after { background: var(--accent); }
+  html.rm-resizing, html.rm-resizing * { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+}
+@media (min-width: 1024px) and (pointer: coarse) {
+  .rm-resize { --rm-hit: 44px; }
+  .rm-resize-line::after { width: 6px; height: 40px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rm-resize-line::before, .rm-resize-line::after { transition: background-color var(--dur-fast) var(--ease-out); }
+}
