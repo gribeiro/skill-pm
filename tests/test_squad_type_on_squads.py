@@ -1,8 +1,8 @@
 """A squad's type (pmtool/squad_type_use.py): ``--type`` on ``pm squad
 add|update``, the type in ``show``, ``list``, ``ps`` and the board's
 squads rows, its lead text in the lead's system prompt, its worker text in
-each worker's brief, only pm's built-in types until the user can accept
-another, the QA squad of type ``qa``, and a resume after the type's text
+each worker's brief, only pm's built-in types until the user accepts
+another (tests/test_squad_type_grants.py), the QA squad of type ``qa``, and a resume after the type's text
 changed.
 
 No real claude ever starts: launches are dry runs, or run the fake
@@ -199,11 +199,12 @@ class SquadTypeLeadPromptTest(TypeCase):
                                          "--dry-run"))
 
     def test_front_matter_is_not_applied(self):
-        """check, needs, scope and template are stored and shown only:
-        research asks for web and a scope, and the launch is the build
-        one plus the block."""
+        """check, scope and template are stored and shown only: design
+        has a scope, and the launch is the build one plus the block
+        (needs is applied only with the user's grant:
+        tests/test_squad_type_grants.py)."""
         before = self.dry()
-        self.pm("squad", "update", "api", "--type", "research")
+        self.pm("squad", "update", "api", "--type", "design")
         d = self.dry()
         self.assertEqual(self.opt(d["argv"], "--tools"),
                          self.opt(before["argv"], "--tools"))
@@ -214,7 +215,7 @@ class SquadTypeLeadPromptTest(TypeCase):
 
 class SquadTypeNotBuiltInTest(TypeCase):
     SENTENCE = ("needs your acceptance of that exact file before a squad "
-                "uses it, and pm can't record that acceptance yet")
+                "uses it. Read it and accept it with `pm squad type accept")
 
     def test_user_type_refused_everywhere(self):
         self.pm("squad", "type", "new", "grant", "--from", "writing")

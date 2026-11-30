@@ -64,7 +64,12 @@ def check_writable(key, repo_root=None):
     PermissionError: a reserved ``plugins.`` key, or the old
     ``plugin.<name>.<key>`` of an installed plugin's trust-gated setting
     (``repo_root``: also look at that repo's project plugins). The message
-    says which command to run instead."""
+    says which command to run instead. Keys under ``squads.`` (the
+    squad types the user accepted and the tools granted to squads,
+    ``pmtool.squad_grants``) are refused too."""
+    if isinstance(key, str) and key.startswith("squads."):
+        from pmtool import squad_grants
+        raise PermissionError(squad_grants.refusal(key))
     if isinstance(key, str) and key.count(".") == 2 and (
             reserved(key) or key.startswith("plugin.")):
         from pmtool import plugin_trust

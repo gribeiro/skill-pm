@@ -37,12 +37,31 @@ def fmt_type(t):
         bits.append("%s; delivers %s; reviewed by %s" % (
             "built in" if t["built_in"] else "not built in", t["delivers"],
             ", ".join(t["review"])))
+    acc = t.get("acceptance") or {}
+    if acc.get("state") in ("accepted", "not accepted", "changed"):
+        bits.append(acc["state"])
     out = ["  type: %s%s" % (name, " (%s)" % "; ".join(bits) if bits
                              else "")]
+    out += fmt_grants(t)
     if t.get("problem"):
         out.append("    %s: %s" % ("can't be used" if not t["usable"]
                                    else "note", t["problem"]))
     return out
+
+
+def fmt_grants(t):
+    """The squad's tools line: what its type asks for, what you granted,
+    what is missing (nothing when neither asks nor grants)."""
+    g = (t or {}).get("grants") or {}
+    if not g.get("needed") and not g.get("granted"):
+        return []
+    line = "    tools: needs %s; granted %s; missing %s" % (
+        ", ".join(g["needed"]) or "nothing",
+        ", ".join(g["granted"]) or "nothing",
+        ", ".join(g["missing"]) or "nothing")
+    if g.get("adds"):
+        line += " (the launch adds %s)" % ", ".join(g["adds"])
+    return [line]
 
 
 def fmt_squad_full(sq):
@@ -136,7 +155,8 @@ def cmd_squad_add(ctx, args):
         db.upsert_project(ctx.conn, ctx.project)
     if args.type is not None:  # refused before the squad is added
         from pmtool import squad_type_use
-        squad_type_use.check_settable(args.type, ctx.repo)
+        squad_type_use.check_settable(args.type, ctx.repo, ctx.conn,
+                                              ctx.project)
     kw = {"goal": args.goal or "", "scope": args.scope or []}
     if args.max_workers is not None:
         kw["max_workers"] = args.max_workers
@@ -207,7 +227,8 @@ def cmd_squad_update(ctx, args):
         raise ValueError("nothing to update; pass at least one field option")
     if args.type is not None:  # refused before anything changes
         from pmtool import squad_type_use
-        squad_type_use.check_settable(args.type, ctx.repo)
+        squad_type_use.check_settable(args.type, ctx.repo, ctx.conn,
+                                              ctx.project)
         squads._require(ctx.conn, ctx.project, args.name)
     writer = text_mask.cli_writer()
     sq = squads.get_squad(ctx.conn, ctx.project, args.name)
@@ -228,6 +249,8 @@ def cmd_squad_remove(ctx, args):
                             force=args.force)
     from pmtool import squad_type_use  # a new squad of that name has none
     squad_type_use.forget(ctx.conn, ctx.project, r["squad"]["name"])
+    from pmtool import squad_grants  # nor its grants
+    squad_grants.forget(ctx.conn, ctx.project, r["squad"]["name"])
     text = "removed squad %s" % r["squad"]["name"]
     if r["unassigned"]:
         text += "; unassigned %s" % ", ".join(r["unassigned"])
@@ -344,8 +367,9 @@ def register(sub):
     a.add_argument("--worker-model", dest="worker_model", metavar="NAME",
                    help="model for the squad's workers (default opus)")
     a.add_argument("--type", metavar="TYPE",
-                   help="the squad's type, one of pm's built-in types "
-                        "(default build; pm squad type list)")
+                   help="the squad's type: one of pm's built-in types or "
+                        "one you accepted (default build; pm squad type "
+                        "list)")
 
     li = cli.add_command(ssub, "list", cmd_squad_list, "list squads")
     li.add_argument("--archived", action="store_true",
@@ -365,8 +389,8 @@ def register(sub):
                    metavar="N")
     u.add_argument("--worker-model", dest="worker_model", metavar="NAME")
     u.add_argument("--type", metavar="TYPE",
-                   help="the squad's type, one of pm's built-in types "
-                        "(pm squad type list)")
+                   help="the squad's type: one of pm's built-in types or "
+                        "one you accepted (pm squad type list)")
     u.add_argument("--lead-session", dest="lead_session", metavar="ID")
     u.add_argument("--lead-pid", dest="lead_pid", type=int, metavar="PID")
     u.add_argument("--clear-lead", dest="clear_lead", action="store_true",
