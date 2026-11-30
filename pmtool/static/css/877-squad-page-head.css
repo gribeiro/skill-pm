@@ -1,0 +1,57 @@
+/* A squad's page head (docs/design/squads.md section 9;
+   squad-page-head.js): the lead's state as a badge beside the squad's name
+   in the crumb, the row's action group at the crumb's right, and the lead
+   panel under the goal. The badge, the actions, the sentence and the
+   confirms keep the list's classes (css/876-squads-list.css), so they look
+   the same; this file only places them. Tokens only. */
+
+/* contrast: fg on card text: the lead panel's "Lead", sentence and task links */
+/* contrast: muted on card text: the lead panel's since and facts line */
+/* contrast: you on card ui: the rule of a lead that waits for you */
+/* contrast: error on card ui: the rule of a lead that ended early or hit a cap */
+/* contrast: p1 on card ui: the rule of a lead with work again */
+
+/* ------------------------------------------------------------ the crumb */
+main .wrap > #crumb.sq-head #crumb-status { display: none; }
+#crumb .sq-head-word { align-self: center; }
+#crumb .sq-head-word[hidden] { display: none; }
+#crumb .sq-head-word[data-state="unknown"] { background: transparent; outline: var(--border-width) dashed var(--border); outline-offset: -1px; }
+#crumb .sq-head-acts { margin-left: auto; padding: 0; align-self: center; justify-content: flex-end; font-size: var(--text-md); }
+#crumb .sq-head-acts[hidden] { display: none; }
+main .wrap > #crumb .sq-head-acts > .sq-crumb-btn { margin: 0; }
+
+/* ------------------------------------------------------------ the lead panel */
+.sq-head-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--card);
+  border: var(--border-width) solid var(--line);
+  border-left-width: 3px;
+  border-radius: var(--radius-lg);
+  min-width: 0;
+}
+.sq-head-panel[hidden] { display: none; }
+.sq-head-panel[data-act="you"] { border-left-color: var(--needs-you); }
+.sq-head-panel[data-act="danger"] { border-left-color: var(--danger); }
+.sq-head-panel[data-act="amber"] { border-left-color: var(--escalation); }
+.sq-head-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); margin: 0; }
+.sq-head-label { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--fg); }
+.sq-head-since:empty { display: none; }
+.sq-head-panel .sq-say { margin: 0; font-size: var(--text-md); max-width: 90ch; }
+.sq-head-panel .sq-meta { margin: 0; }
+/* The confirms and the lines under the actions, inside the panel; nothing
+   drawn (no gap) while all of it is closed. */
+.sq-head-panel .sq-conf { margin-top: var(--space-2); }
+.sq-head-panel .sq-conf > :first-child { margin-top: 0; }
+.sq-head-panel .sq-conf:not(:has(> :not(.sq-arch-foot), > .sq-arch-foot > :not([hidden]))) { display: none; }
+
+/* ------------------------------------------------------------ phone */
+/* The actions wrap under the title, as every page head's do; the phone
+   pass is the squads-phone task. */
+@media (max-width: 640px) {
+  #crumb .sq-head-acts { margin-left: 0; flex: 1 1 100%; justify-content: flex-start; }
+  .sq-head-panel { padding: var(--space-3); }
+}

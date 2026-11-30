@@ -1,5 +1,6 @@
-// PM local board: a squad row's action group on the Squads page
-// (docs/design/squads.md sections 4.2 and 7; README_AGENTS.md "Starting,
+// PM local board: a squad's action group, in its row on the Squads page and
+// in its page's head (squad-page-head.js) (docs/design/squads.md sections
+// 4.2, 7 and 9; README_AGENTS.md "Starting,
 // stopping and resuming a lead from the board"). The state's one action
 // (Answer, Resume, Start, See why), then Messages (squad-thread-entry.js),
 // Stop while the lead runs, and Archive (squad-archive.js).
@@ -187,7 +188,7 @@ export function paintActions(r, v, p) {
     stop = button("quiet sq-stop", "Stop");
     stop.setAttribute("aria-label", "Stop the lead of squad " + name);
     stop.setAttribute("aria-expanded", "false");
-    stop.addEventListener("click", function () { conf.open(stop); });
+    stop.addEventListener("click", function () { conf.open(stop, p.conf); });
     acts.insertBefore(stop, acts.querySelector(":scope > .sq-arch-btn"));
   } else if (!showStop && stop) {
     stop.remove();

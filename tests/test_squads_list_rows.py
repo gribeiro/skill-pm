@@ -62,10 +62,11 @@ class SquadsRowsModulesTest(unittest.TestCase):
             self.assertNotIn("/api/squad-messages", js, name)
             self.assertNotIn('"/read"', js, name)
         self.assertIn('import { questionFor } from "/squad-thread-data.js";', read("squads.js"))
-        # Messages stays squad-thread-entry.js's button (no badge on it).
+        # Messages stays squad-thread-entry.js's button (no badge on it,
+        # in the row nor, since squad-page-head, in the crumb).
         self.assertNotIn("sq-card-btn", read("squads.js"))
         entry = read("squad-thread-entry.js")
-        self.assertIn('btn.classList.contains("sq-crumb-btn") && !!questionFor(name)', entry)
+        self.assertNotIn("Question for you", entry)
 
     def test_routes_and_no_confirm_for_start(self):
         js = read("squad-lead-actions.js")
