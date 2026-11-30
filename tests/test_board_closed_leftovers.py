@@ -1,5 +1,7 @@
 """Closed sprints, the leftovers (board-closed-leftovers): no Sprint picker or
-"Show closed" on /squads (squads-header.js), closed sprints' tasks hidden
+"Show closed" on /squads (squads-header.js; on the Board, Show closed where
+the header's fitting keeps it, nav-room.js, and Settings > Board where it
+does not), closed sprints' tasks hidden
 under All projects too (poll.js loads every project's sprints from
 GET /api/sprints; state.js inClosedSprint), a closed sprint picked by a
 saved view or a link stays picked with "Show closed" off, the phone's
@@ -221,15 +223,66 @@ class TestInChrome(unittest.TestCase):
         return self.js("getComputedStyle(document.getElementById(%r)).display !== 'none' && "
                        "!document.getElementById(%r).hidden" % (id_, id_))
 
+    def room(self):
+        # The header's fitting steps taken (nav-room.js STEPS); "closed"
+        # hides Show closed while it is off, by design.
+        return self.js("(document.querySelector('header.top .bar').getAttribute('data-room') || '')"
+                       ".split(' ').filter(Boolean)")
+
     def test_squads_page_has_no_sprint_controls(self):
+        # Whether the header has room for Show closed is nav-room.js's
+        # call and changes with the content and the step order, so this
+        # reads its answer instead of expecting it at a width: on the Board
+        # the Sprint picker shows, Show closed shows where the header kept
+        # it (the next test: Settings > Board has it where the header did
+        # not); on /squads neither shows at any width.
+        for w in (1440, 2400):
+            with self.subTest(width=w):
+                self.b.size(w, 900)
+                self.b.open("/?project=demo")
+                self.assertTrue(self.shown("sprint-wrap"))
+                room = self.room()
+                self.assertEqual(self.shown("closed-wrap"), "closed" not in room, (w, room))
+                self.b.open("/squads?project=demo")
+                self.assertFalse(self.shown("sprint-wrap"))
+                self.assertFalse(self.shown("closed-wrap"))
+        self.b.shot("closed-leftovers-squads")
+
+    def saved_show_closed(self, on):
+        # The pref is saved after a short delay (prefs.js): wait for the
+        # server's answer before leaving the page.
+        self.b.wait("fetch('/api/prefs').then(r => r.json())"
+                    ".then(j => (j.global || {})['board.show-closed'] === %s)" % ("true" if on else "false"),
+                    timeout=10)
+
+    def test_show_closed_is_reachable_where_the_header_hides_it(self):
+        # Settings > Board's "Show closed sprints" reaches it at any width;
+        # it is the way where the header took its "closed" step (1440 px
+        # with the demo's content today). Ticked there, the header's Show
+        # closed shows, ticked, whatever the step (a ticked one stays).
         self.b.size(1440, 900)
         self.b.open("/?project=demo")
-        self.assertTrue(self.shown("sprint-wrap"))
-        self.assertTrue(self.shown("closed-wrap"))
-        self.b.open("/squads?project=demo")
-        self.assertFalse(self.shown("sprint-wrap"))
-        self.assertFalse(self.shown("closed-wrap"))
-        self.b.shot("closed-leftovers-squads")
+        room = self.room()
+        self.assertEqual(self.shown("closed-wrap"), "closed" not in room, room)
+        self.b.open("/settings/board?project=demo")
+        self.b.wait("!!document.getElementById('set-show-closed')", timeout=30)
+        self.assertIn("Show closed sprints",
+                      self.js("document.getElementById('set-show-closed').parentElement.textContent"))
+        self.assertFalse(self.js("document.getElementById('set-show-closed').checked"))
+        self.js("document.getElementById('set-show-closed').click()")
+        try:
+            self.saved_show_closed(True)
+            self.b.open("/?project=demo")
+            self.b.wait("document.getElementById('closed-toggle').checked")
+            self.assertTrue(self.shown("closed-wrap"))
+        finally:
+            self.b.open("/settings/board?project=demo")
+            self.b.wait("!!document.getElementById('set-show-closed')", timeout=30)
+            if self.js("document.getElementById('set-show-closed').checked"):
+                self.js("document.getElementById('set-show-closed').click()")
+                self.saved_show_closed(False)
+            self.b.open("/?project=demo")
+            self.b.wait("!document.getElementById('closed-toggle').checked")
 
     def test_all_projects_hides_closed_sprints_tasks(self):
         self.b.size(1440, 900)
