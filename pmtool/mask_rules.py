@@ -204,6 +204,15 @@ _DOTTED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+"
                      r"(?:\(\))?")
 _CONST = re.compile(r"[A-Z]+(?:_[A-Z0-9]+)+")
 _WORDS = re.compile(r"[a-z]+(?:[_\-][a-z0-9]+)+")
+
+
+def _slug(v):
+    """Is ``v`` a lower-case slug (``add-login-page``, ``db_primary``)? Not
+    a UUID whose first group is hex letters (``ebfabdeb-7e55-47b4-...``):
+    a UUID is one whatever its groups hold, judged by its context (a
+    secret's name before it, :func:`assigned_secret`), not by the luck of
+    its first group."""
+    return _WORDS.fullmatch(v) is not None and _UUID.fullmatch(v) is None
 _DIGIT = re.compile(r"\d")
 _IDENT = re.compile(r"[A-Za-z_$][\w$]*")
 _HUMP = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
@@ -275,7 +284,7 @@ def random_value(v, length=None):
         return False
     if _ISO_TIME.fullmatch(v) or (len(v) < 16 and _HEX.fullmatch(v)):
         return False        # a date or time; an abbreviated git SHA
-    if _dotted(v) or _CONST.fullmatch(v) or _WORDS.fullmatch(v):
+    if _dotted(v) or _CONST.fullmatch(v) or _slug(v):
         return False
     # string methods, not a loop per character: a value is judged on up
     # to VALUE_JUDGED characters, once per name
@@ -364,12 +373,14 @@ def plain(v):
         core, n = core[:-1], n + 1
     if not core:
         return placeholder(v)
+    if _UUID.fullmatch(core):
+        return False        # by its context, whatever its groups read as
     if placeholder(core) or placeholder(v) or _url(core) or \
             (is_path(core) if path_ok else is_path(v)) or \
             _ISO_TIME.fullmatch(core) or \
             (len(core) < 16 and _HEX.fullmatch(core)) or \
             _dotted(core) or _CONST.fullmatch(core) or \
-            _WORDS.fullmatch(core) or _EMAIL.fullmatch(core):
+            _slug(core) or _EMAIL.fullmatch(core):
         return True
     if _WORDS_VALUE.fullmatch(core) and \
             all(_a_word(p) for p in _ALNUM_RUN.findall(core)):
@@ -410,7 +421,8 @@ AWS_WINDOW = 300
 # (smtp://me@example.com:pw@smtp.example.com).
 # The host must end the authority: a path, query or fragment, a blank, a
 # quote or bracket that ends the URL in text, the end, or prose
-# punctuation before a blank or the end (postgres://a:b@db.example.com.),
+# punctuation or Markdown emphasis before a blank or the end
+# (postgres://a:b@db.example.com., **redis://:pw@cache**),
 # or a comma and the next host (mongodb://a:b@h1:27017,h2:27017/db); a
 # host may hold '_' (a compose service: db_primary);
 # so in a:pw@abc!x@db.example.com the '@abc' is part of the password, '!'
@@ -421,9 +433,15 @@ _URL_HOST = (r"(?:[A-Za-z0-9._\-]{1,253}|"
              r"\[[0-9A-Fa-f:.]{2,45}(?:%[A-Za-z0-9]{1,16})?\])")
 # (also a backslash: an escaped quote, \"redis://:pw@cache\" in escaped
 # JSON; and '|': a markdown table cell)
+_URL_TAIL = r"(?:[\s\"'<>`|]|\\(?=[\"'])|\Z)"
+# Markdown emphasis closing right after the host (**url**, ~~url~~,
+# *url*): one to three '*' or one or two '~', with prose punctuation
+# around them, then a blank, a quote, '|' or the end, as prose
+# punctuation alone ends it ('*' and '~' are no host's characters).
 _URL_END = (r"(?::[0-9]{1,5})?"
             r"(?:[/?#\s\"'<>`|]|\\(?=[\"'])|\Z|"
-            r"[.,;:!?)\]]+(?:[\s\"'<>`|]|\\(?=[\"'])|\Z)|"
+            r"[.,;:!?)\]]+" + _URL_TAIL + r"|"
+            r"[.,;:!?)\]]*(?:\*{1,3}|~{1,2})[.,;:!?)\]]*" + _URL_TAIL + r"|"
             r"," + _URL_HOST + r")")
 URL_CRED = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]{1,31}://"
                       r"[^\s:/?#\[\]\"'<>]{0,1024}:"
