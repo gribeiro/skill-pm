@@ -209,7 +209,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, b78d3f36 -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, f5601c0f -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -224,7 +224,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm task add SLUG TITLE` | add a task |
 | `pm task answer SLUG [--choice N\|LABEL ...] [--text T] [--confirm] [--undo] [--data JSON]` | the user: show the question waiting on you about a task, answer it, or take the answer back while it hasn't been read (see [Needs you and escalations](#needs-you-and-escalations)) |
 | `pm task answers [--no-mark]` | the PM: the user's answers in Needs you it hasn't read; reading them here marks them read |
-| `pm task ask SLUG --data JSON\|--file F` | the PM, or a squad's lead about its own squad's task: put a question with 2 to 4 choices to the user (`{"questions": [...]}`, the request assistant's schema); the task moves to them (owner `you`, `blocked` unless in `review`) |
+| `pm task ask SLUG --data JSON\|--file F` | the PM, or a squad's lead about its own squad's task: put a question with 2 to 4 choices to the user (`{"questions": [...]}`, the request assistant's schema); the task moves to them (owner `you`, `blocked` unless in `review`); the answer puts it back where it was (docs/needs-you.md, 3.1) |
 | `pm task lint SLUG ...` / `pm task lint --all-open` | check tasks have a done definition and no unfilled `[[...]]` template blanks; exit 1 when one hasn't (see [Task templates](#task-templates)) |
 | `pm task list [--status S] [--archived\|--all]` | list tasks (archived ones left out and counted; `--archived` only them, `--all` everything) |
 | `pm task show SLUG [--events N]` | a task, its recent events (default 20), runs and `comments`; says when it is archived |
@@ -699,13 +699,13 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 73a8dd28 -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 8f345ccc -->
 | command | does |
 |---|---|
-| `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M]` | add a squad |
+| `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) (default `build`) |
 | `pm squad list [--archived]` | list squads (archived ones only with `--archived`, marked; otherwise a line says how many were left out) |
-| `pm squad show NAME` | a squad, its tasks and counts |
-| `pm squad update NAME` | edit a squad's fields |
+| `pm squad show NAME` | a squad, its type, its tasks and counts (`--json`: `type`, as in `pm squad list --json` and `pm squad ps --json`) |
+| `pm squad update NAME [--type TYPE]` | edit a squad's fields; `--type` changes its type (a built-in one; the lead gets it at its next launch or resume) |
 | `pm squad remove NAME [--force]` | delete a squad |
 | `pm squad archive NAME [--yes]` / `pm squad restore NAME` | hide a squad from the lists, history kept (refused with what is still open unless `--yes`, which stops a running lead first) / bring it back. You or the PM only ([Archiving a squad](#archiving-a-squad)) |
 | `pm squad assign SLUG NAME\|-` | put a task in a squad (`-`: supervisor-level) |
@@ -726,6 +726,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad type list` | the squad types: name, where from (`built-in`, `user`, `project`), built in or not, what it delivers, how it is reviewed, its description; a name whose file pm won't use is listed as broken, with the sentence saying why ([docs/squad-types.md](docs/squad-types.md)) |
 | `pm squad type show NAME` | a squad type's whole file as pm read it, with its path and `sha256:` digest (fenced as reference data for agents); refused with the file's line when the file is broken |
 | `pm squad type new NAME [--from TYPE] [--in-repo]` | copy a type's file byte for byte (default: NAME when built in, else `build`) to `<pm home>/templates/squads/` (or the repository's `.pm/templates/squads/`) to edit; never overwrites; may override a built-in by name |
+| `pm squad type brief --task SLUG` | the worker text of the task's squad type, framed, for the lead to put in the worker's prompt (`--json`: `text`, `chars`, `type`); nothing for no squad or `build`; `pm worker launch` adds it by itself |
 
 The details are under [Squads](#squads) below.
 
@@ -775,7 +776,7 @@ The board lets you change a task's status (drag a card by its grip, the dotted h
 
 ### Needs you and escalations
 
-The "Needs you" strip and toggle list the tasks waiting on you: in review, owned by `you`, or blocked with an owner other than `pm`. Badges say why ("Blocked", "Review", "Assigned to you"), in `pm status` order. One rule (`db.needs_you`) drives the board, `pm status` (`needs_you`), `pm status --all` and `pm status --squads`. A blocked task owned by `pm` is an escalation instead (waiting on the PM, or a squad lead's supervisor): it stays in the Blocked lane with an "Escalation" badge and is listed under `escalations` in `pm status --json` and `--all`.
+The "Needs you" strip and toggle list the tasks waiting on you: in review, owned by `you`, or blocked with an owner other than `pm`. Badges say why ("Blocked", "Review", "Assigned to you"), in `pm status` order. One rule (`db.needs_you`) drives the board, `pm status` (`needs_you`), `pm status --all` and `pm status --squads`. A task in review that is not owned by `you` keeps its badge but asks nothing in the strip: it is the PM's (or a worker's or lead's) to merge, so "Merge this?" is asked only for a task in review owned by `you`, and not again for a branch head you already said to merge (docs/needs-you.md, 3.2). A blocked task owned by `pm` is an escalation instead (waiting on the PM, or a squad lead's supervisor): it stays in the Blocked lane with an "Escalation" badge and is listed under `escalations` in `pm status --json` and `--all`.
 
 **Every item is a question** ([docs/needs-you.md](docs/needs-you.md); `pmtool/needs_ask.py`): someone asks, you pick, it moves on. Each row says who asks and what ("The PM asks: Merge this?") with its choices under it; a choice (or its number key on the row, or Enter) opens the question in place with each choice's one-line description, the recommended one first and your own words where they help; "Send answer" (Enter) sends it, a choice that throws work away asks you to confirm first, and Esc closes it. The row leaves the list, and under the list "Sent to the PM: Merge it on <task>. Not read yet" with Undo stays until its reader has read it ("Read"). Where the questions come from: `pm task ask` (the PM or a lead, any question with choices); else a built-in one from the task's state: in review "Merge this?" (Merge it, Send it back, Look at it first, Drop the work) or, with no branch, "Is this done?"; blocked: its note as the question (Answer it, Hand it back to the PM); a squad's request handed to you (`From squad NAME:` in its detail): "Squad NAME needs a decision: ..."; assigned to you: "This is yours: what next?" (Done, Hand it back to the PM, Keep it). A squad lead's open round and the assistant's questions on your requests are rows of the same list (the separate "Squad leads ask you" strip is gone), and the header's Needs you count counts every row. What each answer does to the task, and how it reaches whoever asked (the PM through `needs_pm` until `pm task answers`; a lead through its squad's thread), is in the doc. A task you answered leaves the list until someone moves it (`pm status` still counts a task in review); the Inbox lists the same items.
 
@@ -879,7 +880,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, a0a3abab -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 172ff1c3 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -910,6 +911,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/squads/<project>/<name>` | one such row (an archived squad's too) |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `liveness`, `lead` | in each squad row: `liveness` `alive`, `dead` or `unknown` (`ps` failed: never dead); `lead` `{state, since, was}`, from one function in a fixed order ([The lead's state](#the-leads-state)); both null on the supervisor row |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `sprint`, `ready_titles`, `last_active`, `spend` | the active sprint's `{name, counts, total, done, ready, in_progress, empty}` (name null: none active), up to 5 ready `{slug, title}`, `last_active`, and `spend` `{cost_usd, runs, sessions, turns, denials, denied, run_cost_usd, budget}` summed over the lead's runs |
+| `GET /api/squads` / `GET /api/squads/<project>/<name>`: `type` | each squad row's type: `{name, origin, built_in, path, digest, description, delivers, review, check, needs, scope, template, default, usable, problem}` (`path` null for a built-in); null on the supervisor row |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `lead_action`, `lead_controls` | in each squad row: last board start, stop or resume (`{action, state, ok, pid, was_running, reason, why, text, fix, current, ...}`, or null) and `{liveness, can_start, can_resume, can_stop, budget, budget_text, cap}` ([from the board](#starting-stopping-and-resuming-a-lead-from-the-board)) |
 | `GET /api/squads/<project>/<name>/archive` | what archiving the squad would meet, without doing it: `{squad, archived, archived_at, refused: {reason, message}\|null, open: [{kind, text, ...}]}` ([Archiving a squad](#archiving-a-squad)) |
 | `POST /api/squads/<project>/<name>/archive` / `POST /api/squads/<project>/<name>/restore` | `{confirm?}`: archive it as you; 409 `{error, reason: "open", open}` unless `confirm` (stops a running lead); 200 `{squad, archived_at, open, stopped}` / `{}`: restore it; 409 `{error, reason: "scope", conflicts}`; 200 `{squad, overlaps}`. Refusals: [Archiving a squad](#archiving-a-squad) |
