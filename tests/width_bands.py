@@ -79,3 +79,11 @@ def settle(b, w):
     (resize listeners and ResizeObservers run in the first). Returns the
     page's innerWidth; a caller asserts on what it measures next."""
     return b.js(SETTLED % w)
+
+
+def resize(b, w, h=900, scale=1, mobile=False):
+    """Resize the loaded page (the metrics a test's size() sets, touch
+    left as it is) and :func:`settle`."""
+    b.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h,
+               deviceScaleFactor=scale, mobile=mobile)
+    return settle(b, w)

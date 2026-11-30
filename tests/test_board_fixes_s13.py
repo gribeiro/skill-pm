@@ -288,9 +288,7 @@ class TestPluginLinkPhoneInChrome(unittest.TestCase):
         """The loaded page at another width of the same JavaScript band
         (tests/width_bands.py): the same metrics load() sets, then the
         resize's frames."""
-        self.b.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=844,
-                        deviceScaleFactor=3 if mobile else 1, mobile=mobile)
-        width_bands.settle(self.b, w)
+        width_bands.resize(self.b, w, 844, scale=3 if mobile else 1, mobile=mobile)
 
     WIDTHS = (320, 360, 390, 414, 480, 560, 600, 640)
 
