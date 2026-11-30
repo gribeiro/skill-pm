@@ -91,6 +91,7 @@ PM_ONLY_ARGV = {
     "pmtool.roadmap_cli.cmd_planned": [("roadmap", "planned", "1",
                                         "--sprint", "Sprint 2")],
     "pmtool.roadmap_cli.cmd_ack": [("roadmap", "ack", "1")],
+    "pmtool.slots_hold_cli.cmd_hold": [("pm", "hold", "--reason", "x")],
 }
 
 # What a session that isn't the PM still does as a worker or observer

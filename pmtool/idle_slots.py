@@ -1,0 +1,445 @@
+"""Worker slots left idle while work is ready, and the PM's stated hold.
+
+On 2026-11-30 the PM ran one worker for about an hour with ``max_workers``
+6 and ready tasks in the active and the planned sprints: it held new
+workers back on purpose, for a housekeeping step of its own, and nothing
+in pm pushed back. The skill already said "Keep the slots full". So pm
+says it, in the places the PM reads between its steps, and wakes a
+waiting PM for it.
+
+:func:`entry` is the rule, one place (``None`` when all is well):
+
+* **Slots** (``max_workers``): the project's for the supervisor (the PM),
+  a squad's own for that squad's lead. A squad lead is not a slot of the
+  project, and a squad's tasks are not the PM's to start.
+* **Used** (``running``): open runs (a ``run_start`` with no later
+  ``run_finish``, :mod:`pmtool.runs`) on the scope's tasks that are not
+  done. A ``pm worker`` run logs its ``run_start`` too, so live workers
+  are in it. An open run older than :data:`STALE_HOURS` whose start names
+  no live process (``pid``) is probably dead: it is still counted (pm can't
+  tell an Agent-tool worker's liveness), but listed in ``stale_runs`` and
+  the line says so: ``pm recover`` checks those tasks (a ``pm worker``'s
+  process, its branch, commits and worktree) and ``--apply`` moves the
+  ones with no work back to the backlog. The line then shows even when
+  the stale runs fill the slots.
+* **Ready**: backlog tasks of the scope, not owned by ``you``, every dep
+  done, no sub-tasks (a parent is closed, not started), in the active
+  sprint (``ready_here``) or in a planned one (``ready_in_planned_
+  sprints``, which the skill tells the PM to pull in). Tasks in no sprint
+  don't count, nor blocked ones. A dep waiting on another squad's
+  integration branch is not checked here (``pm next`` leaves such a task
+  out). The slugs are capped at :data:`CAP` each, with the counts.
+* Nothing when no slot is free (stale runs aside) or nothing is ready.
+* Nothing in a project where no worker ever ran (no ``run_start`` event):
+  pm can't tell a PM's project from one used as a plain task list, and the
+  first worker a PM starts there turns the check on.
+
+**The hold.** ``pm pm hold --reason TEXT [--minutes N]`` (:mod:`pmtool.
+slots_hold_cli`): the PM says why it keeps slots free, for at most
+:data:`HOLD_MAX_MINUTES`; it lapses by itself, and ``--clear`` ends it.
+Stored as the internal project pref :data:`HOLD_KEY` (one row, no
+migration) and logged as ``slots_hold`` / ``slots_hold_clear`` events; the
+reason is masked like other agent text. While it holds, the entry carries
+``hold`` and ``counts: false``: it is shown (``pm status`` and the board
+say the hold and its reason, and still the free slots) but nothing waits
+on the PM for it. ``/pm stop`` is said in chat and not stored: a PM that
+was told to stop states it with the hold.
+
+**Waking a waiting PM** (:func:`wake`, called by ``pm request wait``): the
+line in ``pm status`` shows at once, but the wait returns for idle slots
+only once the situation has lasted :data:`GRACE_S` (no run started or
+finished, no merge, task move, sprint change or hold since: the PM is not
+mid-step), and once per situation: it records what it told (:data:`TOLD_
+KEY`: the open runs, the latest run event, the ready slugs, the hold) and
+doesn't return again
+until a run starts or ends, a task not told before becomes ready, a hold
+starts or lapses, or :data:`REPEAT_S` passes. The record is in the
+database, so it survives the wait re-executing itself after a merge
+(:mod:`pmtool.request_wait_code`) and the next wait the PM starts.
+
+Cheap: three statements for ``pm status`` and ``pm next`` (the slots and
+the hold, ready tasks, open runs; one when no worker ever ran there,
+two when nothing is ready), a few more
+in the wait. Standard library only.
+"""
+
+import json
+from datetime import datetime, timezone
+
+GRACE_S = 600            # free slots and ready work this long: wake the PM
+REPEAT_S = 3600          # the same situation wakes it again after this
+STALE_HOURS = 4          # an open run this old with no live process
+HOLD_MAX_MINUTES = 60
+HOLD_DEFAULT_MINUTES = 30
+REASON_MAX = 300         # characters of a hold's reason
+CAP = 5                  # slugs listed per group
+
+HOLD_KEY = "slots.hold"  # internal project prefs (pmtool.prefs)
+TOLD_KEY = "slots.told"
+EVENT_HOLD = "slots_hold"
+EVENT_CLEAR = "slots_hold_clear"
+EVENT_KINDS = (EVENT_HOLD, EVENT_CLEAR)
+
+# Events that mean the PM is moving things: the grace starts again.
+_ACTIVITY = ("run_start", "run_finish", "merge", "status", "task_add",
+             "sprint_start", "sprint_close", EVENT_HOLD, EVENT_CLEAR)
+
+
+def _ts(text):
+    try:
+        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
+
+
+def _now():
+    return datetime.now(timezone.utc).timestamp()
+
+
+def _scope_sql(squad):
+    return ("t.squad IS NULL", ()) if squad is None else ("t.squad = ?",
+                                                         (squad,))
+
+
+def _slots_and_hold(conn, project, squad=None):
+    """``(max_workers or None, the stored hold or None)`` in one
+    statement: the project's slots and hold, or a squad's slots (a hold
+    is the PM's, for the supervisor's slots only); ``(None, None)`` when
+    no worker ever ran in the project."""
+    ran = ("(SELECT 1 FROM events WHERE project = ? AND kind = 'run_start'"
+           " LIMIT 1)")
+    if squad is None:
+        row = conn.execute(
+            "SELECT (SELECT max_workers FROM projects WHERE name = ?),"
+            " (SELECT value FROM prefs WHERE scope = 'project' AND"
+            " project = ? AND key = ?), " + ran,
+            (project, project, HOLD_KEY, project)).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT max_workers, NULL, " + ran + " FROM squads WHERE"
+            " project = ? AND name = ?", (project, project, squad)).fetchone()
+    if row is None or not row[0] or not row[2]:
+        return None, None  # no slots, or no worker ever ran here
+    return int(row[0]), _load(row[1])
+
+
+def open_runs(conn, project, squad=None):
+    """``[{slug, run, event, started, pid}]``: the scope's open runs on
+    tasks not done, one statement."""
+    where, args = _scope_sql(squad)
+    rows = conn.execute(
+        "SELECT o.slug, o.s, e.ts, e.data FROM (SELECT t.slug AS slug,"
+        " MAX(CASE WHEN e.kind = 'run_start' THEN e.id END) AS s,"
+        " MAX(CASE WHEN e.kind = 'run_finish' THEN e.id END) AS f"
+        " FROM events e JOIN tasks t ON t.id = e.task_id"
+        " WHERE e.project = ? AND e.kind IN ('run_start', 'run_finish')"
+        " AND t.status != 'done' AND " + where +
+        " GROUP BY e.task_id) o JOIN events e ON e.id = o.s"
+        " WHERE o.s > COALESCE(o.f, 0) ORDER BY o.s",
+        (project,) + args).fetchall()
+    out = []
+    for slug, eid, ts, raw in rows:
+        try:
+            d = json.loads(raw) if raw else {}
+        except ValueError:
+            d = {}
+        pid = d.get("pid") if isinstance(d, dict) else None
+        out.append({"slug": slug, "run": (d or {}).get("run"), "event": eid,
+                    "started": ts,
+                    "pid": pid if isinstance(pid, int) else None})
+    return out
+
+
+def ready(conn, project, squad=None):
+    """``(here, planned)``: slugs of the scope's ready tasks in the active
+    sprint, and in planned sprints (run order), each in ``pm next``'s
+    order (priority, then the manual order). One statement."""
+    where, args = _scope_sql(squad)
+    rows = conn.execute(
+        "SELECT t.slug, s.status FROM tasks t JOIN sprints s ON"
+        " s.project = t.project AND s.name = t.sprint"
+        " WHERE t.project = ? AND t.status = 'backlog' AND t.owner != 'you'"
+        " AND s.status IN ('active', 'planned') AND " + where +
+        " AND NOT EXISTS (SELECT 1 FROM task_deps d LEFT JOIN tasks dt"
+        "   ON dt.id = d.dep_id WHERE d.task_id = t.id AND"
+        "   (dt.id IS NULL OR dt.status != 'done'))"
+        " AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent = t.id)"
+        " ORDER BY s.status = 'planned', s.position, CASE t.priority"
+        " WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,"
+        " t.rank, t.created, t.rowid", (project,) + args).fetchall()
+    here = [r[0] for r in rows if r[1] == "active"]
+    planned = [r[0] for r in rows if r[1] == "planned"]
+    return here, planned
+
+
+def _load(raw):
+    try:
+        v = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+    return v if isinstance(v, dict) else None
+
+
+def _pref(conn, project, key):
+    row = conn.execute("SELECT value FROM prefs WHERE scope = 'project' AND"
+                       " project = ? AND key = ?", (project, key)).fetchone()
+    return _load(row[0]) if row is not None else None
+
+
+def _put_pref(conn, project, key, value):
+    conn.execute(
+        "INSERT INTO prefs (scope, project, key, value, updated) VALUES"
+        " ('project', ?, ?, ?, ?) ON CONFLICT (scope, project, key) DO"
+        " UPDATE SET value = excluded.value, updated = excluded.updated",
+        (project, key, json.dumps(value, sort_keys=True), _iso(_now())))
+
+
+def hold_record(conn, project):
+    """The last hold stated (lapsed or cleared ones too), or None."""
+    return _pref(conn, project, HOLD_KEY)
+
+
+def active_hold(rec, now=None):
+    """``{reason, since, until, by, minutes_left}`` while ``rec`` (the
+    stored hold) holds, else None."""
+    if not rec or rec.get("cleared"):
+        return None
+    now = _now() if now is None else now
+    until = _ts(rec.get("until"))
+    if until is None or until <= now:
+        return None
+    return {"reason": rec.get("reason") or "", "since": rec.get("since"),
+            "until": rec.get("until"), "by": rec.get("by") or "pm",
+            "minutes_left": max(1, int((until - now + 59) // 60))}
+
+
+def entry(conn, project, squad=None, now=None):
+    """The idle-slots entry for the supervisor (``squad`` None) or a
+    squad, or None when all is well (module docstring)."""
+    m, rec = _slots_and_hold(conn, project, squad)
+    if not m:
+        return None
+    here, planned = ready(conn, project, squad)
+    if not here and not planned:
+        return None  # the usual quiet case: two statements
+    runs = open_runs(conn, project, squad)
+    now = _now() if now is None else now
+    stale = []
+    from pmtool import hosts
+    for r in runs:
+        t = _ts(r["started"])
+        hours = (now - t) / 3600.0 if t is not None else 0
+        if hours >= STALE_HOURS and not (r["pid"] and hosts._alive(r["pid"])):
+            stale.append({"slug": r["slug"], "run": r["run"],
+                          "hours": int(hours)})
+    if len(runs) - len(stale) >= m:
+        return None  # full (and none of it looks dead)
+    hold = active_hold(rec, now)
+    out = {"scope": "squad" if squad else "project", "squad": squad,
+           "max_workers": m, "running": len(runs),
+           "free": max(0, m - len(runs)), "ready": len(here) + len(planned),
+           "ready_here": here[:CAP], "ready_here_count": len(here),
+           "ready_in_planned_sprints": planned[:CAP],
+           "ready_in_planned_count": len(planned), "stale_runs": stale,
+           "hold": hold,
+           # What the wait compares to know the situation changed.
+           "_runs": [r["event"] for r in runs], "_ready": here + planned}
+    if hold:
+        out["counts"] = False  # shown, but nothing waits on the PM for it
+    return out
+
+
+def public(e):
+    """``e`` without the keys only :func:`wake` reads."""
+    return {k: v for k, v in e.items() if not k.startswith("_")} \
+        if isinstance(e, dict) else e
+
+
+def for_needs_pm(conn, project):
+    """needs_pm's ``idle_slots`` kind: ``[entry]`` or ``[]``."""
+    e = entry(conn, project)
+    return [public(e)] if e else []
+
+
+# ---------------------------------------------------------------- the wait
+
+def _last_activity(conn, project):
+    marks = ",".join("?" * len(_ACTIVITY))
+    row = conn.execute(
+        "SELECT ts FROM events WHERE id = (SELECT MAX(id) FROM events WHERE"
+        " project = ? AND kind IN (%s))" % marks,
+        (project,) + _ACTIVITY).fetchone()
+    return _ts(row[0]) if row else None
+
+
+def _run_mark(conn, project):
+    """The id of the project's latest run start or finish: a slot that
+    filled and freed again since the PM was told is a new situation."""
+    row = conn.execute("SELECT MAX(id) FROM events WHERE project = ? AND"
+                       " kind IN ('run_start', 'run_finish')",
+                       (project,)).fetchone()
+    return row[0] if row else None
+
+
+def _hold_mark(rec):
+    return (rec or {}).get("since")
+
+
+def wake(conn, project, now=None):
+    """For ``pm request wait``: ``(entry or None, due_in)``. The entry
+    (public) when the wait should return for idle slots now; else None
+    and the seconds until it might (None: not before something changes).
+    Reads only; :func:`told` records that the PM was told."""
+    now = _now() if now is None else now
+    e = entry(conn, project, now=now)
+    if e is None or e.get("hold"):
+        return None, None
+    rec = hold_record(conn, project)
+    start = _last_activity(conn, project)
+    if rec:  # a hold that lapsed by itself starts the grace at its end
+        for k in ("until", "cleared"):
+            t = _ts(rec.get(k))
+            if t is not None and t <= now:
+                start = max(start or 0, t)
+    if start is not None and now - start < GRACE_S:
+        return None, GRACE_S - (now - start)
+    t = _pref(conn, project, TOLD_KEY)
+    if t is not None:
+        at = _ts(t.get("at")) or 0
+        same = (t.get("run_mark") == _run_mark(conn, project) and
+                set(e["_ready"]) <= set(t.get("ready") or []) and
+                t.get("hold") == _hold_mark(rec))
+        if same and now - at < REPEAT_S:
+            return None, REPEAT_S - (now - at)
+    e = dict(e, _hold=_hold_mark(rec), _run_mark=_run_mark(conn, project))
+    return e, 0
+
+
+def told(conn, project, e, now=None):
+    """Record that the PM was woken for ``e`` (from :func:`wake`, before
+    :func:`public`). Never raises: the wait's answer comes first."""
+    import sqlite3
+    now = _now() if now is None else now
+    rec = {"at": _iso(now), "runs": e.get("_runs") or [],
+           "run_mark": e.get("_run_mark"), "ready": e.get("_ready") or [],
+           "hold": e.get("_hold")}
+    try:
+        with conn:
+            _put_pref(conn, project, TOLD_KEY, rec)
+    except sqlite3.Error:
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+        except sqlite3.Error:
+            pass
+
+
+# ---------------------------------------------------------------- the hold
+
+def set_hold(conn, project, reason, minutes, by):
+    """State a hold (``reason`` already prepared for its writer): stored
+    and logged; returns the record."""
+    from pmtool import db
+    now = _now()
+    rec = {"reason": reason, "since": _iso(now), "minutes": minutes,
+           "until": _iso(now + 60 * minutes), "by": by}
+    with conn:
+        _put_pref(conn, project, HOLD_KEY, rec)
+        db._log(conn, project, EVENT_HOLD, None, {
+            "reason": reason, "minutes": minutes, "until": rec["until"],
+            "by": by})
+    return rec
+
+
+def clear_hold(conn, project, by):
+    """End the hold now; returns the hold that was ended, or None."""
+    from pmtool import db
+    rec = hold_record(conn, project)
+    if active_hold(rec) is None:
+        return None
+    ended = dict(rec, cleared=_iso(_now()), cleared_by=by)
+    with conn:
+        _put_pref(conn, project, HOLD_KEY, ended)
+        db._log(conn, project, EVENT_CLEAR, None, {
+            "since": rec.get("since"), "by": by})
+    return ended
+
+
+# ---------------------------------------------------------------- text
+
+def _clock(iso):
+    t = _ts(iso)
+    return _iso(t)[11:16] + " UTC" if t is not None else "?"
+
+
+def _slugs(shown, total):
+    s = ", ".join(shown)
+    return s + (" and %d more" % (total - len(shown)) if total > len(shown)
+                else "")
+
+
+def facts(e):
+    """``5 of 6 worker slots free, 14 tasks ready (in the active sprint:
+    a, b; in planned sprints: c and 9 more)``; slugs are checked."""
+    bits = []
+    if e["ready_here_count"]:
+        bits.append("in the active sprint: " + _slugs(
+            e["ready_here"], e["ready_here_count"]))
+    if e["ready_in_planned_count"]:
+        bits.append("in planned sprints: " + _slugs(
+            e["ready_in_planned_sprints"], e["ready_in_planned_count"]))
+    who = "squad %s's " % e["squad"] if e.get("squad") else ""
+    s = "%d of %d %sworker slot%s free, %d task%s ready (%s)" % (
+        e["free"], e["max_workers"], who,
+        "" if e["max_workers"] == 1 else "s", e["ready"],
+        "" if e["ready"] == 1 else "s", "; ".join(bits))
+    for r in e.get("stale_runs") or []:
+        s += ("; run #%s of %s open %d h with no live process: pm recover "
+              "checks it" % (r["run"] or "?", r["slug"], r["hours"]))
+    return s
+
+
+TODO = ("start a worker on each free slot now (pm next; move ready tasks of "
+        "planned sprints into the active sprint first), or state why you "
+        "hold them (pm pm hold --reason TEXT)")
+TODO_LEAD = ("start a worker on each free slot now (pm next), pulling "
+             "your squad's ready tasks of planned sprints in")
+
+
+def held_line(e, user=None):
+    """The hold, for a command's first line: what the PM said, since and
+    until when, and the free slots anyway. The reason is quoted for an
+    agent reader."""
+    from pmtool import ref_fence
+    h, f = e["hold"], facts(e)
+    return ("Worker slots held by %s since %s, until %s (%d min left): %s. "
+            "%s; pm pm hold --clear ends the hold." % (
+                "you" if h.get("by") == "you" else "the PM",
+                _clock(h["since"]), _clock(h["until"]), h["minutes_left"],
+                ref_fence.quote(h["reason"], user=user), f[0].upper() + f[1:]))
+
+
+def decorate_lead(ctx, project, data, text):
+    """A squad lead's ``pm status`` / ``pm next`` / ``pm run finish``: its
+    own squad's idle slots first (``idle_slots`` in ``--json``). Unchanged
+    for anyone else; never fails the command."""
+    try:
+        from pmtool import db, hosts
+        actor = hosts.detect()
+        if actor["role"] != "lead" or not actor.get("squad"):
+            return data, text
+        e = entry(ctx.conn, project, squad=db.slugify(actor["squad"]))
+    except Exception:  # noqa: BLE001 - the command's result comes first
+        return data, text
+    if not e:
+        return data, text
+    data = dict(data, idle_slots=public(e))
+    line = "Worker slots idle: %s. %s, then go on." % (
+        facts(e), TODO_LEAD[0].upper() + TODO_LEAD[1:])
+    return data, (line + "\n" + text) if text else line

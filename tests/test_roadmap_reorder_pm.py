@@ -27,6 +27,7 @@ import unittest
 from unittest import mock
 
 from pmtool import db, needs_pm, prefs, qa, roadmap as rm
+from pmtool import roadmap_order as ro
 from pmtool import roadmap_order_pm as rop
 from pmtool import request_wait_code as rwc
 from tests.test_cli import commit, git
@@ -226,21 +227,68 @@ class StartInOrder(Base):
         # The order adapts, as the store does.
         self.assertEqual(names(self.conn)[2:4], ["Sprint 21", "Sprint 25"])
 
+    def last_start(self):
+        return json.loads(self.conn.execute(
+            "SELECT data FROM events WHERE kind = 'sprint_start' ORDER BY id"
+            " DESC LIMIT 1").fetchone()[0])
+
     def test_a_project_with_no_roadmap(self):
+        """No goal's order is at stake: the sprints run in the order they
+        were added, which nobody chose and nothing reorders, so the PM
+        starts the one it needs (QA's sprint12 test: Sprint 3 after
+        Sprint 1, with Sprint 2 still planned)."""
         db.upsert_project(self.conn, "demo", goal="g")
         for n in (1, 2, 3):
             db.add_sprint(self.conn, "demo", "S%d" % n)
         self.ok("sprint", "start", "S1", who="pm")   # next: as today
         d = self.j("sprint", "close", who="pm")
         self.assertEqual(d["next_sprint"], "S2")
-        err = self.refuse("sprint", "start", "S3", who="pm")
-        self.assertEqual(err.strip(), "pm: error: S2 is next in the run order "
-                         "(pm sprint list): start it, or pass --out-of-order "
-                         "to start S3 first")
-        self.ok("sprint", "start", "S2", who="pm")
+        out = self.ok("sprint", "start", "S3", who="pm")
+        self.assertNotIn("out of order", out)
+        self.assertEqual(self.last_start(), {"sprint": "S3"})
+        self.assertEqual(names(self.conn), ["S1", "S3", "S2"])  # it moved up
+        self.assertEqual(ro.check(self.conn, "demo"), [])
         # The usual errors come first: one is active.
-        err = self.refuse("sprint", "start", "S3", who="pm")
+        err = self.refuse("sprint", "start", "S2", who="pm")
         self.assertIn("is already active", err)
+        # --out-of-order still records the skip when it is given.
+        self.ok("sprint", "close", who="pm")
+        db.add_sprint(self.conn, "demo", "S4")
+        self.ok("sprint", "start", "S4", "--out-of-order", who="pm")
+        self.assertEqual(self.last_start(), {"sprint": "S4",
+                                             "out_of_order": True,
+                                             "next_was": "S2"})
+
+    def test_sprints_with_no_goal_in_a_roadmap_project(self):
+        """The rule is about the goals' order: it applies when the sprint,
+        or one that runs before it, was planned from a goal."""
+        seed(self.conn)   # Sprint 20 active; Sprints 21..27 planned, goals
+        db.update_task(self.conn, "demo", "s20-t1", status="done")
+        db.update_task(self.conn, "demo", "s20-t2", status="done")
+        db.close_sprint(self.conn, "demo", "Sprint 20")
+        for n in ("Hardening", "Cleanup"):
+            db.add_sprint(self.conn, "demo", n)   # no goal: last
+        self.assertEqual(names(self.conn, status="planned")[-2:],
+                         ["Hardening", "Cleanup"])
+        # Hardening ahead of the goals' sprints: refused, naming the next.
+        err = self.refuse("sprint", "start", "Hardening", who="pm")
+        self.assertIn("“Sprint 21” is next in the run order (pm sprint "
+                      "list): start it, or pass --out-of-order to start "
+                      "Hardening first", err)
+        # A goal's sprint ahead of another goal's: refused (as before).
+        self.refuse("sprint", "start", "Sprint 23", who="pm")
+        # Only goal-less sprints between: Cleanup before Hardening, once
+        # the goals' sprints have run.
+        for n in range(21, 28):
+            name = "Sprint %d" % n
+            self.ok("sprint", "start", name, who="pm")
+            for k in (1, 2):
+                db.update_task(self.conn, "demo", "s%d-t%d" % (n, k),
+                               status="done")
+            self.ok("sprint", "close", name, who="pm")
+        out = self.ok("sprint", "start", "Cleanup", who="pm")
+        self.assertNotIn("out of order", out)
+        self.assertEqual(ro.check(self.conn, "demo"), [])
 
     def test_close_text_names_the_next_sprint(self):
         db.upsert_project(self.conn, "demo", goal="g")
@@ -266,8 +314,10 @@ class Leads(WaitBase):
 
     def setUp(self):
         super().setUp()
+        # One worker slot, which feat's run fills: the idle-slots line
+        # (pmtool/idle_slots.py) stays out of what this test reads.
         self.ok(*self.P, "project", "set", "--base", "main", "--test-cmd",
-                "true")
+                "true", "--max-workers", "1")
         self.ok(*self.P, "task", "add", "feat", "Add feature", "--detail",
                 "Done when: feat.txt exists.")
         self.ok(*self.P, "task", "move", "feat", "in_progress", "--branch",
@@ -304,6 +354,10 @@ class Leads(WaitBase):
                     self.assertEqual(k[0]["next_sprint"], "Sprint 25")
         self.ok(*self.P, "roadmap", "ack", "--order", "--note",
                 "Sprint 25 starts after Sprint 20")
+        # Its one worker slot full again (run finish closed feat's run):
+        # the idle-slots line (pmtool/idle_slots.py) is not what this
+        # test reads.
+        self.ok(*self.P, "run", "start", "feat")
         for argv in (("status",), ("next",), ("orient",)):
             with self.subTest(after_ack=argv):
                 out = self.ok(*self.P, *argv)
