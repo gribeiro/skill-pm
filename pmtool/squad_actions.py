@@ -498,14 +498,49 @@ def _latest(conn, project):
     return out
 
 
-def action_for(conn, project, name, latest=None):
+def _board_state(conn, project):
+    """``(_latest, _records)`` in one statement (the board polls the
+    squads: its reads have a statement budget, tests/test_batch_reads.py)."""
+    import json
+    latest, recs = {}, {}
+    for kind, name, mx, value in conn.execute(
+            "SELECT kind, json_extract(data, '$.squad'), MAX(id), NULL FROM"
+            " events WHERE project = ? AND kind IN (?, %s) GROUP BY kind,"
+            " json_extract(data, '$.squad') UNION ALL SELECT NULL, key, NULL,"
+            " value FROM prefs WHERE scope = 'project' AND project = ? AND"
+            " key LIKE ?" % ",".join("?" * len(LEAD_KINDS)),
+            (project, KIND) + LEAD_KINDS + (project, _key("") + "%")):
+        if kind is None:
+            try:
+                recs[name] = json.loads(value)
+            except ValueError:
+                recs[name] = {}
+            continue
+        board, lead = latest.get(name, (0, 0))
+        if kind == KIND:
+            board = max(board, mx)
+        else:
+            lead = max(lead, mx)
+        latest[name] = (board, lead)
+    return latest, recs
+
+
+_UNREAD = object()
+
+
+def action_for(conn, project, name, latest=None, rec=_UNREAD):
     """``lead_action`` of squad ``name``'s row: the board action under way,
     else the last one's result (``current``: nothing happened to the lead
-    since), else None."""
+    since), else None. ``latest`` (:func:`_latest`) and ``rec`` (its
+    record, or None) when already read: one statement per board, not per
+    squad."""
     import json
-    if settle(conn, project, name):
-        latest = None
-    rec = record(conn, project, name)
+    if rec is _UNREAD:
+        rec = record(conn, project, name)
+    if rec is not None and not live(rec):
+        if settle(conn, project, name):
+            latest = None
+        rec = record(conn, project, name)
     if rec is not None and live(rec) and rec.get("action") in DOING:
         return in_progress(rec)
     latest = _latest(conn, project) if latest is None else latest
@@ -557,17 +592,18 @@ def decorate(conn, project, rows):
     :func:`squads.board_rows` (in place; the supervisor row gets None).
     Never raises: the rows still show."""
     try:
-        latest = _latest(conn, project)
+        latest, recs = _board_state(conn, project)
     except Exception:  # noqa: BLE001
-        latest = {}
+        latest, recs = {}, None
     for row in rows:
         row["lead_action"] = row["lead_controls"] = None
         sq = row.get("squad")
         if row.get("supervisor") or not sq:
             continue
         try:
-            row["lead_action"] = action_for(conn, project, row["name"],
-                                            latest)
+            row["lead_action"] = action_for(
+                conn, project, row["name"], latest,
+                _UNREAD if recs is None else recs.get(_key(row["name"])))
             row["lead_controls"] = controls(dict(sq, project=project), row,
                                             project)
         except Exception:  # noqa: BLE001
