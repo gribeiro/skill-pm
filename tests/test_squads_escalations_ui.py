@@ -21,28 +21,23 @@ class TestSquadsEscalationsMarkup(unittest.TestCase):
 
     def test_reads_the_api_fields(self):
         self.assertIn("r.escalations", self.js)
-        self.assertIn("r.escalation_tasks", self.js)
+        self.assertIn("r.needs_you", self.js)
 
-    def test_count_list_and_summary(self):
-        # Singular/plural label, the list's head naming who it waits on
-        # (pass 2 copy sheet: "Waiting on the supervisor PM", no dotted
-        # "Escalations · ..."), and the Squads page head's total.
-        self.assertIn('"escalation"', self.js)
-        self.assertIn('"escalations"', self.js)
-        self.assertIn('"Waiting on the supervisor PM"', self.js)
+    def test_count_in_the_meta_line(self):
+        # The squads-list-rows design (docs/design/squads.md section 14):
+        # "1 task waits on the PM" / "2 tasks wait on the PM" in the row's
+        # meta line, next to "1 task needs you", not a list; no dotted
+        # "Escalations · ...".
+        self.assertIn('plural(esc, "task waits", "tasks wait") + " on the PM"', self.js)
+        self.assertIn('plural(r.needs_you, "task needs you", "tasks need you")', self.js)
         self.assertNotIn(" · ", self.js)
-        self.assertRegex(self.js, r'plural\(esc, "escalation"\)')
-        # "1 needs you", "2 need you" (not "1 need you").
-        self.assertIn('needs + (needs === 1 ? " needs you" : " need you")',
-                      self.js)
-        # List items open the task's sheet like the running tasks do.
+        self.assertNotIn("Waiting on the supervisor PM", self.js)
+        # Task titles in a row's sentence open the task's sheet.
         self.assertIn("openDetail(task.id)", self.js)
 
     def test_class_names_are_styled(self):
-        for cls in ("escalated", "squad-escalations"):
-            self.assertIn('"' + cls + '"', self.js.replace(
-                '"running squad-escalations"', '"squad-escalations"'))
-            self.assertRegex(self.css, r"\." + re.escape(cls) + r"\b")
+        self.assertIn('"sq-esc"', self.js)
+        self.assertRegex(self.css, r"\.sq-esc\b")
 
     def test_uses_tokens_not_literal_colours(self):
         rules = [l for l in self.css.splitlines()

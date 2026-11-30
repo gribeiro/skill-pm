@@ -92,7 +92,8 @@ export function parseTime(iso) {
 
 // A span in the note's words: "1 min", "25 min", "2 h", "2 days".
 export function span(ms) {
-  var m = Math.max(1, Math.round(ms / 60000));
+  if (ms < 60000) return "less than a minute";
+  var m = Math.round(ms / 60000);
   if (m < 60) return m + " min";
   var h = Math.round(m / 60);
   if (h < 48) return h + " h";
@@ -273,7 +274,7 @@ var LANES = [["backlog", "not started"], ["in_progress", "in progress"], ["revie
 // {label, text, none, segs: [{lane, n}], aria} of a row's `sprint`.
 export function sprintView(s) {
   s = s || {};
-  var label = s.name || "No active sprint: all tasks";
+  var label = s.name || "No active sprint";
   if (s.empty || !s.total) return { label: label, none: "No tasks in " + (s.name || "this project"), segs: [] };
   var counts = Object.assign({}, s.counts || {});
   counts.done = Math.max(0, (counts.done || 0) - (s.duplicates || 0));
@@ -285,5 +286,6 @@ export function sprintView(s) {
     segs.push({ lane: l[0], n: k });
     if (l[0] !== "done") words.push(k + " " + l[1]);
   });
-  return { label: label, text: text, none: "", segs: segs, aria: label + ": " + words.join(", ") };
+  return { label: label, text: text, none: "", segs: segs,
+           aria: (s.name ? label : "No active sprint, all tasks") + ": " + words.join(", ") };
 }

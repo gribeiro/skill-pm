@@ -21,8 +21,7 @@ import { questionFor } from "/squad-thread-data.js";
 import { setStopper, stopConfirm } from "/squad-stop-confirm.js";
 
 var pending = {};   // name -> {verb, tries, timer}
-var notes = {};     // name -> {bad, text, fix}
-var noteTimers = {};
+var notes = {};     // name -> {bad, text, fix, key}
 var FOLLOW_MS = 1000, FOLLOW_TRIES = 120;
 
 function url(name, verb) {
@@ -38,12 +37,12 @@ function merge(row) {
   }
 }
 
+// What came of the row's last action. A refusal stays until the next try;
+// a good outcome until the lead's state changes after it (paintActions),
+// never on a timer: a line that goes away moves what is under the pointer.
 function note(name, bad, text, fix) {
-  clearTimeout(noteTimers[name]);
   if (!text) { delete notes[name]; return; }
   notes[name] = { bad: bad, text: text, fix: fix || null };
-  // A good outcome says itself for a while; a refusal stays until the next try.
-  if (!bad) noteTimers[name] = setTimeout(function () { delete notes[name]; if (ui.render) ui.render(); }, 12000);
 }
 
 function rerender() { if (ui.render) ui.render(); }
@@ -206,6 +205,10 @@ export function paintActions(r, v, p) {
     return box;
   });
   var n = notes[name];
+  if (n && !n.bad && !mine) {
+    if (n.key === undefined) n.key = v.key;
+    else if (n.key !== v.key) { delete notes[name]; n = null; }
+  }
   setLine(p.conf, "sq-act-note", n ? JSON.stringify(n) : "", function () {
     var box = el("p", "sq-line" + (n.bad ? " sq-bad" : ""));
     box.setAttribute("role", n.bad ? "alert" : "status");

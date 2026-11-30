@@ -179,10 +179,16 @@ class TestThreadInChrome(SquadThreadChrome):
     def test_1_card_counts_open_read_and_receipts(self):
         b = self.load()
         card = '.squad-card[data-squad="web"] .sq-card-btn'
+        # Unread on Messages only; the lead's question is the row's state
+        # (squads-list-rows: "Waiting for you", with Answer), not a badge here.
         self.assertEqual(b.js("document.querySelector(%s).innerText.replace(/\\s+/g, ' ').trim()" % json.dumps(card)),
-                         "Messages 3 new Question for you")
+                         "Messages 3 new")
         self.assertEqual(b.js("document.querySelector(%s).getAttribute('aria-label')" % json.dumps(card)),
-                         "Messages with squad web, 3 new, its lead asks you a question")
+                         "Messages with squad web, 3 new")
+        self.assertEqual(b.js("document.querySelector('.squad-card[data-squad=\"web\"] .sq-word').textContent"),
+                         "Waiting for you")
+        self.assertEqual(b.js("document.querySelector('.squad-card[data-squad=\"web\"] .sq-act').textContent"),
+                         "Answer")
         b.shot("squads-card-1440")
         self.click(card)
         b.wait("document.getElementById('sq-thread').open && !!document.querySelector('#sq-msgs .sq-msg[data-id]')")

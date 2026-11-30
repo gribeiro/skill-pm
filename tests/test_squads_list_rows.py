@@ -580,25 +580,26 @@ class SquadsRowsActionsChromeTest(BoardActionCase):
         b.wait("!!document.querySelector('%s .sq-card-btn')" % (ROW % "api"), 15)
         return b
 
-    def state(self):
+    def row_state(self):
         return self.b.js("document.querySelector('%s').dataset.state" % (ROW % "api"))
 
     def seen(self, states, timeout=30):
         """The row's states over time until it shows the last of `states`."""
         out, end = [], time.monotonic() + timeout
         while time.monotonic() < end:
-            s = self.state()
+            s = self.row_state()
             if not out or out[-1] != s:
                 out.append(s)
             if s == states[-1]:
                 return out
             time.sleep(0.05)
-        self.fail("row never showed %s: %s" % (states[-1], out))
+        self.fail("row never showed %s: %s %s %s" % (states[-1], out, self.b.js(VIEW % json.dumps("api")),
+                                                      self.board_events()[-2:]))
 
     def test_start_shows_starting_then_running(self):
         self.plan([[{"wait_file": self.flag("go")}]])
         b = self.page()
-        self.assertEqual(self.state(), "not_started")
+        self.assertEqual(self.row_state(), "not_started")
         b.click(*b.center(ROW % "api" + " .sq-act"))
         states = self.seen(["starting", "running"])
         self.assertIn("starting", states)
@@ -628,7 +629,8 @@ class SquadsRowsActionsChromeTest(BoardActionCase):
         b.wait("!!document.querySelector('%s .sq-stop')" % (ROW % "api"), 10)
         b.click(*b.center(ROW % "api" + " .sq-stop"))
         b.wait("!!document.querySelector('%s .sq-stop-go')" % (ROW % "api"), 5)
-        b.click(*b.center(ROW % "api" + " .sq-stop-go"))
+        b.js("document.querySelector('%s .sq-stop-go').focus(), 1" % (ROW % "api"))
+        b.key("Enter")
         self.seen(["has_work"], 40)
         self.wait_settled()
         b.wait("document.querySelector('%s .sq-act') && document.querySelector('%s .sq-act').textContent === 'Resume'"

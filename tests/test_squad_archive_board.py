@@ -195,9 +195,10 @@ class ArchiveInChromeTest(ChromeCase):
         self.squads_page()
         self.wait("!!document.querySelector('%s .sq-arch-btn')"
                   % self.card("docs"))
-        # Quiet, at the end of the row that holds Open board.
-        self.assertEqual(self.texts(self.card("docs") + " .sq-arch-row > *"),
-                         ["Open board", "Archive"])
+        # Quiet, at the end of the row's action group (squads-list-rows:
+        # the name is the link to the board; no "Open board").
+        self.assertEqual(self.texts(self.card("docs") + " .sq-acts > *")[-1], "Archive")
+        self.assertEqual(self.texts(self.card("docs") + " .sq-acts > *")[0].split()[0], "Start")
         self.open_confirm("docs")
         p = self.panel("docs")
         self.assertEqual(self.js("document.querySelector('%s').dataset.state"
