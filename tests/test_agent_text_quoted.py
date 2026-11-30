@@ -307,6 +307,13 @@ COMMANDS = {
                                  "t-ready"],
     ("squad", "type", "new"): ["squad", "type", "new", "mine", "--from",
                                "evil"],
+    # Only the user at a terminal: refused to every reader here (the
+    # user's accepted text is tests/test_squad_type_grants.py's).
+    ("squad", "grant"): [["squad", "grant", "web", "web"],
+                         ["squad", "grant", H("MKARGSQGRANT"), "web"]],
+    ("squad", "type", "accept"): [["squad", "type", "accept", "evil"],
+                                  ["squad", "type", "accept", "evil",
+                                   "--withdraw"]],
     ("squad", "archive"): ["squad", "archive", "web", "--yes"],
     ("squad", "restore"): ["squad", "restore", "web"],
     ("stats",): [["stats"], ["stats", "--by", "label"]],

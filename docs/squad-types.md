@@ -75,7 +75,7 @@ What the lead puts in every worker's brief.
 - `check`: a command that checks the work. pm stores it and shows it;
   reading a type never runs it.
 - `needs`: tools the work can't be done without; only `web` today. A type
-  asks; it never grants.
+  asks; it never grants: you grant it per squad (below).
 - `scope`: default path globs for the squad, repository-relative,
   separated by commas.
 - `template`: the task template the squad's tasks start from; it must
@@ -96,8 +96,8 @@ name is then broken: `pm squad type list` shows it as broken and pm never
 falls back to the file it would have replaced.
 
 Each type has a digest, `sha256:` of the file's exact bytes: change one
-byte and it changes. It is how pm will know that the type you accepted is
-the one a squad uses.
+byte and it changes. It is how pm knows that the type you accepted is the
+one a squad uses.
 
 ## Giving a squad a type
 
@@ -115,20 +115,11 @@ is treated as `qa` while QA is on). `pm squad show`, `pm squad list`,
 `pm squad ps` (their `--json` too) and the board's `GET /api/squads` rows
 carry the type as `type: {name, origin, built_in, path, digest,
 description, delivers, review, check, needs, scope, template, default,
-usable, problem}`. Removing a squad drops its type.
-
-**Only pm's built-in types, for now.** A type that isn't built in (your
-own, or the repository's, also one that overrides a built-in's name)
-needs your acceptance of that exact file before a squad uses it, and pm
-can't record that acceptance yet: `--type` refuses it, and so does the
-launch, a resume, `pm worker launch` and `pm squad type brief` for a
-squad whose stored type is one (set through `pm prefs`, for example).
-The one exception is `build`: a squad of type `build` launches as it
-always did, even when a `build.md` of yours or the repository's exists;
-pm uses its own `build`, and says on stderr (and in `problem`) that the
-other file was left out. The board doesn't look at the repository's type
-files (it has no checkout of the project); the launch and
-`pm squad show` do.
+usable, problem, acceptance, grants}` (`acceptance` and `grants`: see
+"Accepting a type that isn't built in" and "Tools a type asks for"
+below). Removing a squad drops its type and its grants. A type that
+isn't built in needs your acceptance first, and a type that asks for a
+tool your grant for the squad.
 
 ### What the lead gets
 
@@ -165,10 +156,10 @@ Every worker of your squad follows the type's worker text: put the `text` of `pm
 for byte, as before squads had types. `pm squad launch --dry-run` prints
 a `type:` line with the block's size.
 
-Nothing in a type's front matter is applied yet: `check`, `needs`,
-`scope` and `template` are stored and shown, never used. A research
-squad gets no web tools from `needs: web`, and its scope is still the
-squad's own `--scope`.
+Of a type's front matter only `needs` is applied, and only with your
+grant (above): `check`, `scope` and `template` are stored and shown,
+never used, so a research squad's scope is still the squad's own
+`--scope`.
 
 ### What each worker gets
 
@@ -198,11 +189,94 @@ with a line saying so ("Your squad's type writing changed since your last
 run (its file's digest was ..., now ...)...: follow it, not the text you
 read before"), because the lead's session still holds the earlier text.
 
+## Accepting a type that isn't built in
+
+A type's text is instructions every lead and worker of its squads follow,
+and a type file in the repository can arrive on any merged branch. So a
+type that isn't built in (your own, the repository's, also one that
+overrides a built-in's name) is used only once you have accepted that
+exact file, for this project:
+
+```sh
+pm squad type accept grant
+```
+
+prints the whole file as pm read it, where it comes from, its path and
+its digest, and records that you accepted that digest (the bytes it
+printed are the bytes it digested). Until then `--type` refuses it, and
+so do the launch, a resume, `pm worker launch` and `pm squad type brief`
+for a squad whose stored type is one (set through `pm prefs`, for
+example), with a sentence naming the command. Change one byte of the
+file and its digest changes: pm refuses it again, naming the digest you
+accepted and the file's digest now, until you accept the new version.
+`pm squad type show NAME` and `pm squad type list` say `accepted`,
+`not accepted` or `changed`. `--digest D` accepts only if the file's
+digest is `D` (the one you read with `show`); `--withdraw` takes the
+acceptance back. Built-in types ship with pm and need none.
+
+The one exception is `build`: a squad of type `build` launches as it
+always did, even when a `build.md` of yours or the repository's exists;
+pm uses its own `build`, and says on stderr (and in `problem`) that the
+other file was left out. Such a file can't be accepted: give it another
+name (`pm squad type new mine --from build`), edit it and accept that.
+The board doesn't look at the repository's type files (it has no
+checkout of the project); the launch and `pm squad show` do.
+
+## Tools a type asks for
+
+`needs: web` is a request. You grant it per squad:
+
+```sh
+pm squad grant docs web            # pm squad grant docs web --revoke takes it back
+```
+
+With the grant, the lead's launch and resume add exactly `WebFetch` and
+`WebSearch`, after pm's own tools in `--tools` and at the end of
+`--allowedTools`, and nothing else: a grant never widens the squad's
+scope, budget, turns or model. Without it, `pm squad launch` and
+`pm squad resume` refuse before anything is claimed or started:
+
+```text
+squad docs wasn't launched: squad docs's type research asks for web access (WebFetch, WebSearch), which you haven't granted to this squad: run `pm squad grant docs web` yourself in a terminal to grant it, or give the squad another type
+```
+
+This holds for the built-in `research` type too: a research squad that
+launched before grants existed is refused at its next launch or resume
+(also one a message wakes) until you grant it web. A grant for a tool the
+squad's type doesn't ask for adds nothing. `pm squad show` prints
+`tools: needs web; granted web; missing nothing (the launch adds
+WebFetch, WebSearch)`, and the `type` object carries `grants: {needed,
+granted, missing, adds}`. `pm worker launch` doesn't add web tools yet.
+
+### Who may accept and grant
+
+Only you. `pm squad type accept` and `pm squad grant` are refused to an
+agent exactly as `pm plugin add|enable` are (`pmtool/plugin_trust.py`):
+when a host agent's marker (`CLAUDECODE`, `CODEX_THREAD_ID`,
+`ANTIGRAVITY_AGENT`) or `PM_AGENT` is set, or stdin and stdout are not a
+terminal. `--withdraw` and `--revoke` are refused to an agent too, as
+`pm plugin disable` is (no terminal needed). Acceptances and grants are
+project prefs under the reserved prefix `squads.`
+(`squads.accepted.<type>`: `{digest, origin, path}`;
+`squads.grants.<squad>`: a list of tools), which `pm prefs set|unset`
+and the board's preference write refuse for everyone, with a sentence
+naming the two commands.
+
+Every acceptance (`squad_type_accepted`), withdrawal
+(`squad_type_withdrawn`), grant (`squad_grant`), revoke (`squad_revoke`)
+and every launch or resume refused because of its type or a tool not
+granted (`squad_launch_refused`, dry runs too) is an event: `pm log`
+shows them, and so does the board's activity feed.
+
 ## Not built yet
 
-- Accepting a type that isn't built in (once per version of the file, by
-  its digest), the `check` command replacing the project's test command,
-  the review kinds, and web access for `needs: web`.
+- The `check` command replacing the project's test command, and the
+  review kinds.
+- `pm worker launch` adds no web tools for a squad granted web; whether
+  the Agent-tool workers of a lead with web tools get them is not
+  verified yet.
+- The board shows no "Needs you" item for a type to accept, and grants
+  are given at a terminal only.
 - The skill's squad-lead text still has its own QA paragraph; the `qa`
   type says the same things (and the lead reads both).
 - No editing of types on the board, and no type on the Squads page yet.
