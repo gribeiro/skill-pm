@@ -238,8 +238,8 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm status [--sprint NAME\|all] [--all] [--squads] [--archived]` | standup summary by column (archived done tasks left out and counted unless `--archived`) |
 | `pm log [--task SLUG] [--limit N]` | recent events (every write is logged; default 20) |
 
-<!-- generated: project-and-tasks.notes from reference/ by scripts/reference.py, fbb831fd -->
-- `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--archive-after DAYS`, `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...` (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
+<!-- generated: project-and-tasks.notes from reference/ by scripts/reference.py, 34d0578f -->
+- `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--archive-after DAYS`, `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...`, `--qa-budget USD` (`-` clears it) (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
 - Tasks have a status (`backlog`, `in_progress`, `review`, `blocked`, `done`), a priority (`P0`, `P1`, `P2`), an owner (`pm`, `worker`, `you`), a branch, notes, dependencies, a sprint and an optional squad. `pm task add` takes `--detail`, `--priority`, `--owner`, `--dep SLUG` (repeatable, or `a,b`), `--squad NAME`, `--sprint NAME` `--request N` (filed for request N: its `task_add` event records `source: "request:<N>"`, as for the tasks a request's assistant files) and `--roadmap ID` (filed for approved roadmap goal ID, into its sprint: `source: "roadmap:<ID>"`; refused for a goal that isn't approved, into another sprint than a planned goal's, or by an agent that isn't the PM; `pm task show --json` has `roadmap_item: {id, title, state, sprint}`) and `--insight ID` (filed from Insights finding ID, as `pm insights --json` gives it: its `task_add` event records `insight: "<ID>"` beside its usual source, and the finding's `followup` then shows the task), or `--insight-run RUN --insight KEY` (filed from the analyst's insight KEY of run RUN, by you or the PM: its `task_add` event records `insight_run`, `insight_key` and `insight_id`, and the insight records it as acted in the same transaction: "Filed as SLUG", or "The PM filed SLUG from this"); new tasks default to the active sprint, and `--sprint ""` leaves a task unscheduled.
 - `pm task move` takes `--owner` and `--branch`. `--note TEXT` sets the notes and logs a `note` event; `--append-note TEXT` adds TEXT on a new line instead.
 - `pm task update` takes `--title`, `--detail`, `--priority`, `--owner`, `--branch`, `--deps SLUG,...` (replaces them; `""` clears), `--squad NAME|-` (`-`: supervisor-level), `--sprint NAME` (`""` unschedules), `--model NAME|-` and `--size S|M|L|-` (`pm task add` takes both too; see [Model routing](#model-routing)). `--notes TEXT` replaces the notes and `--append-notes TEXT` adds TEXT on a new line. `--before OTHER`, `--after OTHER`, `--top` or `--bottom` (one of them) places the task in the manual order (top and bottom of its lane) and prints its position, e.g. "position 2 of 5 in Backlog".
@@ -350,13 +350,14 @@ Progress counts the tasks in the milestone's sprints as `pm stats` does (a task 
 
 ### QA
 
-<!-- generated: qa.commands from reference/ by scripts/reference.py, 973d4c2d -->
+<!-- generated: qa.commands from reference/ by scripts/reference.py, 75b082dd -->
 | command | does |
 |---|---|
 | `pm qa checklist` | print the built-in QA checklist template (to copy to `docs/qa/checklist.md`) |
 | `pm qa status` | QA on or off, each sprint's QA task and its state, and the `qa` + `bug` tasks, open and closed |
 | `pm qa report SPRINT` | the path of the sprint's report, `docs/qa/<sprint-slug>.md`, if it exists |
 | `pm qa plan [SPRINT]` | add the QA task for a closed sprint (default: the last closed), as `pm sprint close` does; idempotent |
+| `pm qa plan --full [SPRINT]` | add the release's full regression task `qa-full-<sprint-slug>` (every suite in the table) for a closed sprint; a sprint close never adds it, the project's release step does; idempotent |
 
 ### Triage
 
