@@ -48,10 +48,22 @@ main .wrap > #crumb .sq-head-acts > .sq-crumb-btn { margin: 0; }
 .sq-head-panel .sq-conf > :first-child { margin-top: 0; }
 .sq-head-panel .sq-conf:not(:has(> :not(.sq-arch-foot), > .sq-arch-foot > :not([hidden]))) { display: none; }
 
+/* "1 command refused": the commands' names are in its tooltip and, for a
+   touch screen or the keyboard, a line under the facts that it opens and
+   closes. Drawn as the facts around it until it is a target. */
+.sq-head-facts .sq-refused { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; margin: 0; min-height: 0; text-align: inherit; }
+.sq-head-facts .sq-refused:hover, .sq-head-facts .sq-refused[aria-expanded="true"] { color: var(--fg); text-decoration: underline dotted; text-underline-offset: 2px; }
+.sq-refused-list { margin: 0; font-family: var(--font-figures); font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.sq-refused-list[hidden] { display: none; }
+
 /* ------------------------------------------------------------ phone */
-/* The actions wrap under the title, as every page head's do; the phone
-   pass is the squads-phone task. */
+/* The actions on their own line under the title, as every page head's;
+   the state's action grows to the free width (section 9's 390 sketch). */
 @media (max-width: 640px) {
   #crumb .sq-head-acts { margin-left: 0; flex: 1 1 100%; justify-content: flex-start; }
+  #crumb .sq-head-acts > .sq-act { flex: 1 1 auto; }
   .sq-head-panel { padding: var(--space-3); }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .sq-head-facts .sq-refused { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline dotted; text-underline-offset: 2px; }
 }
