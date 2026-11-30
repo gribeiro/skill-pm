@@ -6,7 +6,7 @@ import json
 import time
 import unittest
 
-from tests import board_files
+from tests import board_files, width_bands
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_board_leftovers_4 import Browser
 
@@ -284,24 +284,53 @@ class TestPluginLinkPhoneInChrome(unittest.TestCase):
         b.wait("!!document.querySelector('header.top a.plugin-nav[data-plugin=hello]')", 10)
         time.sleep(0.6)  # Needs you and the counts arrive
 
+    def resize(self, w, mobile=False):
+        """The loaded page at another width of the same JavaScript band
+        (tests/width_bands.py): the same metrics load() sets, then the
+        resize's frames."""
+        self.b.cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=844,
+                        deviceScaleFactor=3 if mobile else 1, mobile=mobile)
+        width_bands.settle(self.b, w)
+
+    WIDTHS = (320, 360, 390, 414, 480, 560, 600, 640)
+
     def test_never_in_a_phones_row(self):
+        # Each page is loaded once per JavaScript band of these widths (all
+        # of them are phone widths: once) and resized through the rest;
+        # 18 loads instead of 144. As before, each width is measured with
+        # the page's own counts first; then, on demo, with the widest
+        # counts and a refit (the resize's own refit, then REFIT as before),
+        # in a second pass so the first never sees them.
         b = self.b
         bad = {}
+        bands = []
+        for w, fresh in width_bands.steps(self.WIDTHS):
+            if fresh:
+                bands.append([])
+            bands[-1].append(w)
         for project in ("solo", "demo"):
             for touch, mobile in ((False, False), (True, False), (True, True)):
-                for w in (320, 360, 390, 414, 480, 560, 600, 640):
-                    for path in ("/", "/hello", "/squads"):
-                        self.load(w, path, project, touch, mobile)
-                        got = [b.js(PAST)]
-                        if project == "demo":  # the widest counts too
-                            b.js(BIG_COUNTS)
-                            b.js(REFIT)
-                            got.append(b.js(PAST))
-                        for g in got:
+                for path in ("/", "/hello", "/squads"):
+                    for widths in bands:
+                        for i, w in enumerate(widths):
+                            if i == 0:
+                                self.load(w, path, project, touch, mobile)
+                            else:
+                                self.resize(w, mobile)
+                            g = b.js(PAST)
                             if g["past"] or g["wide"] or g["link"]:
                                 bad[(project, touch, mobile, w, path)] = g
-                        if (project, w, path, mobile) == ("solo", 390, "/", True):
-                            b.shot("phone-header-solo-390")
+                            if (project, w, path, mobile) == ("solo", 390, "/", True):
+                                b.shot("phone-header-solo-390")
+                        if project != "demo":
+                            continue
+                        for w in widths:  # the widest counts too
+                            self.resize(w, mobile)
+                            b.js(BIG_COUNTS)
+                            b.js(REFIT)
+                            g = b.js(PAST)
+                            if g["past"] or g["wide"] or g["link"]:
+                                bad[(project, touch, mobile, w, path)] = g
         b.size(1440, 900)
         self.assertEqual(bad, {})
 

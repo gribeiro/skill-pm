@@ -311,7 +311,7 @@ class Runner:
                 start_new_session=True)
         # run_tests.py stops the class at self.timeout itself (printing
         # where it waited); this is the backstop if that does not happen.
-        backstop = self.timeout + 60
+        backstop = max(self.timeout, run_tests_mod().PER_MODULE_TIMEOUT) + 60
         try:
             out, _ = self.proc.communicate(timeout=backstop)
             rc = self.proc.returncode
@@ -475,9 +475,9 @@ def parse(rc, output):
 def where_waiting(output):
     """Where a class that timed out was waiting, from the tracebacks
     run_tests.py has its child print first (faulthandler): "<test file>:
-    <line> in <function>: <source line>" of the innermost frame in a test
-    file of the thread running the test, and the innermost frame of that
-    thread when it is elsewhere (a CDP read, a sleep). "" if none."""
+    <line> in <function>: <source line>" of the test (or setUp/tearDown)
+    method the thread running the test is in, and that thread's innermost
+    frame (a helper's wait, a CDP read, a sleep). "" if none."""
     blocks, cur = [], None
     for line in output.splitlines():
         if re.match(r"^(Current thread|Thread) 0x[0-9a-f]+", line):
@@ -495,7 +495,10 @@ def where_waiting(output):
                 and os.path.basename(f[0]).startswith("test")]
         if not mine:
             continue
-        path, line, func = mine[0]
+        # The test (or fixture) method, and the helper it was in.
+        top = next((f for f in mine if f[2].startswith(("test", "setUp", "tearDown"))),
+                   mine[-1])
+        path, line, func = top
         text = ""
         with contextlib.suppress(OSError, IndexError):
             text = Path(path).read_text(errors="replace").splitlines()[line - 1].strip()
@@ -503,9 +506,8 @@ def where_waiting(output):
         if text:
             where += f": {text}"
         inner = frames[0]
-        if inner[0] != path or inner[1] != line:
-            where += (f" (innermost: {os.path.basename(inner[0])}:{inner[1]}"
-                      f" in {inner[2]})")
+        if inner != top:
+            where += f" (innermost: {os.path.basename(inner[0])}:{inner[1]} in {inner[2]})"
         return where
     return ""
 

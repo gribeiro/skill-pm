@@ -330,9 +330,10 @@ class TimeoutTest(unittest.TestCase):
         text = HUNG % {"root": str(ROOT)}
         status, run, first = bs.parse(-1, text)
         self.assertEqual(status, "fail")
-        src = (ROOT / "tests" / "test_board_leftovers_3.py").read_text().splitlines()[228].strip()
-        self.assertEqual(first, ("timed out after 900s, waiting in tests/test_board_leftovers_3.py:229"
-                                 " in js: " + src + " (innermost: board_shots.py:404 in recv_text)")[:300])
+        src = (ROOT / "tests" / "test_header_tablet_widths.py").read_text().splitlines()[174].strip()
+        self.assertEqual(first, ("timed out after 900s, waiting in tests/test_header_tablet_widths.py:175"
+                                 " in test_the_disclosure_holds_the_pickers: " + src
+                                 + " (innermost: board_shots.py:404 in recv_text)")[:300])
 
     def test_timeout_without_tracebacks(self):
         self.assertEqual(bs.parse(-1, "noise\n[browser_sweep] timed out after 960s\n")[2],
