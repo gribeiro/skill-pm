@@ -23,6 +23,7 @@ from unittest import mock
 from pmtool import db, kb, kb_brief, kb_spike, runs
 from pmtool.plugins import state as state_mod
 from tests.test_cli import git
+from tests.kb_setup_helpers import drop_setup_page
 from tests.test_kb import KBTestCase, as_user, clean_env
 from tests.test_kb_spike import DETAIL, DOC
 
@@ -235,6 +236,8 @@ class SpikeBase(Base):
         self.repo = self.make_repo("demo")
         self.P = ("-p", "demo", "--repo", self.repo)
         self.ok(*self.P, "project", "set", "--base", "main")
+        # An empty knowledge base: without pm's setup page.
+        drop_setup_page(self.conn)
 
     def spike(self, slug="att", doc=DOC, move=True):
         self.ok(*self.P, "task", "add", slug, "Attachments", "--template",
@@ -427,8 +430,9 @@ class TestSkillReviewStep(KBTestCase):
         self.assertNotIn("leave it out", line.split("off")[0])
         self.assertIn("how to record", line)
         self.assertIn("starts with an empty knowledge base", self.skill)
-        self.assertIn("follows an older copy, which may lack the knowledge base", self.skill)
-        self.assertIn("`pm kb brief --help` works", self.skill)
+        # An older copy is told by the skill's version line now
+        # (kb-starter-entry-on-setup; tests/test_kb_setup.py).
+        self.assertIn("This text is written for pm ", self.skill)
 
     def test_spike_in_review_is_described(self):
         self.assertIn("pm kb spike <slug>", self.review)
