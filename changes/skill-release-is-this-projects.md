@@ -1,0 +1,2 @@
+section: Changed
+- The `/pm` skill no longer tells every project to run this repository's browser sweep and release script before closing a sprint. A project's own end-of-sprint steps (a release and a tag, a test sweep, a deploy) come from its brief's conventions and its knowledge base pages tagged `convention`; with none, the PM tags, releases and pushes nothing on its own. The skill's worker-brief advice about a contributing guide no longer names this repository's files.
