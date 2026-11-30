@@ -16,6 +16,7 @@ import { openDetail } from "/detail.js";
 import { questionFor } from "/squad-thread-data.js";
 import { agoText, headSentence, leadView, money, sprintView } from "/squad-state.js";
 import { paintActions } from "/squad-lead-actions.js";
+import { paintTypeRow } from "/squad-type.js";
 
 var squadSel = $("squad"), squadsGrid = $("squads-grid");
 var rows = {};   // name -> {node, p: its parts, view: squad-state.js leadView}
@@ -179,6 +180,7 @@ function update(r, now) {
   if (p.since.textContent !== v.since) p.since.textContent = v.since;
   fill(p.say, JSON.stringify(v.sentence), function () { return sayParts(v.sentence); });
   paintActions(r, v, p);
+  paintTypeRow(r, p);   // the type's tag by the name, and why it stops a launch
   // A state change took the focused button away: Messages, never the page.
   if (had && (!document.activeElement || document.activeElement === document.body)) {
     var m = node.querySelector(".sq-acts > .sq-btn") || node.querySelector(".sq-name a");

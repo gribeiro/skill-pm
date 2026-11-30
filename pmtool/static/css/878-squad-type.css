@@ -1,0 +1,59 @@
+/* A squad's type (squad-type.js; docs/design/squads.md section 19): on a
+   Squads row a quiet tag beside the name (the chip family's neutral tag,
+   002-chips.css: no colour of its own), on the squad's page "Type research"
+   at the end of the lead panel's top line, a button that opens the type's
+   facts and text in the panel. Why a type stops a launch is a line under
+   the actions, drawn as a refusal (css/876-squads-list.css .sq-line).
+   Tokens only. */
+
+/* contrast: fg on lane text: the type's tag */
+/* contrast: muted on card text: "Type", the facts' labels, the loading line */
+/* contrast: fg on card text: the facts and the type's text */
+/* contrast: fg on lane text: the type's text in its well */
+
+/* ------------------------------------------------------------ the row */
+.sq-name .sq-type { margin-left: var(--space-1); vertical-align: middle; font-weight: var(--weight-medium); max-width: 16rem; }
+
+/* ------------------------------------------------------------ the head */
+.sq-type-head { margin-left: auto; display: inline-flex; align-items: center; min-width: 0; }
+.sq-type-head[hidden] { display: none; }
+.sq-type-btn {
+  display: inline-flex; align-items: center; gap: 0; min-width: 0; max-width: 100%;
+  min-height: 24px; margin: 0; padding: 0 var(--space-1);
+  font: inherit; font-size: var(--text-sm); color: var(--muted);
+  background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+}
+.sq-type-btn:hover, .sq-type-btn[aria-expanded="true"] { color: var(--fg); }
+.sq-type-btn:hover .sq-type-key { text-decoration: underline dotted; text-underline-offset: 2px; }
+.sq-type-btn .sq-type { margin-left: var(--space-1); font-weight: var(--weight-medium); }
+.sq-type-caret { flex: none; font-size: var(--text-md); line-height: 1; }
+
+/* The disclosure: the type as you would accept it. */
+.sq-type-box { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); padding-top: var(--space-2); border-top: var(--border-width) solid var(--line); min-width: 0; }
+.sq-type-box[hidden] { display: none; }
+.sq-type-desc { margin: 0; font-size: var(--text-sm); color: var(--fg); max-width: 90ch; overflow-wrap: anywhere; }
+.sq-type-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.sq-type-facts dt { color: var(--muted); }
+.sq-type-facts dd { margin: 0; min-width: 0; color: var(--fg); overflow-wrap: anywhere; }
+.sq-type-facts code { font-size: var(--text-xs); overflow-wrap: anywhere; }
+.sq-type-facts .sq-copy { vertical-align: baseline; }
+.sq-type-h { margin: var(--space-2) 0 0; font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--fg); }
+.sq-type-text {
+  margin: 0; padding: var(--space-2) var(--space-3);
+  background: var(--lane); border-radius: var(--radius-sm);
+  font-size: var(--text-sm); color: var(--fg); line-height: var(--leading);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-width: 90ch;
+}
+.sq-type-wait { margin: 0; font-size: var(--text-sm); color: var(--muted); }
+
+/* ------------------------------------------------------------ phone, touch */
+@media (max-width: 640px) {
+  .sq-type-head { margin-left: 0; flex: 1 1 100%; }
+  .sq-type-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .sq-type-facts dd { margin-bottom: var(--space-1); }
+  .sq-type-text { padding: var(--space-2); }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .sq-type-btn { min-height: 44px; }
+  .sq-type-facts .sq-copy { min-height: 44px; }
+}
