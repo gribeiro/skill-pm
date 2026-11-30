@@ -31,7 +31,8 @@ Registered from :mod:`pmtool.squad_cli` (``pm squad integrate``);
 
 import os
 
-from pmtool import cli, db, flaky, gitops, merge_train, squads
+from pmtool import (cli, db, flaky, gitops, merge_train, squad_checks,
+                    squads)
 from pmtool.cli import PMError
 
 BRANCH_PREFIX = "squad/"
@@ -83,17 +84,20 @@ def merge_into_squad(ctx, args, t):
     branch = t["branch"] or "pm/" + t["slug"]
     if not gitops.branch_exists(root, branch):
         raise PMError("branch %r does not exist in %s" % (branch, root))
-    proj = db.get_project(ctx.conn, ctx.project) or {}
-    test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    # The squad's type's check instead of test_cmd, checked by cmd_merge
+    # with the user's acceptance (pmtool/squad_checks.py).
+    chk = getattr(args, "squad_check", None) or cli._squad_check(
+        ctx, args, t, into)
+    test_cmd = chk["cmd"]
 
     wt = gitops.ensure_worktree(root, target,
                                 integration_path(ctx.project, sq["name"]),
                                 base)
-    r = gitops.merge_branch(root, base, branch, test_cmd=test_cmd,
-                            into=target,
-                            message="Merge %s into %s: %s"
-                                    % (branch, target, t["title"]),
-                            test_in_checkout=merge_train.test_in_checkout(ctx))
+    with squad_checks.failing(chk):
+        r = gitops.merge_branch(
+            root, base, branch, test_cmd=test_cmd, into=target,
+            message="Merge %s into %s: %s" % (branch, target, t["title"]),
+            test_in_checkout=merge_train.test_in_checkout(ctx))
     short = r["merge_sha"][:7]
     db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
                    notes="Merged into %s (%s)" % (target, short))
@@ -103,7 +107,8 @@ def merge_into_squad(ctx, args, t):
         "integration_worktree": wt["path"], "merge_sha": r["merge_sha"],
         "head_before": r["head_before"], "tests": tests,
         "worktree": r["worktree"], "worktree_removed": r["worktree_removed"],
-        "branch_deleted": r["branch_deleted"], "warnings": r["warnings"]})
+        "branch_deleted": r["branch_deleted"], "warnings": r["warnings"],
+        **squad_checks.event_field(chk)})
     data = {"project": ctx.project, "slug": t["slug"], "branch": branch,
             "base": base, "into": target, "squad": sq["name"],
             "integration_worktree": wt["path"],
@@ -113,10 +118,10 @@ def merge_into_squad(ctx, args, t):
             "worktree_removed": r["worktree_removed"],
             "branch_deleted": r["branch_deleted"],
             "warnings": r["warnings"], "push": None}
-    if tests is None:
-        ttext = "tests skipped" if args.no_tests else "no test_cmd"
-    else:
-        ttext = "tests passed (%ss)" % tests["seconds"]
+    if chk["shown"]:
+        data["check"] = squad_checks.public(chk)
+    extra = []
+    ttext = cli._check_text(args, chk, tests, extra)
     lines = []
     if wt["created_branch"]:
         lines.append("created %s from %s" % (target, base))
@@ -124,6 +129,7 @@ def merge_into_squad(ctx, args, t):
         lines.append("created integration worktree %s" % wt["path"])
     lines.append("merged %s into %s (%s) in %s, %s; %s done"
                  % (branch, target, short, wt["path"], ttext, t["slug"]))
+    lines += extra
     if r["worktree_removed"]:
         lines.append("removed worktree %s" % r["worktree"])
     lines += ["warning: " + w for w in r["warnings"]]
@@ -161,7 +167,12 @@ def cmd_integrate(ctx, args):
     if not gitops.branch_exists(root, base):
         raise PMError("base branch %r does not exist in %s" % (base, root))
     proj = db.get_project(ctx.conn, ctx.project) or {}
-    test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    # The squad's type's check instead of test_cmd; a type pm can't use is
+    # refused before anything runs (pmtool/squad_checks.py).
+    chk = squad_checks.plan(ctx.conn, ctx.project, sq["name"],
+                            ctx.repo_root(), proj.get("test_cmd"),
+                            "pm squad integrate", skip=args.no_tests)
+    test_cmd = chk["cmd"]
     from pmtool.plugins import boot
     boot.before_merge(ctx, None, args, kind="integrate", branch=sbranch,
                       target=base, squad=sq["name"])
@@ -169,12 +180,13 @@ def cmd_integrate(ctx, args):
     from pmtool import board_refresh  # before the merge (its docstring)
     with merge_train.merge_lock(ctx.project, [sbranch, base], wait=wait):
         data, lines = _integrate_locked(ctx, args, sq, sbranch, root, base,
-                                        proj, test_cmd)
+                                        proj, chk)
     board_refresh.after_merge(args, data, lines)
     return data, "\n".join(lines)
 
 
-def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
+def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, chk):
+    test_cmd = chk["cmd"]
     # Merge check only: the tests run once, on the real merge below
     # (merge_branch tests it aside and only then moves the base).
     rv = gitops.review(root, base, sbranch)
@@ -184,11 +196,12 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
     if not rv["merge"]["clean"]:
         raise PMError(_conflict_message(ctx, root, sq, sbranch, base,
                                         rv["merge"]["conflicts"]))
-    r = gitops.merge_branch(root, base, sbranch, test_cmd=test_cmd,
-                            keep_branch=True,
-                            message="Merge %s into %s" % (sbranch, base),
-                            test_in_checkout=merge_train.test_in_checkout(ctx),
-                            regenerate_cmd=merge_train.regenerate_cmd(ctx))
+    with squad_checks.failing(chk):
+        r = gitops.merge_branch(
+            root, base, sbranch, test_cmd=test_cmd, keep_branch=True,
+            message="Merge %s into %s" % (sbranch, base),
+            test_in_checkout=merge_train.test_in_checkout(ctx),
+            regenerate_cmd=merge_train.regenerate_cmd(ctx))
     tests = _tests_brief(r["tests"])
     review = {"commits": rv["commits"], "files": len(rv["files"]),
               "log": rv["log"]}
@@ -200,7 +213,8 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
         "squad": sq["name"], "branch": sbranch, "base": base,
         "merge_sha": r["merge_sha"], "head_before": r["head_before"],
         "commits": rv["commits"], "files": len(rv["files"]),
-        "tests": tests, "push": push, "warnings": r["warnings"]})
+        "tests": tests, "push": push, "warnings": r["warnings"],
+        **squad_checks.event_field(chk)})
     released, rlines = _released(ctx, before)
     data = {"project": ctx.project, "squad": sq["name"], "branch": sbranch,
             "base": base, "merge_sha": r["merge_sha"],
@@ -209,13 +223,13 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, test_cmd):
             "warnings": r["warnings"], "push": push, "released": released}
     if r["regenerated"]:     # only with the pref merge.regenerate
         data["regenerated"] = r["regenerated"]
-    if tests is None:
-        ttext = "tests skipped" if args.no_tests else "no test_cmd"
-    else:
-        ttext = "tests passed (%ss)" % tests["seconds"]
+    if chk["shown"]:
+        data["check"] = squad_checks.public(chk)
+    extra = []
+    ttext = cli._check_text(args, chk, tests, extra)
     lines = ["integrated %s into %s (%s): %d commit(s), %d file(s), %s; "
              "%s kept" % (sbranch, base, r["merge_sha"][:7], rv["commits"],
-                          len(rv["files"]), ttext, sbranch)]
+                          len(rv["files"]), ttext, sbranch)] + extra
     note = gitops.regenerate_note(r["regenerated"])
     if note:
         lines.append(note)
