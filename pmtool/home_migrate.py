@@ -541,8 +541,6 @@ def _json_files(folder):
 
 def running(old, old_db):
     """What is still running on the old home: ``[text]``."""
-    from pmtool import (assistant, merge_train, squad_runtime, squads,
-                        worker_runtime)
     out = []
     st = home.read_json(os.path.join(old, "serve.json")) or {}
     recorded = st.get("pid") if _pid_alive(st.get("pid")) else None
@@ -551,6 +549,16 @@ def running(old, old_db):
                    "--stop`" % st["pid"])
     # Also a `pm serve` in a terminal, which writes no serve.json.
     out.extend(home_guards.serve_problems(old, recorded))
+    return out + running_work(old, old_db)
+
+
+def running_work(old, old_db):
+    """The work running on home ``old`` (squad leads, ``pm worker`` runs,
+    a request's PM assistant, a ``pm merge`` holding a merge lock), the
+    board server left out: ``[text]``. ``pm update`` refuses on it too."""
+    from pmtool import (assistant, merge_train, squad_runtime, squads,
+                        worker_runtime)
+    out = []
     if os.path.exists(old_db):
         conn = _ro(old_db)
         try:
@@ -1556,5 +1564,12 @@ def status(env=None):
                         else None),
            "history": hist, "homes": seen,
            "rollback_available": state == "migrated",
-           "warnings": warnings, "install": _install(env)}
+           "warnings": warnings, "install": _install(env),
+           "last_update": _last_update(res.home)}
     return out
+
+
+def _last_update(home_dir):
+    """The last ``pm update`` this home recorded (pmtool/update.py)."""
+    from pmtool import update
+    return update.last_update(home_dir)

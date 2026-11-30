@@ -1,0 +1,724 @@
+"""``pm update`` (pmtool/update.py): move the install to the newest release.
+
+Every test builds its own world under a temp folder: a source repository
+holding a copy of this checkout's ``pmtool/`` and ``bin/`` (with a stub
+``install.sh`` that only records its arguments under the temp HOME), a
+local bare repository as its ``origin``, tagged by the test with annotated
+``vX.Y.Z`` tags as scripts/release.py makes them, and the install: a clone
+of that origin, linked from the temp HOME's ``~/.skillpm/app``. ``pm
+update`` runs as that clone's ``bin/pm`` (the installed pm), with HOME,
+PM_HOME and PM_DB in the temp folder. Nothing here fetches from, pushes to
+or tags the real origin, and the real checkout, its worktrees and the real
+home are never moved or written: each test first asserts (fail closed)
+that the install it acts on is under its temp root.
+"""
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+from pmtool import db, plugin_trust, update
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+INSTALL_STUB = """#!/bin/sh
+# Stand-in for install.sh: records its arguments under the temp HOME.
+echo "ran $*" >> "$HOME/install-ran.log"
+"""
+
+DROP = {"PM_DB", "PM_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+        "PM_UPDATE_FAULT", "PM_UPDATE_FETCH_TIMEOUT_S", "PM_NO_PLUGINS",
+        "PM_SERVE_RECHECK_S", "PM_SERVE_SETTLE_S", "GIT_SSH_COMMAND"}
+DROP.update(plugin_trust.AGENT_ENVS)
+
+
+def sh(cwd, *args, env=None, check=True, timeout=120):
+    p = subprocess.run(list(args), cwd=cwd, env=env, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, text=True, timeout=timeout,
+                       stdin=subprocess.DEVNULL)
+    if check and p.returncode != 0:
+        raise AssertionError("%s failed: %s%s" % (args, p.stdout, p.stderr))
+    return p
+
+
+def _template(tmp, env):
+    """A repository with this checkout's code at version 0.3.0, tagged."""
+    src = os.path.join(tmp, "template")
+    skip = shutil.ignore_patterns("__pycache__", ".*")
+    shutil.copytree(os.path.join(ROOT, "pmtool"),
+                    os.path.join(src, "pmtool"), ignore=skip)
+    shutil.copytree(os.path.join(ROOT, "bin"), os.path.join(src, "bin"),
+                    ignore=skip)
+    with open(os.path.join(src, ".gitignore"), "w") as f:
+        f.write("__pycache__/\n*.db\n")
+    with open(os.path.join(src, "install.sh"), "w") as f:
+        f.write(INSTALL_STUB)
+    os.chmod(os.path.join(src, "install.sh"), 0o755)
+    with open(os.path.join(src, "CHANGELOG.md"), "w") as f:
+        f.write("# Changelog\n")
+    set_version(src, "0.3.0")
+    g = ["git", "-C", src]
+    sh(src, "git", "init", "-q", "-b", "main", env=env)
+    sh(src, *g, "add", "-A", env=env)
+    sh(src, *g, "commit", "-q", "-m", "Release v0.3.0", env=env)
+    sh(src, *g, "tag", "-a", "v0.3.0", "-m", "## [0.3.0] - 2026-11-29\n\n"
+       "### Added\n\n- The first release.", env=env)
+    # Build the CLI index once (pmtool/__pycache__, ignored by git): each
+    # install clone gets a copy, so its first pm command doesn't rebuild it.
+    sh(src, sys.executable, os.path.join(src, "bin", "pm"), "--help",
+       env=env)
+    return src
+
+
+def set_version(repo, version):
+    path = os.path.join(repo, "pmtool", "__init__.py")
+    with open(path, "w") as f:
+        f.write('__version__ = "%s"\n' % version)
+
+
+class World(unittest.TestCase):
+    """The world described in the module docstring, one per test."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ctmp = tempfile.mkdtemp(prefix="pm-update-tpl-")
+        cls.base_env = cls._env(os.path.join(cls.ctmp, "nohome"))
+        cls.template = _template(cls.ctmp, cls.base_env)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.ctmp, True)
+
+    @staticmethod
+    def _env(home):
+        env = {k: v for k, v in os.environ.items() if k not in DROP}
+        env.update(HOME=home, GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.com",
+                   GIT_COMMITTER_NAME="T",
+                   GIT_COMMITTER_EMAIL="t@example.com", PM_HOSTS="0")
+        return env
+
+    def setUp(self):
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="pm-update-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = os.path.join(self.tmp, "home")
+        self.pmhome = os.path.join(self.home, ".skillpm")
+        os.makedirs(self.pmhome)
+        self.env = self._env(self.home)
+        self.env.update(PM_HOME=self.pmhome,
+                        PM_DB=os.path.join(self.pmhome, "pm.db"))
+        self.src = os.path.join(self.tmp, "src")
+        self.bare = os.path.join(self.tmp, "origin.git")
+        self.co = os.path.join(self.tmp, "install")
+        self.git(self.tmp, "clone", "-q", "--bare", self.template, self.bare)
+        self.git(self.tmp, "clone", "-q", self.bare, self.src)
+        self.git(self.tmp, "clone", "-q", self.bare, self.co)
+        shutil.copytree(os.path.join(self.template, "pmtool", "__pycache__"),
+                        os.path.join(self.co, "pmtool", "__pycache__"))
+        self.app = os.path.join(self.pmhome, "app")
+        os.symlink(self.co, self.app)
+        self.helpers = []
+        self.addCleanup(self._stop_helpers)
+        self.assertFailsClosed()
+
+    def assertFailsClosed(self, checkout=None):
+        """The install this test acts on is under its temp root, and so
+        is every home it could resolve: never the real one."""
+        target = os.path.realpath(checkout or self.app)
+        self.assertTrue(target.startswith(self.tmp + os.sep), target)
+        self.assertNotEqual(target, os.path.realpath(ROOT))
+        for k in ("HOME", "PM_HOME", "PM_DB"):
+            self.assertTrue(os.path.realpath(self.env[k]).startswith(
+                self.tmp + os.sep), (k, self.env[k]))
+
+    def _stop_helpers(self):
+        for p in self.helpers:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+
+    # -- helpers
+
+    def git(self, cwd, *args, check=True):
+        return sh(cwd, "git", *args, env=self.env, check=check)
+
+    def out(self, repo, *args):
+        return self.git(repo, *args).stdout.strip()
+
+    def release(self, version, files=None, migration=False, push=True,
+                message=None):
+        """Commit version ``version`` in the source repository (with
+        ``files``), tag it as scripts/release.py does and push both."""
+        set_version(self.src, version)
+        for rel, text in (files or {}).items():
+            path = os.path.join(self.src, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                f.write(text)
+        if migration:
+            with open(os.path.join(self.src, "pmtool", "db.py"), "a") as f:
+                f.write('\nMIGRATIONS += ["CREATE TABLE update_test_%s '
+                        '(x INTEGER)"]\n' % version.replace(".", "_"))
+        self.git(self.src, "add", "-A")
+        self.git(self.src, "commit", "-q", "-m", "Release v" + version)
+        self.git(self.src, "tag", "-a", "v" + version, "-m", message or (
+            "## [%s] - 2026-12-01\n\n### Added\n\n- Things in %s."
+            % (version, version)))
+        if push:
+            self.git(self.src, "push", "-q", "origin", "main",
+                     "v" + version)
+        return self.out(self.src, "rev-parse", "HEAD")
+
+    def pm(self, *argv, env=None, pm=None, timeout=300):
+        e = dict(self.env, **(env or {}))
+        return sh(self.co, sys.executable, pm or os.path.join(
+            self.co, "bin", "pm"), *argv, env=e, check=False,
+            timeout=timeout)
+
+    def update(self, *argv, **kw):
+        return self.pm("update", *argv, **kw)
+
+    def seed_db(self):
+        p = self.pm("-p", "demo", "task", "add", "first", "The first task")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def version(self):
+        return self.pm("--version").stdout.strip()
+
+    def head(self):
+        return self.out(self.co, "rev-parse", "HEAD")
+
+    def branch(self):
+        p = self.git(self.co, "symbolic-ref", "-q", "--short", "HEAD",
+                     check=False)
+        return p.stdout.strip() if p.returncode == 0 else None
+
+    def snapshot(self):
+        """What an update could change: the tree, HEAD, the branch, the
+        working tree's status, the links, the database's bytes."""
+        links = {}
+        for d, dirs, names in os.walk(self.home):
+            for n in dirs + names:
+                p = os.path.join(d, n)
+                if os.path.islink(p):
+                    links[p] = os.readlink(p)
+        dbf = self.env["PM_DB"]
+        digest = None
+        if os.path.exists(dbf):
+            with open(dbf, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()
+        return {"tree": self.out(self.co, "rev-parse", "HEAD^{tree}"),
+                "head": self.head(), "branch": self.branch(),
+                "status": self.out(self.co, "status", "--porcelain"),
+                "links": links, "db": digest,
+                "record": os.path.exists(os.path.join(self.pmhome,
+                                                      update.RECORD)),
+                "backups": sorted(os.listdir(os.path.join(
+                    self.pmhome, "backups"))) if os.path.isdir(
+                    os.path.join(self.pmhome, "backups")) else []}
+
+    def events(self):
+        dbf = self.env["PM_DB"]
+        if not os.path.exists(dbf):
+            return []
+        conn = sqlite3.connect("file:%s?mode=ro" % dbf, uri=True)
+        try:
+            return [json.loads(r[0]) for r in conn.execute(
+                "SELECT data FROM events WHERE kind = ?",
+                (update.EVENT_KIND,))]
+        finally:
+            conn.close()
+
+    def assertRefused(self, p, words):
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("pm update: refused: ", p.stdout)
+        self.assertIn(words, p.stdout)
+        self.assertNotIn("Traceback", p.stdout + p.stderr)
+        self.assertEqual(len([x for x in p.stdout.splitlines()
+                              if x.startswith("pm update")]), 1)
+
+    def assertUnchanged(self, before):
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.events(), [])
+
+
+class MainCaseTest(World):
+    def test_behind_by_one_tag(self):
+        """The task's done line: a clone at v0.3.0 whose origin has
+        v0.4.0: 0.3.0 to 0.4.0, and the version command says 0.4.0."""
+        self.seed_db()
+        with open(os.path.join(self.co, "notes.txt"), "w") as f:
+            f.write("untracked, not in the way\n")
+        commit = self.release("0.4.0")
+        self.assertEqual(self.version(), "pm 0.3.0")
+        p = self.update()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("Updated SkillPM from 0.3.0 to 0.4.0 (v0.4.0).",
+                      p.stdout)
+        self.assertIn("main in ", p.stdout)
+        self.assertIn("was fast-forwarded to v0.4.0", p.stdout)
+        self.assertIn("What is new in v0.4.0:", p.stdout)
+        self.assertIn("- Things in 0.4.0.", p.stdout)
+        self.assertEqual(self.version(), "pm 0.4.0")
+        self.assertEqual(self.head(), commit)
+        self.assertEqual(self.branch(), "main")
+        self.assertTrue(os.path.exists(os.path.join(self.co, "notes.txt")))
+        # The backup, named with both versions, a copy of the database.
+        backups = os.listdir(os.path.join(self.pmhome, "backups"))
+        self.assertEqual(len(backups), 1, backups)
+        self.assertRegex(backups[0],
+                         r"^pm-before-update-0\.3\.0-to-0\.4\.0-\d{8}T\d{6}Z"
+                         r"\.db$")
+        self.assertIn("Database backup: ", p.stdout)
+        bk = os.path.join(self.pmhome, "backups", backups[0])
+        conn = sqlite3.connect("file:%s?mode=ro" % bk, uri=True)
+        try:
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM tasks").fetchone()[0], 1)
+        finally:
+            conn.close()
+        # The record and the event, once.
+        last = update.last_update(self.pmhome)
+        self.assertEqual((last["from"], last["to"], last["backup"]),
+                         ("0.3.0", "0.4.0", bk))
+        ev = self.events()
+        self.assertEqual(len(ev), 1)
+        self.assertEqual((ev[0]["from"], ev[0]["to"]), ("0.3.0", "0.4.0"))
+        # Then --check and pm home status show it; nothing more to do.
+        c = self.update("--check")
+        self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
+        self.assertIn("SkillPM 0.4.0 is the newest release (v0.4.0)",
+                      c.stdout)
+        self.assertIn("Last update: 0.3.0 to 0.4.0", c.stdout)
+        s = self.pm("home", "status")
+        self.assertIn("Last update: 0.3.0 to 0.4.0", s.stdout)
+        js = json.loads(self.pm("--json", "home", "status").stdout)
+        self.assertEqual(js["last_update"]["to"], "0.4.0")
+
+    def test_behind_by_three_highest_number_wins(self):
+        self.release("0.4.0")
+        self.release("0.9.0")
+        top = self.release("0.10.0")
+        # Not releases: a lightweight tag, a pre-release, two other forms.
+        self.git(self.src, "commit", "-q", "--allow-empty", "-m", "x")
+        self.git(self.src, "push", "-q", "origin", "main")
+        self.git(self.src, "tag", "v0.11.0")
+        self.git(self.src, "tag", "-a", "v1.0.0-rc1", "-m", "rc")
+        self.git(self.src, "tag", "-a", "v0.12", "-m", "short")
+        self.git(self.src, "tag", "-a", "v0.010.0", "-m", "zero")
+        self.git(self.src, "push", "-q", "origin", "--tags")
+        p = self.update("--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        r = json.loads(p.stdout)
+        self.assertEqual((r["state"], r["target"], r["record"]["from"]),
+                         ("updated", "v0.10.0", "0.3.0"))
+        self.assertEqual(self.head(), top)
+        self.assertEqual(self.version(), "pm 0.10.0")
+
+    def test_parse_tag_compares_numbers(self):
+        self.assertGreater(update.parse_tag("v0.10.0"),
+                           update.parse_tag("v0.9.0"))
+        for bad in ("v0.10", "0.1.0", "v1.0.0-rc1", "v01.0.0", "v1.0.0.1",
+                    "release-1"):
+            self.assertIsNone(update.parse_tag(bad), bad)
+
+    def test_schema_at_counts_this_checkout(self):
+        self.assertEqual(update.schema_at(ROOT, "HEAD"), len(db.MIGRATIONS))
+
+    def test_already_newest(self):
+        self.seed_db()
+        before = self.snapshot()
+        p = self.update()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("SkillPM 0.3.0 is the newest release (v0.3.0); "
+                      "nothing to update.", p.stdout)
+        self.assertUnchanged(before)
+
+    def test_development_checkout_ahead(self):
+        with open(os.path.join(self.co, "dev.txt"), "w") as f:
+            f.write("work\n")
+        self.git(self.co, "add", "dev.txt")
+        self.git(self.co, "commit", "-q", "-m", "work in progress")
+        self.seed_db()
+        before = self.snapshot()
+        for args in ((), ("--check",)):
+            p = self.update(*args)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("This is a development checkout ahead of v0.3.0; "
+                          "nothing to update.", p.stdout)
+        self.assertUnchanged(before)
+
+    def test_detached_when_not_on_the_default_branch(self):
+        self.git(self.co, "checkout", "-q", "-b", "mine")
+        commit = self.release("0.4.0")
+        p = self.update()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("is now detached at v0.4.0. To go back: git -C %s "
+                      "switch mine" % self.co, p.stdout)
+        self.assertEqual(self.head(), commit)
+        self.assertIsNone(self.branch())
+        self.assertNotEqual(self.out(self.co, "rev-parse", "mine"), commit)
+        self.assertEqual(self.version(), "pm 0.4.0")
+
+
+class RefusalTest(World):
+    def refused(self, words, *args, env=None, setup=None):
+        before = self.snapshot()
+        p = self.update(*args, env=env)
+        self.assertRefused(p, words)
+        self.assertUnchanged(before)
+        return p
+
+    def test_local_commit_on_top_and_a_newer_release(self):
+        """The done line: a local commit on top refuses, nothing changes."""
+        self.release("0.4.0")
+        with open(os.path.join(self.co, "mine.txt"), "w") as f:
+            f.write("mine\n")
+        self.git(self.co, "add", "mine.txt")
+        self.git(self.co, "commit", "-q", "-m", "mine")
+        self.seed_db()
+        self.refused("HEAD has 1 commit that v0.4.0 does not contain")
+        p = self.update("--check")
+        self.assertRefused(p, "HEAD has 1 commit that v0.4.0 does not")
+
+    def test_local_changes(self):
+        self.release("0.4.0")
+        with open(os.path.join(self.co, "CHANGELOG.md"), "a") as f:
+            f.write("edited\n")
+        self.seed_db()
+        self.refused("has local changes (1 file, e.g. CHANGELOG.md): commit "
+                     "or stash them first")
+
+    def test_untracked_file_in_the_way(self):
+        self.release("0.4.0", files={"docs/new.md": "new\n"})
+        os.makedirs(os.path.join(self.co, "docs"))
+        with open(os.path.join(self.co, "docs", "new.md"), "w") as f:
+            f.write("mine, untracked\n")
+        self.refused("an untracked file is in the way: docs/new.md")
+
+    def test_untracked_file_where_a_folder_comes(self):
+        self.release("0.4.0", files={"extra/inner.txt": "new\n"})
+        with open(os.path.join(self.co, "extra"), "w") as f:
+            f.write("a file where a folder comes\n")
+        self.refused("an untracked file is in the way: extra,")
+
+    def test_a_merge_running(self):
+        self.release("0.4.0")
+        self.seed_db()
+        lock = os.path.join(self.pmhome, "merge-demo-main.lock")
+        holder = subprocess.Popen(
+            [sys.executable, "-c", "import fcntl, sys, time; f = open(%r, "
+             "'a+'); fcntl.flock(f, fcntl.LOCK_EX); print('held', "
+             "flush=True); time.sleep(120)" % lock],
+            stdout=subprocess.PIPE, text=True)
+        self.helpers.append(holder)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        p = self.refused("work is running on this install")
+        self.assertIn("running: a `pm merge` holds the merge lock", p.stdout)
+
+    def test_a_worker_running(self):
+        self.release("0.4.0")
+        self.seed_db()
+        w = subprocess.Popen([sys.executable, "-c",
+                              "import time; time.sleep(120)", "worker_wrap"])
+        self.helpers.append(w)
+        os.makedirs(os.path.join(self.pmhome, "workers"))
+        with open(os.path.join(self.pmhome, "workers", "demo--t1.json"),
+                  "w") as f:
+            json.dump({"status": "running", "pid": w.pid}, f)
+        p = self.refused("work is running on this install")
+        self.assertIn("pm worker demo--t1 is running (pid %d)" % w.pid,
+                      p.stdout)
+        js = json.loads(self.update("--json", "--check").stdout)
+        self.assertEqual(js["state"], "refused")
+        self.assertEqual(len(js["running"]), 1)
+
+    def test_fetch_fails(self):
+        self.release("0.4.0")
+        missing = os.path.join(self.tmp, "gone.git")
+        self.git(self.co, "remote", "set-url", "origin", missing)
+        p = self.refused("could not reach origin (%s): " % missing)
+        self.assertIn("does not appear to be a git repository", p.stdout)
+        self.assertIn("nothing was changed", p.stdout)
+
+    def test_fetch_times_out(self):
+        self.release("0.4.0")
+        slow = os.path.join(self.tmp, "slow-upload-pack")
+        with open(slow, "w") as f:
+            f.write("#!/bin/sh\nsleep 60\nexec git-upload-pack \"$@\"\n")
+        os.chmod(slow, 0o755)
+        self.git(self.co, "config", "remote.origin.uploadpack", slow)
+        t = time.monotonic()
+        self.refused("took more than 1s", env={
+            "PM_UPDATE_FETCH_TIMEOUT_S": "1"})
+        self.assertLess(time.monotonic() - t, 40)
+
+    def test_no_release_tags(self):
+        for t in self.out(self.bare, "tag", "-l").split():
+            self.git(self.bare, "tag", "-d", t)
+        self.git(self.co, "tag", "-d", "v0.3.0")
+        self.refused("has no release yet: no annotated vX.Y.Z tag")
+
+    def test_only_a_lightweight_tag(self):
+        self.git(self.bare, "tag", "-d", "v0.3.0")
+        self.git(self.bare, "tag", "v0.3.0", "main")
+        self.refused("has no release yet")
+
+    def test_tag_not_on_origin(self):
+        self.release("0.4.0", push=False)
+        self.git(self.co, "fetch", "-q", self.src, "refs/tags/v0.4.0:"
+                 "refs/tags/v0.4.0")
+        self.refused("v0.4.0 is not a release tag on origin (its releases: "
+                     "v0.3.0)", "--to", "v0.4.0")
+        # And the newest is origin's, whatever tags the clone has.
+        p = self.update("--check")
+        self.assertIn("newest release (v0.3.0)", p.stdout)
+
+    def test_tag_off_the_default_branch(self):
+        self.git(self.src, "checkout", "-q", "-b", "side")
+        self.release("0.5.0", push=False)
+        self.git(self.src, "push", "-q", "origin", "side", "v0.5.0")
+        self.refused("v0.5.0 on origin is not on the history of origin's "
+                     "default branch (main)")
+
+    def test_not_a_link(self):
+        os.unlink(self.app)
+        os.makedirs(self.app)
+        p = self.update(pm=os.path.join(self.co, "bin", "pm"))
+        self.assertRefused(p, "is not a link to a source checkout")
+
+    def test_not_a_git_checkout(self):
+        plain = os.path.join(self.tmp, "plain")
+        shutil.copytree(self.co, plain, ignore=shutil.ignore_patterns(
+            ".git", "__pycache__"))
+        os.unlink(self.app)
+        os.symlink(plain, self.app)
+        self.assertFailsClosed(plain)
+        p = self.update(pm=os.path.join(plain, "bin", "pm"))
+        self.assertRefused(p, "which is not the top of a git checkout")
+
+    def test_never_from_code_that_is_not_the_install(self):
+        """Fail closed: this checkout's own pm, with a home whose app link
+        is the temp clone, refuses to move that clone (and so a worktree
+        can never move the real install)."""
+        self.release("0.4.0")
+        self.seed_db()
+        before = self.snapshot()
+        mine = os.path.join(ROOT, "bin", "pm")
+        # The home's database: the install guard refuses first (exit 2).
+        p = self.update(pm=mine)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("from code that is not the installed app", p.stderr)
+        # A database elsewhere: pm update's own check refuses.
+        other = os.path.join(self.tmp, "other")
+        p = self.update(pm=mine, env={"PM_HOME": other, "PM_DB": os.path.join(
+            other, "pm.db")})
+        self.assertRefused(p, "this pm runs from %s, not from the install"
+                           % os.path.realpath(ROOT))
+        self.assertUnchanged(before)
+
+    def test_no_origin(self):
+        self.git(self.co, "remote", "remove", "origin")
+        self.refused("has no origin remote")
+
+    def test_two_at_once(self):
+        self.release("0.4.0")
+        gd = self.out(self.co, "rev-parse", "--absolute-git-dir")
+        with open(os.path.join(gd, update.LOCK), "a+") as f:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            self.refused("another pm update is running on this install")
+        p = self.update()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_switch_fails_midway_and_is_put_back(self):
+        old = self.head()
+        self.release("0.4.0")
+        self.seed_db()
+        p = self.update(env={update.FAULT_ENV: "after_move"})
+        self.assertRefused(p, "the switch to v0.4.0 failed (a test fault "
+                              "after the switch")
+        self.assertIn("the install is back on 0.3.0 as before", p.stdout)
+        self.assertEqual((self.head(), self.branch()), (old, "main"))
+        self.assertEqual(self.version(), "pm 0.3.0")
+        self.assertEqual(self.events(), [])
+        self.assertIsNone(update.last_update(self.pmhome))
+
+
+class CheckAndDryRunTest(World):
+    def test_check_dry_run_and_json_change_nothing(self):
+        self.seed_db()
+        os.makedirs(os.path.join(self.home, ".claude", "skills"))
+        os.symlink(os.path.join(self.app, "skills", "pm"),
+                   os.path.join(self.home, ".claude", "skills", "pm"))
+        self.release("0.4.0", files={"install.sh": INSTALL_STUB + "# v2\n"},
+                     migration=True)
+        before = self.snapshot()
+        c = self.update("--check")
+        self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
+        self.assertIn("Installed: 0.3.0. Newest release: v0.4.0.", c.stdout)
+        self.assertIn("pm update would fast-forward main in", c.stdout)
+        self.assertIn("The next pm command would upgrade the database from "
+                      "schema %d to %d" % (len(db.MIGRATIONS),
+                                           len(db.MIGRATIONS) + 1), c.stdout)
+        self.assertIn("it would run ./install.sh --claude", c.stdout)
+        d = self.update("--dry-run")
+        self.assertEqual(d.returncode, 0, d.stdout + d.stderr)
+        self.assertIn("Dry run: nothing was changed.", d.stdout)
+        j = json.loads(self.update("--json", "--check").stdout)
+        self.assertEqual((j["state"], j["installed"], j["newest"], j["how"],
+                          j["check"]),
+                         ("update", "0.3.0", "v0.4.0", "fast-forward", True))
+        self.assertEqual(j["links"], {"changed": True, "flags": ["--claude"]})
+        self.assertUnchanged(before)
+        self.assertFalse(os.path.exists(os.path.join(self.home,
+                                                     "install-ran.log")))
+        # Then for real: install.sh changed, so it runs for the linked host.
+        p = self.update("--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        r = json.loads(p.stdout)
+        self.assertEqual(r["links_result"]["command"][1:], ["--claude"])
+        with open(os.path.join(self.home, "install-ran.log")) as f:
+            self.assertEqual(f.read(), "ran --claude\n")
+        self.assertEqual(r["migration"], {"from": len(db.MIGRATIONS),
+                                          "to": len(db.MIGRATIONS) + 1})
+
+    def test_install_sh_unchanged_is_not_run(self):
+        os.makedirs(os.path.join(self.home, ".agents", "skills"))
+        os.symlink(os.path.join(self.app, "skills", "pm"),
+                   os.path.join(self.home, ".agents", "skills", "pm"))
+        self.release("0.4.0")
+        p = self.update("--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        r = json.loads(p.stdout)
+        self.assertFalse(r["links_result"]["ran"])
+        self.assertFalse(os.path.exists(os.path.join(self.home,
+                                                     "install-ran.log")))
+
+
+class ToTest(World):
+    def test_forwards_backwards_and_past_a_migration(self):
+        self.seed_db()
+        v4 = self.release("0.4.0")
+        v5 = self.release("0.5.0", migration=True)
+        # --to forwards, to the one asked for, not the newest.
+        p = self.update("--to", "0.4.0")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual((self.head(), self.branch()), (v4, "main"))
+        # Then to the newest; the next pm command migrates the database.
+        p = self.update()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("The next pm command upgrades the database from "
+                      "schema %d to %d" % (len(db.MIGRATIONS),
+                                           len(db.MIGRATIONS) + 1), p.stdout)
+        self.assertEqual(self.head(), v5)
+        backup = update.last_update(self.pmhome)["backup"]
+        self.assertIn("pm-before-update-0.4.0-to-0.5.0-", backup)
+        self.seed_more()
+        self.assertEqual(update.db_schema(self.env["PM_DB"]),
+                         len(db.MIGRATIONS) + 1)
+        # Back past the migration: refused, naming the backup.
+        before = self.snapshot()
+        p = self.update("--to", "v0.4.0")
+        self.assertRefused(p, "older code cannot open a newer database")
+        self.assertIn("the backup pm update took before leaving 0.4.0 is %s"
+                      % backup, p.stdout)
+        self.assertEqual(self.snapshot(), before)
+
+    def seed_more(self):
+        p = self.pm("-p", "demo", "task", "add", "second", "Another")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    def test_backwards_from_a_release_detaches(self):
+        self.seed_db()
+        v4 = self.release("0.4.0")
+        v5 = self.release("0.5.0")
+        self.assertEqual(self.update().returncode, 0)
+        self.assertEqual(self.head(), v5)
+        p = self.update("--to", "v0.4.0")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("now detached at v0.4.0. To go back: git -C %s switch "
+                      "main" % self.co, p.stdout)
+        self.assertEqual((self.head(), self.branch()), (v4, None))
+        self.assertEqual(self.out(self.co, "rev-parse", "main"), v5)
+        self.assertEqual(self.version(), "pm 0.4.0")
+        # Forward again from the detached release.
+        p = self.update()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.head(), v5)
+
+    def test_backwards_from_a_development_checkout_refused(self):
+        self.release("0.4.0")
+        self.git(self.co, "pull", "-q", "--ff-only", "origin", "main")
+        self.git(self.co, "commit", "-q", "--allow-empty", "-m", "dev")
+        before = self.snapshot()
+        p = self.update("--to", "v0.3.0")
+        self.assertRefused(p, "HEAD has 2 commits that v0.3.0 does not "
+                              "contain: this is a development checkout")
+        self.assertUnchanged(before)
+
+    def test_bad_names(self):
+        p = self.update("--to", "latest")
+        self.assertRefused(p, "latest is not a release name: use vX.Y.Z")
+
+
+class BoardRestartTest(World):
+    """A running board server, started from the install, moves to the new
+    code after the checkout moves (the existing hand-over: no second
+    mechanism)."""
+
+    def test_board_moves_to_the_new_code(self):
+        from tests.test_serve_ensure import free_port
+        from pmtool import server
+        env = {"PM_SERVE_RECHECK_S": "0.2", "PM_SERVE_SETTLE_S": "0.4"}
+        self.seed_db()
+        p = self.pm("--json", "serve", "--ensure", "--port", str(free_port()),
+                    env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        first = json.loads(p.stdout)
+        pids = {first["pid"]}
+
+        def stop():
+            st = self.pm("--json", "serve", "--status", env=env)
+            try:
+                pids.add(json.loads(st.stdout).get("pid"))
+            except (ValueError, AttributeError):
+                pass
+            self.pm("serve", "--stop", env=env)
+            for pid in pids:
+                if pid and server._pid_alive(pid) and \
+                        server._is_serve_process(pid):
+                    server._terminate(pid)
+        self.addCleanup(stop)
+        port = first["port"]
+        before = server._info("127.0.0.1", port)
+        self.release("0.4.0", files={"pmtool/static/zz-update-test.txt":
+                                     "new code\n"})
+        p = self.update("--json", env=env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        r = json.loads(p.stdout)
+        self.assertTrue(r["board"].get("running"), r["board"])
+        self.assertIsNone(r["board"].get("error"), r["board"])
+        want = server.code_fingerprint(os.path.join(self.co, "pmtool"))
+        deadline = time.monotonic() + 90
+        info = None
+        while time.monotonic() < deadline:
+            info = server._info("127.0.0.1", port)
+            if info and info.get("build") == want:
+                break
+            time.sleep(0.1)
+        self.assertEqual(info.get("build"), want)
+        self.assertNotEqual(info.get("pid"), before.get("pid"))
+        pids.add(info.get("pid"))
+        self.assertEqual(r["board"]["url"], first["url"])
+
+
+if __name__ == "__main__":
+    unittest.main()
