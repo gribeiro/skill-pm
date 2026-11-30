@@ -124,6 +124,13 @@ WRITERS = {
                               "add_attempt, record_outcome); slugs, tags, "
                               "keys, files, task claims and the model "
                               "refused (identifiers)",
+    "pmtool.kb_setup.ensure": "the setup page's body always masked (pm "
+                              "writes it as an agent's through "
+                              "kb.add_entry and kb.edit_entry, from the "
+                              "project's stored settings)",
+    "pmtool.kb_setup.after_project_write": "as kb_setup.ensure",
+    "pmtool.kb_setup.record_version": "as kb_setup.ensure",
+    "pmtool.kb_setup.notice": "as kb_setup.ensure",
     "pmtool.kb_brief.log_brief": "event data only (slugs and counts; "
                                  "masked by db._log)",
     "pmtool.kb_brief.log_read": "event data only (a slug and provenance; "

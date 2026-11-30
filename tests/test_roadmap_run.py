@@ -263,6 +263,10 @@ class TestRights(Base):
         before = self.view("demo")
         conn = db.connect()
         try:
+            # pm's own setup page, added when sprint add created the project
+            # (pmtool/kb_setup.py): the owner may add nothing beside it.
+            kb_before = conn.execute("SELECT COUNT(*) FROM kb_entries"
+                                     ).fetchone()[0]
             tasks = [(t["slug"], t["title"]) for t in db.list_tasks(conn,
                                                                     "demo")]
             sprints = [s["name"] for s in db.list_sprints(conn, "demo")]
@@ -293,7 +297,8 @@ class TestRights(Base):
             for table in ("triage", "requests", "kb_entries"):
                 n = conn.execute("SELECT COUNT(*) FROM %s" % table
                                  ).fetchone()[0]
-                self.assertEqual(n, 0, table)
+                self.assertEqual(n, kb_before if table == "kb_entries"
+                                 else 0, table)
             self.assertIsNone(conn.execute(
                 "SELECT value FROM prefs WHERE key = 'assistant.enabled'"
                 ).fetchone())

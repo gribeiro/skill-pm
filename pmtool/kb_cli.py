@@ -511,7 +511,7 @@ def cmd_import(ctx, args):
 def _prov_opts(p, author=True):
     g = p.add_argument_group("provenance (recorded with the write)")
     if author:
-        g.add_argument("--author", choices=kb.AUTHORS,
+        g.add_argument("--author", choices=kb.CLI_AUTHORS,
                        help="who is writing (default: you at a terminal, "
                             "worker in a worker run, else agent); pm, lead "
                             "and qa only for the session in that role")
@@ -700,11 +700,12 @@ def register(subparsers):
                     help="the import file (format: docs/kb/guide.md)")
     im.add_argument("--dry-run", action="store_true",
                     help="print what would be added and write nothing")
-    im.add_argument("--author", choices=kb.AUTHORS,
+    im.add_argument("--author", choices=kb.CLI_AUTHORS,
                     help="who is running the import (recorded in the "
                          "events; the rows carry the file's claims)")
-    from pmtool import kb_spike
+    from pmtool import kb_spike, kb_setup
     kb_spike.register(sub)
+    kb_setup.register(sub)
 
     x = cli.add_command(sub, "export", cmd_export,
                         "entries as Markdown (all live entries if none "

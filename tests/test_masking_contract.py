@@ -88,6 +88,8 @@ def kept(secret, out, floor=8):
 class Contract(unittest.TestCase):
     """Seeded cases and the seed in every failure message."""
 
+    maxDiff = None      # every kept case printed whole, not "Diff is..."
+
     def rng(self, tag=""):
         return random.Random("%d/%s/%s" % (SEED, type(self).__name__, tag))
 
@@ -505,7 +507,8 @@ class PromiseUrlPasswords(Contract):
     hold ``/ # ? ] ( ) | & ; , =``), 3+ characters, not a placeholder or a
     number; an empty user, an e-mail user, a port, a bracketed IPv6 host;
     the host followed by what ends the authority (a path, query,
-    fragment, blank, quote, bracket, ``|``, the end, prose punctuation).
+    fragment, blank, quote, bracket, ``|``, the end, prose punctuation
+    or Markdown emphasis before a blank or the end).
     A password holding ``@`` is read to the last ``@`` before a dotted
     host with a port. Only the password goes."""
 
@@ -518,6 +521,16 @@ class PromiseUrlPasswords(Contract):
             self.rng("at"), 150, True, ("db.example.com:5432",))]
         self.none_kept(cases)
 
+    def test_markdown_after_the_host(self):
+        """Markdown emphasis closing right after the host (``**``,
+        ``~~``, ``*``) ends the authority as prose punctuation does."""
+        cases = [("markdown", t, [v]) for t, v in
+                 markdown_url_cases(self.rng("markdown"), 300)]
+        for t in MD_SAMPLES:
+            v = t.split("://", 1)[1].split("@")[-2].split(":", 1)[1]
+            cases.append(("markdown-sample", t, [v]))
+        self.none_kept(cases)
+
     def test_only_the_password(self):
         rng = self.rng("only")
         for _ in range(20):
@@ -527,32 +540,80 @@ class PromiseUrlPasswords(Contract):
                                   ":5432/app", self.where())
 
 
-class GapUrlPasswordBeforeMarkdown(Contract):
-    """GAP (not a promise the code keeps; see docs/masking-contract.md,
-    "Gaps"): a URL followed by Markdown emphasis (``**``, ``~~``) right
-    after its host is not ended by anything the URL rule lists, so only
-    the standing judge can mask its password: one under 16 characters,
-    holding symbols, or after a user named like an id (``svc_user:``
-    reads as ``user: value``) is kept. tests/test_mask_standing.py's
-    markdown-bold case (qa-bug-url-password-before-markdown-brace-semico)
-    passes only because its password is 20 letters and digits after
-    ``app``. Fixed samples from this test's first runs; an expected
-    failure until the contract decides."""
+# Markdown emphasis right after the host (``**url**``, ``~~url~~``),
+# then what ends the authority anyway (the end, a blank, prose punctuation)
+MD_MARKS = ("**", "~~", "*", "***", "~")
+MD_AFTER = ("", " and more", ".", ", then", ")", "!", ".\n")
+# The first samples, kept before the closers ended an authority
+# (docs/masking-contract.md's former Gaps row): under 16, symbols, a user
+# named like an id
+MD_SAMPLES = (
+    "**postgres://app:D5YwMo7dHcjn3@localhost**",
+    "**redis://svc_user:M8kMnJyimn9Poyp0@localhost**",
+    "**mongodb://app:G3pYDWDW(FYN!d=s2@localhost**",
+    "~~mysql://:J9r#zocXa4@db.example.com:5432~~",
+)
 
-    SAMPLES = (
-        "**postgres://app:D5YwMo7dHcjn3@localhost**",
-        "**redis://svc_user:M8kMnJyimn9Poyp0@localhost**",
-        "**mongodb://app:G3pYDWDW(FYN!d=s2@localhost**",
-        "~~mysql://:J9r#zocXa4@db.example.com:5432~~",
-    )
 
-    @unittest.expectedFailure
-    def test_markdown_after_the_host(self):
-        cases = []
-        for t in self.SAMPLES:
-            v = t.split("://", 1)[1].split("@")[-2].split(":", 1)[1]
-            cases.append(("markdown", t, [v]))
-        self.none_kept(cases, MASKERS[:1])
+def markdown_url_cases(rng, n):
+    """``(text, password)``: a URL in Markdown emphasis, the closing marks
+    right after its host (and port)."""
+    out = []
+    while len(out) < n:
+        v = gen(rng, rng.randint(8, 40),
+                rng.choice((ALNUM, URLSAFE, URL_ALPHA)))
+        if mask_rules.placeholder(v):
+            continue
+        mark = rng.choice(MD_MARKS)
+        t = "%s%s%s://%s:%s@%s%s%s" % (
+            rng.choice(("", "see ", "(")), mark, rng.choice(URL_SCHEMES),
+            rng.choice(URL_USERS), v, rng.choice(URL_HOSTS), mark,
+            rng.choice(MD_AFTER))
+        out.append((t, v))
+    return out
+
+
+def markdown_keep_cases(rng, n):
+    """``(label, text)``: Markdown emphasis right after an ``@`` and a
+    host or name, with no password in it: e-mail addresses, mentions,
+    packages, digests, a port and a path, a user with no password, a
+    placeholder or a port where a password would be. Stored as written."""
+    out = []
+    for i in range(n):
+        m = MD_MARKS[i % len(MD_MARKS)]
+        who = gen(rng, rng.randint(3, 10), LOWER, False)
+        host = rng.choice(("example.com", "db.internal", "github.com",
+                           "localhost", "db_primary", "cache.example.com"))
+        port = str(rng.randint(1000, 65535))
+        ver = "%d.%d.%d" % (rng.randint(0, 9), rng.randint(0, 30),
+                            rng.randint(0, 99))
+        scheme = rng.choice(URL_SCHEMES)
+        out += [
+            ("email", "%s%s@%s%s can review" % (m, who, host, m)),
+            ("mention", "ask %s@%s%s first." % (m, who, m)),
+            ("port-path", "%shttp://%s:%s/@%s%s" % (m, host, port, who, m)),
+            ("ssh-port", "%sssh://git@%s:%s%s" % (m, host, port, m)),
+            ("user-only", "%sgit clone https://%s@%s/%s/app.git%s" % (
+                m, who, host, who, m)),
+            ("package", "%snpm i %s@%s%s, then %s%s@latest%s" % (
+                m, who, ver, m, m, who, m)),
+            ("digest", "%sghcr.io/%s/app@sha256:%s%s" % (
+                m, who, gen(rng, 64, HEX, False), m)),
+            ("placeholder", "%s%s://app:${DB_PASSWORD}@%s%s" % (
+                m, scheme, host, m)),
+            ("port-not-password", "%s%s://%s:%s@%s%s" % (
+                m, scheme, who, port, host, m)),
+        ]
+    return out
+
+
+def uuid4(rng, first=None):
+    """A version 4 UUID; ``first``: its first group."""
+    return "%s-%s-4%s-%s-%s" % (first or gen(rng, 8, HEX, False),
+                                gen(rng, 4, HEX, False),
+                                gen(rng, 3, HEX, False),
+                                rng.choice("89ab") + gen(rng, 3, HEX, False),
+                                gen(rng, 12, HEX, False))
 
 
 class PromiseHexUuidByContext(Contract):
@@ -574,12 +635,7 @@ class PromiseHexUuidByContext(Contract):
             nm = rng.choice((TOK, "api_" + TOK, PW, "client_" + SEC,
                              "DEPLOY_KEY", "x_api_key"))
             cases.append(("name", "%s: %s" % (nm, hx), [hx]))
-            u = "%s-%s-4%s-%s-%s" % (gen(rng, 8, HEX, False),
-                                    gen(rng, 4, HEX, False),
-                                    gen(rng, 3, HEX, False),
-                                    rng.choice("89ab") +
-                                    gen(rng, 3, HEX, False),
-                                    gen(rng, 12, HEX, False))
+            u = uuid4(rng)
             cases.append(("uuid", "api_key: " + u, [u]))
             h32 = gen(rng, rng.choice((32, 40, 64)), HEX, False)
             cases.append(("header", rng.choice(
@@ -590,6 +646,23 @@ class PromiseHexUuidByContext(Contract):
                 " was leaked", [h32]))
             cases.append(("url", "https://hooks.example.net/services/" +
                           h32 + "/run", [h32]))
+        self.none_kept(cases)
+
+    def test_uuid_whose_groups_read_as_words(self):
+        """A UUID is one whatever its groups hold: one whose first group
+        is hex letters only (``ebfabdeb-7e55-...``, about 1 in 2,500)
+        reads as a lower-case slug, and the slug excuse kept it after
+        ``api_key:`` (test_zero_kept kept one
+        in 40 of 2,000 seeds).
+        Here every case has such a group, so no seed misses it."""
+        rng = self.rng("words")
+        cases = []
+        for _ in range(60):
+            first = gen(rng, 8, "abcdef", False)
+            u = uuid4(rng, first)
+            nm = rng.choice(("api_key", TOK, "client_" + SEC, PW,
+                             "DEPLOY_KEY", "x-api-key"))
+            cases.append(("uuid-words", "%s: %s" % (nm, u), [u]))
         self.none_kept(cases)
 
 
@@ -1146,6 +1219,15 @@ class KeepContract(Contract):
         self.assertGreater(len(cases), 80)
         self.assertEqual(bad, [], self.where())
 
+    def test_markdown_after_an_at(self):
+        """Emphasis marks after an ``@`` and a host with no password
+        before it: nothing masked (what ending an authority at ``*`` and
+        ``~`` must not cost)."""
+        bad = [(label, t, text(t)) for label, t in
+               markdown_keep_cases(self.rng("markdown"), 20)
+               if text(t) != t]
+        self.assertEqual(bad, [], self.where())
+
 
 # ------------------------------------------------------------ hand-off
 
@@ -1179,8 +1261,7 @@ class QaBriefCarriesTheRule(unittest.TestCase):
         for cls in (PromiseAfterName, PromiseProviderKeys, PromiseStanding,
                     PromisePrivateKeys, PromiseUrlPasswords,
                     PromiseHexUuidByContext, PromiseMultiLine,
-                    PromiseInvisible, PromiseMaskedSpan, KeepContract,
-                    GapUrlPasswordBeforeMarkdown):
+                    PromiseInvisible, PromiseMaskedSpan, KeepContract):
             self.assertIn(cls.__name__, doc)
         for name, obj in globals().items():
             if name.startswith("Limit") and isinstance(obj, type) and \

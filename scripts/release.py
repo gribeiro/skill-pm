@@ -66,6 +66,10 @@ import changelog  # noqa: E402
 VERSION_FILES = (
     ("pmtool/__init__.py", re.compile(r'^(__version__ = ")([^"]*)(")', re.M)),
     ("plugin.json", re.compile(r'^(\s*"version":\s*")([^"]*)(")', re.M)),
+    # The skill says which pm it was written for, so an agent can tell an
+    # old copy it loaded from the pm it runs (pm --version).
+    ("skills/pm/SKILL.md", re.compile(r"^(This text is written for pm )"
+                                      r"([0-9][^\s]*?)(\. )", re.M)),
 )
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 PATCH_SECTIONS = ("Fixed", "Security", "Docs")

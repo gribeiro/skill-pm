@@ -1,0 +1,8 @@
+/* Settings > Network (settings-lan.js): the board's network access. */
+.settings-lan-notes { margin: 0 0 var(--space-3); }
+.settings-lan-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.settings-lan-actions:empty { display: none; }
+@media (pointer: coarse) {
+  .settings-lan-actions button { min-height: 44px; }
+}
+.settings-lan-notes code { white-space: nowrap; }
