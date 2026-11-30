@@ -1,0 +1,15 @@
+/* Idle worker slots (idle-slots.js): "N of M worker slots free, K tasks
+   ready" under the sprint goal, the PM's stated hold under it, and a line
+   per open run that looks dead. Structural and token-based: inside the
+   sprint strip it is a quiet sub-line with an escalation-coloured rule
+   (the cue is the words; the rule only marks the line); on its own (no
+   sprint shown) it is a small panel in the strip's place. */
+/* contrast: fg on card text: the count line */
+/* contrast: muted on card text: the hold and stale-run lines */
+/* contrast: p1 on card ui: the rule left of the lines */
+.idle-slots { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; padding-left: var(--space-2); border-left: 3px solid var(--p1); }
+.idle-slots[hidden] { display: none; }
+.idle-slots p { margin: 0; font-size: var(--text-sm); line-height: var(--leading-tight); overflow-wrap: anywhere; max-width: 80ch; }
+.idle-slots-count { color: var(--fg); font-weight: var(--weight-semibold); }
+.idle-slots-hold, .idle-slots-stale { color: var(--muted); }
+.idle-slots.is-alone { background: var(--card); border: var(--border-width) solid var(--line); border-left: 3px solid var(--p1); border-radius: var(--radius-lg); padding: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); box-shadow: var(--shadow-panel); }
