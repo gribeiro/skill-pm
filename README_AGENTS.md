@@ -830,7 +830,7 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 
 ### Settings
 
-`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has seven sections, each also at `/settings/<section>`:
+`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has eight sections, each also at `/settings/<section>`:
 
 <!-- generated: settings.list from reference/ by scripts/reference.py, 6d778c54 -->
 - **Project:** every `pm project set` field for the project picked in the header, in four groups: *What the PM works from* (goal, conventions), *Branches and merging* (base branch, test command, [QA at sprint end](#qa-at-sprint-end), Insights at sprint end, merge without asking, push after each merge, pull requests), *Workers and the PM* (workers at once, worker model, the Preferred PM with who is the PM now and the connected hosts ([Hosts and the PM role](#hosts-and-the-pm-role))) and *Archive* (how many days done tasks stay before they are archived), under a read-only line with the project id and the `pm project rename` command that changes it. Each field saves on its own when it changes or loses focus, says "Saved" or shows the error under it; Esc puts a text field back. Changes are logged as `project` events with source `local-board`, and the PM treats them as instructions. The QA switch runs the code of `pm project set --qa/--no-qa` (turning it on creates the QA squad or adopts an existing one, and says so); the squad's name and scope are shown read-only and change with `--qa-squad`/`--qa-scope`.
