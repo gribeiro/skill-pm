@@ -321,11 +321,35 @@ def wake_repo(conn, project, st, hint=None):
         return None
 
 
-def kick(conn, project, name, repo=None):
+# A lead stopped on purpose (``pm squad stop``, the board's Stop) is not
+# woken by a message until someone starts or resumes it (12.9). Known
+# from the lead's own events: the newest of these is a ``squad_stop``.
+STOP_KINDS = ("squad_launch", "squad_resume", "squad_stop", "squad_exit")
+HELD = "held"          # kick(): stored, the lead stays stopped
+NOT_WOKEN = "not_woken"  # kick(wake=False): stored, nobody woken
+HELD_NOTE = ("Stored. The lead was stopped by you and stays stopped. "
+             "Resume it to have it read this.")
+
+
+def stopped_on_purpose(conn, project, name):
+    """Whether squad ``name``'s lead was last stopped on purpose: its
+    newest start, stop or exit event is a ``squad_stop``. A start or a
+    resume (a wake resumes too) clears it. One statement."""
+    row = conn.execute(
+        "SELECT kind FROM events WHERE project = ? AND kind IN (%s) AND"
+        " json_extract(data, '$.squad') = ? ORDER BY id DESC LIMIT 1"
+        % ",".join("?" * len(STOP_KINDS)),
+        (project,) + STOP_KINDS + (name,)).fetchone()
+    return bool(row) and row[0] == "squad_stop"
+
+
+def kick(conn, project, name, repo=None, wake=True):
     """After a message to squad ``name``'s lead was stored: start ``pm
     squad wake`` detached when the lead is stopped and has something
     new. Returns the lead's state as the writer should report it
-    (``none``, ``running``, ``waking``, ``stopped``, ``unreachable``).
+    (``none``, ``running``, ``waking``, ``stopped``, ``unreachable``;
+    ``held`` when the lead was stopped on purpose, :func:`stopped_on_purpose`,
+    and ``not_woken`` when ``wake`` is False: nothing is started then).
     ``repo``: the writer's checkout, a fallback for ``--repo``. Never
     raises."""
     try:
@@ -340,6 +364,10 @@ def kick(conn, project, name, repo=None):
         if sq["status"] == "running" and sr.lead_check(
                 sq.get("lead_pid"), sr.lead_exit_file(sq, st)) is True:
             return "running"  # 12.1, and the after-run wake (12.4)
+        if stopped_on_purpose(conn, project, sq["name"]):
+            return HELD       # read at its next start or resume (12.9)
+        if not wake:
+            return NOT_WOKEN
         pend = sm.unread(conn, project, sq["name"], sm.LEAD)
         if not pend:
             return lead_state(conn, project, sq)
@@ -386,6 +414,12 @@ def kick_text(state, name):
     if state == "none":  # its launch prompt carries it (12.3)
         return ("; its lead was never launched: pm squad launch %s puts "
                 "it in its first prompt" % name)
+    if state == HELD:
+        return ("; stored: the lead was stopped on purpose and stays "
+                "stopped until it is resumed (pm squad resume %s)" % name)
+    if state == NOT_WOKEN:
+        return ("; stored without waking the lead: it reads it when it is "
+                "next resumed (pm squad resume %s)" % name)
     return ""
 
 
@@ -894,6 +928,11 @@ def cmd_wake(ctx, args):
         squads.refuse_if_archived(sq)
     if args.after_run:
         out = after_run(ctx, sq["name"], args.after_run)
+    elif token and stopped_on_purpose(ctx.conn, ctx.project, sq["name"]):
+        # Started by a message, and the lead was stopped meanwhile.
+        out = {"squad": sq["name"], "woken": False, "why": "the lead was "
+               "stopped on purpose and stays stopped until it is resumed",
+               "state": "stopped"}
     else:
         out = wake(ctx, sq["name"], by=by)
     # Done: it reported (an event) or had nothing to do. A wake that
