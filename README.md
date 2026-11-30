@@ -130,3 +130,7 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [Theme credits](README_AGENTS.md#theme-credits): the palettes behind the well-known board themes and their licences.
 - [`docs/qa/checklist.md`](docs/qa/checklist.md): what QA checks at the end of a sprint.
 - The other files in `docs/` are historical records, listed in [README_AGENTS.md](README_AGENTS.md#docs).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
