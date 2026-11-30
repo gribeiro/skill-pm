@@ -22,7 +22,9 @@ Built to be left running and forgotten:
 
 * It reads only, as ``pm status`` does: the writes it can make are the
   heartbeat ``pm`` records for a host session at the start (on pm's real
-  database only) and noticing an assistant run that ended. Between checks
+  database only), noticing an assistant run that ended, and, for the PM
+  session, one row saying it waits, removed when it ends (the board's
+  "the PM is waiting", :mod:`pmtool.pm_presence`). Between checks
   it holds no transaction open, and it asks SQLite's ``PRAGMA
   data_version`` (no table read) whether anyone committed since the last
   check; the full check runs only then, when an assistant run was live at
@@ -267,6 +269,22 @@ def cmd_wait(ctx, args):
             raise ValueError("--parent-pid %d names no process"
                              % args.parent_pid)
         code_watch = request_wait_code.CodeWatch()
+    # The board's "the PM is waiting" (pmtool.pm_presence): a row while
+    # this wait lives. Kept through a re-exec (follow's os.execv never
+    # returns, so the finally doesn't run; same pid, the new code
+    # rewrites it).
+    from pmtool import pm_presence
+    key = pm_presence.wait_started(ctx.conn, ctx.project, args.timeout) \
+        if args.timeout > 0 else None
+    try:
+        return _wait_and_report(ctx, args, watch, code_watch)
+    finally:  # not a wake-up when its session is gone: no heartbeat
+        pm_presence.wait_ended(ctx.conn, ctx.project, key, touch=getattr(
+            ctx, "exit_code", None) != PARENT_GONE)
+
+
+def _wait_and_report(ctx, args, watch, code_watch):
+    from pmtool import request_wait_code
     out = wait(ctx.conn, ctx.project, timeout=args.timeout,
                interval=args.interval, hint=ctx.repo, watch=watch,
                code_watch=code_watch)
