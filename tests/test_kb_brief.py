@@ -16,6 +16,7 @@ from unittest import mock
 from pmtool import assistant, db, inbox_feed, kb, kb_brief, qa, runs
 from pmtool.plugins import state as state_mod
 from tests.test_cli import git
+from tests.kb_setup_helpers import drop_setup_page
 from tests.test_kb import KBTestCase, as_user, clean_env
 from tests.test_qa import QATestCase
 from tests.test_request_assistant import CLICase as AssistantCase
@@ -398,6 +399,7 @@ class TestWorkerLaunch(WorkerCase):
     def test_brief_carries_the_knowledge(self):
         conn = db.connect()
         self.addCleanup(conn.close)
+        drop_setup_page(conn)  # only the entry added here
         add_entry(conn, "merge-lock", link="t1")
         d = self.launch()
         text = self.brief_text(d)
@@ -454,6 +456,7 @@ class TestWorkerLaunch(WorkerCase):
 
     def test_nothing_when_off_or_empty(self):
         # Empty: only how to record (kb-starts-from-empty); off: nothing.
+        drop_setup_page()
         d = self.launch()
         self.assertIn(kb_brief.EMPTY_LINE, self.brief_text(d))
         self.assertIn("--task t1 --run 1 --author worker", self.brief_text(d))
@@ -496,6 +499,7 @@ class TestSquadLead(SquadRuntimeCase):
 
     def test_no_brief_when_empty_or_off(self):
         # Empty: how to record only (kb-starts-from-empty); off: nothing.
+        drop_setup_page()
         d = self.pj("squad", "launch", "api", "--dry-run")
         self.assertIn(kb_brief.EMPTY_LINE, self.rules(d))
         self.assertIn("did it find a cause that will come back", self.rules(d))
@@ -537,6 +541,7 @@ class TestQABrief(QATestCase):
         # (kb-starts-from-empty); no entries, no fence.
         self.ok("-p", "demo", "project", "set", "--qa")
         self.sprint_with_work()
+        drop_setup_page()
         d = self.pm_j("sprint", "close")
         detail = self.pm_j("task", "show", d["qa"]["task"])["detail"]
         self.assertIn(kb_brief.EMPTY_LINE, detail)
@@ -583,6 +588,7 @@ class TestAssistant(AssistantCase):
 
     def test_no_section_without_entries_or_conn(self):
         rid = self.add("anything", "--no-assistant")
+        drop_setup_page()
         conn = db.connect()
         self.addCleanup(conn.close)
         for p in (assistant.render_prompt("demo", rid),

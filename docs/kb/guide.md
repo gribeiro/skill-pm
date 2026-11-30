@@ -168,6 +168,49 @@ Two things follow for writers:
 The PM pastes the same brief into workers it starts with its own agent
 tool (`skills/pm/SKILL.md`), the empty knowledge base's too.
 
+## pm's own page: how pm is set up here
+
+A new project's knowledge base is not empty: when a project is created
+with the knowledge base on (`pm project set`, or `pm task add` / `pm
+sprint add` on a project pm doesn't know yet), pm adds one page, `setup`
+(`pm-setup` if that slug is taken), "How pm is set up on this project",
+tagged `setup`. It is in the first worker's brief like any entry.
+
+- **What it says**, and only that: the repository, the base branch, the
+  test command and the conventions as the project's settings hold them
+  (quoted line by line), how workers work here (each task in its own
+  worktree under `~/projects/.pm-worktrees/<project>/` on its own `pm/<slug>`
+  branch, never in the main checkout), where pm runs from (the installed
+  app or a checkout), where it keeps its data, the host that set the
+  project up, the board, one line on what is worth recording, and pm's
+  version. A fact that is not set says so, with the command that sets it.
+  Nothing is invented and no model writes it.
+- **Who wrote it**: "pm itself, from stored facts", everywhere an author
+  is shown. It is not a lesson learned and nobody else can write as that
+  author.
+- **It stays true.** pm keeps its facts between two marker lines
+  (`<!-- pm facts: start ... -->` and `<!-- pm facts: end ... -->`) and
+  rewrites only what is between them, when the base branch, test command
+  or conventions change (`pm project set`, the board's Settings) or pm's
+  version changes; the old text stays in `pm kb show setup --history`.
+- **Your part is yours.** Write your own notes below the end marker (or
+  above the start one): pm never changes them. If you edit inside the
+  block, or remove its markers, pm leaves the page as it is from then on
+  and says so; `pm kb setup --force` rewrites only the block.
+- **pm on this machine.** The block's last line names pm's version and
+  when the page was first written; each version change pm sees adds a
+  line ("1.2.0 to 1.3.0, seen DATE"; the last three are kept). pm checks
+  where it reads the knowledge base anyway (a brief), not in `pm status`; after `pm update` the first brief on the new version writes the line.
+- **Existing projects.** A project whose knowledge base is empty gets the
+  page on its next `pm project set`; any project gets it with `pm kb
+  setup` (run it again: "is up to date"). A project with entries gets it
+  only that way. A page you removed stays removed.
+- **Off.** With the knowledge base off nothing is written; after you turn
+  it on, the next `pm project set` (or `pm kb setup`) adds it.
+- **Not at install.** `./install.sh` is global and knows no project, so it
+  writes no page: the page is made per project, when pm is first used on
+  it.
+
 ## Spike pages in review
 
 A spike's write-up becomes its page when the spike is merged or moved to

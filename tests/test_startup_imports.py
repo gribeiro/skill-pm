@@ -66,7 +66,10 @@ print(json.dumps({"rc": rc, "out": out.getvalue(), "compiled": compiled,
 EVERY = ("pmtool.server", "pmtool.routes", "http.server", "http.client",
          "socketserver", "ssl", "urllib.request", "concurrent.futures",
          "logging", "pmtool.worker_runtime", "pmtool.model_registry",
-         "pmtool.plugins.kernel", "pmtool.plugins.hooks", "_colorize")
+         "pmtool.plugins.kernel", "pmtool.plugins.hooks", "_colorize",
+         # pm's setup page compares versions only where the knowledge base
+         # is read or written anyway (pmtool/kb_setup.py).
+         "pmtool.kb_setup")
 
 # pm --version answers in bin/pm, before the CLI loads.
 VERSION = EVERY + MASKER + ("pmtool.cli", "pmtool.db", "argparse", "sqlite3",

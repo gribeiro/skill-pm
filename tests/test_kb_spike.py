@@ -10,6 +10,7 @@ import time
 
 from pmtool import db, kb, kb_brief, kb_spike, runs, text_mask
 from tests.test_cli import git
+from tests.kb_setup_helpers import drop_setup_page
 from tests.test_kb import KBTestCase, as_user
 from tests.test_text_mask import planted
 
@@ -48,6 +49,8 @@ class SpikeCase(KBTestCase):
         self.repo = self.make_repo("demo")
         self.P = ("-p", "demo", "--repo", self.repo)
         self.ok(*self.P, "project", "set", "--base", "main")
+        # Only the spike pages these tests make (pm's setup page aside).
+        drop_setup_page(self.conn)
 
     def spike(self, slug="att", detail=DETAIL, doc=DOC, path="docs/spikes/att.md",
               review=True):
@@ -170,9 +173,11 @@ class TestMerge(SpikeCase):
         self.assertIn("Spike: Attachments", text)
         self.assertIn("## Options compared", self.ok(*self.P, "kb", "show",
                                                      "att"))
-        # In the Activity feed's terms: one kb_add.
-        self.assertEqual([k for k, _ in self.events()
-                          if k not in ("kb_read", "kb_brief")], ["kb_add"])
+        # In the Activity feed's terms: one kb_add (after the setUp's
+        # removal of pm's setup page).
+        kinds = [k for k, _ in self.events()
+                 if k not in ("kb_read", "kb_brief")]
+        self.assertEqual(kinds[kinds.index("kb_purge") + 1:], ["kb_add"])
 
     def test_merge_text_says_so(self):
         self.spike()

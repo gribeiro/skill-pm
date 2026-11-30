@@ -168,6 +168,7 @@ COMMANDS = {
     ("kb", "import"): ["kb", "import", "{world}/kb-export.json",
                        "--dry-run"],
     ("kb", "spike"): ["kb", "spike", "--all", "--dry-run"],
+    ("kb", "setup"): ["kb", "setup"],
     ("kb", "export"): ["kb", "export"],
     ("milestone", "add"): ["milestone", "add", "M2", "--goal",
                            H("MKARGMSGOAL")],

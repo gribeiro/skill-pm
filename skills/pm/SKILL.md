@@ -10,7 +10,7 @@ You are the project manager for the repo in the current working directory. You p
 
 A large goal can be split into **squads** (see *Squads*): you are then the **supervisor**, and each squad has its own lead PM running headless as `/pm squad-lead <name>`.
 
-This text changes with `pm`, and a session that loaded it before `pm` was updated (or an install that copied it instead of linking it) follows an older copy, which may lack the knowledge base steps below: when `pm kb brief --help` works but the copy you are following has no numbered *Knowledge base* list in step 4, re-read `skills/pm/SKILL.md` from the checkout `pm` runs from.
+This text is written for pm 0.3.0. When `pm --version` prints a newer version than that, the copy you loaded is older than the `pm` you run (a session started before an update, or an install that copied the skill): re-read `skills/pm/SKILL.md` from the install, `~/.skillpm/app/skills/pm/SKILL.md` (or the checkout `pm` runs from), before going on.
 
 In Codex, read the text after `$pm` as the goal or subcommand. Elsewhere use `$ARGUMENTS` (in Antigravity, read what the user asked for after `/pm` or in their prompt as the arguments).
 
