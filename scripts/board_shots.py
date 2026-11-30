@@ -95,6 +95,24 @@ DEMO_PROJECT = "demo"
 
 EXIT_NO_CHROME = 2
 
+# scripts/browser_sweep.py sets PM_SWEEP_COUNTS to a file of its own per
+# class run: one "launch" line per Chrome started and one "load" line per
+# page load (Page.navigate or Page.reload) sent, so the sweep can report
+# where its time goes. Unset (the default), nothing is written.
+COUNTS_ENV = "PM_SWEEP_COUNTS"
+
+
+def count(kind):
+    path = os.environ.get(COUNTS_ENV)
+    if not path:
+        return
+    with contextlib.suppress(OSError):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        try:
+            os.write(fd, (kind + "\n").encode())
+        finally:
+            os.close(fd)
+
 
 class ShotError(Exception):
     pass
@@ -197,6 +215,7 @@ class Chrome:
             raise
         cp.set_chrome_pid(str(self.profile_dir), self.proc.pid)
         cp.register(self)
+        count("launch")
         self.port = None
 
     def __enter__(self):
@@ -388,6 +407,9 @@ class WebSocket:
             raise ShotError("websocket handshake: bad Sec-WebSocket-Accept")
 
     def send_text(self, text):
+        if ('"Page.navigate"' in text or '"Page.reload"' in text) and \
+                os.environ.get(COUNTS_ENV):
+            count("load")
         self.sock.sendall(encode_frame(text))
 
     def _frame(self):
