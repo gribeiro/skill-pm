@@ -161,6 +161,14 @@ LIMITS = {
 
 CASES = {c["id"]: c for c in lib.text_cases()}
 
+# Open bugs (expected failures), case id -> bug slug. keep-code-hash-call
+# (``password_hash = bcrypt.hashpw(password.encode(), salt)``) is masked
+# since round 8's "fix the causes" (edcc3c9); docs/masking-contract.md
+# promises code that reads a secret kept. Found by qa-s19-tidy.
+OPEN_TEXT_BUGS = {
+    "keep-code-hash-call": "qa-bug-overmask-path-dotted-code-after-name",
+}
+
 
 def K(variant, tag):
     return s11.make(variant, "s13/" + tag)
@@ -205,6 +213,9 @@ for _cid in CASES:
         _t.__name__ = _name
         if _cid in LIMITS:
             _t = unittest.skip("not a bug: " + LIMITS[_cid])(_t)
+        elif _masker == "text" and _cid in OPEN_TEXT_BUGS:
+            # expected failure: OPEN_TEXT_BUGS names the bug
+            _t = unittest.expectedFailure(_t)
         setattr(_cls, _name, _t)
 del _cls   # else the loader finds the class a second time under this name
 
@@ -595,7 +606,10 @@ class OverMaskCli(unittest.TestCase):
         return W.j("task", "show", slug, record=False)["detail"]
 
     def test_keep_cases(self):
-        keeps = [c for c in lib.text_cases() if c["expect"] == "kept"]
+        # The open over-mask bugs are their own expected failures
+        # (TextMasking, OPEN_TEXT_BUGS); the rest must come back whole.
+        keeps = [c for c in lib.text_cases() if c["expect"] == "kept"
+                 and c["id"] not in OPEN_TEXT_BUGS]
         self.assertGreater(len(keeps), 70)
         text = "\n\n".join(c["text"] for c in keeps)
         got = self._roundtrip("s13-keep-all", text)

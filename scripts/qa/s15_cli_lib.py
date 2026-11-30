@@ -342,13 +342,14 @@ def parse_like_main(argv, full=False):
 
 
 # bin/pm with every parser built (cli.build_parser's lazy flag ignored):
-# the reference the lazy parser must equal.
+# the reference the lazy parser must equal. ``defer`` (the plugins whose
+# mounting waits, 2d1c0b4) is passed on as main gives it.
 _FULL_PM = (
     "import sys; sys.path.insert(0, %r)\n"
     "from pmtool import cli\n"
     "_b = cli.build_parser\n"
-    "def _full(argv=None, plugins=True, lazy=False):\n"
-    "    return _b(argv, plugins=plugins)\n"
+    "def _full(argv=None, plugins=True, lazy=False, defer=None):\n"
+    "    return _b(argv, plugins=plugins, defer=defer)\n"
     "cli.build_parser = _full\n"
     "sys.exit(cli.main(sys.argv[1:]))\n" % ROOT)
 

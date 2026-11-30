@@ -288,7 +288,9 @@ class TestAppendOnly(Base):
         self.assertEqual([(r["status"], r["corrects"]) for r in rows],
                          [("failed", None), ("worked", rows[0]["id"])])
         show = self.pm("kb", "show", "e1")
-        self.assertIn("**Outcome:** failed. 0/20", show)
+        # cddef65: every outcome says claimed or observed ("failed
+        # (claimed)"); qa-s19-tidy.
+        self.assertIn("**Outcome:** failed (claimed). 0/20", show)
         self.assertIn("**Corrected outcome:** worked", show)
         err = self.fails("kb", "outcome", "e1", "1", "failed", "--correct",
                          "--task", "ghost", agent="PM_AGENT")
@@ -320,7 +322,9 @@ class TestAppendOnly(Base):
         self.pm("kb", "edit", "e1", "--kind", "page", agent="PM_AGENT")
         e = self.j("kb", "show", "e1")
         self.assertEqual((e["kind"], len(e["attempts"])), ("page", 1))
-        self.assertIn("### 1. failed: retry", self.pm("kb", "show", "e1"))
+        # cddef65: the heading says who saw the outcome; qa-s19-tidy.
+        self.assertIn("### 1. failed (claimed): retry",
+                      self.pm("kb", "show", "e1"))
 
     def test_static_no_update_or_delete_on_history_tables(self):
         pat = re.compile(r"(?i)\b(UPDATE|DELETE\s+FROM|INSERT\s+OR\s+REPLACE"
@@ -618,6 +622,11 @@ class TestBriefs(Base):
         _, inside, _ = self.check_frame(text)
         for slug in ("qainj-slug", "qainj-page"):
             shown = self.pm("kb", "show", slug).rstrip("\n")
+            # cddef65: pm kb show explains "claimed" and "observed" in a
+            # paragraph under Attempts; the brief says it once, in its own
+            # instructions, so the entry in the brief is pm kb show without
+            # that paragraph (qa-s19-tidy).
+            shown = re.sub(r"(?m)^Claimed: recorded by .*\n\n", "", shown)
             self.assertIn(shown, inside)
         for m in self.BODY_MARKERS:
             self.assertIn(m, inside)
@@ -1103,15 +1112,38 @@ class TestImport(Base):
         md = self.pm("kb", "show", "i1")
         self.assertIn("pm (imported, task no-such-task, commit abcdef1), "
                       "2001-01-01", md)
-        self.assertIn("not checked at review", md)
-        self.assertIn("the file says qa checked it", md)
-        self.assertNotIn("checked at review)", md.replace(
-            "not checked at review)", ""))
+        # cddef65: "checked at review" became claimed / observed; an
+        # imported outcome is what the file says, never observed here
+        # (qa-s19-tidy). The heading that drops "the file says" is
+        # test_imported_observation_heading_says_the_file_says below.
+        self.assertIn("the file says it was claimed", md)
+        self.assertIn("the file says it was observed by qa", md)
+        self.assertNotIn("checked at review", md)
         e = self.j("kb", "show", "i1", "--history")
         self.assertEqual({a["provenance"]["host"] for a in e["attempts"]},
                          {"import"})
         ev = self.events("kb_attempt")[-1]["data"]
         self.assertEqual(ev["import"]["by"]["host"], "pm-agent")
+
+    # qa-bug-kb-import-heading-says-observed (open, Sprint 20)
+    @unittest.expectedFailure
+    def test_imported_observation_heading_says_the_file_says(self):
+        """An import file written by an agent says ``checked_by: qa``; the
+        outcome line reads "the file says it was observed by qa", but the
+        attempt's heading, in pm kb show and in every brief, reads plain
+        "### 1. failed (observed by qa)" (kb.status_word uses basis_label,
+        not check_label; cddef65). An agent can turn its own claim into an
+        observation in the line a reader skims."""
+        f = self.doc([{"slug": "i2", "title": "Imported", "attempts": [
+            {"change": "b", "outcome": {"status": "worked",
+                                        "checked_by": "qa"}}]}])
+        self.pm("kb", "import", f, agent="PM_AGENT")
+        for md in (self.pm("kb", "show", "i2"),
+                   self.pm("kb", "brief", "--task", "t1")):
+            heads = [x for x in md.splitlines() if x.startswith("### 1.")]
+            self.assertEqual(len(heads), 1, md)
+            self.assertNotRegex(heads[0], r"\((?:[a-z]+, )?observed by qa\)")
+            self.assertIn("the file says", heads[0])
 
     def test_malformed_files_write_nothing(self):
         self.entry()
@@ -1201,7 +1233,10 @@ class TestEndToEnd(Base):
                 "pm review: 20/20", agent="CLAUDECODE")
         nxt = self.pm("kb", "brief", "--task", "t2")
         self.assertIn("remove the lock when its pid is gone", nxt)
-        self.assertIn("self-reported", nxt)
+        # cddef65: "self-reported" became "claimed" (the worker's own
+        # outcome, and the PM's at review in the same task, are claims).
+        self.assertIn("**Outcome:** worked (claimed)", nxt)
+        self.assertNotIn("observed by", nxt.split("How to use it")[0])
         self.assertIn("**Confirmed outcome:** worked", nxt)
 
 
@@ -1225,11 +1260,13 @@ class TestDocs(unittest.TestCase):
                      "Importing"):
             self.assertIn(word, guide, word)
         readme = self.read("README.md")
-        first = re.search(r"(?m)^## .*$", readme)
+        # In the Features section, however long it grows: it passed 3,000
+        # characters before the "pm kb" line with the Sprint 18-19
+        # features (qa-s18-tidy; was a fixed 3,000-character window). Not
+        # the first section any more: f3d70fa put "Set it up with your
+        # agent" above it (qa-s19-tidy).
+        first = re.search(r"(?m)^## Features\s*$", readme)
         self.assertIsNotNone(first)
-        # In the first section (Features), however long it grows: it
-        # passed 3,000 characters before the "pm kb" line with the Sprint
-        # 18-19 features (qa-s18-tidy; was a fixed 3,000-character window).
         nxt = re.search(r"(?m)^## .*$", readme[first.end():])
         end = first.end() + nxt.start() if nxt else len(readme)
         self.assertIn("pm kb", readme[first.start():end])
