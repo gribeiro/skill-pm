@@ -389,6 +389,19 @@ def asks_you(t, st):
     return t["status"] != "review" or t["owner"] == "you"
 
 
+def _held(conn, project, d, ans, marks):
+    """The line for an answer its squad's lead hasn't read because you
+    stopped the lead (:data:`pmtool.squad_reach.HELD_NOTE`), else None.
+    One statement per squad, only for such unread answers."""
+    if ans["read"] or d.get("reader") != LEAD or not d.get("squad"):
+        return None
+    from pmtool import squad_reach
+    k = ("held", d["squad"])
+    if k not in marks:
+        marks[k] = squad_reach.stopped_on_purpose(conn, project, d["squad"])
+    return squad_reach.HELD_NOTE if marks[k] else None
+
+
 def task_items(conn, project, hint=None):
     """``(items, answered, kept)`` for ``project``'s tasks: the questions
     waiting on you, the answers you sent that their reader hasn't read
@@ -420,6 +433,8 @@ def task_items(conn, project, hint=None):
                 if not ans["read"] or _minutes(ans["ts"], now) <= \
                         RECENT_MINUTES:
                     answered.append(_receipt(project, t, ans, now))
+                    answered[-1]["held"] = _held(conn, project, d, ans,
+                                                 marks)
         if t["status"] == "done" or not db.needs_you(t) or t["id"] in kept:
             continue
         if not asks_you(t, st):

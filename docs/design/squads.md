@@ -668,6 +668,14 @@ note:
 
   Each sentence keeps the old words when its fact is missing (a state file
   from before the cap was stored, a wake event with no `why`).
+- **A lead stopped by you** (`thread-header-for-held-lead`): a message to
+  it is stored and wakes nobody (docs/squad-messages.md 12.9). The row's
+  `held` turns the Stopped sentence's "Writing to the squad wakes the
+  lead." into "You stopped the lead, so a message is stored and doesn't
+  wake it."; the thread's top line says "The lead was stopped by you and
+  stays stopped: your messages are stored; resume it to have it read
+  them.", and the line under a message sent to it shows under every
+  message it hasn't read, after a reload too.
 - **"1 task needs you"** sets Needs you before the route changes; Needs
   you is still on once the squad's board has loaded and after a poll (the
   URL carries it as `d=`), checked in Chrome.

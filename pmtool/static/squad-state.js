@@ -208,7 +208,9 @@ export function sentence(key, row, question, word0, now) {
     case "stopped":
       var fin = s.finished ? agoText(s.finished, now) : "";
       var done = s.total && s.done === s.total ? "Finished its tasks" + where + (fin ? " " + fin : "") + ". " : "";
-      return [done + "Nothing to do: no task" + where + " is ready. Writing to the squad wakes the lead."];
+      // Stopped by you (row.held): a message is stored and wakes nobody.
+      return [done + "Nothing to do: no task" + where + " is ready. " +
+              (row.held ? "You stopped the lead, so a message is stored and doesn't wake it." : "Writing to the squad wakes the lead.")];
     case "archived":
       return ["Its tasks, runs and thread stay readable. Its lead isn't started or woken until you restore it."];
   }

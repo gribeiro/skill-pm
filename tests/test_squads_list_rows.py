@@ -150,6 +150,7 @@ CASES = {
     "stopped_finished": (row("stopped", sprint={"name": "Sprint 21", "counts": {"done": 2}, "total": 2, "done": 2,
                                                 "ready": 0, "in_progress": 0, "empty": False, "duplicates": 0,
                                                 "finished": "2026-11-28T10:00:00Z"}), None),
+    "stopped_held": (row("stopped", held=True), None),
     "stopped_done_unknown": (row("stopped", sprint={"name": "Sprint 21", "counts": {"done": 2}, "total": 2,
                                                     "done": 2, "ready": 0, "in_progress": 0, "empty": False,
                                                     "duplicates": 0, "finished": None}), None),
@@ -268,6 +269,10 @@ class SquadStateWordsTest(unittest.TestCase):
         self.assertEqual(self.out["stopped_finished"]["text"],
                          "Finished its tasks of Sprint 21 2 days ago. Nothing to do: no task of Sprint 21 is ready. "
                          "Writing to the squad wakes the lead.")
+        # Stopped by you (thread-header-for-held-lead): a message wakes nobody.
+        self.assertEqual(self.out["stopped_held"]["text"],
+                         "Nothing to do: no task of Sprint 21 is ready. You stopped the lead, so a message is "
+                         "stored and doesn't wake it.")
         self.assertEqual(self.out["stopped_done_unknown"]["text"],
                          "Finished its tasks of Sprint 21. Nothing to do: no task of Sprint 21 is ready. Writing to "
                          "the squad wakes the lead.")

@@ -273,11 +273,18 @@ def lead_rows(conn, project, sqs, checks, active, questions=None,
                     default=None)}
         if spend:
             info["spend"] = _spend(sq, evs, st, log, alive and known)
-        # Why the last wake failed, from the events already read (no
-        # statement of its own).
+        # From the events already read (no statement of their own): why
+        # the last wake failed, and whether the lead was stopped on purpose
+        # (squad_reach.stopped_on_purpose's rule: a message is stored and
+        # wakes nobody until it is started or resumed).
         info["wake_failed"] = wake_failed
+        ends = [e["kind"] for e in evs if e["kind"] in STOP_KINDS]
+        info["held"] = bool(ends) and ends[-1] == "squad_stop" and not alive
         out[name] = info
     return out
+
+
+STOP_KINDS = ("squad_launch", "squad_resume", "squad_stop", "squad_exit")
 
 
 # A failed wake's cause in a few words, where its full sentence names a

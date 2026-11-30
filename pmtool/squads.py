@@ -697,6 +697,7 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None):
         row["last_active"] = lead.get("last_active")
         row["spend"] = lead.get("spend")
         row["wake_failed"] = lead.get("wake_failed")
+        row["held"] = lead.get("held")
         row["type"] = types.get(row["name"])
         # Progress: done duplicates left out, as every count but the lanes.
         row["total"] = sum(row["counts"].values()) - row["duplicates"]
