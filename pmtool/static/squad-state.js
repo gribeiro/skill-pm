@@ -1,0 +1,289 @@
+// PM local board: a squad lead's state in words (docs/design/squads.md
+// section 4; README_AGENTS.md "The lead's state"). The server decides the
+// state (`lead.state` of each /api/squads row, pmtool/squad_state.py); the
+// lead's open question comes from squad-thread-data.js questionFor() and
+// is passed in here, never fetched. This module only turns a row into the
+// word, its tone, since when, one sentence, the one action and whether
+// Stop shows: pure functions over one table, no DOM, no fetch, no imports,
+// so node can run it (tests/test_squads_list_rows.py) and the squad's page
+// can use the same words.
+//
+// A sentence is a list of parts: a string, {task: {slug, title}} (a task
+// link), {quote: text} (the lead's question) or {code: text}.
+
+// key: [word, tone, rule, since, action]. tone: the badge's data-tone;
+// rule: the row's 3 px rule when it asks you to act; since: "for" (it has
+// lasted that long) or "ago"; action: the state's one action, or "".
+var TABLE = {
+  waiting:     ["Waiting for you",     "you",      "you",    "for", "answer"],
+  ended_early: ["Ended early",         "danger",   "danger", "ago", "resume"],
+  max_turns:   ["Hit its turn limit",  "danger",   "danger", "ago", "resume"],
+  budget:      ["Hit its budget",      "danger",   "danger", "ago", "resume"],
+  error:       ["Stopped by an error", "danger",   "danger", "ago", "resume"],
+  unreachable: ["Can't be woken",      "danger",   "danger", "ago", "see"],
+  has_work:    ["Has work again",      "amber",    "amber",  "ago", "resume"],
+  starting:    ["Starting",            "progress", "",       "",    ""],
+  stopping:    ["Stopping",            "progress", "",       "",    ""],
+  waking:      ["Waking up",           "progress", "",       "",    ""],
+  running:     ["Running",             "accent",   "",       "for", ""],
+  unknown:     ["Can't check now",     "neutral",  "",       "for", ""],
+  not_started: ["Not started",         "neutral",  "",       "",    "start"],
+  stopped:     ["Stopped",             "neutral",  "",       "ago", ""],
+  archived:    ["Archived",            "neutral",  "",       "ago", "restore"]
+};
+
+// The state's one action: its label, the label while it runs, whether it
+// is the primary button, and the route it posts to (none: it opens something).
+export var ACTIONS = {
+  answer:  { label: "Answer",  primary: true },
+  resume:  { label: "Resume",  busy: "Resuming…", primary: true, post: "resume" },
+  start:   { label: "Start",   busy: "Starting…", primary: false, post: "start" },
+  see:     { label: "See why", primary: false },
+  restore: { label: "Restore", primary: false }
+};
+
+// What each state does not offer, and why (the note's 4.1 table; shown
+// nowhere, kept here so the rule is written once and tests can read it).
+export var NOT_OFFERED = {
+  waiting: "Resume: answering wakes the lead with the answer",
+  unreachable: "Resume: when the folder is the cause it can't help",
+  starting: "anything that changes the lead", stopping: "anything that changes the lead",
+  waking: "anything that changes the lead",
+  running: "Resume, Start: it runs",
+  unknown: "Stop, Resume, Start: each would act on a guess",
+  not_started: "Resume: there is no session",
+  stopped: "Resume, Start: with nothing ready it would spend money and stop again"
+};
+
+export var STATES = Object.keys(TABLE);
+export var PROBLEMS = ["ended_early", "max_turns", "budget", "error"];
+
+export function word(key) { return (TABLE[key] || [key])[0]; }
+
+// ------------------------------------------------------------ small words
+
+function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+
+// "A", "A and B", "A, B and C" over parts (strings or task parts).
+function listOf(items, more) {
+  var out = [];
+  items.forEach(function (it, i) {
+    if (i) out.push(i === items.length - 1 && !more ? " and " : ", ");
+    out.push(it);
+  });
+  if (more) out.push(" and " + more + " more");
+  return out;
+}
+
+function tasks(list, total) {
+  var items = (list || []).map(function (t) { return { task: { slug: t.slug, title: t.title || t.slug } }; });
+  var more = Math.max(0, (total || 0) - items.length);
+  return listOf(items, items.length ? more : 0);
+}
+
+export function parseTime(iso) {
+  if (!iso) return null;
+  var s = String(iso);
+  if (/^\d{4}-\d\d-\d\d \d/.test(s)) s = s.replace(" ", "T");
+  if (/T\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(s)) s += "Z";
+  var t = Date.parse(s);
+  return isNaN(t) ? null : t;
+}
+
+// A span in the note's words: "1 min", "25 min", "2 h", "2 days".
+export function span(ms) {
+  var m = Math.max(1, Math.round(ms / 60000));
+  if (m < 60) return m + " min";
+  var h = Math.round(m / 60);
+  if (h < 48) return h + " h";
+  return Math.round(h / 24) + " days";
+}
+
+// "for 2 h", "40 min ago", "just now", or "".
+export function sinceText(iso, kind, now) {
+  var t = parseTime(iso);
+  if (t === null || !kind) return "";
+  var d = Math.max(0, now - t);
+  if (kind === "for") return "for " + span(d);
+  return d < 60000 ? "just now" : span(d) + " ago";
+}
+
+// "Last active 2 h ago" words: "just now" or "2 h ago".
+export function agoText(iso, now) {
+  var t = parseTime(iso);
+  if (t === null) return "";
+  var d = Math.max(0, now - t);
+  return d < 60000 ? "just now" : span(d) + " ago";
+}
+
+// "$251" from $10, "$4.10" under $10 (the note's section 6); "" for none.
+export function money(v) {
+  if (v === null || v === undefined || isNaN(v)) return "";
+  v = Number(v);
+  return "$" + (v < 10 ? v.toFixed(2) : Math.round(v).toLocaleString("en"));
+}
+
+function budgetWords(c, spend) {
+  var b = c && c.budget !== undefined && c.budget !== null ? c.budget : spend && spend.budget;
+  return b === null || b === undefined ? "" : money(b);
+}
+
+// ------------------------------------------------------------ the sentence
+
+function left(row) {
+  var s = row.sprint || {};
+  return (s.ready || 0) + (s.in_progress || 0);
+}
+
+function questionWords(q) {
+  var qs = (q && q.questions) || [];
+  var words = qs.map(function (x) { return (x && (x.question || x.header)) || ""; }).filter(Boolean);
+  return words.join(" ") || "a question";
+}
+
+export function sentence(key, row, question, word0) {
+  var s = row.sprint || {}, run = row.running || [], ready = row.ready_titles || [];
+  var c = row.lead_controls || {}, n = left(row), lead = row.lead || {};
+  var where = s.name ? " of " + s.name : "";
+  switch (key) {
+    case "waiting":
+      return ["The lead asks: ", { quote: questionWords(question) }, " Answering wakes it up."];
+    case "ended_early":
+      if (!run.length) return ["The lead stopped early with " + plural(n, "task", "tasks") + " left. Resume tells the lead to look for unsaved work and restart them."];
+      return ["The lead stopped while " + plural(run.length, "task was", "tasks were") + " in progress: "]
+        .concat(tasks(run), [". Their workers were probably cut off. Resume tells the lead to look for unsaved work and restart them."]);
+    case "max_turns":
+      return ["The lead stopped at its turn limit with " + plural(n, "task", "tasks") +
+              " left. Resume gives it the same number of turns again."];
+    case "budget":
+      var b = budgetWords(c, row.spend);
+      return ["The lead stopped at its " + (b ? b + " " : "") + "budget for one run, with " +
+              plural(n, "task", "tasks") + " left. Resume starts a new run with the same budget."];
+    case "error":
+      return ["The lead's last run ended with an error, with " + plural(n, "task", "tasks") + " left. ",
+              { code: "pm squad logs " + row.name }, " shows why; Resume tries again."];
+    case "unreachable":
+      return ["Your messages are waiting, but the lead could not be woken. See why opens the thread at the notice that says why."];
+    case "has_work":
+      var out = ["The lead is stopped and "], r = s.ready || ready.length;
+      if (r) out = out.concat([plural(r, "task is", "tasks are") + " ready: "], tasks(ready, r));
+      if (run.length) {
+        if (r) out.push(", and ");
+        out = out.concat([plural(run.length, "task was", "tasks were") + " left in progress: "], tasks(run),
+                         ["; Resume tells the lead to look for unsaved work first."]);
+      } else if (!r) out.push("has tasks left.");
+      else out.push(".");
+      return out;
+    case "starting":
+      return ["The lead is starting. It reads the goal, its tasks and your messages first."];
+    case "stopping":
+      return ["The lead and its workers are stopping."];
+    case "waking":
+      return ["The lead was stopped; it is being woken up to read your message."];
+    case "running":
+      return run.length ? ["Working on "].concat(tasks(run), ["."]) : ["Running, between tasks."];
+    case "unknown":
+      return ["The computer is too busy to tell whether the lead is running (last known: " +
+              word(lead.was || "running").toLowerCase() + "). Nothing to do: this page checks again by itself."];
+    case "not_started":
+      var r2 = s.ready || ready.length;
+      if (!r2) return ["The lead has never run. Start it when you want the squad to work."];
+      return ["The lead has never run. " + plural(r2, "task is", "tasks are") + " ready: "]
+        .concat(tasks(ready, r2), [". Start it when you want the squad to work."]);
+    case "stopped":
+      var done = s.total && s.done === s.total ? "Finished its tasks" + where + ". " : "";
+      return [done + "Nothing to do: no task" + where + " is ready. Writing to the squad wakes the lead."];
+    case "archived":
+      return ["Its tasks, runs and thread stay readable. Its lead isn't started or woken until you restore it."];
+  }
+  return [word0 || String(key)];
+}
+
+// ------------------------------------------------------------ the view
+
+// Everything a row shows of its lead, from the row and the question:
+// {key, word, tone, live, rule, since, sentence, action, stop, cap}. The
+// server's state stands while this page's own Resume runs (README_AGENTS.md
+// "The lead's state": the button's "Resuming…" covers that second).
+export function leadView(row, question, now) {
+  now = now === undefined ? Date.now() : now;
+  var lead = row.lead || {}, c = row.lead_controls || null;
+  var key = lead.state === "archived" || (row.squad && row.squad.archived) ? "archived"
+          : question ? "waiting" : lead.state;
+  if (!TABLE[key]) key = "stopped";
+  var t = TABLE[key];
+  var since = key === "waiting" ? sinceText(question && question.created, "for", now)
+                                : sinceText(lead.since, t[3], now);
+  var act = t[4] ? Object.assign({ kind: t[4] }, ACTIONS[t[4]]) : null;
+  if (act && act.post) {
+    act.enabled = !c || (act.post === "start" ? !!c.can_start : !!c.can_resume);
+  }
+  var transit = key === "starting" || key === "stopping" || key === "waking" || key === "unknown";
+  var alive = (c ? c.liveness : row.liveness) === "alive";
+  return {
+    key: key, word: t[0], tone: t[1], live: key === "running", rule: t[2], since: since,
+    sentence: sentence(key, row, question, t[0]),
+    action: act,
+    stop: !transit && key !== "archived" && alive && (!c || !!c.can_stop),
+    cap: (key === "budget" || key === "max_turns") && c && c.cap ? c.cap : null
+  };
+}
+
+// The text of a sentence's parts (for aria and tests).
+export function plain(parts) {
+  return parts.map(function (p) {
+    if (typeof p === "string") return p;
+    if (p.task) return p.task.title;
+    if (p.quote) return "\u201C" + p.quote + "\u201D";
+    return p.code || "";
+  }).join("");
+}
+
+// ------------------------------------------------------------ the page head
+
+var REST = [["running", "running"], ["starting", "starting"], ["waking", "waking up"],
+            ["stopping", "stopping"], ["not_started", "not started"],
+            ["stopped", "stopped with nothing to do"], ["unknown", "can't be checked right now"]];
+
+// The page head's one sentence over the live squads' views [{name, key}].
+export function headSentence(views) {
+  var you = [], resume = [], far = [], rest = {}, n = 0;
+  views.forEach(function (v) {
+    if (v.key === "waiting") you.push(v.name);
+    else if (v.key === "has_work" || PROBLEMS.indexOf(v.key) >= 0) resume.push(v.name);
+    else if (v.key === "unreachable") far.push(v.name);
+    else { rest[v.key] = (rest[v.key] || 0) + 1; n += 1; }
+  });
+  var parts = REST.filter(function (r) { return rest[r[0]]; }).map(function (r) { return rest[r[0]] + " " + r[1]; });
+  var first = [];
+  if (you.length) first.push(listOf(you).join("") + (you.length === 1 ? " is" : " are") + " waiting for you");
+  if (resume.length) first.push(listOf(resume).join("") + (resume.length === 1 ? " needs" : " need") + " a resume");
+  if (far.length) first.push(listOf(far).join("") + " can't be woken");
+  if (!first.length) {
+    return "Nothing needs you. " + plural(views.length, "squad", "squads") + (parts.length ? ": " + parts.join(", ") : "") + ".";
+  }
+  return first.join("; ") + "." + (n ? " The other " + n + ": " + parts.join(", ") + "." : "");
+}
+
+// ------------------------------------------------------------ the sprint
+
+var LANES = [["backlog", "not started"], ["in_progress", "in progress"], ["review", "in review"],
+             ["blocked", "blocked"], ["done", "done"]];
+
+// {label, text, none, segs: [{lane, n}], aria} of a row's `sprint`.
+export function sprintView(s) {
+  s = s || {};
+  var label = s.name || "No active sprint: all tasks";
+  if (s.empty || !s.total) return { label: label, none: "No tasks in " + (s.name || "this project"), segs: [] };
+  var counts = Object.assign({}, s.counts || {});
+  counts.done = Math.max(0, (counts.done || 0) - (s.duplicates || 0));
+  var text = s.done + " of " + s.total + " done";
+  var words = [text], segs = [];
+  LANES.forEach(function (l) {
+    var k = counts[l[0]] || 0;
+    if (!k) return;
+    segs.push({ lane: l[0], n: k });
+    if (l[0] !== "done") words.push(k + " " + l[1]);
+  });
+  return { label: label, text: text, none: "", segs: segs, aria: label + ": " + words.join(", ") };
+}
