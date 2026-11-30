@@ -280,6 +280,8 @@ var out = {
   row: waitTexts({ pm_heard: "waiting", waiting_since: at(4), pm_checked: at(0.2), pm_session: running }, now),
   not_yet: waitTexts(r({ pm_checked: at(30), pm_session: running }), now),
   quiet: waitTexts(r({ pm_checked: null, pm_session: quiet }), now),
+  waiting: waitTexts(r({ pm_checked: at(30), pm_session: { state: "waiting", last_seen: at(40) } }), now),
+  goals_waiting: waitTexts(r({ goals: 2, pm_session: { state: "waiting", last_seen: at(40) } }), now),
   gone: waitTexts(r({ pm_session: { state: "gone", why: "none", last_seen: null } }), now),
   ended: waitTexts(r({ pm_checked: at(2), pm_session: { state: "gone", why: "ended", last_seen: at(2) } }), now),
   stale: waitTexts(r({ pm_session: { state: "gone", why: "stale", last_seen: at(75) } }), now),
@@ -334,12 +336,17 @@ class Wordings(unittest.TestCase):
         self.assertEqual(o["not_yet"], {
             "wait": "Waiting for the PM for 4 min",
             "check": "No PM session has checked since you sent this",
-            "note": "A PM session is running (active 3 min ago) and reads "
-                    "this at its next check", "alert": False})
+            "note": "A PM session is running (it last ran a pm command 3 "
+                    "min ago) and reads this at its next check",
+            "alert": False})
         self.assertEqual(o["quiet"]["note"],
-                         "The PM session was last active 25 min ago: it may "
-                         "be waiting on long work, and reads this when it "
+                         "The PM session last ran a pm command 25 min ago: "
+                         "it may be on long work, and reads this when it "
                          "next checks")
+        self.assertEqual(o["waiting"]["note"],
+                         "A PM session is running and waiting for requests: "
+                         "it picks this up within a minute")
+        self.assertFalse(o["waiting"]["alert"])
 
     def test_no_pm_session_is_unmistakable(self):
         o = self.out
@@ -372,12 +379,16 @@ class Wordings(unittest.TestCase):
         self.assertEqual(o["goal_not_yet"], {
             "wait": "Waiting for the PM for 4 min",
             "check": "No PM session has checked since you approved this goal",
-            "note": "A PM session is running (active 3 min ago) and sees this "
-                    "goal at its next check", "alert": False})
+            "note": "A PM session is running (it last ran a pm command 3 min "
+                    "ago) and sees this goal at its next check",
+            "alert": False})
         self.assertEqual(o["goals_quiet"]["note"],
-                         "The PM session was last active 25 min ago: it may be "
-                         "waiting on long work, and sees these goals when it "
+                         "The PM session last ran a pm command 25 min ago: it "
+                         "may be on long work, and sees these goals when it "
                          "next checks")
+        self.assertEqual(o["goals_waiting"]["note"],
+                         "A PM session is running and waiting for requests: "
+                         "it sees these goals within a minute")
         self.assertEqual(o["goals_checked"]["check"], "The PM last checked 2 min ago")
         self.assertEqual(o["goal_stale"]["note"],
                          "The PM session hasn't run a pm command for 1 h 15 "

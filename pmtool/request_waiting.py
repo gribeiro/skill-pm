@@ -222,32 +222,16 @@ def last_pm_check(conn, project):
 
 
 def pm_session(conn, project, environ=None):
-    """Is a PM session running, from the PM role holder's heartbeat
-    (:mod:`pmtool.hosts`, its connected and stale minutes): ``{state,
-    why, last_seen, host}`` with ``state`` ``running`` (seen within the
-    connected minutes), ``quiet`` (seen before that, not stale: it may be
-    waiting on long work) or ``gone`` (``why``: ``none``, nobody holds the
-    role; ``ended``, its process ended; ``stale``, no ``pm`` command for
-    the stale minutes). None while hosts are off: nobody is recorded, so
-    nothing can be said."""
-    from pmtool import hosts
-    if not hosts.active(environ):
-        return None
-    role = hosts.get_role(conn, project)
-    if role is None:
-        return {"state": "gone", "why": "none", "last_seen": None,
-                "host": None}
-    cfg = hosts.settings(conn, project)
-    age = hosts._clock() - (hosts._secs(role["last_seen"]) or 0)
-    state, why = "running", None
-    if not hosts._alive(role["pid"]):
-        state, why = "gone", "ended"
-    elif age > cfg["pm_stale_minutes"] * 60:
-        state, why = "gone", "stale"
-    elif age > cfg["connected_minutes"] * 60:
-        state = "quiet"
-    return {"state": state, "why": why, "last_seen": role["last_seen"],
-            "host": hosts.LABELS.get(role["host"], role["host"])}
+    """Is a PM there to read what waits on it: ``{state, why, last_seen,
+    host, wait_since}`` with ``state`` ``waiting`` (a live ``pm request
+    wait`` of the PM session), ``running`` (it ran a ``pm`` command within
+    the connected minutes), ``quiet`` (before that, not stale: it may be on
+    long work) or ``gone`` (``why``: ``none``, nobody holds the role;
+    ``ended``, its process ended; ``stale``, no ``pm`` command for the
+    stale minutes and no live wait). None while hosts are off. The one
+    decision for every caller: :func:`pmtool.pm_presence.state`."""
+    from pmtool import pm_presence
+    return pm_presence.state(conn, project, environ)
 
 
 def minutes_since(ts, now):
