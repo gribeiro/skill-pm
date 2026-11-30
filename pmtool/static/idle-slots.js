@@ -6,7 +6,8 @@
 // --reason), "The PM is holding them since 14:02 (until 14:32): <reason>".
 // The hold never hides the free slots: both show. Nothing shows when all is
 // well. Inside the strip under the goal (after the sprint update's line)
-// while the strip shows, else on its own just after it.
+// while the strip shows open, else on its own just after it (no sprint
+// shown, or the phone's folded strip, which hides all but its head).
 // Data: GET /api/projects/<p>/slots, again when an event may change it
 // (runs, moves, sprints, holds) and every minute (a hold lapses by itself).
 // Text is set with textContent only: the reason is the PM's words.
@@ -52,6 +53,8 @@ export function slotLines(d) {
   return out;
 }
 
+var watched = null;
+
 function build() {
   box = el("div", "idle-slots");
   box.id = "idle-slots";
@@ -63,7 +66,7 @@ function build() {
 function place() {
   var strip = $("sprint-strip");
   if (!strip) return;
-  var inside = !strip.hidden;
+  var inside = !strip.hidden && !strip.classList.contains("compact");
   var after = inside ? ($("sprint-update") && !$("sprint-update").hidden ? $("sprint-update") : $("sprint-goal")) : strip;
   if (!after) return;
   if (after.nextElementSibling !== box) after.after(box);
@@ -102,6 +105,13 @@ function soon() {
 
 function render() {
   if (!box) build();
+  var strip = $("sprint-strip");
+  if (strip && watched !== strip && window.MutationObserver) {
+    // The phone folds and unfolds the strip without a render.
+    watched = strip;
+    new MutationObserver(function () { if (!box.hidden) place(); })
+      .observe(strip, { attributes: true, attributeFilter: ["class", "hidden"] });
+  }
   if (forProject !== state.project || Date.now() - at > 60000) load();
   paint();
 }
