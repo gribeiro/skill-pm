@@ -40,7 +40,16 @@
 // link: Insights (kept last, data-nav-fit="end", insights.js), then
 // the plugins' links from the last, then Roadmap. Measured after every render, resize and header change;
 // the steps are taken and measured within one task, so nothing flickers.
-import { feature } from "/core.js";
+// The same steps on every view (board-nits-from-demo-shots): a view that
+// hides the Board's own header items (Roadmap, Squads, Insights, Inbox,
+// Triage, Settings, plugin pages: no squad and sprint pickers, Show closed,
+// Needs you or Activity) had room to spare, so it took no step and showed
+// the mode switch, the live word and the command button where the Board
+// did not. The row is measured as the Board's (asBoard(): the page's
+// html.view-* class and those items' hiding lifted for the measure, within
+// the same task, so nothing is painted), and the view shows what the Board
+// shows at that width with that content.
+import { $, ALL, feature, hasSquads, state } from "/core.js";
 import { PHONE_QUERY } from "/phone.js";
 
 export var DESKTOP_QUERY = "(min-width: 1024px)";
@@ -50,8 +59,43 @@ var PICKERS = STEPS.indexOf("pickers") + 1;   // the level from which they may n
 export var FLOOR_REM = 8;
 var SPARE = 16;           // px the row keeps free with the links
 var queued = false;
+var rowWatch = null;      // the row's MutationObserver (bind): its records of asBoard() are dropped
+var asIs = null;          // off the Board: {sig, floor, allowed}, the Board's steps and links for this row
+
+// Off the Board, the row as the Board has it, for the measure: the page's
+// html.view-* class goes (its rules hide the pickers, Show closed and Needs
+// you), and the items the Board shows but this view hides by attribute or
+// class (the squad picker, Needs you on Squads, Activity) show. Returns
+// the undo, or null on the Board. Layout only, undone before the task ends.
+function asBoard() {
+  var root = document.documentElement, undo = [];
+  var views = Array.prototype.filter.call(root.classList, function (c) { return /^view-/.test(c); });
+  if (!views.length) return null;
+  views.forEach(function (c) { root.classList.remove(c); });
+  undo.push(function () { views.forEach(function (c) { root.classList.add(c); }); });
+  function show(n, on) {
+    if (!n || !n.hidden || !on) return;
+    n.hidden = false;
+    undo.push(function () { n.hidden = true; });
+  }
+  show($("squad-wrap"), state.project !== ALL && (hasSquads() || state.squad !== ALL));
+  show($("needs"), true);
+  var act = $("activity-toggle");
+  show(act, true);
+  if (act && act.classList.contains("no-rail")) {
+    act.classList.remove("no-rail");
+    undo.push(function () { act.classList.add("no-rail"); });
+  }
+  return function () {
+    undo.reverse().forEach(function (f) { f(); });
+    if (rowWatch) rowWatch.takeRecords();
+  };
+}
 
 function bar() { return document.querySelector("header.top .bar"); }
+
+// A view link by where it leads (a plugin's link may be made again).
+function linkKey(a) { return a.getAttribute("href") || a.id; }
 
 function matches(q) { return !!(window.matchMedia && window.matchMedia(q).matches); }
 
@@ -137,6 +181,37 @@ function setLevel(b, level) {
 export function fitNav() {
   var b = bar();
   if (!b) return;
+  var root = document.documentElement, views = /(^|\s)view-/.test(root.className);
+  // Simple view keeps its own short row on every view (direction.md's
+  // "Simple view on" rows), so it is fitted as it is.
+  if (!views || root.hasAttribute("data-simple") || !matches(DESKTOP_QUERY)) { asIs = null; fit(b, 0, null, false); return; }
+  // As the Board: the steps and the links it shows. Then the view's own
+  // row from there: at least those steps and at most those links (the
+  // current page's always), more steps only where the view's own row
+  // needs them. The Board's answer is kept while the row's words, the
+  // width, the view and the look are the same (a poll, the live dot).
+  var sig = JSON.stringify([screenWidth(), b.textContent, b.querySelectorAll("[hidden], .has-new").length,
+                            document.documentElement.className,
+                            document.documentElement.getAttribute("data-simple"),
+                            document.documentElement.getAttribute("data-theme-name"), matches("(pointer: coarse)"),
+                            state.project, state.squad]);
+  if (!asIs || asIs.sig !== sig) {
+    var undo = asBoard(), floor = 0, allowed = [];
+    try {
+      fit(b, 0, null, true);
+      floor = (b.getAttribute("data-room") || "").split(" ").filter(Boolean).length;
+      b.querySelectorAll("nav.views > a[data-nav-fit]:not(.nav-nofit)").forEach(function (a) { allowed.push(linkKey(a)); });
+    } finally { if (undo) undo(); }
+    asIs = { sig: sig, floor: floor, allowed: allowed };
+  }
+  fit(b, asIs.floor, asIs.allowed, false);
+}
+
+// The row's steps and links. `floor`: the fewest steps; `allowed`: the only
+// links (by linkKey) that may show besides the current page's; `board`: as
+// on the Board, where no view link is the current page's.
+function fit(b, floor, allowed, board) {
+  function current(a) { return !board && a.getAttribute("aria-current") === "page"; }
   var links = Array.prototype.slice.call(b.querySelectorAll("nav.views > a[data-nav-fit]"));
   setLevel(b, 0);
   links.forEach(function (a) { a.classList.remove("plugin-nav-nofit"); a.classList.add("nav-nofit"); });
@@ -154,9 +229,9 @@ export function fitNav() {
   // squeezed pickers and no spare as its base, and any step "fitted".
   setLevel(b, top);
   var base = measure(b);
-  setLevel(b, 0);
+  setLevel(b, floor);
   if (base.over) return;
-  var level = 0, gone = false;
+  var level = floor, gone = false;
   // One link at a time, from the level reached so far: true when it fits.
   function place(a) {
     a.classList.remove("nav-nofit");
@@ -169,7 +244,7 @@ export function fitNav() {
   // The current page's link first; it never gives way: where even it
   // does not fit with every step taken, it shows with every step taken.
   links.forEach(function (a) {
-    if (a.getAttribute("aria-current") !== "page") return;
+    if (!current(a)) return;
     if (!place(a)) level = top;
     setLevel(b, level);
   });
@@ -178,8 +253,9 @@ export function fitNav() {
   // links are always the first ones in the views (and the current page's),
   // so the last gives way first and a link's going moves no other link.
   links.forEach(function (a) {
-    if (a.getAttribute("aria-current") === "page") return;
+    if (current(a)) return;
     if (gone) return;
+    if (allowed && allowed.indexOf(linkKey(a)) < 0) { gone = true; return; }   // the Board doesn't show it
     a.classList.remove("nav-nofit");
     if (!a.getClientRects().length) return;   // hidden by its own page's rules (Simple view, ...)
     if (place(a)) return;
@@ -205,13 +281,15 @@ function bind() {
     // fitNav() only sets the links' classes and the row's data-room, which
     // this doesn't watch.
     var b = head.querySelector(".bar");
-    if (b) new MutationObserver(fitNavSoon).observe(b, { subtree: true, childList: true, characterData: true,
-                                                        attributes: true, attributeFilter: ["hidden"] });
+    if (b) {
+      rowWatch = new MutationObserver(fitNavSoon);
+      rowWatch.observe(b, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+    }
   }
   // Simple view and the theme change the row's items and fonts.
   new MutationObserver(fitNavSoon).observe(document.documentElement, { attributes: true,
                                                                        attributeFilter: ["data-simple", "data-theme-name"] });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitNavSoon);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { asIs = null; fitNavSoon(); });
 }
 
 // Late after a render (renderOrder 985): the other modules have set their

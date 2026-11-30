@@ -151,7 +151,11 @@ most 50 items that are not removed. Control characters are refused.
   deleted.
 - `tasks`, `task_count` (added by roadmap-handoff): the slugs of the
   tasks still there that were filed for the item with `pm task add
-  --roadmap ID` (in filing order, in any sprint), and how many.
+  --roadmap ID` (in filing order, in any sprint), and how many count: a
+  task done as a duplicate stays in `tasks` but not in `task_count`, as
+  in every other count (`db.count_tasks()`). The Roadmap's planned row
+  shows `task_count`, or for a sprint with no goal the board's tasks in
+  it, by the same rule.
 - `edited_by`: who last changed the text of an item (`null`: never
   changed since it was proposed).
 - `pm_ack`, `pm_waiting` (added by roadmap-docs-e2e, section 14): on an
