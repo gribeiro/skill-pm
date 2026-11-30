@@ -30,6 +30,9 @@ waiting PM for it.
   integration branch is not checked here (``pm next`` leaves such a task
   out). The slugs are capped at :data:`CAP` each, with the counts.
 * Nothing when no slot is free (stale runs aside) or nothing is ready.
+* Nothing in a project where no worker ever ran (no ``run_start`` event):
+  pm can't tell a PM's project from one used as a plain task list, and the
+  first worker a PM starts there turns the check on.
 
 **The hold.** ``pm pm hold --reason TEXT [--minutes N]`` (:mod:`pmtool.
 slots_hold_cli`): the PM says why it keeps slots free, for at most
@@ -55,7 +58,8 @@ database, so it survives the wait re-executing itself after a merge
 (:mod:`pmtool.request_wait_code`) and the next wait the PM starts.
 
 Cheap: three statements for ``pm status`` and ``pm next`` (the slots and
-the hold, ready tasks, open runs; two when nothing is ready), a few more
+the hold, ready tasks, open runs; one when no worker ever ran there,
+two when nothing is ready), a few more
 in the wait. Standard library only.
 """
 
@@ -106,19 +110,22 @@ def _scope_sql(squad):
 def _slots_and_hold(conn, project, squad=None):
     """``(max_workers or None, the stored hold or None)`` in one
     statement: the project's slots and hold, or a squad's slots (a hold
-    is the PM's, for the supervisor's slots only)."""
+    is the PM's, for the supervisor's slots only); ``(None, None)`` when
+    no worker ever ran in the project."""
+    ran = ("(SELECT 1 FROM events WHERE project = ? AND kind = 'run_start'"
+           " LIMIT 1)")
     if squad is None:
         row = conn.execute(
             "SELECT (SELECT max_workers FROM projects WHERE name = ?),"
             " (SELECT value FROM prefs WHERE scope = 'project' AND"
-            " project = ? AND key = ?)", (project, project, HOLD_KEY)
-        ).fetchone()
+            " project = ? AND key = ?), " + ran,
+            (project, project, HOLD_KEY, project)).fetchone()
     else:
         row = conn.execute(
-            "SELECT max_workers, NULL FROM squads WHERE project = ? AND"
-            " name = ?", (project, squad)).fetchone()
-    if row is None or not row[0]:
-        return None, None
+            "SELECT max_workers, NULL, " + ran + " FROM squads WHERE"
+            " project = ? AND name = ?", (project, project, squad)).fetchone()
+    if row is None or not row[0] or not row[2]:
+        return None, None  # no slots, or no worker ever ran here
     return int(row[0]), _load(row[1])
 
 

@@ -94,6 +94,15 @@ class LineAndField(Slots):
                          (idle_slots.CAP, 10))
         self.assertIn("and 5 more", self.ok(*self.P, "status").splitlines()[0])
 
+    def test_nothing_where_no_worker_ever_ran(self):
+        # A project used as a plain task list: nothing to nag about.
+        conn = self.conn()
+        conn.execute("DELETE FROM events WHERE kind = 'run_start'")
+        conn.commit()
+        self.assertNotIn("needs_pm", self.pj("status"))
+        self.later(LATER)
+        self.assertEqual(self.wait_rc()[0], 1)
+
     def test_nothing_when_the_slots_are_full(self):
         self.ok(*self.P, "project", "set", "--max-workers", "1")
         self.assertNotIn("needs_pm", self.pj("status"))
