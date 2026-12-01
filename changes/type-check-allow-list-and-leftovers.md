@@ -1,0 +1,2 @@
+section: Security
+- Squad type checks: the lead no longer gets a `Bash(<check>*)` entry for its type's check (the trailing `*` also allowed `make test-other` for `make test`); the lead and its workers run the check with `pm test <worktree>`, and `pm test`, `pm review` and `pm merge` run it themselves. `pm merge --prepare` takes a squad task's command from the same plan as the other paths (a type with nothing to run says so), and `pm test PATH --task SLUG` finds the squad from the task when PATH's checkout doesn't say (`docs/squad-types.md`).

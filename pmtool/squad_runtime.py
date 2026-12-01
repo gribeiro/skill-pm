@@ -859,6 +859,13 @@ def lead_env(base=None):
 
 
 def _spawn(argv, cwd, log, err, env):
+    """Start an agent process (detached, its own session); the one place
+    pm does. ``argv`` must hold a binary ``agent_guard.which`` approved."""
+    from pmtool import agent_guard
+    if not agent_guard.approved(argv):
+        raise cli.PMError("refusing to start %r: its agent binary did not go "
+                          "through pm's agent guard (pmtool/agent_guard.py)"
+                          % os.path.basename(str(argv[-1] if argv else "")))
     exe = argv[0]
     resolved = shutil.which(exe)
     if resolved is None:
@@ -924,7 +931,8 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
                             "generates a new one")
             lines.append("note: " + info["note"])
         return info, "\n".join(lines)
-    resolved = shutil.which(argv[0])
+    from pmtool import agent_guard
+    resolved = agent_guard.which(argv[0], agent_guard.CLAUDE_ENV)
     if resolved is None:
         raise cli.PMError("claude executable %r not found (set PM_CLAUDE_BIN)"
                           % argv[0])
@@ -1020,11 +1028,10 @@ def _opts(ctx, sq, args, base=None):
     from pmtool import qa
     budget, notes = _budget(args, base, qa.lead_budget(ctx.conn, ctx.project,
                                                        sq["name"]))
-    # An accepted type's check joins the Bash allow list as test_cmd does
-    # (pmtool/squad_checks.py); nothing for a type with none.
-    typed = getattr(args, "typed", None) or {}
-    allowed = allow_list(trust, proj.get("test_cmd"),
-                         allow + list(typed.get("allow") or ()))
+    # A type's check gets no Bash entry: pm test, pm review and pm merge
+    # run it (pmtool/squad_checks.py), and the lead's workers run it with
+    # `pm test <worktree>` (squad_type_use.for_launch says why).
+    allowed = allow_list(trust, proj.get("test_cmd"), allow)
     return {"trust": trust, "allow": allow, "model": model,
             "max_turns": max_turns, "budget": budget}, allowed, notes
 
