@@ -62,7 +62,7 @@ import urllib.parse
 import webbrowser
 
 from pmtool import (board_assets, cli, db, paths, routes, serve_handover,
-                    serve_presence, state_file)
+                    serve_presence, state_file, static_cache)
 from pmtool.routes import HTTPError
 # Re-exported for older callers and tests.
 from pmtool.routes.core import EVENTS_DEFAULT_LIMIT, EVENTS_MAX_LIMIT  # noqa: F401
@@ -288,7 +288,10 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         self._send_json(code, {"error": message or
                                self.responses.get(code, ("error",))[0]})
 
-    def _send(self, status, body, content_type, headers=None):
+    def _send(self, status, body, content_type, headers=None,
+              cache="no-store"):
+        """Send ``body``; a 304 (``static_cache``) sends its headers, with
+        the length the 200 would have had, and no body."""
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -296,13 +299,13 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; frame-ancestors 'none'")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
-        if self.command != "HEAD":
+        if self.command != "HEAD" and status != 304:
             self.wfile.write(body)
 
     def _send_json(self, status, obj, headers=None):
@@ -527,19 +530,24 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         from pmtool.plugins import board as plugin_board
         if plugin_board.serve_static(self, path):
             return
+        # Files go out with validators (pmtool/static_cache.py: a reload
+        # moves no bodies, changed code is fetched at once); the page is
+        # no-store, as it carries the write token.
         if path == "/" + board_assets.GENERATED:
-            self._send(200, board_assets.modules_js().encode("utf-8"),
-                       "text/javascript; charset=utf-8")
+            static_cache.send(self, board_assets.modules_js().encode("utf-8"),
+                              "text/javascript; charset=utf-8")
             return
-        full = resolve_static("/" if _is_page_route(path) else path)
+        full = resolve_static("/" if _is_page_route(path) else path,
+                              root=STATIC_DIR)
         if full is None:
             raise HTTPError(404, "not found: %s" % path)
-        if full == os.path.join(os.path.realpath(STATIC_DIR), "index.html"):
+        page = full == os.path.join(os.path.realpath(STATIC_DIR), "index.html")
+        if page:
             # The feature stylesheets, module preloads and shortcut entries
             # are found in static/ (pmtool/board_assets.py).
             body = board_assets.with_write_token(
-                board_assets.index_html(), TOKEN_META,
-                self.server.write_token).encode("utf-8")
+                static_cache.with_mark(board_assets.index_html(), STATIC_DIR),
+                TOKEN_META, self.server.write_token).encode("utf-8")
         else:
             with open(full, "rb") as f:
                 body = f.read()
@@ -547,7 +555,10 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         if ctype.startswith("text/") or ctype in ("application/javascript",
                                                   "application/json"):
             ctype += "; charset=utf-8"
-        self._send(200, body, ctype)
+        if page:
+            self._send(200, body, ctype)
+        else:
+            static_cache.send(self, body, ctype)
 
 
 # ---------------------------------------------------------------- helpers
