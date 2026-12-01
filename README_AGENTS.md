@@ -900,7 +900,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 4affec26 -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 86642633 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -913,6 +913,8 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/projects/<name>/slots` | worker slots free while tasks are ready: `{project, idle_slots, hold}`; `idle_slots` null when all is well, else as `needs_pm.idle_slots`; `hold` the PM's stated hold `{reason, since, until, by, minutes_left}` or null; 404 unknown project |
 | `GET /api/projects/<name>/qa` | the QA option: `{enabled, squad, scope, squad_exists}` |
 | `PUT /api/projects/<name>/qa` | `{enabled: bool}`: `pm project set --qa/--no-qa` from the board (Settings; loopback clients only); returns the `GET` payload plus `created_squad` |
+| `GET /api/projects/<name>/squad-types` | the types the board's New squad dialog offers: `{project, default, types: [{name, origin, built_in, digest, description, delivers, review, needs, scope, template, usable, problem, acceptance}], broken}`, with the project's acceptances; read only |
+| `POST /api/projects/<name>/squads` | `{name, goal?, scope?: [glob], type?}`: create a squad as `pm squad add` does (the same function); no lead is started; 201 `{project, squad}`; a refusal is 400, or 409 for a name taken, `{error, field}` in plain words; a type not built in must be accepted in a terminal first |
 | `GET /api/tasks?project=&status=&squad=&archived=&sig=` | tasks, each with `comment_count`; `squad` needs `project` and is a squad name or `(supervisor)` for tasks in no squad; `archived`: `0` (default, left out), `1` (included, each with `archived: true\|false`) or `only`; `archived_count` counts them in scope; `sig=1`: `archived_sig`, their fingerprint |
 | `GET /api/tasks/<project>/<slug>?events=&skip=` | a task (with `archived`, so a link opens an archived task too), its newest events (default 20, max 200; `skip` leaves out the comma-separated kinds first: the task sheet skips quiet kinds), `events_more`, `runs` and `run_summary` |
 | `GET /api/runs/<project>?slugs=` | the runs of up to 200 tasks (comma-separated slugs): `{project, runs: {slug: [{run, started, finished, outcome}]}}`, as the task's `runs`; an unknown slug is left out. The board's run chips ask it once per 200 tasks whose counts changed |
