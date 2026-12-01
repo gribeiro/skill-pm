@@ -102,8 +102,9 @@ minor. So the script checks for both:
    before it commits, it looks again (a generated file may name the new
    version), then runs the test modules that read the running version
    (`tests/test_*.py` whose text names `__version__`, `read_versions` or
-   `pm_version`, about ten of them) with `scripts/run_tests.py` on the
-   bumped tree, while still holding the merge lock. `$RELEASE_BUMPED_CHECK_CMD`
+   `pm_version`, about ten of them) on the bumped tree, each test class
+   in its own `scripts/run_tests.py`, side by side on half the cores,
+   while still holding the merge lock. `$RELEASE_BUMPED_CHECK_CMD`
    runs a shell command instead (`scripts/check.sh` for the whole check a
    second time). `--dry-run` prints what would run.
 

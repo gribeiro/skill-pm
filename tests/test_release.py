@@ -518,7 +518,13 @@ exit 0
 """
 
 FAKE_RUN_TESTS = """import subprocess, sys
-# Stand-in for scripts/run_tests.py: plain unittest on the named modules.
+# Stand-in for scripts/run_tests.py: --list prints the test ids; else plain
+# unittest on the named modules or classes.
+if "--list" in sys.argv:
+    print("test_other.O.test_x")
+    print("test_pin.PinTest.test_pinned")
+    print("test_pin_ok.PinTest.test_pinned")
+    sys.exit(0)
 names = [a for a in sys.argv[1:] if not a.startswith("-") and
          not a.isdigit()]
 sys.exit(subprocess.run([sys.executable, "-m", "unittest"] + names,
@@ -660,18 +666,24 @@ class BumpedTreeTest(RepoCase):
         # here) on the test modules that read the running version.
         self.write("scripts/run_tests.py", FAKE_RUN_TESTS)
         self.write("tests/test_pin.py", PIN_TEST)
+        self.write("tests/test_pin_ok.py", PIN_TEST.replace("(0, 3, 0)",
+                                                            "(9, 0, 0)"))
         self.write("tests/test_other.py", "import unittest\n\n\nclass O("
                    "unittest.TestCase):\n    def test_x(self):\n"
                    "        self.fail('not version-dependent: not run')\n")
         self.commit_all("tests")
         self.env["PYTHONDONTWRITEBYTECODE"] = "1"   # no __pycache__ left
-        self.assertEqual(release.version_tests(self.repo), ["test_pin"])
-        argv, shown = release.bumped_check_cmd(self.repo)
-        self.assertEqual(argv[1:], ["scripts/run_tests.py",
-                                    "--retry-failed", "1", "test_pin"])
+        self.assertEqual(release.version_tests(self.repo),
+                         ["test_pin", "test_pin_ok"])
+        cmds, shown = release.bumped_check_cmds(self.repo)
+        self.assertEqual([c[1:] for c in cmds],
+                         [["scripts/run_tests.py", "--retry-failed", "1",
+                           n] for n in ("test_pin.PinTest",
+                                        "test_pin_ok.PinTest")])
         before = self.snapshot()
         res = self.release("0.3.0")
-        self.assertRefused(res, "(test_pin.PinTest.test_pinned)")
+        self.assertRefused(res, "on the bumped tree "
+                           "(test_pin.PinTest.test_pinned), so")
         self.assertNothingReleased(before)
         # The pin raised: released.
         self.write("tests/test_pin.py", PIN_TEST.replace("(0, 3, 0)",

@@ -236,20 +236,63 @@ def version_tests(repo):
     return names
 
 
-def bumped_check_cmd(repo):
-    """(command for subprocess, how to show it), or (None, None) when there
-    is nothing to run: $RELEASE_BUMPED_CHECK_CMD (a shell command), else
-    scripts/run_tests.py on :func:`version_tests`."""
+def version_test_classes(repo, names):
+    """The test classes ("module.Class") of the modules ``names``, from
+    ``scripts/run_tests.py --list`` (its own discovery); the modules
+    themselves when that fails."""
+    p = subprocess.run([sys.executable, "scripts/run_tests.py", "--list"],
+                       cwd=repo, stdout=subprocess.PIPE,
+                       stderr=subprocess.DEVNULL, text=True)
+    classes = []
+    for ln in p.stdout.splitlines() if p.returncode == 0 else []:
+        parts = ln.strip().split(".")
+        if len(parts) >= 3 and parts[0] in names:
+            cls = ".".join(parts[:2])
+            if cls not in classes:
+                classes.append(cls)
+    found = {c.split(".")[0] for c in classes}
+    return sorted(classes + [n for n in names if n not in found])
+
+
+def bumped_check_cmds(repo, resolve=True):
+    """([commands], how to show them), or ([], None) when there is
+    nothing to run: $RELEASE_BUMPED_CHECK_CMD (one shell command), else
+    one scripts/run_tests.py per test class of :func:`version_tests`, run
+    side by side (run_tests.py runs what it is named one after another in
+    one process: the ten modules in one took longer than the whole
+    check, which spreads classes over every core). ``resolve=False``
+    skips listing the classes (the dry run only shows the modules)."""
     env = os.environ.get("RELEASE_BUMPED_CHECK_CMD")
     if env:
-        return env, env
+        return [env], env
     names = version_tests(repo)
     if not names or not os.path.isfile(os.path.join(repo, "scripts",
                                                     "run_tests.py")):
-        return None, None
-    argv = [sys.executable, "scripts/run_tests.py", "--retry-failed", "1"] \
-        + names
-    return argv, "scripts/run_tests.py --retry-failed 1 " + " ".join(names)
+        return [], None
+    shown = ("scripts/run_tests.py --retry-failed 1 on each test class of "
+             + " ".join(names))
+    units = version_test_classes(repo, names) if resolve else names
+    return ([[sys.executable, "scripts/run_tests.py", "--retry-failed", "1",
+              u] for u in units], shown)
+
+
+def run_side_by_side(repo, cmds):
+    """Run ``cmds`` in the checkout, a few at a time; (worst return code,
+    the outputs of the failed ones, joined)."""
+    import concurrent.futures
+
+    def one(cmd):
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as log:
+            rc = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=repo,
+                                stdout=log, stderr=subprocess.STDOUT
+                                ).returncode
+            log.seek(0)
+            return rc, log.read()
+    jobs = max(1, min(len(cmds), (os.cpu_count() or 2) // 2))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(one, cmds))
+    rc = next((r for r, _ in results if r != 0), 0)
+    return rc, "\n".join(o for r, o in results if r != 0)
 
 
 def failed_tests(output):
@@ -274,17 +317,13 @@ def check_bumped_tree(repo, r, args):
         raise Refusal(stray_refusal(r["version"], stray, undone=True))
     if args.skip_check:
         return
-    cmd, shown = bumped_check_cmd(repo)
-    if cmd is None:
+    cmds, shown = bumped_check_cmds(repo)
+    if not cmds:
         return
     status = out(repo, "status", "--porcelain", "--untracked-files=all")
     print("running the version-dependent tests on the bumped tree (%s)..."
           % shown, flush=True)
-    with tempfile.TemporaryFile("w+", encoding="utf-8") as log:
-        rc = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=repo,
-                            stdout=log, stderr=subprocess.STDOUT).returncode
-        log.seek(0)
-        output = log.read()
+    rc, output = run_side_by_side(repo, cmds)
     if rc != 0:
         print("\n".join(output.splitlines()[-30:]))
         ids = failed_tests(output)
@@ -629,7 +668,7 @@ def print_plan(repo, r, args, bumps, section, regen):
     print("version: %s -> %s" % (r["current"], r["version"]))
     print("check: %s" % r["check"])
     print("new version named elsewhere: nowhere")
-    _, shown = bumped_check_cmd(repo)
+    _, shown = bumped_check_cmds(repo, resolve=False)
     if args.skip_check:
         shown = "not run: --skip-check"
     print("after the bump, before the commit: the version scan again, then "
