@@ -170,11 +170,24 @@ def log_paths(project, name, sid):
 PS_TIMEOUT = 10        # seconds before a `ps` call counts as "couldn't check"
 
 
+def args_unread(cmd):
+    """Whether ``ps`` printed only the process name in parentheses, e.g.
+    ``(Python)``: macOS's ``ps`` does that when it can't read a live
+    process's arguments at that moment (seen on a loaded machine for a
+    request or Insights wrapper in the middle of its run, for one call
+    in many). It says nothing about what the process runs, so it is no
+    answer (flaky-insights-rights-refused: read as "not the wrapper", it
+    failed a running Insights run as lost)."""
+    return len(cmd) > 2 and cmd[0] == "(" and cmd[-1] == ")" \
+        and "(" not in cmd[1:-1] and ")" not in cmd[1:-1]
+
+
 def ps_command(pid):
     """``(state, cmd)`` for ``pid`` from ``ps -o command=``: ``("ok",
     cmd)``; ``("gone", None)`` when ``ps`` ran and listed no such process;
     ``("unknown", None)`` when ``ps`` could not be run or timed out (a
-    loaded machine: it can't fork, or it is too slow), which says nothing
+    loaded machine: it can't fork, or it is too slow), or could not read
+    the process's arguments (:func:`args_unread`), which says nothing
     about the process."""
     try:
         r = subprocess.run(["ps", "-o", "command=", "-p", str(int(pid))],
@@ -183,6 +196,8 @@ def ps_command(pid):
     except (OSError, subprocess.SubprocessError, ValueError):
         return "unknown", None
     out = (r.stdout or "").strip()
+    if out and args_unread(out):
+        return "unknown", None
     if out:
         return "ok", out
     # ps exits 1 with no output for a pid it doesn't list; anything else
@@ -286,7 +301,8 @@ def ps_commands(pids):
     """``{pid: (state, cmd)}`` as :func:`ps_command` gives it, for every
     pid in ``pids`` from ONE ``ps`` call (the board checks every lead on
     each poll). When ``ps`` fails or times out, every pid is
-    ``("unknown", None)``: never taken as gone."""
+    ``("unknown", None)``: never taken as gone; so is one whose arguments
+    it could not read (:func:`args_unread`)."""
     pids = sorted({int(p) for p in pids})
     if not pids:
         return {}
@@ -305,7 +321,8 @@ def ps_commands(pids):
             listed[int(bits[0])] = bits[1] if len(bits) > 1 else ""
     if not listed and r.returncode != 1:
         return unknown                  # a crash or a signal: no answer
-    return {p: ("ok", listed[p]) if listed.get(p) else ("gone", None)
+    return {p: (("unknown", None) if args_unread(listed[p]) else
+                ("ok", listed[p])) if listed.get(p) else ("gone", None)
             for p in pids}
 
 
