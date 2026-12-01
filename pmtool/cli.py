@@ -1029,9 +1029,11 @@ def cmd_sprint_add(ctx, args):
     text_mask.cli_warn(writer, args.goal)
     # "added Sprint 9", not "added sprint Sprint 9"; "added sprint S2".
     from pmtool.sprint_label import sprint_label
-    from pmtool import ref_fence
-    return s, "added " + _fmt_sprint_head(s, sprint_label(
+    from pmtool import ref_fence, sprint_text
+    text = "added " + _fmt_sprint_head(s, sprint_label(
         ref_fence.name(s["name"]), lower=True))
+    note = sprint_text.goal_note(args.goal)
+    return s, text + ("\n" + note if note else "")
 
 
 def cmd_sprint_list(ctx, args):
@@ -1076,11 +1078,13 @@ def cmd_sprint_start(ctx, args):
 def fmt_retro(r, user=None):
     """The retro. An agent reads the sprint names as identifiers or
     quoted and the goal quoted (:mod:`pmtool.ref_fence`)."""
-    from pmtool import ref_fence
+    from pmtool import ref_fence, sprint_text
     if user is None:
         user = ref_fence.for_user()
-    lines = ["closed %s%s" % (ref_fence.name(r["sprint"], user=user),
-                              (": " + ref_fence.quote(r["goal"], 200,
+    # The user reads one line whatever is stored (pmtool.sprint_text).
+    plain = sprint_text.one_line if user else (lambda x: x)
+    lines = ["closed %s%s" % (ref_fence.name(plain(r["sprint"]), user=user),
+                              (": " + ref_fence.quote(plain(r["goal"]), 200,
                                                       user=user))
                               if r.get("goal") else "")]
     for k, label in (("done", "Done"), ("carried", "Carried over"),
@@ -1594,13 +1598,14 @@ def _fmt_sprint_head(s, name=None, user=None):
     """``NAME (status): goal``; ``user`` False (an agent reads it; None:
     :func:`pmtool.ref_fence.for_user` decides): the name and the goal
     quoted (:mod:`pmtool.ref_fence`)."""
-    from pmtool import ref_fence
+    from pmtool import ref_fence, sprint_text
     if user is None:
         user = ref_fence.for_user()
-    if user:
-        line = "%s (%s)" % (name or s["name"], s["status"])
+    if user:  # one line, whatever is stored (pmtool.sprint_text)
+        line = "%s (%s)" % (name or sprint_text.one_line(s["name"]),
+                            s["status"])
         if s.get("goal"):
-            line += ": " + s["goal"]
+            line += ": " + sprint_text.one_line(s["goal"])
         return line
     line = "%s (%s)" % (name or ref_fence.ident(s["name"], user=False),
                         s["status"])

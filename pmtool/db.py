@@ -1950,9 +1950,13 @@ def sprint_scope(conn, project, sprint=None):
 def add_sprint(conn, project, name, goal="", position=None, writer=None):
     """Add a planned sprint. ``writer``: who wrote the goal
     (:mod:`pmtool.text_mask`; None: an agent, masked)."""
-    from pmtool import text_mask
+    from pmtool import sprint_text, text_mask
     name = _clean_sprint_name(name)
-    goal = text_mask.prepare(conn, writer, goal)
+    # At the door only (lookups of a name already stored still work): no
+    # ESC or bidi control in a new name, and the goal is one line.
+    if sprint_text.has_unsafe(name):
+        raise ValueError(sprint_text.NAME_REFUSAL)
+    goal = text_mask.prepare(conn, writer, sprint_text.one_line(goal))
     if get_project(conn, project) is None:
         raise ValueError("unknown project %r" % (project,))
     if get_sprint(conn, project, name) is not None:
