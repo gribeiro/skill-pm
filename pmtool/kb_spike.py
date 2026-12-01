@@ -620,13 +620,17 @@ def locate(root, task, revs):
     return None, path, None, tried
 
 
-def missing(task, path, tried, dry_run=False):
+def missing(task, path, tried, dry_run=False, no_repository=False):
     """The result for a spike whose doc can't be found (no deliverable
-    line, or not in any of the commits ``tried``)."""
+    line, or not in any of the commits ``tried``; ``no_repository``: there
+    is no repository to read it from, a plain folder)."""
     slug = task["slug"]
     if path is None:
         why = ("its detail names no deliverable (a 'Deliverable: "
                "path/to/doc.md' line)")
+    elif no_repository:
+        why = ("there is no git repository to read its deliverable %s from "
+               "(pass the file with --from)" % path)
     else:
         why = "its deliverable %s isn't in %s" % (
             path, " or ".join(tried) or "the repository")
@@ -876,7 +880,8 @@ def cmd_spike(ctx, args):
                         "text": "knowledge base: spike %s has its page %s "
                                 "(%s)" % (t["slug"], eslug, why)})
                     continue
-                results.append(missing(t, path, tried, args.dry_run))
+                results.append(missing(t, path, tried, args.dry_run,
+                                       no_repository=root is None))
                 continue
         results.append(save(ctx.conn, ctx.project, t, text, path, sha,
                             decision_text=decision_text, entry=args.entry,

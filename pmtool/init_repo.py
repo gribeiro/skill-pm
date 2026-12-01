@@ -19,6 +19,20 @@ Left out of the first commit (listed with the reason): files over
 secret in (``text_mask.kinds``: masking itself is unchanged), files pm
 can't read, and folders that are git repositories of their own.
 
+Every git call runs with ``core.hooksPath`` pointed at nothing (:func:`_git`),
+so no hook the user's global or system config names (pre-commit,
+prepare-commit-msg, commit-msg, post-commit, post-index-change,
+reference-transaction, ...) runs while pm makes the repository:
+``commit --no-verify`` alone skips only pre-commit and commit-msg. The
+first commit needs the user's name and email set in git's config (or git's
+author and committer variables), not git's guess from the computer's name
+(:func:`identity_problem`): the first commit keeps them for good.
+
+A file's size is read from the file itself, not looked up by the name git
+lists: git on macOS lists a name in composed form (NFC) while the folder
+may hold it decomposed (NFD), and a lookup by name would skip the size
+limit for that file.
+
 Who may run it: the user (``plugin_trust.trust_problem``, as ``pm plugin
 enable``); an agent only with ``--user-said`` quoting the user's own
 words, which go into the first commit's message; an agent pm started (a
@@ -29,6 +43,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 
 from pmtool import no_repo
 
@@ -75,10 +90,16 @@ def _env():
     return env
 
 
+# No hook runs while pm makes the repository: a hooks folder that doesn't
+# exist (git looks for each hook in it and finds none).
+NO_HOOKS = ["-c", "core.hooksPath=" + os.devnull]
+
+
 def _git(args, cwd=None, check=True):
     from pmtool.gitops import GitError
     try:
-        proc = subprocess.run(["git"] + list(args), cwd=cwd, env=_env(),
+        proc = subprocess.run(["git"] + NO_HOOKS + list(args), cwd=cwd,
+                              env=_env(),
                               stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               timeout=600)
@@ -202,6 +223,21 @@ def _readable(path):
         return False
 
 
+def _size(folder, rel, files):
+    """``rel``'s size in bytes: from the file itself (``lstat``), so a
+    name git lists composed (NFC) finds a file the folder holds decomposed
+    (NFD); else from the walk, by the name or its other forms; else 0."""
+    try:
+        return os.lstat(os.path.join(folder, rel)).st_size
+    except OSError:
+        pass
+    for form in (rel, unicodedata.normalize("NFD", rel),
+                 unicodedata.normalize("NFC", rel)):
+        if files.get(form):
+            return files[form][0]
+    return 0
+
+
 def plan(folder, project, many_files=False, home=None):
     """What :func:`make` would do in ``folder``; writes nothing there.
     ``{"folder", "project", "base", "files", "bytes", "too_many",
@@ -234,14 +270,14 @@ def plan(folder, project, many_files=False, home=None):
         ignored = _ls(folder, git_dir, extra, "--ignored", "--directory")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    paths, left = [], []
+    paths, left, sizes = [], [], {}
     for rel in sorted(listed):
         full = os.path.join(folder, rel)
         if rel.endswith("/"):  # a folder git won't go into: a repository
             left.append({"path": rel, "reason": "a git repository of its "
                          "own (it keeps its own history)"})
             continue
-        size = files.get(rel, (0, 0))[0] if files.get(rel) else 0
+        size = sizes[rel] = _size(folder, rel, files)
         if size > LARGE_FILE:
             left.append({"path": rel, "reason": "%s, over the %s limit"
                          % (human(size), human(LARGE_FILE))})
@@ -255,8 +291,7 @@ def plan(folder, project, many_files=False, home=None):
             else:
                 paths.append(rel)
     out["commit"] = {"files": len(paths) + (0 if has_ignore else 1),
-                     "bytes": sum(files[p][0] for p in paths
-                                  if files.get(p)),
+                     "bytes": sum(sizes[p] for p in paths),
                      "paths": paths}
     out["left_out"] = left
     out["ignored"] = sorted(ignored)
@@ -333,18 +368,35 @@ def _exclude_line(path):
     return "/" + s
 
 
+def _configured(tmp, key):
+    proc = _git(["config", "--get", key], cwd=tmp, check=False)
+    return proc.stdout.decode("utf-8", "replace").strip()
+
+
 def identity_problem():
-    """Why git can't make a commit as the user (no name or email), or
-    None. Asked outside any repository."""
+    """Why git can't make the first commit as the user, or None. The name
+    and email must be the user's own (git's config, or its author and
+    committer variables), never git's guess from the login and the
+    computer's name: the first commit keeps them for good, and git only
+    warns when it guesses. Asked outside any repository."""
     tmp = tempfile.mkdtemp(prefix="pm-init-repo-")
     try:
         proc = _git(["var", "GIT_COMMITTER_IDENT"], cwd=tmp, check=False)
+        name = _configured(tmp, "user.name")
+        email = _configured(tmp, "user.email") or \
+            os.environ.get("EMAIL", "").strip()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    if proc.returncode == 0:
+    env = os.environ
+    set_by_user = all(
+        (env.get("GIT_%s_NAME" % who, "").strip() or name) and
+        (env.get("GIT_%s_EMAIL" % who, "").strip() or email)
+        for who in ("AUTHOR", "COMMITTER"))
+    if proc.returncode == 0 and set_by_user:
         return None
-    return ("git doesn't know your name and email for the first commit: "
-            "set them with `git config --global user.name \"Your Name\"` and "
+    return ("git doesn't know your name and email for the first commit (it "
+            "would only guess them from your login and this computer's "
+            "name, and the first commit keeps them for good): set them with `git config --global user.name \"Your Name\"` and "
             "`git config --global user.email you@example.com`, then run `%s` "
             "again; nothing was made" % no_repo.COMMAND)
 

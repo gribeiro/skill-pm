@@ -31,8 +31,10 @@ def _all(req, project):
 
 
 @route("GET", "needs", query="project=", doc="""Needs you as questions:
-       {project, items: [{key (task:SLUG, squad:NAME or request:ID), kind
-       (review, blocked, escalation, yours, ask, squad, request), project,
+       {project, items: [{key (task:SLUG, squad:NAME, request:ID or
+       setup:NAME), kind (review, blocked, escalation, yours, ask, squad,
+       request; setup: read-only, no questions, read_only true, command:
+       what only you run in a terminal), project,
        asker: {who, squad, label}, task, header, question, context,
        questions: [{header, question, multi_select, other, options:
        [{label, description, said, text, confirm?, open?, keep?}]}],
