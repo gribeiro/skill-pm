@@ -43,8 +43,7 @@ class WorkerGrantedToolsTest(WorkerCase):
 
     def expected(self, brief_file, tools=()):
         allowed = list(sr._BASH_ALLOW["tight"]) + [
-            "Bash(python3 -m unittest*)", "Read", "Write", "Edit", "Glob",
-            "Grep"]
+            "Read", "Write", "Edit", "Glob", "Grep"]
         return [self.fake, "-p", "<brief: %s>" % brief_file,
                 "--model", "opus", "--max-turns", "200",
                 "--output-format", "stream-json", "--verbose",

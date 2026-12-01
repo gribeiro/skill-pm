@@ -432,7 +432,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Git: review, test, merge, recover, gc
 
-<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, 266b0274 -->
+<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, 7ea53b92 -->
 | command | does |
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
@@ -445,7 +445,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | a squad's work in `pm test`, `pm review`, `pm merge` (`--into` too) and `pm squad integrate` | its type's `check` runs instead of `test_cmd`, saying which (`check` in `--json`), only for a built-in or accepted type; a type pm can't use is refused. `pm review` prints the type's checklist ([squad types](docs/squad-types.md)) |
 | `pm merge SLUG` of a squad task whose type has `review: user` | refused, `--force` too, until the user said "Merge it" in Needs you for the branch's current head (less than 24 hours ago); a batch refuses it too |
 | `pm test PATH --task SLUG` | the check of task SLUG's squad's type, for a PATH whose checkout doesn't say whose work it is (a detached head); refused when PATH has another squad's branch checked out |
-| a squad's type check and the agents' allow lists | no `Bash(...)` entry for it, for the lead or a `pm worker launch` worker: they run it with `pm test <worktree>`; `pm merge --prepare` takes a squad task's command from the same plan ([squad types](docs/squad-types.md)) |
+| a squad's type check, the project's test command and the agents' allow lists | no `Bash(...)` entry for either, for the lead or a `pm worker launch` worker: they run them with `pm test <worktree>`; `pm merge --prepare` takes a squad task's command from the same plan ([squad types](docs/squad-types.md)) |
 
 **`pm review`** runs in a scratch worktree, against the base, or against `squad/NAME` for a task in a squad once that branch exists (what `pm merge --into` will hit); `--against BRANCH` overrides the target, and the output names it. Tests run on the branch merged into the target (`--test-branch-only`: the branch alone; `--no-tests`: none). Commits, files, diff stat and the squad scope check cover only the branch's own work: base commits the target lacks, and merges the worker made of the base or target, are left out (the output says how many base commits the merge also brings into the target). For a task in a squad it also warns about files outside the squad's scope (see [Review scope](#review-scope)).
 
@@ -1112,8 +1112,8 @@ A squad's lead PM runs as a detached headless Claude Code session whatever host 
 
 Every lead runs with `--permission-mode dontAsk` (passed explicitly, so it never inherits your default mode), `--strict-mcp-config` (no MCP servers) and `--tools Bash,Read,Write,Edit,Glob,Grep,Agent,Skill,ListAgents,SendMessage,TaskStop`. Anything not pre-approved is denied, never prompted. `--dangerously-skip-permissions` and `bypassPermissions` are never passed.
 
-- `tight`: `--allowedTools` = `Bash(git *)`, `Bash(pm *)`, `Bash(<test_cmd>*)` if the project has a `test_cmd`, and the non-Bash tools above.
-- `broad` (default, chosen by the user): tight plus `Bash(python3 *)` (the spike's list). Note that this lets the lead run arbitrary Python without asking. Use `--trust tight` for a squad you want kept to git, `pm` and the test command.
+- `tight`: `--allowedTools` = `Bash(git *)`, `Bash(pm *)` and the non-Bash tools above. No entry for the project's `test_cmd` (nor a squad type's `check`): a `Bash(<test_cmd>*)` entry also allowed any text after the command (`make test` allowed `make test-other`), so the lead and its workers run the tests with `pm test <worktree>`.
+- `broad` (default, chosen by the user): tight plus `Bash(python3 *)` (the spike's list). Note that this lets the lead run arbitrary Python without asking. Use `--trust tight` for a squad you want kept to git and `pm` (the tests run through `pm test`).
 - `--allow PATTERN` adds entries to either, e.g. `--allow 'Bash(npm *)'`.
 
 Because `Bash(pm *)` is always allowed, headless workers run their tests with `pm test <worktree>`.
@@ -1191,14 +1191,14 @@ A host's own sub-agent tool runs only the models that host offers: in Claude Cod
 | command | does |
 |---|---|
 | `pm worker launch SLUG [--model NAME] [--runner claude\|codex\|command] [--brief FILE] [--max-turns N] [--note T] [--force] [--dry-run]` | make or reuse `~/projects/.pm-worktrees/<project>/<slug>` on `pm/<slug>` (from `<base>`), move the task to `in_progress` (owner `worker`), start the runner there, record a run; the brief comes from `--brief` or stdin |
-| `pm worker ps` | each task's latest worker: `status` (`running`, `exited`, `failed`), pid, `exit_code`, `stop_reason`, transcript path (turns and cost for `claude`) |
+| `pm worker ps` | each task's latest worker: `status` (`running`, `exited`, `failed`), pid, `exit_code`, `stop_reason`, transcript path (turns and cost for `claude`); `liveness` `unknown` when `ps` gave no answer (a timeout, or only `(Python)`): kept running and checked again, never failed |
 | `pm worker logs SLUG [--lines N] [--raw]` | the transcript's tail (a readable summary for `claude`'s stream-json), with the model's key redacted |
-| `pm worker stop SLUG` | SIGINT, then SIGTERM, then SIGKILL to the worker's process group; its run is closed as `abandoned` |
+| `pm worker stop SLUG` | SIGINT, then SIGTERM, then SIGKILL to the worker's process group; its run is closed as `abandoned`; refused, nothing signalled, when `ps` gave no answer |
 
 - **Where things go.** The brief, transcript and exit record are in `<state>/workers/<project>/<slug>/run-<n>/` (`brief.md`, `transcript.log`, `exit.json`; `<state>` is `$PM_HOME`, else the DB's directory), never in the worktree, so a worker can't commit them. The `run_start` event has `runner`, `pid`, `transcript`, `brief_file`, `worktree`, `format` (`stream-json` or `text`) and `argv` (with the brief shown as its path).
 - **On exit.** A worker that exits 0 leaves its run open for review: `pm recover` says `needs_review` once the branch has commits, then review and `pm run finish` as for any worker. Any other end (a non-zero exit, a signal, or no exit record: `stop_reason` `error`, `interrupted`, `killed`, or `max_turns`/`budget` from `claude`'s result) closes the run once as `failed`, with a verdict such as `pm worker: exited with an error (exit 3)`; `pm worker stop` closes it as `abandoned` (`stopped`). The branch is kept either way, so its commits can still be reviewed. Exits are noticed by `pm worker ps`, `pm recover` and the next launch; there is no notification. `pm recover` reports a live worker as `running` (never reset by `--apply`) and adds `worker` to each task it has one for.
 - **Runners.** The model's `runner` picks one; empty means `claude` for provider `anthropic`, `codex` for `openai` and `openai-compatible`, `command` for `command`. `--runner` overrides it (e.g. `--model sonnet --runner claude` runs a seeded model headless).
-  - `claude`: `claude -p <brief> --model <model_id> --max-turns N --output-format stream-json --verbose --permission-mode dontAsk --strict-mcp-config --tools Bash,Read,Write,Edit,Glob,Grep --allowedTools 'Bash(git *)' 'Bash(pm *)' 'Bash(<test_cmd>*)' Read Write Edit Glob Grep` (plus `options.allow`). `$PM_CLAUDE_BIN` overrides the executable.
+  - `claude`: `claude -p <brief> --model <model_id> --max-turns N --output-format stream-json --verbose --permission-mode dontAsk --strict-mcp-config --tools Bash,Read,Write,Edit,Glob,Grep --allowedTools 'Bash(git *)' 'Bash(pm *)' Read Write Edit Glob Grep` (plus `options.allow`; the worker runs the tests with `pm test <worktree>`). `$PM_CLAUDE_BIN` overrides the executable.
   - `codex`: `codex exec --model <model_id> --cd <worktree> --sandbox workspace-write --json --skip-git-repo-check -` with the brief on stdin. `$PM_CODEX_BIN` overrides the executable.
   - `command`: the argv list in `options.command`, run without a shell. Placeholders: `{worktree}`, `{brief_file}`, `{brief}`, `{model}` (the model id), `{base_url}`, `{max_turns}`, `{slug}`. `options.command` also replaces the `claude` or `codex` template.
   - Other options: `stdin` (`"brief"` or `"none"`), `env` (`{"api_key": NAME or [NAMES], "base_url": NAME or [NAMES]}`), `format` (`"stream-json"` or `"text"`).

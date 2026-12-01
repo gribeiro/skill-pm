@@ -370,7 +370,7 @@ class WorkerDryRunTest(WorkerCase):
         self.assertEqual(argv[argv.index("--tools") + 1],
                          "Bash,Read,Write,Edit,Glob,Grep")
         self.assertEqual(argv[argv.index("--allowedTools") + 1:], [
-            "Bash(git *)", "Bash(pm *)", "Bash(python3 -m unittest*)",
+            "Bash(git *)", "Bash(pm *)",
             "Read", "Write", "Edit", "Glob", "Grep"])
         self.assertNotIn("dangerously", " ".join(argv))
         self.assertNotIn("bypassPermissions", " ".join(argv))
