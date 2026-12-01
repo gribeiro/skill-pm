@@ -138,4 +138,35 @@ These are bounded but long:
 
 ## Tests run (machine load over 100, targeted only)
 
-See the task report for the results.
+- `scripts/run_tests.py qa.test_no_orphans_s20`: 5 OK. After the SIGKILL,
+  the burners were gone in about 0.5 s and the watched helper in about
+  3 s.
+- Negative control, not committed: with the burner's `getppid` check
+  removed, the test fails with 3 burners still alive 5.3 s after the kill.
+- `scripts/run_tests.py qa.test_cli_sprint12`: 41 tests.
+  `FlakyServeStale.test_under_load` passes (3 burners, 22 s), and
+  `ServeEnsureAndToken.test_status_on_a_hung_server_is_quick` passes. Two
+  tests fail on pins that main changed on purpose, unrelated to this task
+  (left for a QA tidy):
+  - `InsightsMilestonesLeftovers.test_readme_settings_sections` expects
+    "seven sections"; the README now lists nine (Network and Updates were
+    added).
+  - `ServeEnsureAndToken.test_ensure_status_stop_and_the_token`:
+    `pm serve --status` now adds a line, "not reachable from your network
+    (loopback only)".
+- `qa.test_cli_sprint9.StorageFoundations`, `qa.test_cli_sprint9.TaskLabels`
+  and `qa.test_cli_sprint10.BoardServerDroppedConnections`: OK.
+- One class per changed lib, 31 tests, all OK:
+  - `qa.test_kb_s16.TestBoardAPI`
+  - `qa.test_roadmap_s18.TestBoardAPI`
+  - `qa.test_security_s12.TokenShape`
+  - `qa.test_standalone_s15.HomeRaces`
+  - `qa.test_guard_server_s18.CommandsFromACopy`
+  - `qa.test_nudges_s18.Rights`
+  - `qa.test_cli_s15.RunAndRequestRaces`
+- Chrome classes were not run (the browser tests need
+  `PM_BROWSER_TESTS=1` and are not part of this targeted run). Every
+  changed lib imports cleanly.
+- A process list after the runs showed no process with a `qa-burner`,
+  `qa-watch` or `qa-s20` token, and nothing from this worktree or its temp
+  folders.
