@@ -157,9 +157,14 @@ class LaunchRaces(_World):
                     time.sleep(0.4)  # a second lead would have recorded
                     self.assertEqual(len(self.w.records()), n_rec + 1, recs)
                     new = [e[1] for e in self.w.events()[before:]]
-                    # the winner's own: its squad row update and the launch
-                    self.assertEqual(sorted(new), ["squad", "squad_" + verb],
-                                     new)
+                    # the winner's own: its squad row update and the launch,
+                    # and its lead's knowledge base brief (one, as a worker
+                    # launch's): a new project's knowledge base holds pm's
+                    # setup page since kb-starter-entry-on-setup (34d0232),
+                    # and a brief with entries logs kb_brief (qa-s19-tidy)
+                    self.assertEqual(sorted(e for e in new if e != "kb_brief"),
+                                     ["squad", "squad_" + verb], new)
+                    self.assertLessEqual(new.count("kb_brief"), 1, new)
                     self.assertEqual(self.w.claims(), [])
                 self.w.kill_runners()
                 self.w.pm("squad", "stop", "api", agent=False, rc=None)
@@ -323,7 +328,11 @@ class StaleClaims(_World):
         self.plant(lib.dead_pid())
         code, out, err, new = self.launch()
         self.assertEqual(code, 0, err)
-        self.assertEqual(sorted(new), ["squad", "squad_launch"])
+        # and at most one kb_brief: the lead's brief (34d0232, see
+        # LaunchRaces; qa-s19-tidy)
+        self.assertEqual(sorted(e for e in new if e != "kb_brief"),
+                         ["squad", "squad_launch"], new)
+        self.assertLessEqual(new.count("kb_brief"), 1, new)
         self.assertEqual(self.w.claims(), [])
 
     def test_older_than_120_s_is_stale(self):

@@ -442,3 +442,48 @@ free port.
       `test_guard_server_s18.py`, `test_roadmap_s18.py`,
       `test_security_s18.py`, `test_board_s18.py` (their helpers and
       probes are listed in tests/qa/README.md).
+
+## 11. Since Sprint 19
+
+- [ ] **Every helper process through `proc_guard`**
+      (`scripts/qa/proc_guard.py`, since `qa-test-under-load-leaves-cpu-burners`):
+      a server, Chrome, a fake lead or any child a QA test starts goes
+      through `proc_guard.popen` or `proc_guard.watch`, so a test killed
+      before its cleanup leaves nothing running; CPU load only with
+      `proc_guard.Burners` (2 to 4, a deadline, a parent check), never one
+      burner per CPU and never `cpu_count(`. `tests/qa/test_no_orphans_s20.py`
+      checks both. At the end of a run, list processes
+      (`proc_guard.process_list()`) and confirm none of yours is left.
+- [ ] **Masking is frozen** (the user, 2026-11-30;
+      conv-masking-is-frozen): no masking re-test, plant, generator round
+      or new masking bug. The contract test runs in every merge; QA runs
+      only that. Masking rows in a report say "not tested (frozen)".
+- [ ] **Targeted runs under load:** when the machine's load average is
+      high or a cost cap is set, run only the new module and the classes a
+      change touches, one at a time, one headless Chrome
+      (`python3 scripts/qa/run_modules.py --browser -k CLASS OUTDIR
+      MODULE`); never a full suite. The report says which suites were not
+      run and why, and checklist sections not run read "not run this pass
+      (targeted run)".
+- [ ] **`PM_INSIGHTS_AUTO=0` in every env QA builds** (also those that
+      never close a sprint), with temp `HOME`, `PM_DB`, `PM_HOME` and
+      `PM_SECRETS=file`; never `~/.skillpm`, `~/.servicepm`,
+      `~/.claude/pm`, the live board on 8765, the Keychain or a real
+      `claude`.
+- [ ] **The kb `setup` page in new projects:** a new project's knowledge
+      base is not empty; it holds pm's own `setup` page (0 attempts). A
+      test that wants "an empty base" means that page only
+      (`test_cli_s19.KbBriefOnAnEmptyBase`), and a count of entries or a
+      brief's text must allow for it.
+- [ ] **Network login gate** (`tests/qa/test_security_s19.py`): only
+      `pm serve --lan 127.0.0.1` with `PM_LAN_LOOPBACK_TEST=1` on free
+      ports; never bind a real LAN address.
+- [ ] **`pm update` and `scripts/release.py`** (`tests/qa/test_home_s19.py`,
+      `test_security_s19.py`): only against temp clones whose origin is a
+      temp bare repository, `v70.x` tags; release only with `--dry-run` or
+      `--suggest`.
+- [ ] **New modules since Sprint 19:** `test_cli_s19.py`,
+      `test_home_s19.py`, `test_security_s19.py`, `test_board_s19.py`,
+      `test_no_orphans_s20.py` (helpers `s19_cli_lib.py`,
+      `s19_home_lib.py`, `s19_rollback_hold.py`, `s19_security_lib.py`,
+      `s19_board_lib.py`, `proc_guard.py`; see tests/qa/README.md).

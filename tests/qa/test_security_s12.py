@@ -157,12 +157,20 @@ LIMITS = {
 
 CASES = {c["id"]: c for c in lib.text_cases()}
 
-# Open bugs (expected failures), case id -> bug slug. None open now.
+# Open bugs (expected failures), case id -> bug slug.
 # keep-camel-word-value (``passwordPolicy: MinLength12Chars`` style) was
 # masked since mask-gaps-s13 (09c7b8d): qa-bug-overmask-word-value-after-
 # meta-name, fixed in mask-gaps-s14 (becb438, merged 72e8d7a); its marker
 # was removed by qa-s15-tidy (docs/qa/sprint-15/tidy.md).
-OPEN_TEXT_BUGS = {}
+# keep-path (``token_file=/run/secrets/db.txt``) and keep-module-path
+# (``secret_backend: pmtool.secrets.FileStore``) are masked since round
+# 8's "fix the causes" (edcc3c9): a path or dotted name holding a secret
+# word after a describing name (docs/masking-contract.md promises both
+# kept). Found by qa-s19-tidy.
+OPEN_TEXT_BUGS = {
+    "keep-path": "qa-bug-overmask-path-dotted-code-after-name",
+    "keep-module-path": "qa-bug-overmask-path-dotted-code-after-name",
+}
 
 
 # ------------------------------------------------------------ text masking
