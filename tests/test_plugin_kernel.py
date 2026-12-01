@@ -217,7 +217,7 @@ class ResolveTest(PluginTestCase):
     def test_pm_and_api_version(self):
         self.chain("old-pm", pm="<0.1")
         self.chain("new-api", api=2)
-        self.chain("fine", pm=">=0.2.0,<0.4")
+        self.chain("fine", pm=">=0.2.0,<99")
         k = self.kernel()
         self.assertEqual(k.load(self.state("old-pm", "new-api", "fine")),
                          ["fine"])
@@ -225,7 +225,7 @@ class ResolveTest(PluginTestCase):
         self.assertIn("needs pm <0.1", k.plugins["old-pm"].error)
         self.assertEqual(k.plugins["new-api"].state, "incompatible")
         # The pm version is configurable (tests, future pm).
-        k2 = self.kernel(pm_version="0.5")
+        k2 = self.kernel(pm_version="99.1")
         self.assertEqual(k2.load(self.state("old-pm", "new-api", "fine")), [])
         self.assertEqual(k2.plugins["fine"].state, "incompatible")
 

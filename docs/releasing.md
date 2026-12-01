@@ -10,9 +10,9 @@ The PM does this after the sprint's last merge and before `pm sprint
 close`, in the main checkout, on `main`:
 
 ```sh
-scripts/release.py --suggest          # prints the next version, e.g. 0.4.0
-scripts/release.py 0.4.0 --dry-run    # every check, then what would change
-scripts/release.py 0.4.0              # for real
+scripts/release.py --suggest          # prints the next version, e.g. X.Y.Z
+scripts/release.py X.Y.Z --dry-run    # every check, then what would change
+scripts/release.py X.Y.Z              # for real
 ```
 
 QA (with `pm project set --qa`): `pm sprint close` files only the
@@ -106,7 +106,7 @@ An install is a clone with `~/.skillpm/app` linking to it (`install.sh`).
 pm update --check     # installed version, newest release, what it would do
 pm update --dry-run   # every check, then the plan; changes nothing
 pm update             # for real
-pm update --to v0.4.0 # a named release instead of the newest
+pm update --to vX.Y.Z # a named release instead of the newest
 ```
 
 **What it does.** It asks `origin` for its tags (`git ls-remote`), then
