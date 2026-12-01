@@ -280,7 +280,8 @@ class KBCase(unittest.TestCase):
     # ---- our own pm serve (never 8765)
     def serve(self):
         e = self._env()
-        proc = subprocess.Popen([sys.executable, PM, "serve", "--port", "0"],
+        import proc_guard   # ends with this test process, even on SIGKILL
+        proc = proc_guard.popen([sys.executable, PM, "serve", "--port", "0"],
                                 cwd=self.repo, env=e, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True)
         self.addCleanup(self._stop, proc)

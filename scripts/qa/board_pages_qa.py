@@ -49,11 +49,12 @@ import urllib.parse
 import http.client
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-for p in (str(ROOT), str(ROOT / "scripts")):
+for p in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "scripts" / "qa")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
 import board_shots as bs  # noqa: E402
+import proc_guard  # noqa: E402  (helpers end with this process, even on SIGKILL)
 
 # The Insights page asks whether this pm has the reaction routes with a GET
 # that answers 405 when they exist (404 on an older pm), by design:
@@ -385,6 +386,7 @@ class Harness:
         profile.mkdir(parents=True)
         chrome = bs.Chrome(self.chrome_bin, profile)
         self.stack.callback(chrome.close)
+        proc_guard.watch(chrome.proc.pid)
         chrome.wait_port()
         ws = bs.WebSocket(chrome.page_ws_url(), timeout=60)
         self.stack.callback(ws.close)
@@ -1090,6 +1092,7 @@ class CopyServer:
                                      stdout=subprocess.DEVNULL,
                                      stderr=subprocess.PIPE,
                                      start_new_session=True)
+        proc_guard.watch(self.proc.pid)
         end = time.monotonic() + 20
         while time.monotonic() < end:
             with contextlib.suppress(OSError, ValueError,
