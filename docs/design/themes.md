@@ -351,7 +351,8 @@ the listed themes. Mode: `own()`, `current()`, `shared()` as before.
 
 | Export | What |
 |---|---|
-| `listThemes()` | Promise of the `GET /api/themes` rows (fetched once per page) |
+| `listThemes()` | Promise of the `GET /api/themes` rows (fetched once per page, when the gallery or the command menu first needs it, or at start when the theme in use has no stylesheet in `<head>`) |
+| `knownThemes()` | those rows once they arrived, else `null` |
 | `currentTheme()` | the id in effect (`"default"` for the default) |
 | `chooseTheme(id, project)` | apply and save a pick: the project's own with a project (`null` clears it), else the board's |
 | `boardTheme()`, `projectTheme(p)`, `shownProject()` | the board's theme; project `p`'s own (default: the one shown) or null; the project shown |

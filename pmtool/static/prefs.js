@@ -15,6 +15,10 @@
 //       (or failed, or after `ms`);
 //   refreshPrefs(project)            asks the server for that project's
 //       prefs again (its cached layer may be stale); resolves once adopted;
+//   loadPrefs(project)               that project's prefs as the server
+//       gave them on this page, asking only if nobody did yet (it shares
+//       the request on its way); resolves to true once they came, false
+//       when they didn't (offline: getPref() then gives the cached ones);
 //   readLocal / writeLocal           first-paint caches of server data
 //       (display.js, views.js): JSON in localStorage, memory when blocked.
 // Every value is also cached in localStorage ("pm-prefs"), used only for the
@@ -65,7 +69,7 @@ function copy(v) { return v && typeof v === "object" ? JSON.parse(JSON.stringify
 // ------------------------------------------------------------ layers
 
 // layers[""] holds the global prefs, layers[project] a project's own.
-var layers = {}, loaded = {}, loading = {};
+var layers = {}, loaded = {}, loading = {}, answered = {};
 (function boot() {
   var c = readLocal(CACHE_KEY);
   if (c && typeof c === "object" && c.layers && typeof c.layers === "object") layers = c.layers;
@@ -192,6 +196,7 @@ function loadLayer(p) {
   loaded[p] = true;
   loading[p] = api("GET", "/api/prefs" + (p ? "?project=" + encodeURIComponent(p) : "")).then(function (res) {
     loading[p] = null;
+    answered[p] = answered[""] = true;
     adopt("", res && res.global);
     if (p) adopt(p, res && res.overrides);
   }, function (err) {
@@ -201,6 +206,12 @@ function loadLayer(p) {
     window.setTimeout(function () { loadLayer(p); }, RETRY_MS);
   }).then(function () { if (!p) readyResolve(); });
   return loading[p];
+}
+
+export function loadPrefs(p) {
+  p = p || "";
+  var req = loading[p] || (loaded[p] ? Promise.resolve() : loadLayer(p));
+  return req.then(function () { return !!answered[p]; });
 }
 
 export function refreshPrefs(p) {
