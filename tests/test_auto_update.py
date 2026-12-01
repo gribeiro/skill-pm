@@ -899,6 +899,8 @@ class BoardServerTest(UpdateWorld):
         self.seed_db()
         self.release("70.4.0", files={"pmtool/static/zz-auto-test.txt":
                                      "new code\n"})
+        from tests import serve_procs  # before the start (test_update's)
+        self.addCleanup(serve_procs.stop_under, self.tmp)
         p = self.pm("--json", "serve", "--ensure", "--port", str(free_port()),
                     env=env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

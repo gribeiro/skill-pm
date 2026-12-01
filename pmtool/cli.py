@@ -153,6 +153,9 @@ class Context:
         self.repo = getattr(args, "repo", None) or os.getcwd()
         self._conn = None
         self._project = None
+        # True when the project is a plain folder's own name (no --project,
+        # no repository): a write doesn't create it (ensure_project).
+        self.project_from_folder = False
         # A handler may set this to exit non-zero after printing its output
         # (``pm test`` uses 1 for failing tests; 2 stays for pm's errors).
         self.exit_code = 0
@@ -194,6 +197,7 @@ class Context:
                     # or /), as a repository's folder gives its name.
                     from pmtool import no_repo
                     self._project = no_repo.folder_project(self.repo)
+                    self.project_from_folder = bool(self._project)
                 if not self._project:
                     raise PMError(
                         "no project: pass --project NAME or run inside a "
@@ -205,9 +209,25 @@ class Context:
         """The project row; raises PMError if it is not in the DB."""
         row = db.get_project(self.conn, self.project)
         if row is None:
+            if self.project_from_folder:  # a write here won't start it
+                raise PMError("unknown project %r (start it here with `pm "
+                              "project set`)" % self.project)
             raise PMError("unknown project %r (create it with `pm project "
                           "set` or `pm task add`)" % self.project)
         return row
+
+    def ensure_project(self):
+        """A write's project: created when it doesn't exist yet, and its
+        new row returned (None when it existed). In a plain folder the
+        folder's own name is never created this way: the write is refused
+        with ``no_repo.stray_sentence`` (``pm project set`` and
+        ``--project`` still create it; docs/plain-folders.md)."""
+        if db.get_project(self.conn, self.project) is not None:
+            return None
+        if self.project_from_folder:
+            from pmtool import no_repo
+            raise no_repo.stray_error(self.repo, self.project)
+        return db.upsert_project(self.conn, self.project)
 
 
 def clean_project_name(text):
@@ -596,8 +616,9 @@ def register_project(sub):
 
 def cmd_task_add(ctx, args):
     from pmtool import text_mask
-    if db.get_project(ctx.conn, ctx.project) is None:
-        _kb_setup(ctx, None, db.upsert_project(ctx.conn, ctx.project))
+    created = ctx.ensure_project()
+    if created is not None:
+        _kb_setup(ctx, None, created)
     deps = _split_deps(args.dep)
     _check_deps_exist(ctx, deps)
     sprint = args.sprint
@@ -999,8 +1020,9 @@ def _pick_sprint(ctx, name):
 
 def cmd_sprint_add(ctx, args):
     from pmtool import text_mask
-    if db.get_project(ctx.conn, ctx.project) is None:
-        _kb_setup(ctx, None, db.upsert_project(ctx.conn, ctx.project))
+    created = ctx.ensure_project()
+    if created is not None:
+        _kb_setup(ctx, None, created)
     writer = text_mask.cli_writer()
     s = db.add_sprint(ctx.conn, ctx.project, args.name, goal=args.goal or "",
                       writer=writer)
@@ -1497,6 +1519,8 @@ def cmd_status(ctx, args):
         lines.append(_fmt_from_user(data["from_user_unstarted"], user=user))
     from pmtool import squad_reach  # the leads' questions: needs you
     squad_reach.add_questions(ctx, data, data["exists"], lines, user=user)
+    from pmtool import squad_setup  # a type to accept, a tool to grant
+    squad_setup.add_status(ctx, data, data["exists"], lines)
     _add_knowledge(ctx, data, data["exists"], lines)
     _add_pm_role(ctx, data, data["exists"], lines)
     return data, ref_fence.framed("\n".join(lines), user=user)
@@ -1677,7 +1701,10 @@ def cmd_orient(ctx, args):
     if sync:
         lines.append(sync["warning"])
     if proj is None:
-        lines.append("project %s: not in the DB" % name)
+        lines.append("project %s: not in the DB" % name + (
+            " (a write here won't start it from the folder's name; `%s` "
+            "starts it on purpose)" % no_repo.START_COMMAND
+            if plain and ctx.project_from_folder else ""))
     else:
         lines.append("project %s: %d open (%s)" % (
             name, data["project"]["open_total"],

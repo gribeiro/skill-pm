@@ -151,8 +151,7 @@ def _type_note(sq):
 
 
 def cmd_squad_add(ctx, args):
-    if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+    ctx.ensure_project()
     if args.type is not None:  # refused before the squad is added
         from pmtool import squad_type_use
         squad_type_use.check_settable(args.type, ctx.repo, ctx.conn,

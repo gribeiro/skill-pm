@@ -1,0 +1,13 @@
+/* A Needs you row that is not a question (needs-setup.js; docs/needs-you.md,
+   kind setup): a squad that can't start until you accept its type or grant
+   it a tool, in a terminal. Its second line is the sentence, then the
+   command and Copy (css/876-squads-list.css draws .sq-cmd), where a
+   question's row has its choices. */
+/* contrast: fg on card text: the sentence and the command */
+.needs-setup { align-items: baseline; }
+.needs-setup .needs-row-ask { cursor: default; }
+.needs-setup-cmd { min-width: 0; }
+.needs-setup-cmd code { font-size: var(--text-sm); }
+@media (pointer: coarse) {
+  .needs-setup-cmd .sq-copy { min-height: 44px; }
+}

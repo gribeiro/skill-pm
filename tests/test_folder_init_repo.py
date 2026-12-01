@@ -108,6 +108,9 @@ class OrientInAPlainFolderTest(PlainFolderCase):
         self.assertIsNone(d["synced"])
 
     def test_project_from_the_folder_name_for_writes_too(self):
+        # Started on purpose first: a write alone doesn't create it
+        # (tests/test_plain_folder_stray_project.py).
+        self.ok("project", "set", "--goal", "Win the grant")
         self.ok("task", "add", "draft", "Draft the narrative")
         self.assertEqual(self.j("task", "show", "draft")["project"], "grant")
         self.assertEqual(self.j("orient")["project"]["open_total"], 1)
@@ -176,12 +179,14 @@ class WorksWithoutARepositoryTest(PlainFolderCase):
         self.assertEqual(self.j("project", "show")["goal"], "Win the grant")
 
     def test_knowledge_base(self):
+        self.ok("project", "set", "--goal", "Win the grant")
         self.ok("kb", "add", "funder-rules", "What the funder wants",
                 "--summary", "Ten pages at most.")
         self.assertIn("funder-rules", self.ok("kb", "list"))
 
     def test_board_serves_the_project(self):
         from pmtool import server
+        self.ok("project", "set", "--goal", "Win the grant")
         self.ok("task", "add", "draft", "Draft")
         srv = server.BoardServer("127.0.0.1", 0, db_path=self.dbfile)
         srv.quiet = True

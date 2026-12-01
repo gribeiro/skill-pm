@@ -25,12 +25,43 @@ in a repository. The text:
 folder: /Users/me/grant (no git repository)
 /Users/me/grant is not a git repository, so pm can't give workers their own copies of it, branches or merges there. One command makes it one, with the user's consent (an agent asks the user first and never runs it unasked): `pm project init-repo` (it shows what it will do before doing it; `--dry-run` only shows).
 Planning and tracking work here without one: the task store, the board and the knowledge base don't need it.
-project grant: not in the DB
+project grant: not in the DB (a write here won't start it from the folder's name; `pm project set --goal "..."` starts it on purpose)
 ```
 
 The project is the folder's name (cleaned as a repository's folder name
-is), so `pm task add` and the rest work without `-p`. The home folder, a
-folder holding it, and `/` give no name: pm asks for `--project` there.
+is), so once it exists `pm task add` and the rest work without `-p`. The
+home folder, a folder holding it, and `/` give no name: pm asks for
+`--project` there.
+
+## A write doesn't start a project
+
+Any folder has a name, so pm run in the wrong folder (a temp folder,
+Downloads, a subfolder of the project) would otherwise make a new project
+named after it on its first write and put the tasks there. So the
+folder's name is the project for reads (`pm orient`, `pm status`: "not in
+the DB"), and a write that would create a project that doesn't exist yet
+from a plain folder is refused, exit 2, nothing written:
+
+```
+pm: error: /Users/me/Downloads is not a git repository and pm has no project downloads yet, so pm won't start one from the folder's name on a write (pm run in the wrong folder would make a stray project): to start project downloads here on purpose, run `pm project set --goal "..."` in this folder; to write to a project that exists, pass `-p NAME` or run pm in that project's folder.
+```
+
+The writes that used to create the project, and now refuse there: `pm
+task add`, `pm sprint add`, `pm milestone add`, `pm request add`, `pm
+squad add`, `pm kb add`, `pm kb import` (its `--dry-run` reads and
+works). Every other write already needed the project to exist ("unknown
+project 'downloads' (start it here with `pm project set`)").
+
+Still working: `pm project set` (any field, or none) starts the project
+on purpose; once it exists every write works without `-p`; `-p NAME`
+names a project, which a write creates as before; a project created
+elsewhere with `-p grant` is found by the folder named `grant`.
+
+Inside a repository nothing changed: the repository's project (its
+`pm.project` setting or its folder's name) is created by the first write,
+as before. One code path does both (`cli.Context.ensure_project`; a test
+lists every caller of `db.upsert_project`, so a new implicit creator is
+caught).
 
 Every command that needs a repository refuses with the same sentence (one
 helper, `no_repo.error`, raised by `Context.repo_root` and `pm test`; a
@@ -38,7 +69,14 @@ helper, `no_repo.error`, raised by `Context.repo_root` and `pm test`; a
 
 | Needs a repository (refuses with the sentence) | Works without one |
 | --- | --- |
-| `pm review`, `pm merge` (also `--into squad/NAME`), `pm test`, `pm gc`, `pm recover` with tasks in progress, `pm squad launch` (also `--dry-run`), `pm squad integrate`, `pm worker launch` (`pm squad archive` says the squad's branch can't be checked and offers `--yes`) | `pm orient`, `pm project set\|show`, `pm pm claim`, `pm task ...`, `pm comment ...`, `pm sprint ...`, `pm status`, `pm next`, `pm log`, `pm squad add\|list\|show`, `pm kb ...`, `pm triage ...`, `pm recover` with nothing in progress, `pm serve` and the board |
+| `pm review`, `pm merge` (also `--into squad/NAME`), `pm test`, `pm gc`, `pm recover` with tasks in progress, `pm squad launch` (also `--dry-run`), `pm squad integrate`, `pm worker launch` | `pm orient`, `pm project set\|show`, `pm pm claim`, `pm task ...`, `pm comment ...`, `pm sprint ...`, `pm status`, `pm next`, `pm log`, `pm squad add\|list\|show\|archive`, `pm kb ...`, `pm triage ...`, `pm recover` with nothing in progress, `pm serve` and the board |
+
+`pm squad archive` in the project's own plain folder has no squad branch
+to check (there is no repository), so it archives without `--yes`; run
+with `-p NAME` from another folder, pm can't tell, says the branch
+couldn't be checked and offers `--yes`. `pm kb spike` works with `--from
+FILE` (and a `Decision:` line or `--decision`); without it, it says there
+is no repository to read the deliverable from.
 
 ## `pm project init-repo`
 
@@ -92,6 +130,15 @@ What it does:
     are not read;
   - files pm can't read;
   - folders that are git repositories of their own.
+- No git hook runs while it works: every git call passes `-c
+  core.hooksPath=/dev/null`, so a hook the user's global config names
+  (pre-commit, prepare-commit-msg, commit-msg, post-commit,
+  post-index-change, reference-transaction, ...) doesn't run. `commit
+  --no-verify` alone skips only pre-commit and commit-msg.
+- A file's size for the 50 MB limit is read from the file itself: git on
+  macOS lists a name composed (NFC) while the folder may hold it
+  decomposed (NFD), and a lookup by git's name would miss it and skip the
+  limit.
 - It changes, moves and deletes none of the user's files: it records every
   file's size and modification time before and after and prints the
   result (the tests compare a SHA-256 of every file). The only new files
@@ -110,7 +157,11 @@ Refused (exit 2, nothing written):
 - a folder with a `.git` entry git can't read;
 - more than 10,000 files, unless `--many-files`;
 - git doesn't know the user's name and email (it says the two `git config
-  --global` commands to run).
+  --global` commands to run). They must be set by the user (`user.name`
+  and `user.email` in git's config, or git's author and committer
+  variables): git would otherwise guess them from the login and the
+  computer's name (`Ada <ada@Adas-MacBook.local>`) and only warn, and the
+  first commit keeps them for good.
 
 ### Who may run it
 

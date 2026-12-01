@@ -5,18 +5,21 @@
 // that also picks that choice) with the full form (needs-ask.js); sending
 // it takes the row out of the list, and the answer shows under the list
 // ("Sent to the PM: Merge it ... Not read yet", Undo) until its reader
-// has read it. Also the empty and done lines.
+// has read it. Also the empty and done lines. One kind is not a question:
+// "setup", a squad only you can unblock in a terminal (needs-setup.js).
 import { ALL, ago, el, errorText, state, when } from "/core.js";
 import { announce } from "/keys.js";
 import { askForm } from "/needs-ask.js";
 import { undoAnswer } from "/needs-ask-data.js";
+import { fillSetup, isSetup, setupLine } from "/needs-setup.js";
 
 export var openKey = { key: null };
 
-var KIND_BADGE = { squad: "Question", request: "Your request", ask: null };
+var KIND_BADGE = { squad: "Question", request: "Your request", ask: null, setup: "In a terminal" };
 
 // The text of the row's second line: "The PM asks: Merge this?".
 export function askLine(item) {
+  if (isSetup(item)) return setupLine(item);
   return item.asker.label + " asks: " + item.question;
 }
 
@@ -30,6 +33,7 @@ function choiceLabels(item) {
 // The parts of a row after its title and meta: the question line (inside
 // the row button), the quick choices and the panel (after it, in the li).
 export function fillRow(li, b, item, ctx) {
+  if (isSetup(item)) { fillSetup(li, b, item); return; }
   var row = el("div", "needs-line"), line = el("span", "needs-row-ask");
   if (item) {
     line.append(el("span", "needs-asker", item.asker.label + " asks:"), " ", el("span", "needs-q", item.question));

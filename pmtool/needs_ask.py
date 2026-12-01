@@ -17,6 +17,12 @@ the form Ask the PM, the Roadmap and squad threads already use
   (:func:`pmtool.squad_messages.needs_you`).
 * ``request``: the request assistant's questions on one of your requests.
 
+One kind is not a question: ``setup`` (:mod:`pmtool.squad_setup`), a
+squad whose type waits for your acceptance or a tool you haven't granted.
+Only you fix it, in a terminal: it is read-only (``read_only``, no
+choices, the ``command`` to run), can't be answered (:func:`answer`
+refuses it) and goes away once you accepted or granted.
+
 No new table: an answer is events on the task (:data:`ASK`,
 :data:`ANSWER`, :data:`UNDO`, :data:`READ`) plus a line in its notes, and
 the state change the answer implies (:func:`answer`). The answer goes back
@@ -510,6 +516,11 @@ def items(conn, project, hint=None, db_path=None):
         rest += request_items(conn, project, hint, db_path)
     except Exception:  # noqa: BLE001 - the tasks' questions still show
         pass
+    try:
+        from pmtool import squad_setup
+        rest += squad_setup.needs_items(conn, project)
+    except Exception:  # noqa: BLE001 - the questions still show
+        pass
     out = tasks + rest
     return {"project": project, "items": out, "answered": answered,
             "kept": kept, "count": len(out)}
@@ -772,6 +783,9 @@ def answer(conn, project, key, answers, writer=text_mask.USER,
     KeyError (nothing waits as ``key``), ValueError (a bad answer) or
     :class:`NeedsConfirm`."""
     item = find(conn, project, key, hint, db_path)
+    if item.get("read_only"):
+        from pmtool import squad_setup
+        raise ValueError(squad_setup.refusal(item))
     if seen and item["kind"] in TASK_KINDS and (
             seen.get("ask_id") != item.get("ask_id") or
             seen.get("updated", item["task"]["updated"]) !=

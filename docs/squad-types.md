@@ -262,7 +262,21 @@ launched before grants existed is refused at its next launch or resume
 squad's type doesn't ask for adds nothing. `pm squad show` prints
 `tools: needs web; granted web; missing nothing (the launch adds
 WebFetch, WebSearch)`, and the `type` object carries `grants: {needed,
-granted, missing, adds}`. `pm worker launch` doesn't add web tools yet.
+granted, missing, adds}`.
+
+`pm worker launch` for a task of a granted squad gives the worker the
+same tools, the same way: `WebFetch` and `WebSearch` after the worker's
+own tools in `--tools` and at the end of `--allowedTools`, and nothing
+else (`pmtool/worker_runtime.py`, `granted_tools`). Without the grant the
+worker runs as before, with none; it is not refused (the lead is). The
+dry run says which (`tools you granted squad docs add WebFetch,
+WebSearch`, or `squad docs's type asks for web access, not granted: the
+worker runs without it (...)`) and its `--json` has `tools_added`. Only
+the `claude` runner's own command line takes them: a `codex` runner or an
+`options.command` line has no tool flags, and the dry run says the grant
+isn't applied there. That `claude --tools` really limits and adds the
+tools is checked against claude's documented flags, not yet with a real
+launch.
 
 ### Who may accept and grant
 
@@ -437,13 +451,24 @@ has says "The board can't see squad type NAME" and shows
 A repository's file that overrides a built-in's name isn't seen either:
 the board shows the built-in.
 
+Needs you lists a squad that can't start until you act, as an item that
+is not a question (kind `setup`, docs/needs-you.md): "Squad docs can't
+start: its type research asks for web access (WebFetch, WebSearch), which
+you haven't granted to this squad. Only you can grant it, in a terminal."
+with `pm squad grant docs web` and Copy (or, for a type of yours not
+accepted or changed, `pm squad type accept NAME`). It has no choices and
+nothing to send: the board still can't accept or grant. It goes away by
+itself once you have. `pm status` says the same on a line of its own
+("Waiting on you in a terminal: ...", `squad_setup` in `--json`). An
+archived squad isn't listed; on the board, a squad whose type only the
+repository has isn't either (as above).
+
 ## Not built yet
 
-- `pm worker launch` adds no web tools for a squad granted web; whether
-  the Agent-tool workers of a lead with web tools get them is not
-  verified yet.
+- Whether the Agent-tool workers of a lead with web tools get them, and
+  that `claude --tools` really limits and adds tools, is not verified
+  with a real launch yet.
 - No editing, accepting or granting on the board (by design for the last
-  two: only you, at a terminal), and no "Needs you" item for a type to
-  accept.
+  two: only you, at a terminal).
 - Neither the lead's nor a worker's allow list gets the type's check as a
   Bash entry (decided, above); they run it with `pm test <worktree>`.
