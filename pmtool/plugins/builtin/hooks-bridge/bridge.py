@@ -381,6 +381,15 @@ class Bridge:
             entry = self.add_file(ctx.conn, args.path)
             return entry, "added %s (%s)" % (entry["path"], entry["digest"])
         if action == "remove":
+            from pmtool import plugin_trust
+            why = plugin_trust.agent_problem() if TRUST_CHECK else None
+            if why:
+                # Like `pm plugin disable|remove`: turning hooks off changes
+                # what runs for everyone, so it is the user's choice.
+                raise ValueError(
+                    "pm hooks remove stops the file's commands from running "
+                    "on events, merges and run starts, so only you can do it "
+                    "(%s); run it yourself in a terminal" % why)
             if not self.remove_file(ctx.conn, args.path):
                 raise KeyError("%s is not in the hooks-bridge files"
                                % args.path)

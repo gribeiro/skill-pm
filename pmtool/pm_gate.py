@@ -14,8 +14,9 @@ one, whatever ``PM_HOSTS`` says) it does nothing at all.
 parser sees it) lets a host session that is not the PM run a PM-only
 command anyway, when the user's instruction allows it; it is logged
 (``pm_force``). It does nothing for pm's own agents (leads, workers, the
-request assistant) nor for a host's sub-agent (``PM_PARENT_SESSION``,
-which runs what a worker may): no user is there to allow it. Standard library only.
+request assistant) nor for a host's sub-agent (``PM_PARENT_SESSION``, or
+a host's marker in ``hosts.SUBAGENT_MARKERS``, empty today; it runs what a
+worker may): no user is there to allow it. Standard library only.
 """
 
 from pmtool import hosts
@@ -193,7 +194,9 @@ def _check(ctx, args, rule, actor, force):
     name = handler_name(getattr(args, "func", None))
     if actor["role"] == "host" and actor.get("parent") and \
             not name.startswith(NO_HEARTBEAT):
-        # PM_PARENT_SESSION: a sub-agent acts for a recorded session.
+        # PM_PARENT_SESSION: a sub-agent acts for a recorded session; a
+        # host's marker (hosts.SUBAGENT_MARKERS): for the session whose id
+        # it shares.
         project = _project(ctx)
         if project:
             actor = hosts.resolve(ctx.conn, project, actor)
@@ -308,7 +311,7 @@ def _delegate(args, rule, command, actor):
             "may run what a pm worker run may. Report to the session that "
             "started you instead (it records runs and merges)"
             % (command, hosts.label(p["host"], p["session"]),
-               hosts.PARENT_ENV))
+               hosts.why_sub(p)))
     who = {"lead": "a squad lead", "worker": "a pm worker run",
            "assistant": "the request assistant",
            "owner": "the product owner run",
