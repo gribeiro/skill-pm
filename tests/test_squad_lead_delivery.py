@@ -275,6 +275,37 @@ class FailedWakeWords(Case):
         self.assertIn("--max-turns N", n["text"])
         self.assertEqual(n["cause"], "max_turns")
 
+    def test_a_lead_that_ends_before_its_wake_recorded_it(self):
+        """The wake records the run and moves the lead's mark only after
+        the lead started. A lead that ends at once (a cap, on a loaded
+        machine) has its after-run wake judge it on those records: the
+        after-run wake waits for the wake's launch claim to go, so the
+        notice is said and the message stays unread."""
+        with open(self.fake, "w") as f:
+            f.write(CAP_FAKE % {"python": sys.executable})
+        self.stopped_lead([[{"cap": "error_max_budget_usd"}]])
+        self.say_store("cap while recording")
+        real = squad_claim.confirm
+
+        def late_confirm(p, conn=None):
+            # The wake is slow to record: its lead's wrapper (and the
+            # after-run wake it runs) ends first, or waits for us.
+            wrapper = self.state()["pid"]
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline and \
+                    squad_reach._sr().pid_exists(wrapper):
+                time.sleep(0.05)
+            return real(p, conn)
+        with mock.patch.object(squad_claim, "confirm", late_confirm):
+            self.user("squad", "wake", "api")
+        self.wait_for(lambda: len(self.records()) == 2, what="the resume")
+        self.wait_settled()
+        n = self.failed()
+        self.assertEqual(len(n), 1, n)
+        self.assertIn("stopped at its budget cap before it took a turn",
+                      n[0]["text"])
+        self.assertEqual(self.unread_lead(), 1)
+
     def test_python_startup_death_quotes_the_error(self):
         self.stopped_lead()
         e = dict(self.base_env, PYTHONHOME=os.path.join(self.tmp, "nohome"))

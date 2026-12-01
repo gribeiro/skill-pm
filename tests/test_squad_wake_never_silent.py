@@ -104,6 +104,11 @@ class WakeCase(Base):
         self.assertEqual(len(notes), 1, notes)
         self.assertIn(needle, notes[0]["text"])
         self.assertEqual(self.view()["lead"], "unreachable")
+        # A wake that reported removes its pending row as its last step,
+        # after the notice (readers leave a reported row alone until
+        # WAKE_GRACE_S, and it no longer counts as waking): the row is
+        # gone once the wake has ended.
+        self.wait_child_gone()
         self.assertIsNone(self.pending())
         self.assertEqual(self.thread()["unread"]["lead"], 1)
         return notes[0]["text"]
