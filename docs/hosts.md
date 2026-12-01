@@ -123,7 +123,7 @@ sub-agents); "other" is any other host session; "lead" is a squad lead
 started by `pm squad launch` (and its sub-agents); "worker" is a `pm
 worker` run, and a host's sub-agent that named its parent with
 `PM_PARENT_SESSION` ("Sub-agents" above); "assistant" is the request
-assistant. A dry run (`--dry-run`)
+assistant. A dry run (`--dry-run`), and `pm update --check`,
 is never gated. `tests/test_hosts.py`, `WhoMayRun.test_every_cell`, runs
 every cell, and checks that the table in `pm_gate.PM_ONLY` names real
 handlers.
@@ -140,6 +140,7 @@ handlers.
 | `pm worker launch`, `pm worker stop` | A | A | R | A | R | R |
 | `pm recover --apply` | A | A | R | A | R | R |
 | `pm route rule add`, `update`, `remove`, `move` (the routing rules: [routing.md](routing.md)) | A | A | R | R | R | R |
+| `pm update` (not `--check` or `--dry-run`; the PM runs it only when the user asks) | A | A | R | R | R | R |
 | `pm pm set`; `pm prefs set\|unset` of a `hosts.*` or `launch.*` key (not PM-only commands: refused for every agent, the PM too) | A | R | R | R | R | R |
 | everything else (`pm status`, `pm task ...`, `pm route SLUG`, `pm route rule list`, `pm request result`, `pm recover`, `pm comment`, ...) | A | A | A | A | A | A |
 
