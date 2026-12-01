@@ -201,7 +201,7 @@ class TestStatic(unittest.TestCase):
 
     def test_run_chip_is_sentence_case_and_breaks_between_phrases(self):
         js = board_files.read("runs.js")
-        for text in ('"Running, run "', '"Last run failed"', '"Rework "'):
+        for text in ('"Run " + i.run + ","', '"Last run failed"', '"Rework "'):
             self.assertIn(text, js)
         css = board_files.read("css/812-run-chip-fit.css")
         self.assertIn("white-space: nowrap", css)
@@ -343,7 +343,7 @@ class TestOneGoalInChrome(unittest.TestCase):
                     return [c.textContent, parts]; })""")
                 self.assertTrue(chips)
                 for text, parts in chips:
-                    self.assertRegex(text, r"^Running, run \d+, (under a minute|\d+[mhd]\b)")
+                    self.assertRegex(text, r"^Run \d+, (just started|\d+[mhd]\b)")
                     # Each phrase is one box: no break inside a phrase.
                     self.assertEqual(parts, [1, 1], text)
                 self.assertNotIn("last run failed", b.js("document.body.innerText"))

@@ -240,7 +240,7 @@ class BoardStartStopResumeTest(BoardActionCase):
         c = self.row()["lead_controls"]
         self.assertEqual((c["budget"], c["budget_text"]), (2.5, "$2.5"))
         self.assertEqual(c["cap"]["reason"], "budget")
-        self.assertEqual(c["cap"]["fix"], "pm squad resume api --budget USD")
+        self.assertEqual(c["cap"]["fix"], "pm squad resume api --budget 5")
         self.assertEqual(c["cap"]["text"], "The lead stopped at its budget "
                          "cap ($2.5). Raise it from a terminal, then resume.")
 

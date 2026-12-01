@@ -52,7 +52,9 @@ def _run_events(conn, tid):
 def _pair(events):
     runs = []
     for e in events:
-        d = e.get("data") or {}
+        d = e.get("data")
+        if not isinstance(d, dict):
+            d = {}  # JSON but not an object (a hand-edited or old row)
         if e["kind"] == START:
             runs.append({"run": d.get("run") or len(runs) + 1,
                          "started": e["ts"], "finished": None,
@@ -104,14 +106,17 @@ def runs_by_task(conn, project, task_ids=None):
     the sprint retro read, instead of :func:`list_runs` per task. A task
     with no run is absent: use ``.get(tid, [])``."""
     kinds = (START, FINISH, TRANSCRIPT)
-    rows = conn.execute(
-        "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?)"
-        " AND task_id IS NOT NULL ORDER BY id", (project,) + kinds)
+    if task_ids is None:
+        rows = conn.execute(
+            "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?)"
+            " AND task_id IS NOT NULL ORDER BY id", (project,) + kinds)
+    else:
+        rows = conn.execute(
+            "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?)"
+            " AND task_id " + db.IN_IDS + " ORDER BY id",
+            (project,) + kinds + (json.dumps(sorted(set(task_ids))),))
     by = {}
-    want = set(task_ids) if task_ids is not None else None
     for r in rows.fetchall():
-        if want is not None and r["task_id"] not in want:
-            continue
         d = dict(r)
         try:
             d["data"] = json.loads(d["data"]) if d["data"] else {}

@@ -2,8 +2,9 @@
 (test-leaves-detached-board-servers).
 
 * pmtool/serve_lifeline.py: a detached server ends by itself when its home
-  folder is gone or its test deadline has passed; the user's board (home
-  folder there, no deadline) never does.
+  folder is gone, its test deadline has passed or the test process that
+  started it (``$PM_TEST_PID``) is gone; the user's board (home folder
+  there, neither variable) never does.
 * tests/serve_procs.py: finds and stops ``pm serve`` processes by the temp
   folder their command line names, and nothing else.
 * scripts/run_tests.py: a test process that leaves one behind fails the
@@ -95,6 +96,24 @@ class LifelineRulesTest(unittest.TestCase):
         self.assertEqual(line.why_end(),
                          "its home folder %s is gone" % home)
 
+    def test_test_process_gone(self):
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        line = serve_lifeline.Lifeline(self.tmp,
+                                       env={"PM_TEST_PID": str(dead.pid)})
+        self.assertIsNone(line.deadline)
+        self.assertEqual(line.why_end(), "the test process that started it "
+                         "(PM_TEST_PID=%d) is gone" % dead.pid)
+        alive = serve_lifeline.Lifeline(
+            self.tmp, env={"PM_TEST_PID": str(os.getppid())})
+        self.assertIsNone(alive.why_end())
+        for bad in ("", "x", "0", "1", "-3"):   # never init, never nonsense
+            self.assertIsNone(serve_lifeline.Lifeline(
+                self.tmp, env={"PM_TEST_PID": bad}).owner, bad)
+        # A server in the test process itself: its own pid is no owner.
+        self.assertIsNone(serve_lifeline.Lifeline(
+            self.tmp, env={"PM_TEST_PID": str(os.getpid())}).owner)
+
     def test_foreground_watch_only_with_a_deadline(self):
         srv = server.BoardServer("127.0.0.1", 0)
         srv.quiet = True
@@ -116,6 +135,28 @@ class LifelineRulesTest(unittest.TestCase):
             t.join(30)
             watch.join(30)
         self.assertFalse(t.is_alive(), "the server kept serving")
+
+    def test_foreground_watch_with_a_test_process(self):
+        owner = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(lambda: owner.poll() is None and
+                        (owner.kill(), owner.wait()))
+        srv = server.BoardServer("127.0.0.1", 0)
+        srv.quiet = True
+        self.addCleanup(srv.server_close)
+        t = threading.Thread(target=srv.serve_forever, args=(0.05,),
+                             daemon=True)
+        t.start()
+        watch = serve_lifeline.watch_foreground(
+            srv, self.tmp, 0.05, env={"PM_TEST_PID": str(owner.pid)})
+        self.assertIsNotNone(watch)
+        time.sleep(0.3)
+        self.assertTrue(t.is_alive())
+        with mock.patch("sys.stderr"):
+            owner.kill()
+            owner.wait()
+            t.join(30)
+            watch.join(30)
+        self.assertFalse(t.is_alive(), "the server outlived its test process")
 
 
 class DetachedServerEndsTest(unittest.TestCase):
@@ -163,8 +204,25 @@ class DetachedServerEndsTest(unittest.TestCase):
             self.assertIn("stopping: its deadline (PM_SERVE_DEADLINE) has "
                           "passed", f.read())
 
+    def test_ends_when_its_test_process_is_gone(self):
+        # A test SIGKILLed mid-run: no cleanup, its folder stays.
+        owner = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: owner.poll() is None and
+                        (owner.kill(), owner.wait()))
+        pid = self.ensure(PM_TEST_PID=str(owner.pid))["pid"]
+        time.sleep(1)  # several ticks with its test process there
+        self.assertTrue(server._pid_alive(pid))
+        owner.kill()
+        owner.wait()
+        self.assertTrue(gone(pid, timeout=30),
+                        "the server outlived its test process")
+        with open(os.path.join(self.home, "serve.log")) as f:
+            self.assertIn("stopping: the test process that started it",
+                          f.read())
+
     def test_without_either_it_keeps_serving(self):
-        # The user's board: folder there, no deadline.
+        # The user's board: folder there, no deadline (the env keeps
+        # $PM_TEST_PID, this live test process, so it ends with it).
         out = self.ensure()
         time.sleep(2)  # ten ticks
         self.assertTrue(server._pid_alive(out["pid"]))

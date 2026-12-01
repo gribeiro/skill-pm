@@ -47,6 +47,14 @@ os.environ.setdefault("PM_INSIGHTS_AUTO", "0")
 # tests, so the user's board never has a deadline.
 os.environ.setdefault("PM_SERVE_MAX_S", "3600")
 
+# The test process: a helper it starts, directly or through pm, ends by
+# itself once this pid is gone (a SIGKILL runs no cleanup). Board servers
+# check it on each tick (pmtool/serve_lifeline.py), the fake agents'
+# hang modes too (tests/fake_assistant.py). Set here and by
+# scripts/run_tests.py, always to this process: a nested test run is the
+# owner of its own helpers.
+os.environ["PM_TEST_PID"] = str(os.getpid())
+
 # The suite reads pm as the user at a terminal does, whoever runs it: an
 # agent running scripts/check.sh (the PM's pm merge, a worker's pm test)
 # has agent markers that make pm quote others' words in its text

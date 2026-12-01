@@ -187,7 +187,7 @@ class TestRunBadges(ServerTestCase):
         # Refetch on the event kinds that change runs, rework or scope.
         for kind in (b"run_start", b"run_finish", b"status", b"sprint_"):
             self.assertIn(kind, js)
-        for text in (b'"Running, run "',  # pass 2: no " · " in page text
+        for text in (b'"Run " + i.run + ","',  # pass 2: no " · " in page text
                      b'"Last run failed"', b'"Rework "'):  # sentence case
             self.assertIn(text, js)
 

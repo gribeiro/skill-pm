@@ -498,6 +498,8 @@ def _reconcile(conn, project, hint, db_path):
         queued = st.get("queued")
         write_state(project, st)
         if queued:
+            from pmtool import settle_starts
+            settle_starts.note("roadmap_settle")
             _try_launch(conn, project, "message", hint, db_path)
         return
     stop = run_["stop"]
@@ -514,6 +516,8 @@ def _reconcile(conn, project, hint, db_path):
         reason = "malformed"
     if reason == "malformed" and run_.get("kind") != "nudge":
         write_state(project, st)
+        from pmtool import settle_starts
+        settle_starts.note("roadmap_settle")
         _try_launch(conn, project, "nudge", hint, db_path)
         return
     lines = [assistant.exit_line(ex)]

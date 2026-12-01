@@ -53,7 +53,8 @@ export var NOT_OFFERED = {
   running: "Resume, Start: it runs",
   unknown: "Stop, Resume, Start: each would act on a guess",
   not_started: "Resume: there is no session",
-  stopped: "Resume, Start: with nothing ready it would spend money and stop again"
+  stopped: "Resume, Start: with nothing ready it would spend money and stop again" +
+           " (Resume is offered when you stopped it: it reads your stored messages)"
 };
 
 export var STATES = Object.keys(TABLE);
@@ -202,15 +203,20 @@ export function sentence(key, row, question, word0, now) {
               word(lead.was || "running").toLowerCase() + "). Nothing to do: this page checks again by itself."];
     case "not_started":
       var r2 = s.ready || ready.length;
-      if (!r2) return ["The lead has never run. Start it when you want the squad to work."];
+      // Its type stops a start (lead_controls.type_refusal): Start is
+      // disabled, and the line under the actions says what to run.
+      var then = c.type_refusal ? "Its type stops it from starting: the line under the actions says what to run in a terminal."
+                                : "Start it when you want the squad to work.";
+      if (!r2) return ["The lead has never run. " + then];
       return ["The lead has never run. " + plural(r2, "task is", "tasks are") + " ready: "]
-        .concat(tasks(ready, r2), [". Start it when you want the squad to work."]);
+        .concat(tasks(ready, r2), [". " + then]);
     case "stopped":
       var fin = s.finished ? agoText(s.finished, now) : "";
       var done = s.total && s.done === s.total ? "Finished its tasks" + where + (fin ? " " + fin : "") + ". " : "";
       // Stopped by you (row.held): a message is stored and wakes nobody.
       return [done + "Nothing to do: no task" + where + " is ready. " +
-              (row.held ? "You stopped the lead, so a message is stored and doesn't wake it." : "Writing to the squad wakes the lead.")];
+              (row.held ? "You stopped the lead, so a message is stored and doesn't wake it; Resume has it read your messages."
+                        : "Writing to the squad wakes the lead.")];
     case "archived":
       return ["Its tasks, runs and thread stay readable. Its lead isn't started or woken until you restore it."];
   }
@@ -232,7 +238,13 @@ export function leadView(row, question, now) {
   var t = TABLE[key];
   var since = key === "waiting" ? sinceText(question && question.created, "for", now)
                                 : sinceText(lead.since, t[3], now);
-  var act = t[4] ? Object.assign({ kind: t[4] }, ACTIONS[t[4]]) : null;
+  var kind = t[4];
+  // Stopped by you (row.held): the thread's top line says "resume it to
+  // have it read them", so the row offers Resume, not as the primary: with
+  // nothing ready it isn't asked of you.
+  if (key === "stopped" && row.held) kind = "resume";
+  var act = kind ? Object.assign({ kind: kind }, ACTIONS[kind]) : null;
+  if (act && key === "stopped") act.primary = false;
   if (act && act.post) {
     act.enabled = !c || (act.post === "start" ? !!c.can_start : !!c.can_resume);
     // Its type stops it (lead_controls.type_refusal): shown, disabled, with

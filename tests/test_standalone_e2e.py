@@ -172,9 +172,14 @@ class StandaloneCase(unittest.TestCase):
     # ------------------------------------------------------------ running
 
     def env(self, who="user"):
+        # PM_INSIGHTS_AUTO=0, as tests/__init__.py sets it for every other
+        # test: a `pm sprint close` here otherwise starts the Insights
+        # analyst detached (the fake claude), whose wrapper writes its exit
+        # file into this HOME after the test, so the temp folder's cleanup
+        # failed with "Directory not empty" (squads-rows-small-leftovers).
         env = {"HOME": self.home, "PATH": self.path, "PM_HOSTS": "1",
                "PM_SECRETS": "file", "PM_CLAUDE_BIN": self.claude,
-               "PM_CODEX_BIN": self.claude,
+               "PM_CODEX_BIN": self.claude, "PM_INSIGHTS_AUTO": "0",
                "TMPDIR": os.environ.get("TMPDIR", "/tmp")}
         if who == "claude":
             env.update(CLAUDECODE="1", CLAUDE_CODE_SESSION_ID=self.claude_id)

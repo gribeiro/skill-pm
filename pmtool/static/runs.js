@@ -1,13 +1,15 @@
 // PM local board: worker runs on cards and in the detail sheet.
 // /api/stats (per project, for the board's sprint scope) gives each task's
 // run count, rework, whether a run is open and outcome counts. It doesn't say
-// when the open run started or which outcome came last, so for the few
-// tasks that need it (an open run, or any failed run) this module also reads
-// `runs` from /api/tasks/<project>/<slug>, cached until the counts change.
+// when the open run started or which outcome came last, so for the tasks
+// that need it (an open run, or any failed run) this module also reads their
+// runs from /api/runs/<project>?slugs=..., one request per CHUNK tasks whose
+// counts changed (routes/task_runs.py), cached until the counts change.
 // It imports only core.js; board.js and detail.js call the render helpers.
 import { ALL, SPRINT_PREFIX, api, el, enc, feature, state, ui, when } from "/core.js";
 
 var STATS_MS = 30000;
+var CHUNK = 200;   // slugs per /api/runs request (task_runs.MAX_SLUGS)
 var KINDS = /^(run_start|run_finish|status|sprint_.*)$/;
 var stats = {};    // "project/slug" -> a stats.task_stats row
 var payloads = {}; // project -> the whole /api/stats payload (sprint.js)
@@ -88,15 +90,25 @@ function loadRuns() {
 }
 
 function fillDetails(rows) {
-  return Promise.all(Object.keys(rows).map(function (k) {
+  var want = {}; // project -> slugs whose counts changed
+  Object.keys(rows).forEach(function (k) {
     var s = rows[k];
-    if (!s.open_run && !(s.outcomes && s.outcomes.failed)) return null;
-    var sig = sigOf(s.runs, s.finished_runs);
-    if (details[k] && details[k].sig === sig) return null;
-    return api("GET", "/api/tasks/" + enc(s.project) + "/" + enc(s.slug)).then(function (d) {
-      var list = (d && d.runs) || [];
-      details[k] = { sig: listSig(list), runs: list };
-    }, function () { /* no detail: the chip shows without the elapsed time */ });
+    if (!s.open_run && !(s.outcomes && s.outcomes.failed)) return;
+    if (details[k] && details[k].sig === sigOf(s.runs, s.finished_runs)) return;
+    (want[s.project] = want[s.project] || []).push(s.slug);
+  });
+  var asks = [];
+  Object.keys(want).forEach(function (p) {
+    for (var i = 0; i < want[p].length; i += CHUNK) asks.push([p, want[p].slice(i, i + CHUNK)]);
+  });
+  return Promise.all(asks.map(function (a) {
+    return api("GET", "/api/runs/" + enc(a[0]) + "?slugs=" + a[1].map(enc).join(",")).then(function (d) {
+      var got = (d && d.runs) || {};
+      a[1].forEach(function (slug) {
+        var list = got[slug];
+        if (list) details[key(a[0], slug)] = { sig: listSig(list), runs: list };
+      });
+    }, function () { /* no detail: the chips show without the elapsed time */ });
   }));
 }
 
@@ -164,18 +176,20 @@ export function runKey(t) {
   return i ? [i.open, i.run, i.started, i.rework, i.lastFailed] : null;
 }
 
-// An elapsed-time label ("12m") that tickRuns() keeps current.
-function since(iso) {
-  var s = el("span", "since", sinceWords(iso));
+// An elapsed-time label ("12m") that tickRuns() keeps current; `chip`
+// for the run chip's own words (sinceWords).
+function since(iso, chip) {
+  var s = el("span", chip ? "since on-chip" : "since", sinceWords(iso, chip));
   s.dataset.since = iso;
   return s;
 }
 
-// The run chip's and card description's words for it (pass-2.md, copy
-// sheet: "Running, run 1, under a minute"); tables and the peek keep "<1m".
-export function sinceWords(iso) {
+// Words for an elapsed time: the card's description says "for under a
+// minute", the run chip "just started" (pass-2.md, "Run chip wording");
+// tables and the peek keep "<1m".
+export function sinceWords(iso, chip) {
   var s = elapsed(iso);
-  return s === "<1m" ? "under a minute" : s;
+  return s === "<1m" ? (chip ? "just started" : "under a minute") : s;
 }
 
 // The chips for a card (maybe none). An open run replaces "last run failed".
@@ -185,14 +199,19 @@ export function runChips(t) {
   var chips = [];
   if (i.open) {
     // One inline box inside the flex chip, so the space before "12m" stays.
-    // Sentence case (pass-2.md, "Run chip casing"); each phrase is a box
-    // of its own that never breaks (css/812-run-chip-fit.css), so a narrow
-    // card puts the time under "Running, run 1," instead of cutting it.
+    // "Run 1, just started", "Run 1, 2h 5m": one line on a card at 1024 px
+    // (pass-2.md, "Run chip wording"); the pulsing dot says it is running,
+    // and the title and the card's description say it in words. Each
+    // phrase still never breaks (css/812-run-chip-fit.css) for a narrower
+    // card or a wider theme font.
     var c = el("span", "run-chip running"), text = el("span");
-    text.append(el("span", "run-what", "Running, run " + i.run + (i.started ? "," : "")));
+    text.append(el("span", "run-what", "Run " + i.run + ","));
     if (i.started) {
-      text.append(" ", since(i.started));
-      c.title = "Run " + i.run + " started " + when(i.started);
+      text.append(" ", since(i.started, true));
+      c.title = "Run " + i.run + " is running; it started " + when(i.started);
+    } else {
+      text.append(" ", el("span", "since", "running"));
+      c.title = "Run " + i.run + " is running";
     }
     c.append(text);
     chips.push(c);
@@ -224,7 +243,8 @@ export function runLabel(t) {
 // Move every elapsed label ([data-since]: chips, card descriptions) in place.
 export function tickRuns(root) {
   (root || document).querySelectorAll("[data-since]").forEach(function (n) {
-    var s = n.classList.contains("since") ? sinceWords(n.dataset.since) : elapsed(n.dataset.since);
+    var s = n.classList.contains("since") ? sinceWords(n.dataset.since, n.classList.contains("on-chip"))
+      : elapsed(n.dataset.since);
     if (n.textContent !== s) n.textContent = s;
   });
 }

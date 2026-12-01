@@ -22,7 +22,12 @@ One rule decides it, in one place: `pmtool/lan_rules.py`.
 (squad start, resume, stop and archive, a message or an answer that wakes
 a stopped lead, the roadmap's product owner run, the PM assistant, the
 Insights analyst); a network client that has not logged in gets nothing.
-`LOOPBACK_ONLY` lists what stays on this computer. Each agent a device
+So is every read that settles a run that ended, which can start its agent
+again: a request (the assistant is reminded to record its outcome), the
+roadmap (the product owner goes on with your queued message), an Insights
+question (asked again in a new session) and Needs you
+(`pmtool/settle_starts.py`). `LOOPBACK_ONLY` lists what stays on this
+computer. Each agent a device
 starts or stops logs a `lan_action` event naming the device (its address,
 browser and login time; never the passcode or the cookie). You see them
 in the Activity feed, in the Inbox ("Done from a device on your network")

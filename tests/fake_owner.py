@@ -22,6 +22,36 @@ import subprocess
 import sys
 import time
 
+
+def hang_until_test_ends():
+    """``hang``: wait as a session that never answers would, but end by
+    itself once the test process (``$PM_TEST_PID``) is gone, or after
+    ``$PM_TEST_HELPER_MAX_S`` seconds (default 300): a test that is
+    SIGKILLed runs no cleanup to stop it. Kept the same in each fake
+    (they are copied alone; tests/test_helpers_end_with_their_test.py
+    runs each copy's)."""
+    try:
+        owner = int(os.environ.get("PM_TEST_PID") or 0)
+    except ValueError:
+        owner = 0
+    try:
+        max_s = float(os.environ.get("PM_TEST_HELPER_MAX_S") or 300)
+    except ValueError:
+        max_s = 300.0
+    end = time.monotonic() + max_s
+    while time.monotonic() < end:
+        if owner > 1:
+            try:
+                os.kill(owner, 0)
+            except ProcessLookupError:
+                sys.stderr.write("fake: the test process is gone\n")
+                sys.exit(4)
+            except OSError:
+                pass
+        time.sleep(0.1)
+    sys.stderr.write("fake: hung for %gs, ending\n" % max_s)
+    sys.exit(4)
+
 argv = sys.argv[1:]
 prompt = argv[argv.index("-p") + 1]
 resume = "--resume" in argv
@@ -87,8 +117,7 @@ if mode == "crash":
     sys.stderr.write("Error: something broke inside the fake owner\n")
     sys.exit(3)
 if mode == "hang":
-    while True:
-        time.sleep(0.1)
+    hang_until_test_ends()
 if mode == "silent" or (mode == "fixup" and not nudged):
     out({"type": "assistant", "parent_tool_use_id": None, "message": {
         "content": [{"type": "text", "text": "I would propose offline "
