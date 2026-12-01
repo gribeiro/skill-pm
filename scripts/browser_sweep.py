@@ -17,11 +17,18 @@ module.Class`` call with PM_BROWSER_TESTS=1, ``--jobs`` at a time (default:
 a third of the cores, at most 3; each job has its own temp home, so its own
 Chromes, board servers and database; the longest classes start first, by
 the seconds the state file remembers), and retries a failed class once,
-alone, after the others: one that then passes is "flaky" (listed, but the
-exit code stays 0). A class that fails twice fails the sweep (exit 1); its
-retry's screenshots (PM_SHOTS_DIR) are kept and listed. ``--jobs 1`` runs
-the classes one after another and retries a failure right away, as the
-sweep always did. A class still running after ``--timeout`` seconds is
+alone, after the others, the same way as its first run (no screenshots):
+"flaky" means it then passed, so the same test failed and passed under
+the same conditions (listed, but the exit code stays 0). A class that
+fails twice fails the sweep (exit 1), and then gets a screenshot run: once
+more, alone, with screenshots kept (PM_SHOTS_DIR). That run never changes
+the verdict, since saving screenshots adds pauses: when it fails its
+screenshots and output are kept and listed; when it passes the summary
+says "fails without screenshots, passes with them: a timing problem in
+the test" (a test that does not wait for what it checks). Not run after
+a retry that timed out. ``--jobs 1`` runs the classes one after another
+and retries a failure right away. A class still running after
+``--timeout`` seconds is
 stopped with its Chrome and fails with the test line it was waiting in
 (run_tests.py has it print its tracebacks first). Anything a class leaves
 running inside its job's temp folder is stopped and reported. The summary
@@ -84,6 +91,10 @@ TIMEOUT_RE = re.compile(r"\[(run_tests|browser_sweep)\] timed out after (\d+)s")
 
 PASS, FAIL, FLAKY, SKIPPED, EARLIER = (
     "pass", "fail", "flaky", "skipped", "passed earlier")
+NOT_RUN = "not run"   # the screenshot step, after a retry that timed out
+# A class that fails twice without screenshots and passes with them.
+TIMING = ("fails without screenshots, passes with them: a timing problem "
+          "in the test (saving screenshots adds pauses)")
 
 
 _LOAD_LOCK = threading.Lock()   # jobs' threads load these at once
@@ -293,9 +304,11 @@ class Runner:
         self.shots = None
         self._lock = threading.Lock()
 
-    def retry(self, name):
-        """Run ``name`` again (alone), keeping the screenshots its tests
-        take (PM_SHOTS_DIR) in a folder of its own under shots_dir."""
+    def with_shots(self, name):
+        """Run ``name`` once more (alone), keeping the screenshots its tests
+        take (PM_SHOTS_DIR) in a folder of its own under shots_dir: the
+        sweep's screenshot step, never its retry (saving screenshots adds
+        pauses, which can hide a timing problem in a test)."""
         return self(name, keep_shots=True)
 
     def __call__(self, name, keep_shots=False):
@@ -551,13 +564,79 @@ def _result(name, status, seconds, run, first, runner):
     return res
 
 
-def _retry(runner, name):
-    """Run a failed class again; with :meth:`Runner.retry` when the runner
-    has one (it keeps the class's screenshots)."""
-    again = getattr(runner, "retry", None) or runner
-    out = again(name)
+def _add_left(res, runner):
+    if getattr(runner, "left", 0):
+        res["left_behind"] = res.get("left_behind", 0) + runner.left
+
+
+def _retry(res, runner, name):
+    """Run a failed class again, the same way as the first run (no
+    screenshots), and fold the outcome into ``res`` (the first run's
+    result): flaky if it now passes, else it stays a failure. True when
+    it passed."""
+    out = runner(name)
+    _add_left(res, runner)
+    status2, run2, retry = parse(*out)
+    if status2 in (PASS, SKIPPED):
+        res["status"], res["tests"] = FLAKY, run2
+        return True
+    keep_log(res, runner, "retry", out)
+    res["tests"] = run2 or res["tests"]
+    res["retry_failure"] = retry
+    return False
+
+
+def shots_step(res, runner, name, log=None):
+    """The screenshot step, for a class that failed twice without
+    screenshots: run it once more, alone, with screenshots
+    (:meth:`Runner.with_shots`), and keep them and its output when it
+    fails. Its result never changes ``res["status"]`` (the verdict is the
+    two runs without screenshots'); it is recorded as
+    ``res["screenshot_run"]``: "pass" (a timing problem: :data:`TIMING`),
+    "fail", or "not run" when the retry timed out. Nothing happens when the
+    runner cannot keep screenshots."""
+    take = getattr(runner, "with_shots", None)
+    if take is None:
+        return
+    if (res.get("retry_failure") or "").startswith("timed out"):
+        res["screenshot_run"] = NOT_RUN
+        if log:
+            log("    no screenshot run: the retry timed out")
+        return
+    if log:
+        log(f"    screenshot run: {name} once more with screenshots "
+            "(alone; does not change the result)")
+    out = take(name)
+    _add_left(res, runner)
+    status3, _, third = parse(*out)
     shots = getattr(runner, "shots", None)
-    return out, shots
+    files = []
+    if status3 in (PASS, SKIPPED):
+        res["screenshot_run"] = PASS
+        if shots:   # a passing run's screenshots do not show the failure
+            shutil.rmtree(shots, ignore_errors=True)
+    else:
+        res["screenshot_run"] = FAIL
+        res["screenshot_failure"] = third
+        keep_log(res, runner, "screenshots", out)
+        files = sorted(str(p) for p in Path(shots).glob("*.png")) if shots else []
+        if files:
+            res["shots"] = files
+        elif shots:
+            shutil.rmtree(shots, ignore_errors=True)
+    if log:
+        log("    with screenshots: " + (
+            f"passed: {TIMING}" if res["screenshot_run"] == PASS else
+            "failed too" + (f", {len(files)} screenshot(s) kept" if files else "")))
+
+
+def _after_first_failure(res, runner, name, log=None):
+    """A first run failed: the retry, then (if it failed too) the
+    screenshot step."""
+    if not _retry(res, runner, name):
+        if log:
+            log(f"    retry failed too ({res['retry_failure']})")
+        shots_step(res, runner, name, log)
 
 
 def keep_log(res, runner, which, out):
@@ -576,33 +655,14 @@ def keep_log(res, runner, which, out):
     res.setdefault("logs", []).append(path)
 
 
-def _settle_retry(res, out, shots, runner):
-    """Fold a retry's outcome into ``res`` (the first run's result)."""
-    status2, run2, retry = parse(*out)
-    if status2 not in (PASS, SKIPPED):
-        keep_log(res, runner, "retry", out)
-    if status2 in (PASS, SKIPPED):
-        res["status"], res["tests"] = FLAKY, run2
-        if shots:
-            shutil.rmtree(shots, ignore_errors=True)
-    else:
-        res["tests"] = run2 or res["tests"]
-        res["retry_failure"] = retry
-        files = sorted(str(p) for p in Path(shots).glob("*.png")) if shots else []
-        if files:
-            res["shots"] = files
-        elif shots:
-            shutil.rmtree(shots, ignore_errors=True)
-    if getattr(runner, "left", 0):
-        res["left_behind"] = res.get("left_behind", 0) + runner.left
-
-
 def sweep(classes, runner, state=None, skip=(), log=None, clock=time.monotonic):
     """Run each class with ``runner(name) -> (rc, output)``, one after
-    another, retrying a failure once right away; [{"class", "status",
-    "seconds", "tests", "first_failure", "retry_failure"}]. ``skip`` are
-    classes reported as passed earlier; ``state(results)`` is called after
-    each class. This is ``--jobs 1``."""
+    another, retrying a failure once right away the same way, then (when
+    the retry fails too) the screenshot step (:func:`shots_step`);
+    [{"class", "status", "seconds", "tests", "first_failure",
+    "retry_failure", "screenshot_run"}]. ``skip`` are classes reported as
+    passed earlier; ``state(results)`` is called after each class. This is
+    ``--jobs 1``."""
     results = []
     for i, name in enumerate(classes, 1):
         if name in skip:
@@ -618,8 +678,9 @@ def sweep(classes, runner, state=None, skip=(), log=None, clock=time.monotonic):
         if status == FAIL:
             keep_log(res, runner, "first", out)
             if log:
-                log(f"    failed ({first}); retrying once")
-            _settle_retry(res, *_retry(runner, name), runner)
+                log(f"    failed ({first}); retrying once, the same way "
+                    "(no screenshots)")
+            _after_first_failure(res, runner, name, log)
         res["seconds"] = round(clock() - t0, 1)
         results.append(res)
         if log:
@@ -648,7 +709,8 @@ def sweep_parallel(classes, runners, state=None, skip=(), log=None,
     with its own runner (its own temp environment, so its own Chromes,
     servers and database), the longest first (:func:`schedule`); then
     retry each failure once, alone, one after another, on the first
-    runner (a class that then passes is flaky). The results are in
+    runner, the same way (a class that then passes is flaky), and give
+    one that fails again its screenshot step there. The results are in
     ``classes`` order, as :func:`sweep`'s. ``stop`` (a threading.Event) is
     set on an interrupt: no class starts after it."""
     stop = stop or threading.Event()
@@ -705,7 +767,8 @@ def sweep_parallel(classes, runners, state=None, skip=(), log=None,
         raise
     failed = [c for c in classes if c in done and done[c]["status"] == FAIL]
     if failed and log:
-        log(f"retrying {len(failed)} failed class(es) once, each alone")
+        log(f"retrying {len(failed)} failed class(es) once, each alone, "
+            "the same way (no screenshots)")
     for name in failed:
         if stop.is_set():
             break
@@ -713,7 +776,7 @@ def sweep_parallel(classes, runners, state=None, skip=(), log=None,
         if log:
             log(f"    retry {name} (alone)")
         t0 = clock()
-        _settle_retry(res, *_retry(runners[0], name), runners[0])
+        _after_first_failure(res, runners[0], name, log)
         res["seconds"] = round(res["seconds"] + clock() - t0, 1)
         if log:
             log(f"    {res['status']}" + left_note(res))
@@ -731,7 +794,8 @@ def stop_runner(runner):
 
 
 def exit_code(results):
-    """1 when a class failed (twice), else 0: flaky alone passes."""
+    """1 when a class failed (twice without screenshots, whatever its
+    screenshot run did), else 0: flaky alone passes."""
     return 1 if any(r["status"] == FAIL for r in results) else 0
 
 
@@ -759,8 +823,21 @@ def summary(results, wall, jobs=1, slowest=SLOWEST):
         for r in bad:
             lines.append(f"{r['status'].upper()}: {r['class']}")
             lines.append(f"    {r['first_failure']}")
+            if r["status"] == FLAKY:
+                lines.append("    passed when run again the same way "
+                             "(alone, no screenshots)")
             if r.get("retry_failure") and r["retry_failure"] != r["first_failure"]:
                 lines.append(f"    retry: {r['retry_failure']}")
+            shot_run = r.get("screenshot_run")
+            if shot_run == PASS:
+                lines.append(f"    {TIMING}")
+            elif shot_run == FAIL:
+                third = r.get("screenshot_failure") or ""
+                lines.append("    with screenshots: failed too" + (
+                    f": {third}" if third and third not in (
+                        r["first_failure"], r.get("retry_failure")) else ""))
+            elif shot_run == NOT_RUN:
+                lines.append("    no screenshot run: the retry timed out")
             for p in r.get("shots") or ():
                 lines.append(f"    screenshot: {p}")
             for p in r.get("logs") or ():
@@ -783,8 +860,12 @@ def summary(results, wall, jobs=1, slowest=SLOWEST):
             lines.append(f"  {r['seconds']:7.1f}s  {r['class']}  "
                          f"({r.get('loads', 0)} loads)")
     lines.append("-" * 70)
-    parts = [f"{c.get(k, 0)} {k}" for k in (PASS, FAIL, FLAKY, SKIPPED, EARLIER)
-             if c.get(k)]
+    timing = sum(1 for r in results if r["status"] == FAIL
+                 and r.get("screenshot_run") == PASS)
+    parts = [f"{c.get(k, 0)} {k}"
+             + (f" ({timing} passing only with screenshots)"
+                if k == FAIL and timing else "")
+             for k in (PASS, FAIL, FLAKY, SKIPPED, EARLIER) if c.get(k)]
     lines.append(f"Browser sweep: {len(results)} classes in {wall / 60:.1f} min: "
                  + (", ".join(parts) or "nothing run")
                  + (": FAILED" if exit_code(results) else ": OK"))

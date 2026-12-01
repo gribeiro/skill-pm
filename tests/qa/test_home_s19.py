@@ -64,6 +64,8 @@ import pmtool  # noqa: E402
 # naming it outside the files scripts/release.py bumps.
 NOW = pmtool.__version__
 BUMPED = ".".join(NOW.split(".")[:2] + [str(int(NOW.split(".")[2]) + 1)])
+# The next minor, computed so no file names a version literally.
+MINOR = "%s.%d.0" % (NOW.split(".")[0], int(NOW.split(".")[1]) + 1)
 
 P = lib.PROJECT
 N = len(pmdb.MIGRATIONS)
@@ -912,10 +914,10 @@ class NewAttacks(GuardCase):
                              ("PM_DB = the real database", {"PM_DB": b.db})):
             with self.subTest(way=label):
                 env = b.env(dict(extra, RELEASE_CHECK_CMD="true"))
-                rc, out, err = rel.release("0.4.0", "--dry-run", "--project",
+                rc, out, err = rel.release(MINOR, "--dry-run", "--project",
                                            P, env=env, root=b.trees.root)
                 changed = g.diff(before, b.snap())
-                note("B4", "temp clone", "scripts/release.py 0.4.0 --dry-run "
+                note("B4", "temp clone", "scripts/release.py (next minor) --dry-run "
                      "on the fake installed home, " + label,
                      "rc %d: %s" % (rc, lib.first_line(err)[:100]),
                      changed or "unchanged")
@@ -1298,7 +1300,7 @@ class ReleaseDryRun(ReleaseCase):
     def test_dry_run_prints_the_plan_and_changes_nothing(self):
         r = self.r
         before = r.state()
-        for args in (["0.4.0"], ["--minor"], ["--patch", "--no-push"]):
+        for args in ([MINOR], ["--minor"], ["--patch", "--no-push"]):
             with self.subTest(args=args):
                 rc, out, err = r.release(*args, "--dry-run", "--project", P)
                 note("D1", "temp clone", "scripts/release.py %s --dry-run"
@@ -1328,7 +1330,7 @@ class ReleaseDryRun(ReleaseCase):
 
 
 class ReleaseRefusals(ReleaseCase):
-    def refused(self, label, want, *args, extra=None, version="0.4.0"):
+    def refused(self, label, want, *args, extra=None, version=MINOR):
         r = self.r
         before = r.state()
         rc, out, err = r.release(version, "--dry-run", "--project", P, *args,
@@ -1349,13 +1351,13 @@ class ReleaseRefusals(ReleaseCase):
             self.refused("version 0.2.9", "is not higher than the current",
                          version="0.2.9")
         with self.subTest("tag here"):
-            r.git("tag", "v0.4.0")
-            self.refused("v0.4.0 exists locally", "already exists here")
-            r.git("tag", "-d", "v0.4.0")
+            r.git("tag", "v" + MINOR)
+            self.refused("the next minor's tag exists locally", "already exists here")
+            r.git("tag", "-d", "v" + MINOR)
         with self.subTest("tag on origin"):
-            r.git("tag", "v0.4.0", "HEAD", cwd=r.bare)
-            self.refused("v0.4.0 exists on origin", "already exists on origin")
-            r.git("tag", "-d", "v0.4.0", cwd=r.bare)
+            r.git("tag", "v" + MINOR, "HEAD", cwd=r.bare)
+            self.refused("the next minor's tag exists on origin", "already exists on origin")
+            r.git("tag", "-d", "v" + MINOR, cwd=r.bare)
         with self.subTest("dirty"):
             with open(os.path.join(r.co, "README.md"), "a") as f:
                 f.write("x\n")
