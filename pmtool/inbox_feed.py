@@ -1090,7 +1090,9 @@ def inbox(conn, project, unread=False, limit=DEFAULT_LIMIT, before=None,
     the items waiting on you (section 1), the number the header badge
     shows; ``needs_you`` is the same number. ``unread`` / ``new`` count the
     three sections' visible items (a roll-up counts as one); the summary
-    line counts in neither."""
+    line counts in neither. ``readable``: the unread ones that "mark all
+    read" reads (not those waiting on you), so the board knows whether it
+    can offer it without asking for every item."""
     b = _build(conn, project, now=now)
     items, st = b["items"], b["state"]
     visible = [i for i in items if i["snoozed"] == bool(snoozed)]
@@ -1115,6 +1117,8 @@ def inbox(conn, project, unread=False, limit=DEFAULT_LIMIT, before=None,
             "summary": b["summary"], "waiting": waiting, "items": page,
             "more": len(shown) > limit,
             "unread": sum(1 for i in live if i["unread"]),
+            "readable": sum(1 for i in live
+                            if i["unread"] and i["section"] != WAITING),
             "needs_you": waiting,
             "new": sum(1 for i in live if i["new"]),
             "snoozed": sum(1 for i in items if i["snoozed"]),

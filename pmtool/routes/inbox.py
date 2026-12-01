@@ -39,6 +39,7 @@ def _key(req):
        doc="""the inbox in sections (waiting, problems, results; newest
        first in each): {sections: [{id, title, count, unread, items}],
        summary: {total, days, counts, text, title}, waiting (the badge),
+       readable (unread, not waiting on you: what mark all read reads),
        items: [{key, section, kind, task, title, summary, time, since,
        event_id, needs_you, unread, new, read_at, snoozed, snoozed_until,
        count, events, members?, new_count?}], unread, needs_you, new,

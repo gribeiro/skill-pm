@@ -12,9 +12,12 @@
 //     and no count, is the normal state;
 //   - puts that count in the tab title: "(2) SkillPM";
 //   - G then I opens the Inbox; command-menu entries;
-//   - loads the items at start and again after each poll that brought
+//   - loads the counts at start and again after each poll that brought
 //     events (debounced), without a board refetch; under "All projects" it
-//     merges every project's inbox.
+//     merges every project's inbox. The items themselves (up to LIMIT, 130 KB
+//     on a 300-task board) only while the Inbox shows, or when the header
+//     button is pointed at or focused: elsewhere a load asks for one item
+//     and keeps the counts (data.full false, data.ready false).
 // Writes are optimistic: the row changes at once, then the server's answer
 // (and the inbox_* event other browsers see) settles it.
 import { $, ALL, api, el, enc, errorText, feature, go, routeUrl, showNotice, state, ui } from "/core.js";
@@ -28,23 +31,24 @@ pageRoute("inbox", "/inbox");
 
 var RELOAD_MS = 300, LIMIT = 200;
 var data = { items: [], snoozedItems: [], summaries: [], unread: 0, waiting: 0, snoozed: 0,
-             loadedFor: null, ready: false, error: null };
+             readable: 0, loadedFor: null, ready: false, full: false, error: null };
 var listeners = [], seq = 0, timer = null, btn = null, count = null;
+var fullSeq = -1; // the seq of the load that asks for the items
 var wantSnoozed = false;
 
 export function inboxData() { return data; }
 export function onInboxChange(fn) { listeners.push(fn); }
 export function itemId(i) { return i.project + " " + i.key; }
-export function canReadAll() { return data.items.some(readable); }
+export function canReadAll() { return data.full ? data.items.some(readable) : data.readable > 0; }
 
 function projects() {
   if (state.project !== ALL) return [state.project];
   return state.projects.map(function (p) { return p.name; });
 }
 
-function fetchAll(names, extra) {
+function fetchAll(names, extra, limit) {
   return Promise.all(names.map(function (p) {
-    return api("GET", "/api/inbox?project=" + enc(p) + "&limit=" + LIMIT + extra).then(function (d) {
+    return api("GET", "/api/inbox?project=" + enc(p) + "&limit=" + (limit || LIMIT) + extra).then(function (d) {
       (d.items || []).forEach(function (i) { i.project = p; });
       return d;
     });
@@ -55,23 +59,30 @@ function newest(a, b) {
   return String(b.time).localeCompare(String(a.time)) || b.event_id - a.event_id;
 }
 
-// Reload every project's items (and the snoozed ones while they show).
-export function loadInbox() {
+function sum(lists, k) { return lists.reduce(function (n, d) { return n + (d[k] || 0); }, 0); }
+
+// Reload every project's counts, and its items (and the snoozed ones while
+// they show) when the Inbox shows or `items` asks for them.
+export function loadInbox(items) {
   if (timer) { clearTimeout(timer); timer = null; }
   if (!state.ready || !state.projects.length) return Promise.resolve();
   var my = ++seq, names = projects(), forProject = state.project;
-  return Promise.all([fetchAll(names, ""), wantSnoozed ? fetchAll(names, "&snoozed=1") : Promise.resolve(null)])
+  var all = !!items || state.view === "inbox";
+  fullSeq = all ? my : -1;
+  return Promise.all([fetchAll(names, "", all ? LIMIT : 1),
+                      all && wantSnoozed ? fetchAll(names, "&snoozed=1") : Promise.resolve(null)])
     .then(function (res) {
       if (my !== seq) return;
       var lists = res[0];
-      data.items = [].concat.apply([], lists.map(function (d) { return d.items || []; })).sort(newest);
-      data.unread = lists.reduce(function (n, d) { return n + (d.unread || 0); }, 0);
-      data.waiting = lists.reduce(function (n, d) { return n + (d.waiting || 0); }, 0);
+      data.items = all ? [].concat.apply([], lists.map(function (d) { return d.items || []; })).sort(newest) : [];
+      data.unread = sum(lists, "unread");
+      data.waiting = sum(lists, "waiting");
+      data.readable = sum(lists, "readable");
       data.summaries = lists.map(function (d, k) { return Object.assign({ project: names[k] }, d.summary || {}); });
-      data.snoozed = lists.reduce(function (n, d) { return n + (d.snoozed || 0); }, 0);
+      data.snoozed = sum(lists, "snoozed");
       data.snoozedItems = res[1] ? [].concat.apply([], res[1].map(function (d) { return d.items || []; })).sort(newest) : [];
       data.loadedFor = forProject;
-      data.ready = true;
+      data.ready = data.full = all;
       data.error = null;
       changed();
     }, function (err) {
@@ -80,6 +91,12 @@ export function loadInbox() {
       data.ready = true;
       changed();
     });
+}
+
+// The items, unless they are in or on their way (the header button's
+// pointer and focus: the page then opens with them).
+function warm() {
+  if (state.ready && state.projects.length && !data.full && fullSeq !== seq) loadInbox(true);
 }
 
 export function showSnoozed(on) {
@@ -126,6 +143,7 @@ export function setRead(item, read) {
 }
 
 export function readAll() {
+  if (!data.full) return loadInbox(true).then(function () { if (data.full) return readAll(); });
   var names = {};
   data.items.forEach(function (i) {
     if (readable(i)) { names[i.project] = true; i.unread = false; i.new_count = 0; }
@@ -172,6 +190,8 @@ function build() {
   count.hidden = true;
   btn.append(count);
   btn.addEventListener("click", function () { openInbox(); });
+  btn.addEventListener("pointerenter", warm);
+  btn.addEventListener("focus", warm);
   var before = $("requests-toggle") || $("activity-toggle");
   before.before(btn);
 }
@@ -216,8 +236,11 @@ function render() {
     data.snoozedItems = [];
     data.ready = false;
     data.summaries = [];
-    data.unread = data.waiting = data.snoozed = 0;
+    data.unread = data.waiting = data.snoozed = data.readable = 0;
+    data.full = false;
     loadInbox();
+  } else if (state.view === "inbox" && !data.full && !timer && fullSeq !== seq) {
+    loadInbox(); // opened: its items
   }
   paintButton();
   paintTitle();
@@ -229,7 +252,7 @@ registerCommand({ id: "go:inbox", title: "Go to Inbox", group: "Go to", hint: "G
   run: function () { openInbox(); } });
 registerCommand({ id: "inbox:read-all", title: "Inbox: mark all read", group: "Inbox",
   keywords: "inbox clear read all notifications", hint: "Shift E",
-  when: function () { return data.items.some(readable); },
+  when: canReadAll,
   run: function () { readAll(); } });
 
 feature({ name: "inbox", order: 310, renderOrder: 990, bind: build, onEvents: onEvents, render: render,
