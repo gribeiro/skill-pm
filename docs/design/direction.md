@@ -630,8 +630,10 @@ each is as compact as a pattern the header already has: the mark and the
 page links (Inbox, Triage, Roadmap, the plugins' pages, Insights,
 Settings, Command menu, in their page order, which is the keyboard's) are
 one wrapping row of 44 px quiet links as wide as their words; a `--line`
-rule; the pickers two to a row with each label over its control (Project
-and Squad, then Sprint and Show closed); the search row with Views,
+rule; the pickers with each label over its control, Project and Squad
+sharing a row, then Sprint on a row of its own (so an ordinary sprint name
+shows whole at 360 px; `css/882-phone-sprint-picker.css`) and Show closed
+on its own 44 px line under it; the search row with Views,
 Display and Simple view sharing its first line; and a Close filters
 button (a default button) at the foot, which closes the disclosure and
 puts focus on Filters. The mode switch is not in it on a phone: Settings >

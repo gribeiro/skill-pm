@@ -15,7 +15,9 @@ or has diverged from origin after a fetch (ahead is expected); the version
 is not X.Y.Z or not higher than the current one; the version files
 disagree; the tag exists locally or on origin; a fragment is invalid; there
 is nothing to release; a ``pm merge`` into the base holds the merge lock;
-``scripts/check.sh`` has not passed on this tree.
+a file names the new version where this script does not bump it (it would
+be the current version after the bump, which tests/test_release.py
+forbids); ``scripts/check.sh`` has not passed on this tree.
 
 How "the check passed on this tree" is known, in order: ``--skip-check
 REASON`` (the reason goes into the commit message); a ``merge`` or
@@ -30,8 +32,12 @@ between, it writes (each step undone if a later one fails): the version in
 :data:`VERSION_FILES`; CHANGELOG.md, with everything under [Unreleased]
 (fragments included) in a new ``## [X.Y.Z] - DATE`` section, and the
 fragments removed (``scripts/changelog.py``); README_AGENTS.md again if
-the old version appears in it or in reference/; the commit "Release
-vX.Y.Z" (trailers from ``--trailer`` and ``$RELEASE_TRAILERS``, one per
+the old version appears in it or in reference/. Then it checks the
+bumped tree (:func:`check_bumped_tree`): the version scan again, and the
+test modules that read the running version (:data:`VERSION_TEST_RE`; or
+``$RELEASE_BUMPED_CHECK_CMD``; not with ``--skip-check``); a failure
+undoes the writes and refuses, naming the failed tests. Then the commit
+"Release vX.Y.Z" (trailers from ``--trailer`` and ``$RELEASE_TRAILERS``, one per
 line); the annotated tag ``vX.Y.Z`` with the changelog section as its
 message; and ``git push --atomic origin BASE vX.Y.Z`` (never forced)
 unless ``--no-push``. A rejected push removes the local commit and tag
@@ -76,6 +82,17 @@ PATCH_SECTIONS = ("Fixed", "Security", "Docs")
 CHECK_CMD = "scripts/check.sh"
 CHECK_RECORD = "release-checks.json"
 REMOTE = "origin"
+
+# Where the version may be named besides VERSION_FILES: history and
+# compatibility ranges keep numbers on purpose (tests/test_release.py's
+# RealTreeTest holds the real tree to the same rule).
+VERSION_ALLOWED_FILES = ("CHANGELOG.md", "tests/test_release.py")
+VERSION_ALLOWED_LINE = (r"[<>=!]=?\s*{v}"   # a version range
+                        r'|pm_version="|in_range\("|this is pm ')
+# A test module whose text matches this reads the running version, so its
+# result can change with the number alone: these run again on the bumped
+# tree before the release commits (or $RELEASE_BUMPED_CHECK_CMD instead).
+VERSION_TEST_RE = re.compile(r"__version__|read_versions|pm_version")
 
 
 class Refusal(Exception):
@@ -158,6 +175,170 @@ def bumped_files(repo, new):
         res.append((rel, old, rx.sub(lambda m: m.group(1) + new + m.group(3),
                                      old, count=1)))
     return res
+
+
+def tracked_files(repo):
+    """Tracked and untracked-not-ignored files that exist, relative."""
+    res = out(repo, "ls-files", "-co", "--exclude-standard", "-z")
+    return sorted(p for p in set(res.split("\0"))
+                  if p and os.path.isfile(os.path.join(repo, p)))
+
+
+def stray_version_lines(repo, version):
+    """["file:line: text"] where ``version`` is named outside
+    VERSION_FILES, the allowed files and changes/, other than in a
+    version range: after a release those lines name the current version,
+    which tests/test_release.py forbids."""
+    bumped = {rel for rel, _ in VERSION_FILES}
+    allowed_line = re.compile(VERSION_ALLOWED_LINE.format(
+        v=re.escape(version)))
+    word = re.compile(r"(?<![\d.])" + re.escape(version) + r"(?![\d])")
+    stray = []
+    for rel in tracked_files(repo):
+        if rel in bumped or rel in VERSION_ALLOWED_FILES \
+                or rel.startswith("changes/"):
+            continue
+        try:
+            with open(os.path.join(repo, rel), encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for n, ln in enumerate(lines, 1):
+            if word.search(ln) and not allowed_line.search(ln):
+                stray.append("%s:%d: %s" % (rel, n, ln.strip()[:100]))
+    return stray
+
+
+def stray_refusal(version, stray, undone=False):
+    where = ", ".join(s.split(": ", 1)[0] for s in stray[:3])
+    if len(stray) > 3:
+        where += " and %d more" % (len(stray) - 3)
+    return ("The new version %s is named where this script does not bump it "
+            "(%s), so the tests would fail once it is current; stop naming "
+            "it there%s." % (version, where,
+                             ", and run the release again (its writes were "
+                             "undone: nothing was committed, tagged or "
+                             "pushed)" if undone else ""))
+
+
+def version_tests(repo):
+    """The test modules (tests/test_*.py, not tests/qa) that read the
+    running version, by name."""
+    tests = os.path.join(repo, "tests")
+    if not os.path.isdir(tests):
+        return []
+    names = []
+    for n in sorted(os.listdir(tests)):
+        if n.startswith("test_") and n.endswith(".py"):
+            with open(os.path.join(tests, n), encoding="utf-8") as f:
+                if VERSION_TEST_RE.search(f.read()):
+                    names.append(n[:-3])
+    return names
+
+
+def version_test_classes(repo, names):
+    """The test classes ("module.Class") of the modules ``names``, from
+    ``scripts/run_tests.py --list`` (its own discovery); the modules
+    themselves when that fails."""
+    p = subprocess.run([sys.executable, "scripts/run_tests.py", "--list"],
+                       cwd=repo, stdout=subprocess.PIPE,
+                       stderr=subprocess.DEVNULL, text=True)
+    classes = []
+    for ln in p.stdout.splitlines() if p.returncode == 0 else []:
+        parts = ln.strip().split(".")
+        if len(parts) >= 3 and parts[0] in names:
+            cls = ".".join(parts[:2])
+            if cls not in classes:
+                classes.append(cls)
+    found = {c.split(".")[0] for c in classes}
+    return sorted(classes + [n for n in names if n not in found])
+
+
+def bumped_check_cmds(repo, resolve=True):
+    """([commands], how to show them), or ([], None) when there is
+    nothing to run: $RELEASE_BUMPED_CHECK_CMD (one shell command), else
+    one scripts/run_tests.py per test class of :func:`version_tests`, run
+    side by side (run_tests.py runs what it is named one after another in
+    one process: the ten modules in one took longer than the whole
+    check, which spreads classes over every core). ``resolve=False``
+    skips listing the classes (the dry run only shows the modules)."""
+    env = os.environ.get("RELEASE_BUMPED_CHECK_CMD")
+    if env:
+        return [env], env
+    names = version_tests(repo)
+    if not names or not os.path.isfile(os.path.join(repo, "scripts",
+                                                    "run_tests.py")):
+        return [], None
+    shown = ("scripts/run_tests.py --retry-failed 1 on each test class of "
+             + " ".join(names))
+    units = version_test_classes(repo, names) if resolve else names
+    return ([[sys.executable, "scripts/run_tests.py", "--retry-failed", "1",
+              u] for u in units], shown)
+
+
+def run_side_by_side(repo, cmds):
+    """Run ``cmds`` in the checkout, a few at a time; (worst return code,
+    the outputs of the failed ones, joined)."""
+    import concurrent.futures
+
+    def one(cmd):
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as log:
+            rc = subprocess.run(cmd, shell=isinstance(cmd, str), cwd=repo,
+                                stdout=log, stderr=subprocess.STDOUT
+                                ).returncode
+            log.seek(0)
+            return rc, log.read()
+    jobs = max(1, min(len(cmds), (os.cpu_count() or 2) // 2))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(one, cmds))
+    rc = next((r for r, _ in results if r != 0), 0)
+    return rc, "\n".join(o for r, o in results if r != 0)
+
+
+def failed_tests(output):
+    """The test ids a unittest or scripts/run_tests.py run names as
+    failed, in order, each once."""
+    ids = []
+    for m in re.finditer(r"^(?:FAIL|ERROR): (\S+)(?: \(([^)\s]+)\))?",
+                         output, re.M):
+        tid = m.group(2) or m.group(1)
+        if tid not in ids:
+            ids.append(tid)
+    return ids
+
+
+def check_bumped_tree(repo, r, args):
+    """After the bump and the changelog are written, before the commit:
+    the version scan again (the regenerated README_AGENTS.md included),
+    then the version-dependent tests unless ``--skip-check``. Refusal on
+    failure; the caller undoes the writes."""
+    stray = stray_version_lines(repo, r["version"])
+    if stray:
+        raise Refusal(stray_refusal(r["version"], stray, undone=True))
+    if args.skip_check:
+        return
+    cmds, shown = bumped_check_cmds(repo)
+    if not cmds:
+        return
+    status = out(repo, "status", "--porcelain", "--untracked-files=all")
+    print("running the version-dependent tests on the bumped tree (%s)..."
+          % shown, flush=True)
+    rc, output = run_side_by_side(repo, cmds)
+    if rc != 0:
+        print("\n".join(output.splitlines()[-30:]))
+        ids = failed_tests(output)
+        what = (", ".join(ids[:3]) + (" and %d more" % (len(ids) - 3)
+                                      if len(ids) > 3 else "")) if ids \
+            else "%s exited %d" % (shown, rc)
+        raise Refusal("The tests failed on the bumped tree (%s), so the "
+                      "release's writes were undone and nothing was "
+                      "committed, tagged or pushed; fix them and run the "
+                      "release again." % what)
+    if out(repo, "status", "--porcelain", "--untracked-files=all") != status:
+        raise Refusal("The tests on the bumped tree changed the checkout, so "
+                      "the release's writes were undone and nothing was "
+                      "committed, tagged or pushed; remove what they left "
+                      "and run the release again.")
 
 
 def pending(repo):
@@ -389,6 +570,12 @@ def checks(args, repo):
     if merge_train.lock_held(lock):
         raise Refusal("A `pm merge` into %s is running (lock file %s); wait "
                       "for it to finish." % (base, lock))
+    # Cheap and before the long check: a file naming the new version
+    # already (an example command, a test pinned to it) fails the tests
+    # once the bump makes it current.
+    stray = stray_version_lines(repo, version)
+    if stray:
+        raise Refusal(stray_refusal(version, stray))
 
     head = out(repo, "rev-parse", "HEAD")
     tree = tree_of(repo, "HEAD")
@@ -434,8 +621,8 @@ def trailers(args):
 def commit_message(r, args):
     msg = "Release %s" % r["tag"]
     if args.skip_check:
-        msg += "\n\nReleased without running %s: %s" % (r["check_cmd"],
-                                                        args.skip_check)
+        msg += ("\n\nReleased without running %s or the tests on the bumped "
+                "tree: %s" % (r["check_cmd"], args.skip_check))
     t = trailers(args)
     if t:
         msg += "\n\n" + "\n".join(t)
@@ -480,6 +667,12 @@ def print_plan(repo, r, args, bumps, section, regen):
           % (r["tag"], r["project"]))
     print("version: %s -> %s" % (r["current"], r["version"]))
     print("check: %s" % r["check"])
+    print("new version named elsewhere: nowhere")
+    _, shown = bumped_check_cmds(repo, resolve=False)
+    if args.skip_check:
+        shown = "not run: --skip-check"
+    print("after the bump, before the commit: the version scan again, then "
+          "%s" % (shown or "no version-dependent tests (none found)"))
     print()
     print("version bumps:")
     for rel, old, new in bumps:
@@ -525,6 +718,7 @@ def write(repo, r, args, bumps, new_log, section, regen):
             subprocess.run([sys.executable, "scripts/reference.py",
                             "--write"], cwd=repo, check=True,
                            stdout=subprocess.DEVNULL)
+        check_bumped_tree(repo, r, args)
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-F", "-",
             input=commit_message(r, args))
