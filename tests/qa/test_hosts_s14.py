@@ -330,7 +330,9 @@ class InstalledContent(InstallCase):
         pm = self.box.target("cli")
         env = {"HOME": self.box.home, "PATH": lib.SYSTEM_PATH,
                "PM_DB": os.path.join(self.box.tmp, "t.db"),
-               "PM_HOME": os.path.join(self.box.tmp, "pmh")}
+               "PM_HOME": os.path.join(self.box.tmp, "pmh"),
+               # an env built from nothing: no Insights analyst (qa-s19-tidy)
+               "PM_INSIGHTS_AUTO": "0", "PM_SECRETS": "file"}
         p = subprocess.run([pm, "--version"], env=env, cwd=self.box.cwd,
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)

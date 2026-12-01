@@ -66,6 +66,19 @@ class Base(L.KBCase):
         super().setUp()
         self.init(("t1", "t2"))
 
+    def drop_setup_page(self):
+        """Remove and purge pm's own ``setup`` page, as the user at a
+        terminal. Since kb-starter-entry-on-setup (34d0232, merged d014931)
+        ``pm project set`` on a new project adds it, so a new project's
+        knowledge base is never empty; a test about an empty knowledge base,
+        or about what its own entries alone make of a brief, drops it first
+        as main's own tests do (tests/kb_setup_helpers.py). A purged page
+        is not added again by itself (qa-s19-tidy)."""
+        slugs = [e["slug"] for e in self.j("kb", "list")["entries"]]
+        self.assertIn("setup", slugs)
+        self.pm("kb", "remove", "setup", tty=True)
+        self.pm("kb", "remove", "setup", "--purge", tty=True)
+
     def entry(self, slug="e1", title="Merge lock times out", agent="PM_AGENT",
               *extra):
         return self.j("kb", "add", slug, title, "--summary",
@@ -288,7 +301,9 @@ class TestAppendOnly(Base):
         self.assertEqual([(r["status"], r["corrects"]) for r in rows],
                          [("failed", None), ("worked", rows[0]["id"])])
         show = self.pm("kb", "show", "e1")
-        self.assertIn("**Outcome:** failed. 0/20", show)
+        # cddef65: every outcome says claimed or observed ("failed
+        # (claimed)"); qa-s19-tidy.
+        self.assertIn("**Outcome:** failed (claimed). 0/20", show)
         self.assertIn("**Corrected outcome:** worked", show)
         err = self.fails("kb", "outcome", "e1", "1", "failed", "--correct",
                          "--task", "ghost", agent="PM_AGENT")
@@ -320,7 +335,9 @@ class TestAppendOnly(Base):
         self.pm("kb", "edit", "e1", "--kind", "page", agent="PM_AGENT")
         e = self.j("kb", "show", "e1")
         self.assertEqual((e["kind"], len(e["attempts"])), ("page", 1))
-        self.assertIn("### 1. failed: retry", self.pm("kb", "show", "e1"))
+        # cddef65: the heading says who saw the outcome; qa-s19-tidy.
+        self.assertIn("### 1. failed (claimed): retry",
+                      self.pm("kb", "show", "e1"))
 
     def test_static_no_update_or_delete_on_history_tables(self):
         pat = re.compile(r"(?i)\b(UPDATE|DELETE\s+FROM|INSERT\s+OR\s+REPLACE"
@@ -545,8 +562,11 @@ class TestMasking(Base):
                                      "my key " + text, tty=True)
         self.assertEqual(code, 0, err)
         self.assertIn("warning: This looks like it contains a secret", err)
-        self.assertTrue(all(p in self.sql("SELECT summary FROM kb_entries")[0]
-                            ["summary"] for p in probes))
+        # The row by slug: pm's setup page (34d0232) is the first row now
+        # (qa-s19-tidy).
+        self.assertTrue(all(p in self.sql("SELECT summary FROM kb_entries "
+                                          "WHERE slug = 'u1'")[0]["summary"]
+                            for p in probes))
         ev = json.dumps([e["data"] for e in self.events("kb_add")])
         self.assertFalse([p for p in probes if p in ev])
 
@@ -598,6 +618,10 @@ class TestBriefs(Base):
         return head, inside, tail
 
     def test_every_role_text_and_json(self):
+        # Every entry in every role's brief ("all"): the qa and assistant
+        # caps (6,000) leave pm's setup page (34d0232) or the injection
+        # entries out, so the page goes first (qa-s19-tidy).
+        self.drop_setup_page()
         self.seed_injection()
         for role in ROLES:
             with self.subTest(role=role):
@@ -618,6 +642,11 @@ class TestBriefs(Base):
         _, inside, _ = self.check_frame(text)
         for slug in ("qainj-slug", "qainj-page"):
             shown = self.pm("kb", "show", slug).rstrip("\n")
+            # cddef65: pm kb show explains "claimed" and "observed" in a
+            # paragraph under Attempts; the brief says it once, in its own
+            # instructions, so the entry in the brief is pm kb show without
+            # that paragraph (qa-s19-tidy).
+            shown = re.sub(r"(?m)^Claimed: recorded by .*\n\n", "", shown)
             self.assertIn(shown, inside)
         for m in self.BODY_MARKERS:
             self.assertIn(m, inside)
@@ -676,6 +705,11 @@ class TestBriefs(Base):
             "kb", "brief", "--task", "t1", "--max-chars", "6000"))
 
     def test_empty_and_off(self):
+        # A new project's knowledge base holds pm's own setup page
+        # (34d0232); empty once the user deletes it (qa-s19-tidy).
+        doc = self.j("kb", "brief")
+        self.assertEqual([e["slug"] for e in doc["entries"]], ["setup"])
+        self.drop_setup_page()
         self.assertIn("nothing to brief", self.pm("kb", "brief"))
         self.assertEqual(self.j("kb", "brief")["mode"], "empty")
         self.entry()
@@ -683,6 +717,9 @@ class TestBriefs(Base):
         self.assertIn("off", self.fails("kb", "brief", "--for", "qa"))
 
     def test_selection_order_linked_tag_text_page(self):
+        # Only this test's entries are counted: pm's setup page (34d0232)
+        # goes first (qa-s19-tidy).
+        self.drop_setup_page()
         pad = " filler" * 540
         self.pm("task", "update", "t1", "--add-label", "flaky")
         self.pm("kb", "add", "z-text", "Work on t1 merge stuff", "--summary",
@@ -986,7 +1023,9 @@ class TestSpikePages(Base):
         self.pm("kb", "remove", "sp-yes", "--purge", tty=True)
         d = self.j("kb", "spike", "sp-yes", rc=1)
         self.assertIn("deleted for good", d["results"][0]["text"])
-        self.assertEqual(self.j("kb", "list")["entries"], [])
+        # Only pm's own setup page (34d0232) is left (qa-s19-tidy).
+        self.assertEqual([e["slug"] for e in self.j("kb", "list")["entries"]],
+                         ["setup"])
         d = self.j("kb", "spike", "sp-yes", "--force")
         self.assertEqual(d["results"][0]["action"], "add")
 
@@ -1041,11 +1080,15 @@ class TestImport(Base):
         with open(seed) as f:
             project = json.load(f).get("project") or "servicepm"
         P = ("-p", project)
+        # Not 0 any more: the demo project holds pm's own setup page since
+        # kb-starter-entry-on-setup (34d0232); the dry run adds nothing
+        # (qa-s19-tidy).
+        before = self.sql("SELECT COUNT(*) n FROM kb_entries")[0]["n"]
         d = self.j(*P, "kb", "import", seed, "--dry-run")
         self.assertTrue(d["dry_run"])
         self.assertGreater(d["counts"]["entries"], 10)
         self.assertEqual(self.sql("SELECT COUNT(*) n FROM kb_entries")[0]["n"],
-                         0)
+                         before)
         self.j(*P, "kb", "import", seed)
         snap = self.snapshot()
         again = self.j(*P, "kb", "import", seed, agent="PM_AGENT")
@@ -1103,15 +1146,38 @@ class TestImport(Base):
         md = self.pm("kb", "show", "i1")
         self.assertIn("pm (imported, task no-such-task, commit abcdef1), "
                       "2001-01-01", md)
-        self.assertIn("not checked at review", md)
-        self.assertIn("the file says qa checked it", md)
-        self.assertNotIn("checked at review)", md.replace(
-            "not checked at review)", ""))
+        # cddef65: "checked at review" became claimed / observed; an
+        # imported outcome is what the file says, never observed here
+        # (qa-s19-tidy). The heading that drops "the file says" is
+        # test_imported_observation_heading_says_the_file_says below.
+        self.assertIn("the file says it was claimed", md)
+        self.assertIn("the file says it was observed by qa", md)
+        self.assertNotIn("checked at review", md)
         e = self.j("kb", "show", "i1", "--history")
         self.assertEqual({a["provenance"]["host"] for a in e["attempts"]},
                          {"import"})
         ev = self.events("kb_attempt")[-1]["data"]
         self.assertEqual(ev["import"]["by"]["host"], "pm-agent")
+
+    # qa-bug-kb-import-heading-says-observed: filed by qa-s19-tidy run 1,
+    # fixed on main (merged 1b57302); marker removed in run 2.
+    def test_imported_observation_heading_says_the_file_says(self):
+        """An import file written by an agent says ``checked_by: qa``; the
+        outcome line reads "the file says it was observed by qa", but the
+        attempt's heading, in pm kb show and in every brief, reads plain
+        "### 1. failed (observed by qa)" (kb.status_word uses basis_label,
+        not check_label; cddef65). An agent can turn its own claim into an
+        observation in the line a reader skims."""
+        f = self.doc([{"slug": "i2", "title": "Imported", "attempts": [
+            {"change": "b", "outcome": {"status": "worked",
+                                        "checked_by": "qa"}}]}])
+        self.pm("kb", "import", f, agent="PM_AGENT")
+        for md in (self.pm("kb", "show", "i2"),
+                   self.pm("kb", "brief", "--task", "t1")):
+            heads = [x for x in md.splitlines() if x.startswith("### 1.")]
+            self.assertEqual(len(heads), 1, md)
+            self.assertNotRegex(heads[0], r"\((?:[a-z]+, )?observed by qa\)")
+            self.assertIn("the file says", heads[0])
 
     def test_malformed_files_write_nothing(self):
         self.entry()
@@ -1201,7 +1267,10 @@ class TestEndToEnd(Base):
                 "pm review: 20/20", agent="CLAUDECODE")
         nxt = self.pm("kb", "brief", "--task", "t2")
         self.assertIn("remove the lock when its pid is gone", nxt)
-        self.assertIn("self-reported", nxt)
+        # cddef65: "self-reported" became "claimed" (the worker's own
+        # outcome, and the PM's at review in the same task, are claims).
+        self.assertIn("**Outcome:** worked (claimed)", nxt)
+        self.assertNotIn("observed by", nxt.split("How to use it")[0])
         self.assertIn("**Confirmed outcome:** worked", nxt)
 
 
@@ -1225,11 +1294,13 @@ class TestDocs(unittest.TestCase):
                      "Importing"):
             self.assertIn(word, guide, word)
         readme = self.read("README.md")
-        first = re.search(r"(?m)^## .*$", readme)
+        # In the Features section, however long it grows: it passed 3,000
+        # characters before the "pm kb" line with the Sprint 18-19
+        # features (qa-s18-tidy; was a fixed 3,000-character window). Not
+        # the first section any more: f3d70fa put "Set it up with your
+        # agent" above it (qa-s19-tidy).
+        first = re.search(r"(?m)^## Features\s*$", readme)
         self.assertIsNotNone(first)
-        # In the first section (Features), however long it grows: it
-        # passed 3,000 characters before the "pm kb" line with the Sprint
-        # 18-19 features (qa-s18-tidy; was a fixed 3,000-character window).
         nxt = re.search(r"(?m)^## .*$", readme[first.end():])
         end = first.end() + nxt.start() if nxt else len(readme)
         self.assertIn("pm kb", readme[first.start():end])

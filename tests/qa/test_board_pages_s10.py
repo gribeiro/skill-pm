@@ -31,6 +31,10 @@ bs = qa.bs
 H = None
 SHOTS = pathlib.Path(tempfile.gettempdir()) / "pm-qa-s10-pages" / "tests"
 ALLOWED_STORAGE = {"/prefs.js", "/theme.js"}
+# Settings > Board's own mode switch. The header's switch comes first in
+# the page and, since 6e7227d (every view takes the Board's give-way
+# steps), has given way at 1440 on /settings too (qa-s19-tidy).
+SET_MODE = '.tg-mode [data-theme-choice="%s"]'
 
 
 def setUpModule():
@@ -230,7 +234,7 @@ class TestSettingsBoardOptions(Base):
         H.wait("!!document.getElementById('set-burnup')", what="burn-up option (plugin)")
         for sel in ("#set-show-closed", "#set-activity-rail", "#set-burnup",
                     '[data-density-choice="compact"]', '[data-density-choice="comfortable"]',
-                    '[data-theme-choice="dark"]'):
+                    SET_MODE % "dark"):
             self.assertTrue(H.visible(sel), sel)
         H.shot("settings-board-1440-light")
         self.assertNoErrors()
@@ -341,7 +345,7 @@ class TestPrefsTwoBrowsers(unittest.TestCase):
         self.assertEqual(board_state(B)["theme"], "system")
         A.goto("/settings/board", "1440", "light")
         A.wait("!!document.getElementById('set-burnup')", what="burn-up switch")
-        A.click('[data-theme-choice="dark"]')
+        A.click(SET_MODE % "dark")
         A.click('[data-density-choice="compact"]')
         A.click("#set-show-closed")
         A.click("#set-activity-rail")
@@ -400,7 +404,7 @@ class TestPrefsTwoBrowsers(unittest.TestCase):
         # A keeps its own pick; a brand-new browser starts with the latest.
         A, B = H, self.B
         B.goto("/settings/board", "1440", "light")
-        B.click('[data-theme-choice="light"]')
+        B.click(SET_MODE % "light")
         wait_until(lambda: global_pref("board.theme") == "light", what="theme pref light")
         A.goto("/", "1440", "light")
         self.assertEqual(board_state(A)["theme"], "dark")  # A's own pick
@@ -422,8 +426,8 @@ class TestPrefsTwoBrowsers(unittest.TestCase):
             # The mode, where it always is: Settings > Board (the header's
             # switch gives way on a crowded row, nav-room.js "mode").
             h.goto("/settings/board", "1440", "light")
-            h.wait("!!document.querySelector('[data-theme-choice=\"system\"]')", what="mode switch")
-            h.click('[data-theme-choice="system"]')
+            h.wait("!!document.querySelector(%s)" % json.dumps(SET_MODE % "system"), what="mode switch")
+            h.click(SET_MODE % "system")
             h.close_dialogs()
             rep, bad = self.storage_calls(h)
             report[name] = rep["keys"]

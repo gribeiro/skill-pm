@@ -1104,15 +1104,18 @@ class InsightsMilestonesLeftovers(S10Case, ApiMixin):
                                 r"localStorage|sessionStorage")
 
     def test_readme_settings_sections(self):
-        # Seven since Settings gained a section after Sprint 12 (Project,
-        # Milestones, Board, Models, Server, Data, Plugins; updated by
-        # qa-s15-tidy).
+        # Seven since Settings gained a section after Sprint 12 (updated by
+        # qa-s15-tidy); nine since Settings > Network (serve-lan-with-
+        # passcode, 6bb0ee6, merged 43032a9) and Settings > Updates
+        # (auto-update-daily, 5807875 / e572975, merged b52be1a); updated
+        # by qa-s19-tidy.
         readme = read("README.md")
-        self.assertIn("has seven sections, each also at "
+        self.assertIn("has nine sections, each also at "
                       "`/settings/<section>`: Project, Milestones, Board, "
-                      "Models, Server, Data and Plugins", readme)
-        self.assertNotIn("four sections", readme)
-        self.assertNotIn("six sections", readme)
+                      "Models, Server, Network, Updates, Data and Plugins",
+                      readme)
+        for old in ("four", "six", "seven", "eight"):
+            self.assertNotIn(old + " sections", readme)
 
 
 # ================================================= tablet-header-leftovers
@@ -1342,8 +1345,12 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
         self.assertEqual((st["running"], st["answering"], st["stale"],
                           st["pid"]), (True, True, False, d["pid"]))
         self.assertTrue(st["build"])
+        # A second line says whether the network listener is on, since
+        # pm serve --lan (serve-lan-with-passcode, e495a0c, merged
+        # 43032a9); this server is loopback only (qa-s19-tidy).
         self.assertEqual(self.pm("serve", "--status").strip(),
-                         "pm: board server running at %s (pid %d)"
+                         "pm: board server running at %s (pid %d)\n"
+                         "pm: not reachable from your network (loopback only)"
                          % (d["url"], d["pid"]))
         # The token: in the page only; not in /api/info, serve.json or the
         # log; GETs need none, writes do.

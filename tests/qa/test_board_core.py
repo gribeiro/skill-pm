@@ -770,8 +770,12 @@ class BoardCore(BoardCase):
                 self.assertTrue(h1, "the mark row should come with the disclosure: %r" % brought)
                 others = [n for n in brought if n["tag"] != "H1"]
                 self.assertTrue(others)
-                self.assertLessEqual(h1[0]["bottom"], min(n["top"] for n in others) + 1,
-                                     "mark and name are not the disclosure's first row: %r" % brought)
+                # 14a2aaa (Filters disclosure about one screen): the mark and
+                # the page links share the first, wrapping row, so nothing
+                # the disclosure brings sits above the mark (was: the mark's
+                # row alone, above every control). qa-s19-tidy.
+                self.assertLessEqual(h1[0]["top"], min(n["top"] for n in others) + 1,
+                                     "mark and name are not on the disclosure's first row: %r" % brought)
                 h = b.js("document.querySelector('header.top h1 a').getBoundingClientRect().height")
                 self.assertGreaterEqual(h, 43.5, "phone logo row under 44 px")
                 fill = b.js("getComputedStyle(document.querySelector('header.top h1 svg rect')).fill")
