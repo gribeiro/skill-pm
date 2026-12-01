@@ -13,6 +13,7 @@ five QA parts and the Sprint 20 process fix:
 | The board in Chrome | `qa-s19-board` | [sprint-19/board.md](sprint-19/board.md), [board-evidence.md](sprint-19/board-evidence.md) |
 | Old suites against the current main | `qa-s19-tidy` | [sprint-19/tidy.md](sprint-19/tidy.md) |
 | QA helpers that outlived a killed test | `qa-test-under-load-leaves-cpu-burners` | [sprint-20/cpu-burners.md](sprint-20/cpu-burners.md) |
+| The real squad-message run (added 2026-12-01, not by QA) | `qa-bug-squad-msg-real-run-not-written-up` | [sprint-19/squad-msg-real-run.md](sprint-19/squad-msg-real-run.md) |
 | This report, the three Squads classes re-run | `qa-s19-report` | this file |
 
 **Base:** `squad/qa` at **`9518c618`** (2026-12-01; main of 2026-12-01
@@ -72,7 +73,7 @@ names the part's report; its row there has the steps.
 | 17 | `qa-bug-generated-value-read-as-regex-or-empty-qu` | NOT tested | - | masking frozen |
 | 18 | `masking-judge-every-token` | NOT tested | - | masking frozen |
 | 19 | `qa-bug-migrate-after-preflight-redoes-migration` | passed | home | `test_migrate_checked_before_another_finished_refuses`, `test_two_migrations_at_once` (re-run 2026-12-01) |
-| 20 | `squad-msg-real-run` | **failed** | cli | Done definition "the run is written up in docs/qa/ and problems are filed": no docs/qa/ page holds the run. P0 `qa-bug-squad-msg-real-run-not-written-up`. The real run itself is outside QA's rules (a real lead) |
+| 20 | `squad-msg-real-run` | **failed** at QA's check; since then written up | cli | Done definition "the run is written up in docs/qa/ and problems are filed": no docs/qa/ page held the run. P0 `qa-bug-squad-msg-real-run-not-written-up`. The real run itself is outside QA's rules (a real lead). Since then: run on 2026-11-29, written up on 2026-12-01 from the record in [sprint-19/squad-msg-real-run.md](sprint-19/squad-msg-real-run.md) (running lead: seen; stopped lead: woken and answered, no change of course asked; a lead's question to the user: not seen; cost: not recorded). Not yet re-checked by QA |
 | 21 | `squad-wake-never-silent` | passed | cli, board | `test_nudges_s18.StoppedLeadWake` 8/8, `FailedWakeSaid` 10/10; board `WakeNeverSilent` (see "The three Squads classes") |
 | 30 | `rename-to-skillpm` | passed | board | `Rename`: 10 views x 3 widths x 2 modes (run 2, `73c66b0`) |
 | 31 | `skillpm-home` | passed | home | every point; its two P2s fixed 2026-11-30, tests pass 2026-12-01 |
@@ -169,7 +170,7 @@ All recorded with `--author qa` (observed), from the part reports:
 | `nudge-must-be-tested-from-the-reader` 2 (needs-you-simple-ask) | confirmed mixed | same | cli |
 | `nudge-must-be-tested-from-the-reader` 3 (request-wait-restarts-on-new-code) | corrected unknown to worked | `RequestWaitFollowsAMerge` | cli |
 | `nudge-must-be-tested-from-the-reader` 4 (roadmap-reorder-pm) | confirmed worked (without the sprint start refusal) | `test_cli_s19.RoadmapMove` | cli |
-| `headless-lead-ends-turn` 5 (squad-msg-real-run) | unknown | a real lead's run is outside QA's rules; its write-up is missing | cli |
+| `headless-lead-ends-turn` 5 (squad-msg-real-run) | unknown | a real lead's run is outside QA's rules; its write-up was missing (written up since, from the record: [squad-msg-real-run.md](sprint-19/squad-msg-real-run.md)) | cli |
 | `pm-update-moves-install-to-release-tag` 1 (auto-update-daily) | confirmed worked, with its scope | `AutoUpdateSwitch`, `UpdateAsUserAndAgent` | security |
 | `pm-update-moves-install-to-release-tag` 2 | confirmed worked | `test_home_s19.Update*` | land-what-is-done |
 | `pm-update-moves-install-to-release-tag` (page) | matched every observation | `Update*` | home |
@@ -254,8 +255,11 @@ about 100; a full pass is about 3-4 hours of Chrome and CPU.
 
 ## Left
 
-- `qa-bug-squad-msg-real-run-not-written-up` (P0): the real squad run needs
-  a write-up in docs/qa/ by whoever ran it; QA may not run a real lead.
+- `qa-bug-squad-msg-real-run-not-written-up` (P0): the real squad run was
+  written up on 2026-12-01 from the record
+  ([sprint-19/squad-msg-real-run.md](sprint-19/squad-msg-real-run.md));
+  QA to re-check it. Not in the record, so not in the page: the cost, a
+  lead's question to the user, a change of course asked of a stopped lead.
 - The `test_board_s19` classes not re-run on the new main, and the old
   modules tidy changed in run 1 (`test_cli_s15`, `test_cli_sprint11`/`14`,
   `test_board_core`, `test_board_kb_s16`, `test_board_pages_s10`), at the
