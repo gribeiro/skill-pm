@@ -94,6 +94,14 @@ class HomeCase(unittest.TestCase):
     def counts(self, home_dir):
         return s15.counts(os.path.join(home_dir, "pm.db"))
 
+    def ended(self, p):
+        """A held helper that never reached its hold: its exit and output
+        (it is stopped first if it still runs)."""
+        if p.poll() is None:
+            p.kill()
+        out, err = p.communicate(timeout=30)
+        return "rc %s, %s" % (p.returncode, (out + err)[-1500:])
+
     def assert_moved(self, before, src, dest):
         """``dest`` holds every row of ``before`` (plus the migration's
         event), ``src``'s database refuses writes."""
@@ -349,7 +357,8 @@ class SkillpmHome(HomeCase):
         p = b.popen(["home", "migrate"], script=s15.KILLER,
                     extra={"QA_S15_KILL": "gate:60", "QA_S15_READY": ready,
                            "QA_S15_GO": go})
-        self.assertTrue(lib.wait_file(ready, 60))
+        if not lib.wait_file(ready, 60):
+            self.fail("the gate never held: %s" % (self.ended(p),))
         b.pm("home", "migrate")
         self.assert_moved(before, b.svc, b.new)
         b.pm("-p", P, "task", "add", "after-move", "Written after the move")
@@ -391,7 +400,8 @@ class RollbackFreeze(HomeCase):
         ready = os.path.join(b.tmp, "held")
         p = b.popen(["home", "migrate", "--rollback"], script=HOLD,
                     extra={"QA_S19_HOLD": "3", "QA_S19_READY": ready})
-        self.assertTrue(lib.wait_file(ready, 60), "the rollback never held")
+        if not lib.wait_file(ready, 60):
+            self.fail("the rollback never held: %s" % (self.ended(p),))
         t0 = time.monotonic()
         err = lib.write_now(conn)   # waits on the rollback's BEGIN EXCLUSIVE
         waited = time.monotonic() - t0
@@ -459,7 +469,8 @@ class SettingsDataApi(unittest.TestCase):
         b, data = self.board("foreground")
         self.check(b, data)
 
-    @unittest.expectedFailure  # qa-bug-board-data-says-pm-db-set-under-ensure
+    # qa-bug-board-data-says-pm-db-set-under-ensure: fixed on main
+    # 2026-11-30, mark removed (qa-remove-expected-failure-marks).
     def test_api_home_offers_the_move_ensure_board(self):
         b, data = self.board("ensure")
         self.check(b, data)
@@ -477,7 +488,8 @@ class StorageDocs(unittest.TestCase):
     """skillpm-home point 7: the docs say .skillpm and name .servicepm and
     .claude/pm as old homes."""
 
-    @unittest.expectedFailure  # qa-bug-storage-doc-guard-rule-names-servicepm
+    # qa-bug-storage-doc-guard-rule-names-servicepm: fixed on main
+    # 2026-11-30, mark removed (qa-remove-expected-failure-marks).
     def test_guard_rule_paragraph_names_the_skillpm_home(self):
         with open(os.path.join(ROOT, "docs", "storage.md")) as f:
             text = f.read()
@@ -547,10 +559,10 @@ class InstallScript(unittest.TestCase):
         self.assertIn("Your data is left as it is", out)
 
     def test_uninstall_from_another_checkout(self):
-        """Run from a checkout that is not the install, --uninstall still
-        removes ~/.skillpm/app (the one install, wherever it points): no
-        data is touched; noted in the report, not filed (install.sh's
-        header: 'only when they still point at the install')."""
+        """Run from a checkout that is not the install, --uninstall leaves
+        ~/.skillpm/app (it points at another checkout) and says so with a
+        'Left ...' line (install-update-safety, 0dcb760; until then it
+        removed the link); no data is touched."""
         ib, h = self.ib, self.ib.home
         os.makedirs(os.path.join(h, ".skillpm"))
         with open(os.path.join(h, ".skillpm", "pm.db"), "w") as f:
@@ -569,6 +581,10 @@ class InstallScript(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(ib.refused(), [])
         self.assertTrue(os.path.exists(os.path.join(h, ".skillpm", "pm.db")))
+        app = os.path.join(h, ".skillpm", "app")
+        self.assertTrue(os.path.lexists(app), out)
+        self.assertEqual(os.readlink(app), ROOT)
+        self.assertIn("Left " + app, out)
 
 
 # ============================================================ B. the guard
@@ -1159,8 +1175,16 @@ class UpdateRefusals(UpdateCase):
         w.git(w.src, "checkout", "-q", "-b", "side")
         w.release("70.5.0", push=False)
         w.git(w.src, "push", "-q", "origin", "v70.5.0")
-        self.refused("the newest tag is on a side branch",
-                     "is not on the history of origin's default branch")
+        # Intended change (a243193, install-update-safety merged at
+        # 0dcb760): a higher tag off origin's default branch is ignored,
+        # not refused; --check exits 0 and names it.
+        before, home_before = w.state(), w.home_snap()
+        rc, out, err = w.update("--check")
+        note("C2", "installed", "pm update --check: the newest tag is on a "
+             "side branch", "rc %d" % rc, lib.first_line(out + err)[:160])
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("Ignored v70.5.0 on origin", out + err)
+        self.assert_nothing_changed(before, home_before, "side-branch tag")
 
 
 class UpdateFromACopy(UpdateCase):
@@ -1380,7 +1404,8 @@ class ReleaseCheckRecordRace(ReleaseCase):
     dry run and the real run) share one temp file name: kb
     file-state-tmp-rename-race."""
 
-    @unittest.expectedFailure  # qa-bug-release-check-record-shared-tmp
+    # qa-bug-release-check-record-shared-tmp: fixed on main 2026-11-30,
+    # mark removed (qa-remove-expected-failure-marks).
     def test_concurrent_record_pass(self):
         r = self.r
         script = (

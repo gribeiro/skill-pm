@@ -31,6 +31,31 @@ was lost. Three P2 bugs filed, two triage items.
 - Evidence rows: the module appends one JSON line per check to
   `$QA_S19_EVIDENCE` when set; the tables below are from that run.
 
+## Update 2026-12-01 (qa-s19-land-what-is-done, squad/qa merged)
+
+The three P2 bugs below were fixed on main on 2026-11-30: their
+expected-failure marks are removed and the three tests pass
+(`SettingsDataApi.test_api_home_offers_the_move_ensure_board`,
+`StorageDocs.test_guard_rule_paragraph_names_the_skillpm_home`,
+`ReleaseCheckRecordRace.test_concurrent_record_pass`). Intended changes
+followed: `UpdateRefusals.test_tag_not_on_the_default_branch` now expects
+`pm update --check` to exit 0 and print "Ignored v70.5.0 on origin"
+(a243193, merged at 0dcb760); `InstallScript.test_uninstall_from_another_checkout`
+expects the app link kept and a "Left ..." line (0dcb760). install.sh needs
+`--force` in a linked worktree (0dcb760): `s14_hosts_lib` and
+`s15_standalone_lib` pass `tests/install_flags.py`'s flags, loaded by path
+(importing the `tests` package gave the kill/hold helper scripts a temp
+`PM_DB`/`PM_HOME`, and `pm home migrate` then refused, which failed
+`RollbackFreeze` and the gated migrate test). `test_hosts_s14` pins
+install.sh's new usage line ("... --uninstall or --force"). `pm update`
+being PM-only (b0cbe49) changed nothing here: every update test runs
+with no agent markers, as the user at a terminal.
+
+Results: `test_home_s19` full module 47 tests, 45 pass and 2 fail (the
+helper import above); after the fix `RollbackFreeze`, the gated migrate
+test and `InstallScript` 6 OK, so all 47 pass with no expected failures; `test_hosts_s14` 29 OK; `test_standalone_s15` Install*,
+HomeKills, HomeRaces 26 OK.
+
 ## Safety
 
 - Every child environment passes `s18_guard_lib.guard` (or the s15 guard):

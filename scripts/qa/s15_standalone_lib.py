@@ -46,6 +46,24 @@ for _p in (ROOT, os.path.join(ROOT, "scripts", "qa")):
 
 import proc_guard  # noqa: E402  (helpers end with the test, even on SIGKILL)
 
+
+def _install_force():
+    """tests/install_flags.FORCE: install.sh refuses a linked worktree
+    without --force (0dcb760, install-from-worktree-moves-install) and QA
+    runs in worktrees. Loaded by path: importing the ``tests`` package
+    would give this process (and the helper scripts that import this lib,
+    s15_migrate_kill / s19_rollback_hold) a temp PM_DB, PM_HOME and HOME
+    (tests/__init__.py)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "qa_install_flags", os.path.join(ROOT, "tests", "install_flags.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return tuple(mod.FORCE)
+
+
+FORCE = _install_force()
+
 PM = os.path.join(ROOT, "bin", "pm")
 INSTALL = os.path.join(ROOT, "install.sh")
 KILLER = os.path.join(ROOT, "scripts", "qa", "s15_migrate_kill.py")
@@ -533,8 +551,9 @@ class InstallBox:
         env = {"PATH": self.stubs + ":" + (path or SYSTEM_PATH),
                "HOME": h, "QA_ROOT": self.tmp}
         env.update(extra or {})
-        p = subprocess.run(["/bin/bash", script or INSTALL] + list(flags),
-                           cwd=cwd or self.cwd, env=env, text=True,
+        force = list(FORCE) if script in (None, INSTALL) else []
+        p = subprocess.run(["/bin/bash", script or INSTALL] + list(flags) +
+                           force, cwd=cwd or self.cwd, env=env, text=True,
                            capture_output=True, timeout=60)
         return p.returncode, p.stdout, p.stderr
 
