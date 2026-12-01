@@ -780,6 +780,15 @@ MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS idx_insight_questions_state
         ON insight_questions(project, state);
     """,
+    # v20: which host session wrote each event (codex-transcripts-and-host-
+    # on-events; docs/hosts.md, "Events name their host session"):
+    # events.host_session, "<host>:<id>" with ids cut to 8 characters
+    # (pmtool/event_host.py). Additive only: existing events keep NULL
+    # (writer unknown), as do events of the user, scripts, the board and
+    # the processes pm starts.
+    """
+    ALTER TABLE events ADD COLUMN host_session TEXT;
+    """,
 ]
 
 
@@ -966,6 +975,8 @@ def connect(path=None):
     from pmtool import home, install_guard
     p = pathlib.Path(path).expanduser() if path is not None else db_path()
     install_guard.check(p)  # a checkout's code on the real data: refuse
+    from pmtool import trial_guard
+    trial_guard.check(p)  # a host trial's project: its own database only
     home.check_db_file(p)  # moved by `pm home migrate`: refuse it
     p.parent.mkdir(parents=True, exist_ok=True)
     if path is None:
@@ -1154,12 +1165,23 @@ def _log(conn, project, kind, task_id=None, data=None):
     # Secrets are masked in every event's data, whoever wrote it
     # (pmtool/text_mask.py): events are history and reach the Activity feed.
     from pmtool import text_mask
+    from pmtool import event_host
     data = text_mask.event_data(conn, data)
-    cur = conn.execute(
-        "INSERT INTO events (ts, project, task_id, kind, data)"
-        " VALUES (?, ?, ?, ?, ?)",
-        (now(), project, task_id, kind, json.dumps(data or {}, sort_keys=True)),
-    )
+    row = (now(), project, task_id, kind, json.dumps(data or {},
+                                                     sort_keys=True))
+    try:
+        cur = conn.execute(
+            "INSERT INTO events (ts, project, task_id, kind, data,"
+            " host_session) VALUES (?, ?, ?, ?, ?, ?)",
+            row + (event_host.writer(conn, project),))
+    except sqlite3.OperationalError as e:
+        if "host_session" not in str(e):
+            raise
+        # A database before v20 (code writing at an older schema, as the
+        # migration tests do): the event without its writer.
+        cur = conn.execute(
+            "INSERT INTO events (ts, project, task_id, kind, data)"
+            " VALUES (?, ?, ?, ?, ?)", row)
     if _on_log is not None:
         _on_log(cur.lastrowid, kind)
     return cur.lastrowid

@@ -199,8 +199,10 @@ def facts(trial):
 
 def pair_runs(events):
     """``[{task_id, run, started, finished, outcome, verdict, model,
-    routed_model, note, runner, transcript, archive}]`` from the run
-    events (pmtool/runs.py keeps runs as events)."""
+    routed_model, note, runner, transcript, archive, host}]`` from the run
+    events (pmtool/runs.py keeps runs as events). ``host``: the host kind
+    of the session that started the run (``events.host_session``, None in
+    a database from before it existed or for the user)."""
     runs = []
     for e in events:
         d, tid = e["d"], e.get("task_id")
@@ -212,7 +214,9 @@ def pair_runs(events):
                          "routed_model": d.get("routed_model"),
                          "note": d.get("note"), "runner": d.get("runner"),
                          "transcript": d.get("transcript"),
-                         "archive": None})
+                         "archive": None,
+                         "host": (e.get("host_session") or "")
+                         .partition(":")[0] or None})
         elif e["kind"] in ("run_transcript", "run_finish"):
             mine = [r for r in runs if r["task_id"] == tid]
             match = [r for r in mine if r["run"] == d.get("run")] or mine
@@ -388,6 +392,9 @@ def o_subagents(f, host):
     fell = [r["slug"] for r in runs
             if r["routed_model"] and r["model"] != r["routed_model"]]
     text = "%d run(s) on %s" % (len(runs), ", ".join(models))
+    by = sorted({r["host"] for r in runs if r["host"]})
+    if by:
+        text += ", started by " + " and ".join(LABELS.get(h, h) for h in by)
     if fell:
         text += "; not on the routed model: " + ", ".join(fell)
     return W(text)
@@ -454,8 +461,8 @@ def o_transcripts(f, host):
                    if not (r["transcript"] or r["archive"])})
     hint = ""
     if host == "codex" and miss:
-        hint = ("; Codex sub-agent transcripts (~/.codex/sessions) are"
-                " outside the folders pm reads")
+        hint = ("; Codex sub-agent transcripts are attached with pm run"
+                " attach SLUG --codex-thread <its id> (~/.codex/sessions)")
     if len(have) == len(runs):
         return W("%d of %d runs" % (len(have), len(runs)))
     if have:
@@ -604,6 +611,14 @@ def o_second(f, host):
         d = demotes[-1]["d"]
         return N("the role moved: %s" % (d.get("why") or "demoted"))
     pm_id = role["session_id"] if role else None
+    refused = {e["d"].get("session") for e in f["events"]
+               if e["kind"] == "role_refused" and e["d"].get("host") == host
+               and e["d"].get("session") != pm_id}
+    if refused and role:
+        return W("%d other %s session(s) asked for the role and were refused"
+                 " (role_refused events); %s kept it" % (
+                     len(refused), LABELS[host],
+                     LABELS.get(role["host"], role["host"])))
     others = [s for s in _own_sessions(f, host) if s["session_id"] != pm_id]
     if others and role:
         return L("%d other %s session(s) ran pm and none took the role;"

@@ -223,6 +223,9 @@ def _check(ctx, args, rule, actor, force):
         reason = ("this %s session has no session id (%s is not set), so "
                   "it can't be the PM" % (hosts.LABELS[actor["host"]],
                                           hosts.SESSION_ENVS[actor["host"]]))
+        from pmtool import claim_refusals
+        claim_refusals.log(ctx.conn, project, actor["host"], None, role,
+                           reason, True)
     else:
         res = hosts.claim(ctx.conn, project, actor, implicit=True)
         if res["won"]:
