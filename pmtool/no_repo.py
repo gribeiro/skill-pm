@@ -74,6 +74,33 @@ def folder_project(path, home=None):
     return cli.clean_project_name(os.path.basename(full))
 
 
+START_COMMAND = 'pm project set --goal "..."'
+
+
+def stray_sentence(path, project):
+    """Why a write in plain folder ``path`` does not start project
+    ``project`` (its name), and the two ways forward. Reads still resolve
+    the folder's name; only the first write that would create the project
+    is refused, so pm run in the wrong folder (a temp or downloads folder)
+    can't make a stray project."""
+    return ("%s is not a git repository and pm has no project %s yet, so "
+            "pm won't start one from the folder's name on a write (pm run in "
+            "the wrong folder would make a stray project): to start project "
+            "%s here on purpose, run `%s` in this folder; to write to a "
+            "project that exists, pass `-p NAME` or run pm in that "
+            "project's folder." % (path, project, project, START_COMMAND))
+
+
+def stray_error(path, project):
+    """``cli.PMError`` with :func:`stray_sentence`; the path and the name
+    are pm's own values, kept readable (``usage_mask.own``)."""
+    from pmtool import cli, usage_mask
+    path = os.path.abspath(str(path))
+    usage_mask.own(path)
+    usage_mask.own(project)
+    return cli.PMError(stray_sentence(path, project))
+
+
 def _is_home_or_above(full, home=None):
     if full == os.path.dirname(full):  # / (or a drive's root)
         return True
