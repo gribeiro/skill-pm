@@ -322,6 +322,131 @@ class ParallelSweepTest(unittest.TestCase):
         self.assertIn("LEFT BEHIND: m.B left 2 process(es) running after it ended (stopped)", lines)
 
 
+TIMING_OUT = out(1, "FAILED", " (failures=1)", body=(
+    "=" * 70 + "\nFAIL: test_t.TestThemeInChrome.test_switch  [test_t.TestThemeInChrome]\n"
+    + "-" * 70 + "\nTraceback (most recent call last):\n"
+    "  File \"t.py\", line 9, in test_switch\n"
+    "AssertionError: 'Theme: Harbor' not found in 'Mode: dark'\n"))
+
+
+class ModeRunner:
+    """A fake runner (no Chrome) that knows the two modes: ``script[name]``
+    is {"plain": [answers without screenshots, in order], "shots": answer
+    with them}. Every call is logged as (name, "plain" or "shots"); a run
+    with screenshots writes one PNG in its folder, as a test would."""
+
+    def __init__(self, script, shots_dir, calls):
+        self.script, self.shots_dir, self.calls = script, shots_dir, calls
+        self.shots, self.left, self.counts = None, 0, {"launch": 1, "load": 1}
+
+    def __call__(self, name, keep_shots=False):
+        self.calls.append((name, "shots" if keep_shots else "plain"))
+        self.shots = None
+        if not keep_shots:
+            return self.script[name]["plain"].pop(0)
+        self.shots = os.path.join(self.shots_dir, name)
+        os.makedirs(self.shots, exist_ok=True)
+        Path(self.shots, "board-1024.png").write_bytes(b"png")
+        return self.script[name]["shots"]
+
+    def with_shots(self, name):
+        return self(name, keep_shots=True)
+
+    def stop(self):
+        pass
+
+
+class RetrySameModeTest(unittest.TestCase):
+    """The retry runs a failed class the same way as its first run (no
+    screenshots); screenshots come from a separate third run whose result
+    never changes the verdict: flaky, failed with a timing problem (passes
+    only with screenshots), failed everywhere."""
+
+    def script(self):
+        return {
+            "m.Pass": {"plain": [(0, out(2))]},
+            "m.Flaky": {"plain": [(1, FAIL_OUT), (0, out(2))]},
+            "m.Timing": {"plain": [(1, TIMING_OUT), (1, TIMING_OUT)], "shots": (0, out(1))},
+            "m.Broken": {"plain": [(1, FAIL_OUT), (1, FAIL_OUT)], "shots": (1, FAIL_OUT)},
+        }
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.names = ["m.Broken", "m.Flaky", "m.Pass", "m.Timing"]
+
+    def check(self, res, calls):
+        by = {r["class"]: r for r in res}
+        self.assertEqual({k: v["status"] for k, v in by.items()},
+                         {"m.Broken": "fail", "m.Flaky": "flaky", "m.Pass": "pass",
+                          "m.Timing": "fail"})
+        # The first run and the retry never save screenshots.
+        self.assertEqual([m for n, m in calls if n in ("m.Pass", "m.Flaky")], ["plain"] * 3)
+        for n in ("m.Timing", "m.Broken"):
+            self.assertEqual([m for c, m in calls if c == n], ["plain", "plain", "shots"], n)
+            self.assertLess(calls.index((n, "plain")), calls.index((n, "shots")))
+        # Flaky: no screenshot run; its summary says how it passed.
+        self.assertNotIn("screenshot_run", by["m.Flaky"])
+        # Passing with screenshots does not change the verdict.
+        self.assertEqual(by["m.Timing"]["screenshot_run"], "pass")
+        self.assertNotIn("shots", by["m.Timing"])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "m.Timing")))
+        # Failing with screenshots: they and the output are kept.
+        self.assertEqual(by["m.Broken"]["screenshot_run"], "fail")
+        self.assertEqual(by["m.Broken"]["shots"],
+                         [os.path.join(self.dir, "m.Broken", "board-1024.png")])
+        self.assertIn(os.path.join(self.dir, "m.Broken.screenshots.log"), by["m.Broken"]["logs"])
+        self.assertEqual(bs.exit_code(res), 1)
+        lines = bs.summary(res, 60).splitlines()
+        timing = lines[lines.index("FAIL: m.Timing"):]
+        self.assertEqual(timing[1], "    test_t.TestThemeInChrome.test_switch: "
+                                    "AssertionError: 'Theme: Harbor' not found in 'Mode: dark'")
+        self.assertEqual(timing[2], "    fails without screenshots, passes with them: a timing "
+                                    "problem in the test (saving screenshots adds pauses)")
+        broken = lines[lines.index("FAIL: m.Broken"):]
+        self.assertEqual(broken[2], "    with screenshots: failed too")
+        self.assertEqual(broken[3], "    screenshot: "
+                         + os.path.join(self.dir, "m.Broken", "board-1024.png"))
+        flaky = lines[lines.index("FLAKY: m.Flaky"):]
+        self.assertEqual(flaky[2], "    passed when run again the same way (alone, no screenshots)")
+        self.assertEqual(lines[-1], "Browser sweep: 4 classes in 1.0 min: 1 pass, "
+                                    "2 fail (1 passing only with screenshots), 1 flaky: FAILED")
+
+    def test_serial(self):
+        calls, logged = [], []
+        runner = ModeRunner(self.script(), self.dir, calls)
+        res = bs.sweep(self.names, runner, log=logged.append)
+        self.check(res, calls)
+        self.assertIn("    with screenshots: passed: fails without screenshots, passes with them: "
+                      "a timing problem in the test (saving screenshots adds pauses)", logged)
+        self.assertIn("    screenshot run: m.Broken once more with screenshots "
+                      "(alone; does not change the result)", logged)
+
+    def test_parallel(self):
+        calls = []
+        script = self.script()
+        runners = [ModeRunner(script, self.dir, calls) for _ in range(3)]
+        res = bs.sweep_parallel(self.names, runners)
+        self.check(res, calls)
+
+    def test_flaky_alone_still_exits_0(self):
+        calls = []
+        script = {"m.Flaky": self.script()["m.Flaky"]}
+        res = bs.sweep(["m.Flaky"], ModeRunner(script, self.dir, calls))
+        self.assertEqual(bs.exit_code(res), 0)
+        self.assertEqual(calls, [("m.Flaky", "plain"), ("m.Flaky", "plain")])
+
+    def test_no_screenshot_run_after_a_retry_that_timed_out(self):
+        calls = []
+        hung = (-1, "[browser_sweep] timed out after 960s")
+        script = {"m.Hung": {"plain": [hung, hung]}}
+        res = bs.sweep(["m.Hung"], ModeRunner(script, self.dir, calls))
+        self.assertEqual(calls, [("m.Hung", "plain"), ("m.Hung", "plain")])
+        self.assertEqual((res[0]["status"], res[0]["screenshot_run"]), ("fail", "not run"))
+        self.assertIn("    no screenshot run: the retry timed out",
+                      bs.summary(res, 60).splitlines())
+
+
 HUNG = """Thread 0x0000000170e2f000 (most recent call first):
   File "/usr/lib/python3/threading.py", line 359 in wait
   File "/usr/lib/python3/socketserver.py", line 235 in serve_forever

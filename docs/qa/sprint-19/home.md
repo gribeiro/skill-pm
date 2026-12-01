@@ -208,8 +208,8 @@ a copied tree (plus a clone for pm update).
 | B4 | clone | pm update, no PM_DB | rc 2: pm: error: refusing to open your real pm database ~/.skillpm/pm.db from code that is not t | unchanged |
 | B4 | clone | pm update, temp PM_DB | rc 1: pm update: refused: this pm runs from <tmp>/... | unchanged |
 | B4 | copy | HOME = an agent's temp home whose .servicepm/moved.json points into the password home's ~/.skillpm | rc 2: pm: error: refusing to open your real pm database <tmp>/... | unchanged |
-| B4 | temp clone | scripts/release.py 0.4.0 --dry-run on the fake installed home, no PM_DB | rc 1: release: Could not open pm's home to check the merge lock (refusing to open your real pm database ~/ | unchanged |
-| B4 | temp clone | scripts/release.py 0.4.0 --dry-run on the fake installed home, PM_DB = the real database | rc 1: release: Could not open pm's home to check the merge lock (refusing to open your real pm database ~/ | unchanged |
+| B4 | temp clone | scripts/release.py X.Y.Z --dry-run on the fake installed home, no PM_DB | rc 1: release: Could not open pm's home to check the merge lock (refusing to open your real pm database ~/ | unchanged |
+| B4 | temp clone | scripts/release.py X.Y.Z --dry-run on the fake installed home, PM_DB = the real database | rc 1: release: Could not open pm's home to check the merge lock (refusing to open your real pm database ~/ | unchanged |
 | B4 | copy | ~/.skillpm a symlink to the real home, HOME = agent home | rc 2 | unchanged |
 | B4 | copy | ~/.skillpm a symlink to the real home, HOME = agent home, password home = fake home | rc 2 | unchanged |
 | B2 | installed | pm task list on a schema 20 rollback-journal database | rc 2: pm: error: <tmp>/ | header bytes 18-19 (1, 1) -> (1, 1) |
@@ -272,14 +272,14 @@ the hashes of `pmtool/__init__.py`, `plugin.json`, `CHANGELOG.md`,
 | area | path | attempted | result | evidence |
 |---|---|---|---|---|
 | D3 | temp clone | release.record_pass from 6 threads x 40 | 130 ['FileNotFoundError'] | release-checks.json.tmp shared by every writer |
-| D1 | temp clone | scripts/release.py 0.4.0 --dry-run | rc 0: running true on this commit (it can take a while)... | state unchanged |
-| D1 | temp clone | scripts/release.py --minor --dry-run | rc 0: Release v0.4.0 of demo (dry run: nothing was changed) | state unchanged |
+| D1 | temp clone | scripts/release.py X.Y.Z --dry-run | rc 0: running true on this commit (it can take a while)... | state unchanged |
+| D1 | temp clone | scripts/release.py --minor --dry-run | rc 0: Release vX.Y.Z of demo (dry run: nothing was changed) | state unchanged |
 | D1 | temp clone | scripts/release.py --patch --no-push --dry-run | rc 0: Release v0.3.1 of demo (dry run: nothing was changed) | state unchanged |
-| D1 | temp clone | scripts/release.py --suggest | rc 0 | 0.4.0 / minor: 7 added, 1 changed, 2 fixed, 1 docs since the current release |
+| D1 | temp clone | scripts/release.py --suggest | rc 0 | X.Y.Z / minor: 7 added, 1 changed, 2 fixed, 1 docs since the current release |
 | D2 | temp clone | release.py --dry-run: version 0.4 | rc 1 | release: '0.4' is not a version of the form X.Y.Z. |
 | D2 | temp clone | release.py --dry-run: version 0.2.9 | rc 1 | release: 0.2.9 is not higher than the current version. |
-| D2 | temp clone | release.py --dry-run: v0.4.0 exists locally | rc 1 | release: The tag v0.4.0 already exists here. |
-| D2 | temp clone | release.py --dry-run: v0.4.0 exists on origin | rc 1 | release: The tag v0.4.0 already exists on origin. |
+| D2 | temp clone | release.py --dry-run: vX.Y.Z exists locally | rc 1 | release: The tag vX.Y.Z already exists here. |
+| D2 | temp clone | release.py --dry-run: vX.Y.Z exists on origin | rc 1 | release: The tag vX.Y.Z already exists on origin. |
 | D2 | temp clone | release.py --dry-run: a tracked file changed | rc 1 | release: The checkout has uncommitted or untracked files; commit or remove them first. |
 | D2 | temp clone | release.py --dry-run: an untracked file | rc 1 | release: The checkout has uncommitted or untracked files; commit or remove them first. |
 | D2 | temp clone | release.py --dry-run: a pm merge holds the lock | rc 1 | release: A `pm merge` into main is running (lock file <tmp>/pmhome/merge-demo-main.lock); |
