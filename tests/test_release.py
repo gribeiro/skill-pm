@@ -78,7 +78,7 @@ class RepoCase(unittest.TestCase):
                         RELEASE_CHECK_CMD="./check.sh",
                         RELEASE_TRAILERS=TRAILERS, CHECK_LOG=self.check_log)
         for k in ("FAKE_CHECK_RC", "GIT_DIR", "GIT_WORK_TREE",
-                  "GIT_INDEX_FILE"):
+                  "GIT_INDEX_FILE", "RELEASE_BUMPED_CHECK_CMD"):
             self.env.pop(k, None)
         self.bare = os.path.join(self.tmp, "origin.git")
         self.repo = os.path.join(self.tmp, "proj")
@@ -498,8 +498,195 @@ class CheckEvidenceTest(RepoCase):
                            "the last merge ran it")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(self.check_runs(), 0)
-        self.assertIn("Released without running ./check.sh: the last merge "
-                      "ran it", self.out("log", "-1", "--format=%b"))
+        self.assertIn("Released without running ./check.sh or the tests on "
+                      "the bumped tree: the last merge ran it",
+                      self.out("log", "-1", "--format=%b"))
+
+
+BUMPED_SH = """#!/bin/sh
+# Stand-in for the version-dependent tests: records the version it saw,
+# fails (as unittest reports it) when FAKE_BUMPED_FAIL names that version.
+v=$(sed -n 's/^__version__ = "\\(.*\\)"/\\1/p' pmtool/__init__.py)
+echo "$v" >> "$BUMPED_LOG"
+if [ "$v" = "$FAKE_BUMPED_FAIL" ]; then
+  echo "FAIL: test_pinned (test_pin.PinTest.test_pinned)"
+  echo "AssertionError: pinned below $v"
+  exit 1
+fi
+if [ -n "$FAKE_BUMPED_LITTER" ]; then echo x > litter.txt; fi
+exit 0
+"""
+
+FAKE_RUN_TESTS = """import subprocess, sys
+# Stand-in for scripts/run_tests.py: plain unittest on the named modules.
+names = [a for a in sys.argv[1:] if not a.startswith("-") and
+         not a.isdigit()]
+sys.exit(subprocess.run([sys.executable, "-m", "unittest"] + names,
+                        cwd="tests").returncode)
+"""
+
+PIN_TEST = """import os, re, unittest
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class PinTest(unittest.TestCase):
+    def test_pinned(self):
+        # Reads the running __version__; pinned below the next minor.
+        with open(os.path.join(HERE, "..", "pmtool", "__init__.py")) as f:
+            v = re.search(r'__version__ = "(.*)"', f.read()).group(1)
+        self.assertLess(tuple(map(int, v.split("."))), (0, 3, 0))
+"""
+
+
+class BumpedTreeTest(RepoCase):
+    """The checks on the tree after the bump, before the commit: refused,
+    the writes undone, nothing committed, tagged or pushed."""
+
+    def setUp(self):
+        super().setUp()
+        self.bumped_log = os.path.join(self.tmp, "bumped.log")
+        self.env["BUMPED_LOG"] = self.bumped_log
+
+    def bumped_runs(self):
+        try:
+            with open(self.bumped_log) as f:
+                return f.read().split()
+        except OSError:
+            return []
+
+    def use_fake_bumped_check(self):
+        self.write("bumped.sh", BUMPED_SH)
+        os.chmod(os.path.join(self.repo, "bumped.sh"), 0o755)
+        self.commit_all("fake bumped check")
+        self.env["RELEASE_BUMPED_CHECK_CMD"] = "./bumped.sh"
+
+    def assertNothingReleased(self, before):
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.out("tag", "-l"), "")
+        self.assertEqual(self.out("tag", "-l", cwd=self.bare), "")
+        self.assertEqual(self.out("log", "--format=%s").count("Release"), 0)
+
+    def test_doc_naming_the_next_version_is_refused(self):
+        # Today's slip: a doc's example command names the next version,
+        # which is the current one once the bump is made.
+        self.write("docs/releasing.md", "Run:\n\n    scripts/release.py "
+                   "0.3.0 --dry-run\n\nAllowed: pm >=0.3.0 is a range.\n")
+        self.commit_all("docs")
+        before = self.snapshot()
+        for args in (("0.3.0",), ("0.3.0", "--dry-run"),
+                     ("--minor", "--skip-check", "a reason")):
+            res = self.release(*args)
+            self.assertRefused(res, "The new version 0.3.0 is named where "
+                               "this script does not bump it "
+                               "(docs/releasing.md:3)")
+            self.assertEqual(len(res.stderr.strip().splitlines()), 1,
+                             res.stderr)
+            self.assertNothingReleased(before)
+        # Refused before the long check: it never ran.
+        self.assertEqual(self.check_runs(), 0)
+        # Another version in the doc is fine.
+        self.assertEqual(self.release("0.4.0", "--dry-run").returncode, 0)
+
+    def test_written_by_the_release_itself_is_undone(self):
+        # Only the bumped tree names it: a generator (here a fake
+        # scripts/reference.py) writes the current version into
+        # README_AGENTS.md. The scan after the writes catches it.
+        self.write("README_AGENTS.md", "Written for pm 0.2.0.\n")
+        self.write("scripts/reference.py",
+                   "import re\nv = re.search(r'\"(.*)\"', open('pmtool/"
+                   "__init__.py').read()).group(1)\nopen('README_AGENTS.md',"
+                   " 'w').write('Written for pm %s.\\n' % v)\n")
+        self.commit_all("generated readme")
+        before = self.snapshot()
+        res = self.release("0.3.0", "--dry-run")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        res = self.release("0.3.0")
+        self.assertRefused(res, "named where this script does not bump it "
+                           "(README_AGENTS.md:1)")
+        self.assertIn("writes were undone: nothing was committed, tagged or "
+                      "pushed", res.stderr)
+        self.assertNothingReleased(before)
+
+    def test_failing_version_test_refuses_and_undoes(self):
+        self.use_fake_bumped_check()
+        before = self.snapshot()
+        res = self.release("0.3.0", env={"FAKE_BUMPED_FAIL": "0.3.0"})
+        self.assertRefused(res, "The tests failed on the bumped tree "
+                           "(test_pin.PinTest.test_pinned), so the release's "
+                           "writes were undone and nothing was committed, "
+                           "tagged or pushed")
+        self.assertEqual(len(res.stderr.strip().splitlines()), 1, res.stderr)
+        self.assertIn("pinned below 0.3.0", res.stdout)
+        # It ran on the bumped tree, after the check on the tree before.
+        self.assertEqual(self.bumped_runs(), ["0.3.0"])
+        self.assertEqual(self.check_runs(), 1)
+        self.assertNothingReleased(before)
+        # Fixed: the same release goes through, and the check before the
+        # bump is not run again (same tree).
+        res = self.release("0.3.0")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("running the version-dependent tests on the bumped "
+                      "tree (./bumped.sh)", res.stdout)
+        self.assertEqual(self.bumped_runs(), ["0.3.0", "0.3.0"])
+        self.assertEqual(self.check_runs(), 1)
+        self.assertEqual(self.out("tag", "-l", cwd=self.bare), "v0.3.0")
+
+    def test_tests_that_change_the_checkout_are_refused(self):
+        self.use_fake_bumped_check()
+        before = self.snapshot()
+        res = self.release("0.3.0", env={"FAKE_BUMPED_LITTER": "1"})
+        self.assertRefused(res, "changed the checkout")
+        os.remove(os.path.join(self.repo, "litter.txt"))
+        self.assertNothingReleased(before)
+
+    def test_skip_check_skips_the_tests_not_the_scan(self):
+        self.use_fake_bumped_check()
+        res = self.release("0.3.0", "--no-push", "--skip-check", "reason",
+                           env={"FAKE_BUMPED_FAIL": "0.3.0"})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.bumped_runs(), [])
+
+    def test_dry_run_names_what_runs_after_the_bump(self):
+        self.use_fake_bumped_check()
+        res = self.release("0.3.0", "--dry-run")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("new version named elsewhere: nowhere", res.stdout)
+        self.assertIn("after the bump, before the commit: the version scan "
+                      "again, then ./bumped.sh", res.stdout)
+        self.assertEqual(self.bumped_runs(), [])
+
+    def test_default_runs_the_tests_that_read_the_version(self):
+        # No $RELEASE_BUMPED_CHECK_CMD: scripts/run_tests.py (a stand-in
+        # here) on the test modules that read the running version.
+        self.write("scripts/run_tests.py", FAKE_RUN_TESTS)
+        self.write("tests/test_pin.py", PIN_TEST)
+        self.write("tests/test_other.py", "import unittest\n\n\nclass O("
+                   "unittest.TestCase):\n    def test_x(self):\n"
+                   "        self.fail('not version-dependent: not run')\n")
+        self.commit_all("tests")
+        self.env["PYTHONDONTWRITEBYTECODE"] = "1"   # no __pycache__ left
+        self.assertEqual(release.version_tests(self.repo), ["test_pin"])
+        argv, shown = release.bumped_check_cmd(self.repo)
+        self.assertEqual(argv[1:], ["scripts/run_tests.py",
+                                    "--retry-failed", "1", "test_pin"])
+        before = self.snapshot()
+        res = self.release("0.3.0")
+        self.assertRefused(res, "(test_pin.PinTest.test_pinned)")
+        self.assertNothingReleased(before)
+        # The pin raised: released.
+        self.write("tests/test_pin.py", PIN_TEST.replace("(0, 3, 0)",
+                                                         "(0, 4, 0)"))
+        self.commit_all("raise the pin")
+        res = self.release("0.3.0")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.out("tag", "-l", cwd=self.bare), "v0.3.0")
+
+    def test_failed_tests_parsing(self):
+        self.assertEqual(release.failed_tests(
+            "FAIL: test_a (m.C.test_a)\nERROR: m.D.test_b  [m.D]\n"
+            "FAIL: test_a (m.C.test_a)\nok\n"),
+            ["m.C.test_a", "m.D.test_b"])
+        self.assertEqual(release.failed_tests("all fine\n"), [])
 
 
 class SuggestTest(RepoCase):
@@ -595,31 +782,25 @@ class RealTreeTest(unittest.TestCase):
     def test_version_only_where_the_script_bumps_it(self):
         current = release.read_versions(ROOT)["pmtool/__init__.py"]
         bumped = {rel for rel, _ in release.VERSION_FILES}
-        # History and compatibility ranges keep old numbers on purpose.
-        allowed_files = {"CHANGELOG.md", "tests/test_release.py"}
-        allowed_line = re.compile(
-            r"[<>=!]=?\s*" + re.escape(current) +   # a version range
-            r"|pm_version=\"|in_range\(\"|this is pm ")
-        word = re.compile(r"(?<![\d.])" + re.escape(current) + r"(?![\d])")
-        stray = []
-        for rel in self.tracked():
-            if rel in bumped or rel in allowed_files \
-                    or rel.startswith("changes/"):
-                continue
-            try:
-                with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
-                    lines = f.read().splitlines()
-            except (UnicodeDecodeError, OSError):
-                continue
-            for n, ln in enumerate(lines, 1):
-                if word.search(ln) and not allowed_line.search(ln):
-                    stray.append("%s:%d: %s" % (rel, n, ln.strip()[:100]))
+        # History and compatibility ranges keep old numbers on purpose
+        # (release.VERSION_ALLOWED_FILES and VERSION_ALLOWED_LINE): the
+        # same rule the script applies to the new version before it
+        # commits a release.
+        stray = release.stray_version_lines(ROOT, current)
         self.assertEqual(stray, [], "the version %s appears where "
                          "scripts/release.py does not bump it: add the file "
                          "to VERSION_FILES or stop naming the version there"
                          % current)
         for rel in bumped:
             self.assertEqual(release.read_versions(ROOT)[rel], current, rel)
+
+    def test_release_reruns_the_tests_that_read_the_version(self):
+        # The two that failed only after the 0.4.0 bump are among the
+        # modules scripts/release.py runs again on the bumped tree.
+        names = release.version_tests(ROOT)
+        for name in ("test_release", "test_plugin_kernel", "test_version"):
+            self.assertIn(name, names)
+        self.assertLess(len(names), 40, "the list is meant to be short")
 
     def test_no_test_reads_a_fragment_directly(self):
         # A release removes changes/<slug>.md: a test reading its own
@@ -663,7 +844,8 @@ class RealTreeTest(unittest.TestCase):
                    GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="T",
                    GIT_COMMITTER_EMAIL="t@example.com")
         for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
-                  "RELEASE_CHECK_CMD", "RELEASE_TRAILERS"):
+                  "RELEASE_CHECK_CMD", "RELEASE_TRAILERS",
+                  "RELEASE_BUMPED_CHECK_CMD"):
             env.pop(k, None)
         repo, bare = os.path.join(tmp, "copy"), os.path.join(tmp, "o.git")
         for rel in self.tracked():

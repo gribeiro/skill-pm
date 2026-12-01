@@ -94,6 +94,8 @@ with new or changed behaviour and a patch for fixes only (a fragment's
 `section:` line decides: Fixed, Security and Docs are patch-only). Before
 1.0 a breaking change (`section: Breaking`) is a minor too. It refuses,
 changing nothing, when `main` is dirty, behind origin, the tag exists, a
-`pm merge` is running or `scripts/check.sh` has not passed on that tree;
-tags only, no GitHub Release pages. [docs/releasing.md](docs/releasing.md)
+`pm merge` is running, a file names the new version, or `scripts/check.sh`
+has not passed on that tree; after the bump and before the commit it runs
+the tests that read the version and, if they fail, puts the files back
+and refuses. Tags only, no GitHub Release pages. [docs/releasing.md](docs/releasing.md)
 has the details and how to undo a tag.
