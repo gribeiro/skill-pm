@@ -233,9 +233,11 @@ class Chrome:
         # Cleanup never runs when this process is SIGKILLed: a watchdog
         # stops the group and the profile's processes the moment it is
         # gone (scripts/proc_watch.py), not at the next sweep.
+        self.watchdog = None
         with contextlib.suppress(Exception):
-            proc_watch().watch(self.proc.pid, label="headless Chrome",
-                               chrome_profile=str(self.profile_dir))
+            self.watchdog = proc_watch().watch(
+                self.proc.pid, label="headless Chrome",
+                chrome_profile=str(self.profile_dir))
         count("launch")
         self.port = None
 
@@ -305,6 +307,10 @@ class Chrome:
             os.killpg(self.proc.pid, signal.SIGKILL)
         with contextlib.suppress(Exception):
             self.proc.wait(5)
+        # Stopped here: its watchdog must not report killed helpers that
+        # are not reaped yet as left behind.
+        with contextlib.suppress(Exception):
+            proc_watch().release(getattr(self, "watchdog", None))
         # Anything else still naming this profile (it is unique to us).
         with contextlib.suppress(Exception):
             cp.stop_profile_procs(str(self.profile_dir), wait=2.0)

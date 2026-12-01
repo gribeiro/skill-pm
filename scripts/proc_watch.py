@@ -46,6 +46,7 @@ REPORT_ENV = "PM_TEST_LEFTOVERS"
 OFF_ENV = "PM_PROC_WATCH"
 TAG = "pm-proc-watch"     # on the watchdog's command line, to tell it apart
 TICK_S = 0.25
+RELEASE = b"released\n"
 GRACE_S = 3.0
 
 _KEEP = []   # (watchdog Popen) per helper: holds the pipe's write end open
@@ -95,6 +96,20 @@ def watch(pid, label="helper", deadline_s=None, chrome_profile=None,
         old.stdin.close()
     _KEEP.append(w)
     return w
+
+
+def release(w):
+    """Tell watchdog ``w`` (from :func:`watch`) that its starter stopped the
+    helper itself: it then stops what is left of the group (members that
+    were killed but not yet reaped still count as in it) without
+    reporting it, and exits."""
+    if w is None:
+        return
+    try:
+        w.stdin.write(RELEASE)
+        w.stdin.close()
+    except (OSError, ValueError):
+        pass
 
 
 def popen(cmd, label=None, deadline_s=None, **kw):
@@ -182,6 +197,9 @@ def watchdog(pid, group, deadline, label, report, chrome_profile):
                 data = os.read(fd, 4096)
             except OSError:
                 data = b""
+            if data.startswith(RELEASE[:1]) and RELEASE.strip() in data:
+                _stop(pid, group)   # its starter stopped it: no report
+                return 0
             if not data:
                 why = "the process that started it is gone"
                 break

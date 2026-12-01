@@ -159,6 +159,17 @@ class WatchdogStopsHelpers(unittest.TestCase):
         self.assertEqual(w.returncode, 0)
         self.assertEqual(self.read_report(), "")
 
+    def test_released_it_stops_what_is_left_without_a_report(self):
+        # Its starter stopped the helper itself (Chrome.close()); members
+        # of the group not yet gone are not reported as left behind.
+        h = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        self.addCleanup(lambda: h.poll() is None and (h.kill(), h.wait()))
+        w = PW.watch(h.pid, report=self.report)
+        PW.release(w)
+        self.assertEqual(h.wait(10), -signal.SIGTERM)
+        self.assertEqual(w.wait(10), 0)
+        self.assertEqual(self.read_report(), "")
+
     def test_a_deadline_stops_the_helper(self):
         h = subprocess.Popen(["sleep", "30"], start_new_session=True)
         self.addCleanup(lambda: h.poll() is None and (h.kill(), h.wait()))
