@@ -22,7 +22,6 @@ import contextlib
 import hashlib
 import os
 import re
-import shutil
 import sys
 import threading
 import uuid
@@ -366,7 +365,12 @@ def _spawn(conn, project, kind, prompt, sid, resume, hint, db_path):
         cwd = gitlinks.repo_for(conn, project, hint) or _dir()
         os.makedirs(_dir(), exist_ok=True)
         run["cwd"] = cwd
-        exe = shutil.which(argv[0])
+        from pmtool import agent_guard
+        try:
+            exe = agent_guard.which(argv[0], agent_guard.CLAUDE_ENV)
+        except agent_guard.Refused as e:
+            _fail(conn, project, st, run, "start", detail=str(e))
+            return
         if exe is None:
             _fail(conn, project, st, run, "missing",
                   detail="%r not found on PATH" % argv[0])

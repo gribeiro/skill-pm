@@ -105,6 +105,16 @@ def codex_bin():
     return os.environ.get("PM_CODEX_BIN") or "codex"
 
 
+def explicit_var(m, kind):
+    """The variable that names runner ``kind``'s binary for
+    ``agent_guard.which`` (``PM_CLAUDE_BIN``, ``PM_CODEX_BIN``), or None
+    when the model names its own command (the caller's choice)."""
+    if (m.get("options") or {}).get("command") is not None or \
+            kind not in ("claude", "codex"):
+        return None
+    return "PM_CLAUDE_BIN" if kind == "claude" else "PM_CODEX_BIN"
+
+
 # ---------------------------------------------------------------- paths
 
 def worker_dir(project):
@@ -557,6 +567,11 @@ def cmd_launch(ctx, args):
             if line:
                 lines.append(line)
         return info, "\n".join(lines)
+    # The real launch resolves it again through the agent guard: a
+    # default-named claude or codex is not started from a temp home or a
+    # worktree's code (pmtool/agent_guard.py).
+    from pmtool import agent_guard
+    exe = agent_guard.which(argv0, explicit_var(m, kind))
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
                           "%s, runner %s)" % (argv0, m["name"], kind))
