@@ -17,17 +17,25 @@ var REFRESH_MS = 30000;
 var board = null;     // the plugin board API, while mounted
 var chips = {};       // project -> {slug: {merged, into} | {commits, branch}}
 var chipScope = null; // the scope chips were fetched for
-var chipEvents = null, chipAt = 0, inflight = null, again = false;
+var chipEvents = null, chipAt = 0, inflight = null, again = false, asking = null; // asking: the scope inflight is for
 var sheet = null;     // {id, project, slug, sig, data, error} for the open sheet
 
 // ------------------------------------------------------------ cards
 
 function scopeKey() { return state.gen + "|" + state.project; }
 
-// A board.onRender() hook: fetch when the scope moved or events arrived.
+// A board.onRender() hook: fetch when the scope moved or events arrived,
+// unless that is already on its way (each render while the first fetch was
+// on its way asked again: twice on a first load under load). Chips asked for
+// before the board had its first events cursor (latestId null) count for
+// that cursor: the cursor's arrival is not an event (the 30 s refresh
+// catches anything in between).
 export function syncCode() {
   if (!board || !state.projects.length) return;
-  if (scopeKey() !== chipScope || state.latestId !== chipEvents ||
+  var sk = scopeKey();
+  if (chipEvents === null && (inflight ? asking : chipScope) === sk) chipEvents = state.latestId;
+  if (inflight && asking === sk && state.latestId === chipEvents) return;
+  if (sk !== chipScope || state.latestId !== chipEvents ||
       Date.now() - chipAt >= REFRESH_MS) loadChips();
 }
 
@@ -39,6 +47,7 @@ function loadChips() {
     : state.projects.map(function (p) { return p.name; });
   chipEvents = seen;
   chipAt = Date.now();
+  asking = sk;
   inflight = Promise.all(projects.map(function (p) {
     return b.api("GET", b.enc(p)).then(function (d) {
       return [p, (d && d.tasks) || {}];
@@ -259,7 +268,7 @@ export function mount(b) {
     stop();
     board = null;
     chips = {};
-    chipScope = chipEvents = sheet = null;
+    chipScope = chipEvents = sheet = asking = null;
     chipAt = 0;
     again = false;
   };

@@ -15,6 +15,7 @@ import { requestMessageKind, requestUpdateText } from "/feed-rows.js";
 
 var RUNNING_MS = 2500;
 var btn, count, panel, list, rows = [], phases = {}, heard = {}, fresh = {}, timer = null, seq = 0, loadedFor = null;
+var asking = null; // the project the list on its way is for (null: none on its way)
 // The requests past the newest 50 that the server leaves out of the list
 // (GET /api/requests's `older`): their count still counts on the button.
 var older = { count: 0, need_you: 0 };
@@ -101,6 +102,7 @@ export function load() {
   timer = null;
   if (!state.ready || !state.projects.length) return;
   var my = ++seq, names = projects();
+  asking = state.project;
   Promise.all(names.map(function (p) {
     return api("GET", "/api/requests?project=" + enc(p)).then(function (d) {
       return { rows: (d.requests || []).map(function (r) { r.project = p; return r; }),
@@ -108,6 +110,7 @@ export function load() {
     }, function () { return { rows: [], older: { count: 0, need_you: 0 } }; });
   })).then(function (got) {
     if (my !== seq) return;
+    asking = null;
     loadedFor = state.project;
     older = { count: 0, need_you: 0 };
     got.forEach(function (g) { older.count += g.older.count; older.need_you += g.older.need_you; });
@@ -258,8 +261,10 @@ function onEvents(events) {
   if (events.some(function (e) { return /^request_/.test(e.kind); })) load();
 }
 
+// Not again while that project's list is on its way: each render before
+// it came asked for it again (twice on a first load under load).
 function render() {
-  if (state.ready && loadedFor !== state.project) load();
+  if (state.ready && loadedFor !== state.project && asking !== state.project) load();
   else paintButton();
 }
 
