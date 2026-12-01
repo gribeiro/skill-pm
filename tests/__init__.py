@@ -40,6 +40,13 @@ ISOLATED_HOME = _isolate()
 # back on, with a fake analyst.
 os.environ.setdefault("PM_INSIGHTS_AUTO", "0")
 
+# A board server a test starts (pm serve --ensure's detached one, or a
+# foreground child) ends by itself an hour after it started, even when the
+# test was killed before its cleanup ran; it also ends once its home
+# folder is gone (pmtool/serve_lifeline.py). Nothing sets this outside the
+# tests, so the user's board never has a deadline.
+os.environ.setdefault("PM_SERVE_MAX_S", "3600")
+
 # The suite reads pm as the user at a terminal does, whoever runs it: an
 # agent running scripts/check.sh (the PM's pm merge, a worker's pm test)
 # has agent markers that make pm quote others' words in its text
@@ -49,5 +56,5 @@ for _name in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID",
               "PM_AGENT", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID",
               "CODEX_THREAD_ID", "PM_WORKER_TASK", "PM_WORKER_RUN",
               "PM_REQUEST", "PM_ROADMAP", "PM_INSIGHTS", "PM_SQUAD",
-              "PM_PARENT_SESSION", "PM_HOSTS"):
+              "PM_PARENT_SESSION", "PM_HOSTS", "AI_AGENT"):
     os.environ.pop(_name, None)

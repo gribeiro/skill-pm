@@ -490,7 +490,8 @@ class TestChrome(RoadmapChrome):
         with mock.patch.object(request_waiting, "CHECK_EVERY_S", 0):
             self.assertEqual(self.waiting(), [offline])
         self.assertEqual(self.b.js("document.querySelectorAll('.rm-group[data-group=approved] .rm-pm[data-seen=yes]').length"), 0)
-        b.wait("(%s).indexOf('The PM last checked') >= 0" % wait, 40)
+        # Under a minute old it reads "The PM checked in the last minute".
+        b.wait("/The PM (last )?checked/.test(%s)" % wait, 40)
 
 
 if __name__ == "__main__":

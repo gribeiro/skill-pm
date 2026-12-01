@@ -455,8 +455,9 @@ and then claim it.
 
 ## Reproducing
 
-All commands refuse `~/.claude/pm/pm.db`. Point them at a copy or a temp
-path.
+All commands refuse the real store (`~/.skillpm/pm.db`, and the older
+`~/.servicepm/pm.db` and `~/.claude/pm/pm.db`). Point them at a copy or a
+temp path.
 
 ```sh
 python3 scripts/spike/db_bench.py stats COPY.db

@@ -344,13 +344,14 @@ migrate` refuses such a destination (`docs/db-spike.md`, follow-up 7).
 ### Which code may open the real database
 
 **The rule, in one paragraph.** Only the installed app touches a real
-home. A real home is `~/.servicepm`, the old `~/.claude/pm` and a `pm home
-migrate --to` destination (for `$HOME` and the password database's home),
-with everything inside it at any depth: the database and its backups,
+home. A real home is `~/.skillpm`, the older `~/.servicepm` and
+`~/.claude/pm` (kept until migrated) and a `pm home migrate --to`
+destination (for `$HOME` and the password database's home), with
+everything inside it at any depth: the database and its backups,
 `serve.json`, `serve-running/`, `plugins/`, `squads/`, `workers/`,
 `requests/`, `roadmap/`, logs, `secrets.json`, templates. The installed
-app is the `pmtool` that the home's `~/.servicepm/app` link names, by real
-path. Any other code (a worktree, a copy, another clone) is refused, with
+app is the `pmtool` that `~/.skillpm/app` names (else the
+`~/.servicepm/app` an install from before the rename left), by real path. Any other code (a worktree, a copy, another clone) is refused, with
 exit 2, before it reads or writes anything there and before it stops,
 signals or replaces a process recorded there (the board server, squad
 leads, workers, the request assistant). The check sits where pm finds its
@@ -716,6 +717,7 @@ insert and commit, measured on the 10× copy).
 | squad threads (v17) | `squad_messages`, `squad_reads` | `pmtool/squad_messages.py` (`view`, `say`, `ask`, `answer`, `mark_read`, `unread`, `summary`, `needs_you`, `for_prompt`, `caller`, `check`; the contract in `docs/squad-messages.md`) |
 | insights (v18) | `insight_runs`, `insights`, `insight_reactions` | `pmtool/insights_store.py` (`start_run`, `set_activity`, `update_run`, `finish_run`, `fail_run`, `clean_insight`, `verify`, `add_insight`, `refuse_insight`, `add_reaction`, `show`, `current`, `history`, `dismissed_keys`, `list_runs`, `get_run`, `get_insight`, `caller`, `check`; the contract in `docs/insights-store.md`) |
 | insight questions (v19) | `insight_questions` | `pmtool/insights_ask.py` (`add_question`, `can_ask`, `set_session`, `record`, `fail_question`, `clean_answer`, `verify`, `refuse_answer`, `store_answer`, `answer`, `read_shape`, `earlier`, `thread`, `running`, `get_question`; the session: `pmtool/insights_ask_run.py`; the contract in `docs/insights-store.md`, section 14) |
+| event host sessions (v20) | `events.host_session` | `pmtool/event_host.py` (`writer`, filled by `db._log` for every event: `<host>:<id>` with ids cut to 8 characters, `<host>:<parent>/<id>` for a sub-agent, NULL for the user, the board and pm's own agents; `parse`; design in `docs/hosts.md`, "Events name their host session") |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`

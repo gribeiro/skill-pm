@@ -1,0 +1,3 @@
+section: Fixed
+- A board server a test starts can no longer outlive the test: a detached `pm serve` (the one `pm serve --ensure` starts) stops by itself once its home folder is gone, or at a deadline the tests set (`PM_SERVE_MAX_S`, passed on to the server it hands over to); a foreground one started by a test does the same. The user's board, whose home exists and which has no deadline, is unchanged (`pmtool/serve_lifeline.py`).
+- `scripts/run_tests.py` fails a test process that leaves a `pm serve` naming its temp folder running, and stops it (`tests/serve_procs.py`); the tests that start servers stop them by their command line in a cleanup registered before the start (three servers from `tests/test_real_home_guard.py` had run for 29 hours).

@@ -5,18 +5,21 @@
 // that also picks that choice) with the full form (needs-ask.js); sending
 // it takes the row out of the list, and the answer shows under the list
 // ("Sent to the PM: Merge it ... Not read yet", Undo) until its reader
-// has read it. Also the empty and done lines.
+// has read it. Also the empty and done lines. One kind is not a question:
+// "setup", a squad only you can unblock in a terminal (needs-setup.js).
 import { ALL, ago, el, errorText, state, when } from "/core.js";
 import { announce } from "/keys.js";
 import { askForm } from "/needs-ask.js";
 import { undoAnswer } from "/needs-ask-data.js";
+import { fillSetup, isSetup, setupLine } from "/needs-setup.js";
 
 export var openKey = { key: null };
 
-var KIND_BADGE = { squad: "Question", request: "Your request", ask: null };
+var KIND_BADGE = { squad: "Question", request: "Your request", ask: null, setup: "In a terminal" };
 
 // The text of the row's second line: "The PM asks: Merge this?".
 export function askLine(item) {
+  if (isSetup(item)) return setupLine(item);
   return item.asker.label + " asks: " + item.question;
 }
 
@@ -30,6 +33,7 @@ function choiceLabels(item) {
 // The parts of a row after its title and meta: the question line (inside
 // the row button), the quick choices and the panel (after it, in the li).
 export function fillRow(li, b, item, ctx) {
+  if (isSetup(item)) { fillSetup(li, b, item); return; }
   var row = el("div", "needs-line"), line = el("span", "needs-row-ask");
   if (item) {
     line.append(el("span", "needs-asker", item.asker.label + " asks:"), " ", el("span", "needs-q", item.question));
@@ -111,7 +115,8 @@ export function closePanel(li, b, refocus) {
 
 function sent(res, item, ctx) {
   openKey.key = null;
-  announce("Sent: " + (res.choice || "your answer") + ". " + (res.said || "") +
+  // To a lead stopped by you: stored, not woken (the POST's `held`).
+  announce("Sent: " + (res.choice || "your answer") + ". " + (res.held || res.said || "") +
            (item.task ? " You can take it back under the list until it's read." : ""));
   ctx.afterSend(item);
 }
@@ -133,7 +138,8 @@ function receipt(r, ctx) {
   var p = el("p", "needs-sent-text");
   p.append(el("span", "needs-sent-what", "Sent to " + (who === "The PM" ? "the PM" : who) + ": " + (r.words || r.choice)),
            " on ", el("span", "needs-sent-task", r.task.title), ". ");
-  var st = el("span", "needs-sent-state", r.read ? "Read" : "Not read yet");
+  // Not read because you stopped its squad's lead: the thread's own line.
+  var st = el("span", "needs-sent-state", r.read ? "Read" : r.held || "Not read yet");
   st.dataset.read = r.read ? "1" : "";
   if (r.time) st.title = "Sent " + when(r.time) + (r.time ? ", " + ago(r.time) : "");
   p.append(st);

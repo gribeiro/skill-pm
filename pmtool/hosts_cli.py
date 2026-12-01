@@ -19,7 +19,7 @@ def _role_text(st):
         lines.append("this session: a sub-agent of %s (%s): it acts for "
                      "that session" % (hosts.label(you["parent"]["host"],
                                                    you["parent"]["session"]),
-                                       hosts.PARENT_ENV))
+                                       hosts.why_sub(you["parent"])))
     else:
         lines.append("this is %s: it acts for the PM that started it"
                      % {"lead": "a squad lead", "worker": "a pm worker run",
@@ -86,7 +86,7 @@ def cmd_pm_claim(ctx, args):
                  "parent": p, "project": ctx.project},
                 "this session is a sub-agent of %s (%s): it acts for that "
                 "session and never claims the role; carry on" % (
-                    hosts.label(p["host"], p["session"]), hosts.PARENT_ENV))
+                    hosts.label(p["host"], p["session"]), hosts.why_sub(p)))
     if actor["role"] != "host":
         # A squad lead following the orient step: nothing to claim.
         return ({"won": None, "acts_for_pm": True, "role": actor["role"],

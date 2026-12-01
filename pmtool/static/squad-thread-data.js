@@ -19,10 +19,23 @@ export var brief = { project: null, by: {}, questions: [] };
 
 function base(project, name) { return "/api/squads/" + enc(project) + "/" + enc(name); }
 
+// Your read marks this page saved, {"<project>/<name>": message id}. The
+// brief is fetched on every squad_message event, so its answer can be
+// computed before a read mark this page posts at the same moment (a lead's
+// reply read in the open thread); a mark logs no event, so nothing would
+// fetch it again. A row whose newest message is at or below the mark is
+// read, whatever an older answer says (qa-bug-squad-card-unread-stays-
+// after-reading). The server keeps one mark per reader: this is yours
+// only; the PM's and the lead's counts are left as the server says.
+var marks = {}, readers = [];
+function mk(project, name) { return project + "/" + name; }
+
 export function loadBrief(project) {
   return api("GET", "/api/squad-messages/" + enc(project)).then(function (d) {
     var by = {}, qs = [];
     (d.squads || []).forEach(function (r) {
+      var m = marks[mk(project, r.squad)];
+      if (m && r.last_id <= m && r.unread && r.unread.you) r.unread = Object.assign({}, r.unread, { you: 0 });
       by[r.squad] = r;
       if (r.question) qs.push({ squad: r.squad, question: r.question });
     });
@@ -50,9 +63,30 @@ export function answer(project, name, answers) {
   return api("POST", base(project, name) + "/answers", { answers: answers });
 }
 
+// A read mark is a write as you (api() sends the page token). Once saved,
+// the POST's thread is the squad's brief row and onRead() listeners hear
+// it (squad-thread-entry.js fetches the brief again, after any answer
+// already on its way).
 export function markRead(project, name, upto) {
-  return api("POST", base(project, name) + "/read", { upto: upto });
+  var k = mk(project, name), was = marks[k];
+  if (upto && !(was >= upto)) marks[k] = upto;
+  return api("POST", base(project, name) + "/read", { upto: upto }).then(function (r) {
+    var t = r && r.thread, row = brief.by[name];
+    if (t && row && brief.project === project) {
+      row.unread = t.unread;
+      row.last_id = t.last_id;
+      row.total = t.total;
+      row.question = t.question;
+    }
+    readers.forEach(function (fn) { fn(project, name); });
+    return r;
+  }, function (x) {
+    if (marks[k] === upto) marks[k] = was; // not saved: the server's count stands
+    throw x;
+  });
 }
+
+export function onRead(fn) { readers.push(fn); }
 
 // Your unread count and open question for squad `name` (from the brief).
 export function unreadFor(name) {
@@ -106,6 +140,9 @@ export function leadOf(d, name) {
 }
 
 var WAKE_MS = 90000, woke = {};
+// The top line for a lead stopped by you, in the words of the line under a
+// message sent to it ("Stored. The lead was stopped by you and stays stopped.").
+export var HELD_HEAD = "The lead was stopped by you and stays stopped: your messages are stored; resume it to have it read them.";
 // Why a wake failed for good (squad_reach.py notices()' cause).
 var CAUSE = { folder_gone: "the folder its last run worked in is gone",
               folder_unknown: "pm has no record of the folder its last run worked in",
@@ -125,7 +162,13 @@ export function noteWrite(project, name, lead, thread) {
 export function deliveryTexts(d, name, now) {
   now = now === undefined ? Date.now() : now;
   var lead = leadOf(d, name), t = d.thread, out = { state: lead.state, head: "", detail: "", wait: "", check: "", alert: false };
-  if (lead.state === "running") {
+  // Stopped by you (the thread's `held`): a message is stored and wakes
+  // nobody until you resume it (squad_reach.py stopped_on_purpose()).
+  if (lead.own && t.held && (lead.state === "stopped" || lead.state === "unreachable")) {
+    out.state = "stopped";
+    out.head = "Stopped";
+    out.detail = HELD_HEAD;
+  } else if (lead.state === "running") {
     out.head = "Running";
     out.detail = "The lead is running and reads new messages between tasks.";
   } else if (lead.state === "waking") {

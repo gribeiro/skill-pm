@@ -30,6 +30,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 from pmtool import db, install_guard, plugin_trust
+from tests import serve_procs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REFUSE = "refusing to open your real pm database"
@@ -185,7 +186,12 @@ walk(parser, [])
 print(json.dumps(out))
 '''
 
-DECOY = ("import time\nwhile True:\n    time.sleep(1)\n")
+# A process whose command line looks like a board server's
+# (``.../bin/pm serve <temp folder>``); it ends by itself once its test
+# process or its temp folder is gone.
+DECOY = ("import os, sys, time\nparent = os.getppid()\n"
+         "while os.getppid() == parent and os.path.isdir(sys.argv[3]):\n"
+         "    time.sleep(1)\n")
 
 
 class FakeRealHome(unittest.TestCase):
@@ -202,6 +208,11 @@ class FakeRealHome(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="pm-rhg-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        # First, so it runs also when setUp fails: every pm serve naming
+        # this test's folder or a copy (a server whose serve.json landed
+        # in another home, or whose start timed out, is found too).
+        self.addCleanup(lambda: serve_procs.stop_under(
+            self.tmp, *_COPIES.values()))
         self.user = os.path.join(self.tmp, "user")
         self.homes = [os.path.join(self.user, *p) for p in (
             (".skillpm",), (".servicepm",), (".claude", "pm"))]
@@ -276,7 +287,10 @@ class FakeRealHome(unittest.TestCase):
         # A board the installed app started in the fake home.
         state = os.path.join(self.home, "serve.json")
         if os.path.exists(state):
-            self.pm(ROOT, "serve", "--stop", timeout=60)
+            try:
+                self.pm(ROOT, "serve", "--stop", timeout=60)
+            except subprocess.TimeoutExpired:
+                pass  # stopped by its command line (setUp's first cleanup)
         # Any other pm serve recorded there (a regression's), when its
         # command line is one of this test's copies or temp folders.
         pids = set()
@@ -420,6 +434,8 @@ class EnsureFromAnotherCheckout(unittest.TestCase):
     def setUp(self):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="pm-rhg-ens-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(lambda: serve_procs.stop_under(
+            self.tmp, *_COPIES.values()))
         self.home = os.path.join(self.tmp, "pmhome")
         os.makedirs(self.home)
         self.addCleanup(self.stop)
@@ -440,7 +456,10 @@ class EnsureFromAnotherCheckout(unittest.TestCase):
         return p.returncode, p.stdout, p.stderr
 
     def stop(self):
-        self.pm(ROOT, "serve", "--stop")
+        try:
+            self.pm(ROOT, "serve", "--stop")
+        except subprocess.TimeoutExpired:
+            pass  # the cleanup above stops it by its command line
 
     def test_reused_and_named(self):
         port = _free_port()
@@ -495,7 +514,8 @@ class EveryCommandFromACopy(FakeRealHome):
         super().setUp()
         self.seed()
         decoy = subprocess.Popen([sys.executable, "-c", DECOY,
-                                  os.path.join(ROOT, "bin", "pm"), "serve"],
+                                  os.path.join(ROOT, "bin", "pm"), "serve",
+                                  self.tmp],
                                  stdin=subprocess.DEVNULL,
                                  start_new_session=True)
         self.procs.append(decoy)

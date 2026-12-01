@@ -46,6 +46,16 @@ roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
   question, choice, text, since, ...}``. ``pm task answers`` as the PM
   marks them read (docs/needs-you.md).
 
+* ``idle_slots``: worker slots free while tasks are ready
+  (:func:`pmtool.idle_slots.entry`): one ``{max_workers, running, free,
+  ready, ready_here, ready_in_planned_sprints, stale_runs, hold, ...}``.
+  Starting workers clears it; ``pm pm hold --reason`` turns it into the
+  hold's line (``hold`` set, ``counts: false``: shown, not waiting).
+  ``pm request wait`` returns for it only after a grace period and once
+  per situation (:func:`pmtool.idle_slots.wake`).
+
+An item with ``counts: false`` is shown and not counted in ``count``.
+
 Each kind is one entry of :data:`KINDS`: add a kind by adding a function
 there, nothing else changes: the text of every decorated command and of
 ``pm request wait`` shows a kind without words of its own from its data
@@ -145,6 +155,12 @@ def _squads(conn, project, hint, data):
     return squad_reach.for_pm(conn, project)
 
 
+def _idle_slots(conn, project, hint, data):
+    """Worker slots free while tasks are ready: three statements."""
+    from pmtool import idle_slots
+    return idle_slots.for_needs_pm(conn, project)
+
+
 def _answers(conn, project, hint, data):
     """The user's answers in Needs you the PM hasn't read: one statement
     when nobody ever answered."""
@@ -160,6 +176,7 @@ KINDS = (
     ("roadmap_to_plan", _roadmap_to_plan),
     ("roadmap_order", _roadmap_order),
     ("squads", _squads),
+    ("idle_slots", _idle_slots),
 )
 
 
@@ -171,14 +188,21 @@ def check(conn, project, hint=None, data=None):
     for key, fn in KINDS:
         items = fn(conn, project, hint, data)
         out[key] = items
-        out["count"] += len(items)
+        out["count"] += sum(1 for i in items if not (
+            isinstance(i, dict) and i.get("counts") is False))
     return out
+
+
+def shown(n):
+    """Whether ``n`` has anything to show: something waits, or an item
+    that is shown without waiting (a stated hold of idle slots)."""
+    return bool(n and (n.get("count") or n.get("idle_slots")))
 
 
 # The kinds summary_line and pm request wait's text have their own words
 # for; any other kind in KINDS is shown by other_kinds, from the data.
 WORDED = ("answers", "requests", "from_user", "roadmap_to_plan",
-          "roadmap_order", "squads")
+          "roadmap_order", "squads", "idle_slots")
 
 
 def other_kinds(n):
@@ -221,6 +245,8 @@ TEXT_DECISIONS = {
                       "names go through ref_fence.ident (roadmap_order_pm."
                       "text)"),
     "squads": ((), "the squad's name (a checked slug) and message ids"),
+    "idle_slots": (("hold",), "counts, checked task slugs and times; the "
+                   "hold's reason is quoted (idle_slots.held_line)"),
 }
 
 
@@ -235,11 +261,15 @@ def summary_line(n, user=None):
     to do now. Empty when nothing waits. Text others wrote is quoted for
     an agent reader (:data:`TEXT_DECISIONS`); ``user``: the reader is the
     user (default :func:`pmtool.ref_fence.for_user`)."""
-    if not n or not n.get("count"):
+    if not shown(n):
         return ""
-    from pmtool import ref_fence
+    from pmtool import idle_slots, ref_fence
     if user is None:
         user = ref_fence.for_user()
+    held = [idle_slots.held_line(e, user=user)
+            for e in n.get("idle_slots", []) if e.get("hold")]
+    if not n.get("count"):
+        return " ".join(held)
     q = lambda s: ref_fence.quote(s, user=user)  # noqa: E731
     bits, todo = [], []
     if n.get("answers"):
@@ -258,6 +288,10 @@ def summary_line(n, user=None):
     if n.get("squads"):
         todo.append("read each squad's thread (pm squad thread NAME) and "
                     "answer the lead there (pm squad say NAME \"...\")")
+    idle = [e for e in n.get("idle_slots", []) if not e.get("hold")
+            and e.get("counts") is not False]
+    for e in idle:
+        todo.append(idle_slots.todo(e))
     from pmtool import needs_ask
     for a in n.get("answers", []):
         bits.append(needs_ask.line(a, user=user))
@@ -280,6 +314,8 @@ def summary_line(n, user=None):
         bits.append("squad %s's lead wrote %d message%s you haven't read"
                     % (s["squad"], s["unread"],
                        "" if s["unread"] == 1 else "s"))
+    for e in idle:
+        bits.append(idle_slots.facts(e))
     for kind, items in other_kinds(n):
         bits.append("%s: %s" % (kind_label(kind), ", ".join(
             item_quote(i, user=user) for i in items)))
@@ -287,6 +323,8 @@ def summary_line(n, user=None):
     todo = "; ".join(todo) or "handle each"
     line = ("Waiting on the PM, handle first: %s. %s, then go on."
             % ("; ".join(bits), todo[0].upper() + todo[1:]))
+    if held:
+        line += " " + " ".join(held)
     if not user and "“" in line:
         line += " " + ref_fence.QUOTED
     return line
@@ -353,15 +391,16 @@ def decorate(ctx, args, data, text, handler):
         if project is None:
             return data, text
         who = for_pm(ctx.conn, project)
-        if who is None:
-            return data, text
+        if who is None:  # a squad lead sees its own squad's idle slots
+            from pmtool import idle_slots
+            return idle_slots.decorate_lead(ctx, project, data, text)
         n = check(ctx.conn, project, hint=getattr(ctx, "repo", None),
                   data=data if "requests_waiting" in data else None)
         if who == "pm":
             pm_checked(ctx.conn, project, n)
     except Exception:  # a broken check must not hide the command's result
         return data, text
-    if not n["count"]:
+    if not shown(n):
         return data, text
     if "needs_pm" not in data:
         data = dict(data, needs_pm=n)

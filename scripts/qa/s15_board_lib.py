@@ -219,6 +219,7 @@ class Harness(s14.Harness):
         profile.mkdir(parents=True)
         chrome = MockKeychainChrome(self.chrome_bin, profile)
         self.stack.callback(chrome.close)
+        qa.proc_guard.watch(chrome.proc.pid)   # ends with us, even on SIGKILL
         self.chrome = chrome
         chrome.wait_port()
         ws = bs.WebSocket(chrome.page_ws_url(), timeout=60)

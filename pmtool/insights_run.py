@@ -35,7 +35,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -78,6 +77,7 @@ REASONS = {
     "missing": "the claude command wasn't found on the board server's "
                "PATH (set PM_CLAUDE_BIN)",
     "start": "it could not be started: {detail}",
+    "refused": "it was not started: {detail}",
     "never_ran": "it was started but its process never ran (the pm that "
                  "started it stopped first)",
     "startup": "it stopped as it started, before reading anything: "
@@ -280,7 +280,7 @@ def _kb_text(conn, project, summary_cut=600, text_cut=240):
             for o in a["outcomes"]:
                 same = abs(_ts(o["created"]) - _ts(a["created"])) <= 60
                 out.append("     outcome %s, %s by %s at %s (%s)%s" % (
-                    o["status"], kb.basis_label(o),
+                    o["status"], o.get("check") or kb.basis_label(o),
                     (o.get("provenance") or {}).get("author") or "?",
                     o["created"], "same minute as the attempt"
                     if same else "later", ": " + _cut(o["observed"], text_cut)
@@ -560,7 +560,11 @@ def _spawn(conn, project, run, data, cfg, repo, db_path):
         argv = build_argv(prompt, sid, cfg, project)
     except Exception as e:  # noqa: BLE001 - said on the run
         return _fail(conn, project, run, "start", detail=str(e)) or run
-    exe = shutil.which(argv[0])
+    from pmtool import agent_guard
+    try:
+        exe = agent_guard.which(argv[0], agent_guard.CLAUDE_ENV)
+    except agent_guard.Refused as e:
+        return _fail(conn, project, run, "refused", detail=str(e)) or run
     if exe is None:
         return _fail(conn, project, run, "missing") or run
     wrap = [sys.executable, "-I", wr.WRAP, exit_file, "-", "--",
@@ -744,6 +748,10 @@ def close_text(res):
     """The line ``pm sprint close`` adds."""
     if "run" in res:
         r = res["run"]
+        refused = REASONS["refused"].split("{")[0]
+        if r["state"] == "failed" and (r["reason"] or "").startswith(refused):
+            return ("  insights: not started: %s (pm insights write starts "
+                    "them)" % r["reason"][len(refused):])
         if r["state"] == "failed":
             return ("warning: insights were not written: the analyst "
                     "stopped before it finished: %s (pm insights write "

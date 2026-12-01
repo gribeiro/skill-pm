@@ -43,7 +43,9 @@ RULES = {
         "shown": [("phone", ".lane-tab-name", r"^In progress\b")]},
     "Squads header summary (`squads-header.js`)": {
         "gone": [("squads", None, r"\d+ squads? · "), ("squads", "header.top", r"\d+ squads?\b")],
-        "shown": [("squads", "#squads-summary", r"^\d+ squads?, \d+ open, ")]},
+        # The squads-list-rows head sentence (docs/design/squads.md section 14).
+        "shown": [("squads", "#squads-summary",
+                   r"^(Nothing needs you\. \d+ squads?[:.]|.+ (is|are) waiting for you|.+ needs? a resume|.+ can't be woken)")]},
     "Squad card (`squads.js`)": {
         "gone": [("squads", None, r"Escalations · ")]},
     "Roadmap subtitle (`roadmap.js`)": {
@@ -53,10 +55,10 @@ RULES = {
     "Roadmap label (`roadmap.js`)": {
         "gone": [("roadmap", None, r"(?m)^\s*(Vision|VISION|Future sprints|FUTURE SPRINTS)\s*$")]},
     "Run chip (`runs.js`)": {
-        # Lower case, as the other chips ("last run failed", "rework 1"):
-        # pass-2.md section 5 leaves chip casing to the PM.
+        # Sentence case, as the other chips ("Last run failed", "Rework 1"):
+        # decided in pass-2.md ("Run chip casing").
         "gone": [(p, None, r"run \d+ · |<1m") for p in ("board", "squad")],
-        "shown": [("board", ".run-chip.running", r"^(?i:running), run \d+, (under a minute|\d+[mhd]\b)")]},
+        "shown": [("board", ".run-chip.running", r"^Running, run \d+, (under a minute|\d+[mhd]\b)")]},
     "Request meta (`requests.js`, `ask-view.js`)": {
         "gone": [("requests", None, r"#\d+ · ")],
         "shown": [("requests", ".req-meta", r"^#\d+, \S")]},

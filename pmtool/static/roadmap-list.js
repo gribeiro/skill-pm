@@ -10,7 +10,8 @@
 // Every goal that has not started moves, planned ones with their sprint:
 // the grip, Alt+Up/Down and the Move menu (roadmap-move-rows.js,
 // roadmap-move.js). When the sprints don't run in their numbers' order the
-// Planned group says so, so "Sprint 25 before Sprint 21" reads as meant.
+// Planned group says so, so "Sprint 25 before Sprint 21" reads as meant,
+// and whether the PM has seen the new order (roadmap-pm-order.js).
 // Goals planned into a closed (or deleted) sprint and removed goals are in
 // two folded lists at the end; a removed one has Restore.
 // Rows are kept by key and rebuilt only when what they show changed, and
@@ -23,7 +24,8 @@ import { current, findItem, items, who, write } from "/roadmap-data.js";
 import { changes, goalForm } from "/roadmap-forms.js";
 import { decorate, fixedReason, keyMove } from "/roadmap-move-rows.js";
 import { bindMoves } from "/roadmap-move.js";
-import { btn, foot, node, paintWaiting, plannedEntries, plannedRow, plural, pmLine, taskCount, text, whyLine } from "/roadmap-rows.js";
+import { btn, foot, node, paintWaiting, plannedEntries, plannedRow, plural, pmLine, doneText, taskDone, text, whyLine } from "/roadmap-rows.js";
+import { paintPmOrder } from "/roadmap-pm-order.js";
 
 var GROUPS = [
   ["planned", "Planned", "Sprints the PM has planned, in the order they run. Move a goal to change when its sprint runs."],
@@ -147,7 +149,7 @@ function paint(into) {
   function keep(k) { live[k] = true; return k; }
   var planned = plannedEntries(d).map(function (e) {
     n++;
-    return row(keep(e.key), JSON.stringify([n, e, taskCount(e.item, e.sprint), nextName]), function () {
+    return row(keep(e.key), JSON.stringify([n, e, taskDone(e.item, e.sprint), nextName]), function () {
       return decorate(plannedRow(e, n, nextName), e.item, e);
     });
   });
@@ -165,6 +167,7 @@ function paint(into) {
     heads[k].hidden = !byGroup[k].length && k !== "proposed";
   });
   paintWaiting(heads.approved, items("approved"));
+  paintPmOrder(heads.planned, d);  // has the PM seen the new run order?
   var np = byGroup.proposed.length;
   approveAll.hidden = np < 2;
   approveAll.textContent = "Approve all " + np;
@@ -173,10 +176,16 @@ function paint(into) {
   Object.keys(rows).forEach(function (k) { if (!live[k]) delete rows[k]; });
   Object.keys(editors).forEach(function (k) { if (!live[k]) delete editors[k]; });
   paintFolded(doneBox, d.items.filter(function (i) { return i.state === "planned" && (i.sprint_status === "closed" || !i.sprint_status); }),
-              "Done", function (i) { return sprintLabel(i.sprint) + (i.sprint_status ? ", closed" : ", deleted"); });
+              "Done", function (i) { return sprintLabel(i.sprint) + (i.sprint_status ? ", closed" : ", deleted") + doneBit(i); });
   paintFolded(removedBox, items("removed"), "Removed", null);
   sec.hidden = !d.items.length && !planned.length && !d.vision;
   focusWanted();
+}
+
+// A done goal's tasks: ", 4/4 tasks done" (none: nothing).
+function doneBit(i) {
+  var c = i.sprint_status && taskDone(i, null);
+  return c && c.total ? ", " + doneText(c) : "";
 }
 
 function paintFolded(box, list, label, note) {

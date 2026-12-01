@@ -14,8 +14,9 @@ one, whatever ``PM_HOSTS`` says) it does nothing at all.
 parser sees it) lets a host session that is not the PM run a PM-only
 command anyway, when the user's instruction allows it; it is logged
 (``pm_force``). It does nothing for pm's own agents (leads, workers, the
-request assistant) nor for a host's sub-agent (``PM_PARENT_SESSION``,
-which runs what a worker may): no user is there to allow it. Standard library only.
+request assistant) nor for a host's sub-agent (``PM_PARENT_SESSION``, or
+a host's marker in ``hosts.SUBAGENT_MARKERS``, empty today; it runs what a
+worker may): no user is there to allow it. Standard library only.
 """
 
 from pmtool import hosts
@@ -26,7 +27,8 @@ PM = "pm"                  # the PM session only
 PM_OR_LEAD = "pm-or-lead"  # also squad leads (for their own squad's work)
 MERGE = "merge"            # leads: only --into squad/<their squad>
 
-# handler -> (rule, the command as people type it, only when ...)
+# handler -> (rule, the command as people type it, only when ...): "only
+# when" names an option that must be given, or with "!" one that must not.
 PM_ONLY = {
     "pmtool.cli.cmd_merge": (MERGE, "pm merge", None),
     "pmtool.squad_merge.cmd_integrate": (PM, "pm squad integrate", None),
@@ -53,6 +55,12 @@ PM_ONLY = {
     # Approved roadmap goals become sprints: the PM's (docs/roadmap.md).
     "pmtool.roadmap_cli.cmd_planned": (PM, "pm roadmap planned", None),
     "pmtool.roadmap_cli.cmd_ack": (PM, "pm roadmap ack", None),
+    # Why worker slots stay free (pmtool/idle_slots.py).
+    "pmtool.slots_hold_cli.cmd_hold": (PM, "pm pm hold", None),
+    # Moving the install to a new version is the user's (docs/releasing.md);
+    # the PM runs it only when the user asks. --check only reads.
+    "pmtool.update_cli.cmd_update": (PM, "pm update", "!check"),
+    "pmtool.stale_run_cli.cmd_alive": (PM_OR_LEAD, "pm run alive", None),
 }
 
 # The roadmap's product owner run (``PM_ROADMAP``, docs/roadmap.md) only
@@ -129,15 +137,18 @@ def handler_name(func):
 
 def rule_for(args):
     """``(rule, command)`` when ``args`` is a PM-only command as given
-    (a dry run, or ``pm recover`` without ``--apply``, is not), else
-    None."""
+    (a dry run, ``pm recover`` without ``--apply`` or ``pm update
+    --check`` is not), else None."""
     spec = PM_ONLY.get(handler_name(getattr(args, "func", None)))
     if spec is None:
         return None
     rule, command, only_when = spec
     if getattr(args, "dry_run", False):
         return None
-    if only_when and not getattr(args, only_when, False):
+    if only_when and only_when.startswith("!"):
+        if getattr(args, only_when[1:], False):
+            return None
+    elif only_when and not getattr(args, only_when, False):
         return None
     return rule, command
 
@@ -183,7 +194,9 @@ def _check(ctx, args, rule, actor, force):
     name = handler_name(getattr(args, "func", None))
     if actor["role"] == "host" and actor.get("parent") and \
             not name.startswith(NO_HEARTBEAT):
-        # PM_PARENT_SESSION: a sub-agent acts for a recorded session.
+        # PM_PARENT_SESSION: a sub-agent acts for a recorded session; a
+        # host's marker (hosts.SUBAGENT_MARKERS): for the session whose id
+        # it shares.
         project = _project(ctx)
         if project:
             actor = hosts.resolve(ctx.conn, project, actor)
@@ -221,6 +234,9 @@ def _check(ctx, args, rule, actor, force):
         reason = ("this %s session has no session id (%s is not set), so "
                   "it can't be the PM" % (hosts.LABELS[actor["host"]],
                                           hosts.SESSION_ENVS[actor["host"]]))
+        from pmtool import claim_refusals
+        claim_refusals.log(ctx.conn, project, actor["host"], None, role,
+                           reason, True)
     else:
         res = hosts.claim(ctx.conn, project, actor, implicit=True)
         if res["won"]:
@@ -295,7 +311,7 @@ def _delegate(args, rule, command, actor):
             "may run what a pm worker run may. Report to the session that "
             "started you instead (it records runs and merges)"
             % (command, hosts.label(p["host"], p["session"]),
-               hosts.PARENT_ENV))
+               hosts.why_sub(p)))
     who = {"lead": "a squad lead", "worker": "a pm worker run",
            "assistant": "the request assistant",
            "owner": "the product owner run",

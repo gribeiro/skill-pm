@@ -8,14 +8,14 @@ KIND|"any"}`` sets the preferred PM (``pm pm set --preferred``); it is the
 user's choice, so loopback clients only. 404 unknown project.
 """
 
-from pmtool import db, hosts, model_api
+from pmtool import db, hosts
 from pmtool.routes import HTTPError, route
 
 
 def _loopback_only(req):
-    if not model_api._loopback_client(req):
-        raise HTTPError(403, "the preferred PM can only be changed from this "
-                             "machine")
+    from pmtool import lan_rules  # its LOOPBACK_ONLY list
+    lan_rules.loopback_only(req, "the preferred PM can only be changed from "
+                                 "this machine")
 
 
 def _project(req):

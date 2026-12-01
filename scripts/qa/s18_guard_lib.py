@@ -56,6 +56,10 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import proc_guard  # noqa: E402  (helpers end with the test, even on SIGKILL)
+
 PWD_SHIM = os.path.join(HERE, "s18_guard_pwd.py")
 PROJECT = "demo"
 LIVE_PORT = 8765
@@ -555,6 +559,7 @@ class Box:
                              env=e, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True, start_new_session=True)
+        proc_guard.watch(p.pid)   # a pm serve here outlives a killed test
         self.procs.append(p)
         return p
 

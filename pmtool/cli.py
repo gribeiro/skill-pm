@@ -153,6 +153,9 @@ class Context:
         self.repo = getattr(args, "repo", None) or os.getcwd()
         self._conn = None
         self._project = None
+        # True when the project is a plain folder's own name (no --project,
+        # no repository): a write doesn't create it (ensure_project).
+        self.project_from_folder = False
         # A handler may set this to exit non-zero after printing its output
         # (``pm test`` uses 1 for failing tests; 2 stays for pm's errors).
         self.exit_code = 0
@@ -169,10 +172,13 @@ class Context:
             self._conn = None
 
     def repo_root(self):
+        """The repository's top level; in a plain folder the one sentence
+        that says what is missing and the command that makes it one
+        (``pmtool.no_repo.NoRepository``, a GitError)."""
         root = gitops.repo_root(self.repo)
         if root is None:
-            raise GitError(["rev-parse", "--show-toplevel"], 128,
-                           "not a git repository: %s" % self.repo)
+            from pmtool import no_repo
+            raise no_repo.error(self.repo)
         return root
 
     @property
@@ -186,19 +192,42 @@ class Context:
                 self._project = name.strip()
             else:
                 self._project = detect_project(self.repo)
+                if not self._project and gitops.repo_root(self.repo) is None:
+                    # A plain folder: its own name (never the home folder
+                    # or /), as a repository's folder gives its name.
+                    from pmtool import no_repo
+                    self._project = no_repo.folder_project(self.repo)
+                    self.project_from_folder = bool(self._project)
                 if not self._project:
                     raise PMError(
                         "no project: pass --project NAME or run inside a "
-                        "git repository (looked at %s)" % self.repo)
+                        "git repository or your project's folder (looked "
+                        "at %s)" % self.repo)
         return self._project
 
     def require_project(self):
         """The project row; raises PMError if it is not in the DB."""
         row = db.get_project(self.conn, self.project)
         if row is None:
+            if self.project_from_folder:  # a write here won't start it
+                raise PMError("unknown project %r (start it here with `pm "
+                              "project set`)" % self.project)
             raise PMError("unknown project %r (create it with `pm project "
                           "set` or `pm task add`)" % self.project)
         return row
+
+    def ensure_project(self):
+        """A write's project: created when it doesn't exist yet, and its
+        new row returned (None when it existed). In a plain folder the
+        folder's own name is never created this way: the write is refused
+        with ``no_repo.stray_sentence`` (``pm project set`` and
+        ``--project`` still create it; docs/plain-folders.md)."""
+        if db.get_project(self.conn, self.project) is not None:
+            return None
+        if self.project_from_folder:
+            from pmtool import no_repo
+            raise no_repo.stray_error(self.repo, self.project)
+        return db.upsert_project(self.conn, self.project)
 
 
 def clean_project_name(text):
@@ -445,6 +474,8 @@ def fmt_project(p, user=None):
     if p.get("qa") is not None:
         from pmtool import qa
         lines.append("  " + qa.fmt_settings(p["qa"]))
+        if p.get("qa_budget") is not None:
+            lines.append("  " + qa.fmt_budget(p["qa_budget"]))
     lines.append("  updated: %s" % p["updated"])
     return "\n".join(lines)
 
@@ -471,6 +502,9 @@ def cmd_project_set(ctx, args):
                                  squad=args.qa_squad, scope=args.qa_scope)
     else:
         row["qa"] = qa.settings(ctx.conn, ctx.project)
+    if args.qa_budget is not None:
+        qa.set_budget(ctx.conn, ctx.project, _qa_budget_arg(args.qa_budget))
+    row["qa_budget"] = qa.budget(ctx.conn, ctx.project)
     text = fmt_project(row)
     if row["qa"].get("created_squad"):
         text += "\ncreated QA squad %s" % row["qa"]["squad"]
@@ -499,10 +533,23 @@ def _kb_setup(ctx, before, after):
                                         changed=changed, repo=ctx.repo)
 
 
+def _qa_budget_arg(v):
+    """``--qa-budget``'s value: a positive USD amount, or ``-`` (None:
+    clear the cap)."""
+    if v.strip() == "-":
+        return None
+    try:
+        return float(v)
+    except ValueError:
+        raise ValueError("--qa-budget must be an amount in USD, or - to "
+                         "clear it")
+
+
 def cmd_project_show(ctx, args):
     from pmtool import qa
     row = _project_out(ctx.require_project())
     row["qa"] = qa.settings(ctx.conn, ctx.project)
+    row["qa_budget"] = qa.budget(ctx.conn, ctx.project)
     return row, fmt_project(row)
 
 
@@ -557,6 +604,10 @@ def register_project(sub):
     s.add_argument("--qa-scope", dest="qa_scope", nargs="+", metavar="GLOB",
                    help="the QA squad's path globs (default tests/qa/** "
                         "docs/qa/** scripts/qa/**)")
+    s.add_argument("--qa-budget", dest="qa_budget", metavar="USD",
+                   help="cost cap of each launch and resume of the QA "
+                        "squad's lead, unless one passes --budget or "
+                        "--no-budget (default none; - clears it)")
     add_command(psub, "show", cmd_project_show, "show the project brief")
     add_command(psub, "list", cmd_project_list, "list all projects")
 
@@ -565,8 +616,9 @@ def register_project(sub):
 
 def cmd_task_add(ctx, args):
     from pmtool import text_mask
-    if db.get_project(ctx.conn, ctx.project) is None:
-        _kb_setup(ctx, None, db.upsert_project(ctx.conn, ctx.project))
+    created = ctx.ensure_project()
+    if created is not None:
+        _kb_setup(ctx, None, created)
     deps = _split_deps(args.dep)
     _check_deps_exist(ctx, deps)
     sprint = args.sprint
@@ -968,8 +1020,9 @@ def _pick_sprint(ctx, name):
 
 def cmd_sprint_add(ctx, args):
     from pmtool import text_mask
-    if db.get_project(ctx.conn, ctx.project) is None:
-        _kb_setup(ctx, None, db.upsert_project(ctx.conn, ctx.project))
+    created = ctx.ensure_project()
+    if created is not None:
+        _kb_setup(ctx, None, created)
     writer = text_mask.cli_writer()
     s = db.add_sprint(ctx.conn, ctx.project, args.name, goal=args.goal or "",
                       writer=writer)
@@ -1051,7 +1104,8 @@ def cmd_sprint_close(ctx, args):
     retro = db.close_sprint(ctx.conn, ctx.project, s["name"],
                             carry_to=args.carry_to)
     from pmtool import qa
-    q = qa.plan_after_close(ctx.conn, ctx.project, s["name"])
+    q = qa.plan_after_close(ctx.conn, ctx.project, s["name"],
+                            repo=gitops.repo_root(ctx.repo))
     text = fmt_retro(retro)
     if q is not None:
         retro["qa"] = q
@@ -1465,6 +1519,8 @@ def cmd_status(ctx, args):
         lines.append(_fmt_from_user(data["from_user_unstarted"], user=user))
     from pmtool import squad_reach  # the leads' questions: needs you
     squad_reach.add_questions(ctx, data, data["exists"], lines, user=user)
+    from pmtool import squad_setup  # a type to accept, a tool to grant
+    squad_setup.add_status(ctx, data, data["exists"], lines)
     _add_knowledge(ctx, data, data["exists"], lines)
     _add_pm_role(ctx, data, data["exists"], lines)
     return data, ref_fence.framed("\n".join(lines), user=user)
@@ -1598,7 +1654,12 @@ def register_views(sub):
 # ---------------------------------------------------------------- git
 
 def cmd_orient(ctx, args):
-    g = gitops.orient(ctx.repo)
+    # A plain folder: git is null, and what is missing is said once, with
+    # the command that fixes it (pmtool/no_repo.py; docs/plain-folders.md).
+    from pmtool import no_repo
+    folder = os.path.abspath(ctx.repo)
+    plain = gitops.repo_root(ctx.repo) is None
+    g = None if plain else gitops.orient(ctx.repo)
     name = ctx.project
     proj = db.get_project(ctx.conn, name)
     open_counts = {s: 0 for s in STATUS_ORDER if s != "done"}
@@ -1607,7 +1668,13 @@ def cmd_orient(ctx, args):
             if t["status"] in open_counts:
                 open_counts[t["status"]] += 1
     from pmtool import qa
+    sync = no_repo.sync_warning(folder if plain else g["root"], name)
     data = {"git": g,
+            "no_repository": ({"folder": folder,
+                               "message": no_repo.sentence(folder),
+                               "command": no_repo.COMMAND}
+                              if plain else None),
+            "synced": sync,
             "project": {"name": name, "exists": proj is not None,
                         "brief": _project_out(proj),
                         "qa": (qa.settings(ctx.conn, name)
@@ -1617,16 +1684,27 @@ def cmd_orient(ctx, args):
     _add_requests_waiting(ctx, data["project"], proj is not None)
     from pmtool import ref_fence
     user = ref_fence.for_user()  # an agent reads others' text quoted
-    lines = ["repo: %s" % g["root"],
-             "base: %s  current: %s  commits: %s"
-             % (g["base"], g["current_branch"],
-                "yes" if g["has_commits"] else "no"),
-             "dirty: %d file(s)" % len(g["dirty"])]
-    for b in g["pm_branches"]:
-        lines.append("  %s  ahead %s behind %s"
-                     % (b["name"], b["ahead"], b["behind"]))
+    if plain:
+        lines = ["folder: %s (no git repository)" % folder,
+                 no_repo.sentence(folder),
+                 "Planning and tracking work here without one: the task "
+                 "store, the board and the knowledge base don't need it."]
+    else:
+        lines = ["repo: %s" % g["root"],
+                 "base: %s  current: %s  commits: %s"
+                 % (g["base"], g["current_branch"],
+                    "yes" if g["has_commits"] else "no"),
+                 "dirty: %d file(s)" % len(g["dirty"])]
+        for b in g["pm_branches"]:
+            lines.append("  %s  ahead %s behind %s"
+                         % (b["name"], b["ahead"], b["behind"]))
+    if sync:
+        lines.append(sync["warning"])
     if proj is None:
-        lines.append("project %s: not in the DB" % name)
+        lines.append("project %s: not in the DB" % name + (
+            " (a write here won't start it from the folder's name; `%s` "
+            "starts it on purpose)" % no_repo.START_COMMAND
+            if plain and ctx.project_from_folder else ""))
     else:
         lines.append("project %s: %d open (%s)" % (
             name, data["project"]["open_total"],
@@ -1666,8 +1744,12 @@ def cmd_review(ctx, args):
     if not gitops.branch_exists(root, branch):
         raise PMError("branch %r does not exist in %s" % (branch, root))
     target = _review_target(ctx, t, root, base, args.against)
-    proj = db.get_project(ctx.conn, ctx.project) or {}
-    test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    # The squad's type's check runs instead of test_cmd; a type pm can't
+    # use is refused before anything runs (pmtool/squad_checks.py).
+    from pmtool import squad_checks
+    chk = squad_checks.for_task(ctx, t, "pm review", skip=args.no_tests,
+                                repo=root)
+    test_cmd = chk["cmd"]
     test_target = "branch" if args.test_branch_only else "merge"
     r = gitops.review(root, target, branch, test_cmd=test_cmd,
                       test_target=test_target, upstream=base)
@@ -1692,6 +1774,8 @@ def cmd_review(ctx, args):
         summary["sync_merges"] = r["sync_merges"]
     if r["tests"] and r["tests"].get("note"):
         summary["test_note"] = r["tests"]["note"]
+    if chk["shown"]:
+        summary["check"] = squad_checks.public(chk)
     scope = _scope_check(ctx, t, r["files"])
     if scope is not None:
         summary["squad"] = scope["squad"]
@@ -1700,13 +1784,19 @@ def cmd_review(ctx, args):
     data = {"project": ctx.project, "slug": t["slug"], "status": t["status"],
             "summary": summary, "review": r, "scope": scope,
             "event_id": event_id}
+    checklist = squad_checks.checklist(chk, t["slug"])
+    if chk["shown"]:
+        data["check"] = squad_checks.public(chk)
+    if checklist is not None:
+        data["checklist"] = checklist
 
+    word = squad_checks.verdict_word(chk)
     if r["tests"] is None:
-        tests = "tests skipped" if args.no_tests else "no test_cmd"
+        tests = squad_checks.none_text(chk, args.no_tests)
     else:
         rc = r["tests"]["returncode"]
-        tests = "tests %s on %s (rc %s, %ss)" % (
-            "passed" if rc == 0 else "FAILED",
+        tests = "%s %s on %s (rc %s, %ss)" % (
+            word, "passed" if rc == 0 else "FAILED",
             "merge" if r["tests"]["target"] == "merge" else "branch alone",
             rc, r["tests"]["seconds"])
     # An agent reads the branch's words quoted or fenced: commit subjects,
@@ -1718,6 +1808,8 @@ def cmd_review(ctx, args):
     lines = ["review %s vs %s: %d commit(s), %d file(s), merge %s, %s"
              % (name(branch), name(target), r["commits"], len(r["files"]),
                 "clean" if r["merge"]["clean"] else "CONFLICTS", tests)]
+    if chk["shown"]:
+        lines.append(squad_checks.source_line(chk, user=user))
     lines += ["  " + (l if user else _quoted_commit(l)) for l in r["log"]]
     if r["sync_merges"]:
         lines.append("  (plus %d merge(s) of %s into the branch, not counted)"
@@ -1745,13 +1837,18 @@ def cmd_review(ctx, args):
         lines.append("note: " + r["tests"]["note"])
     if r["tests"] is not None and r["tests"]["returncode"] != 0:
         tail = r["tests"]["output"].splitlines()[-40:]
+        what = "check" if word == "check" else "test"
         if user:
-            lines.append("test output (last %d lines):" % len(tail))
+            lines.append("%s output (last %d lines):" % (what, len(tail)))
             lines += ["  " + l for l in tail]
         else:
             lines.append(ref_fence.wrap(
-                "test output (last %d lines)" % len(tail), "\n".join(tail),
-                "what the branch's tests printed"))
+                "%s output (last %d lines)" % (what, len(tail)),
+                "\n".join(tail), "what the branch's %s printed"
+                % ("check" if what == "check" else "tests")))
+    if checklist is not None:
+        lines += squad_checks.checklist_lines(checklist, t["slug"], chk,
+                                              user=user)
     return data, "\n".join(lines)
 
 
@@ -1957,10 +2054,17 @@ def cmd_recover(ctx, args):
 HELD_STATUSES = ("backlog", "blocked")
 
 
+_BLOCKED_ON = {"pm": "waiting on the PM (an escalation)",
+               "worker": "waiting on a worker"}
+
+
 def _merge_guard(t):
-    """Raise PMError if ``t`` must not be merged: the user holds it (owner
-    ``you``, status ``backlog``/``blocked``) or it is already ``done``.
-    ``pm merge --force`` skips this check (and only this one)."""
+    """Raise PMError if ``t`` must not be merged, with the real reason:
+    already ``done``; owned by ``you`` (the user is holding it); blocked
+    (on whom, and its last note); or in ``backlog`` (nothing says its
+    work is finished). ``pm merge --force`` skips this check (and only
+    this one)."""
+    from pmtool import ref_fence
     slug = t["slug"]
     if t["status"] == "done":
         raise PMError("task %s is already done; nothing to merge (move it "
@@ -1969,10 +2073,22 @@ def _merge_guard(t):
         raise PMError("task %s is owned by you (the user is holding it); set "
                       "its owner back (e.g. `pm task move %s %s --owner pm`) "
                       "or pass --force" % (slug, slug, t["status"]))
-    if t["status"] in HELD_STATUSES:
-        raise PMError("task %s is in %s (the user is holding it); move it to "
-                      "review (`pm task move %s review`) or pass --force"
-                      % (slug, t["status"], slug))
+    if t["status"] == "blocked":
+        note = [ln for ln in (t.get("notes") or "").splitlines()
+                if ln.strip()]
+        raise PMError("task %s is blocked, %s%s; unblock it first (`pm task "
+                      "move %s review` once its branch is reviewed) or pass "
+                      "--force" % (
+                          slug, _BLOCKED_ON.get(t.get("owner"),
+                                                "owner %s" % t.get("owner")),
+                          ("; its note: %s" % ref_fence.quote(note[-1],
+                                                              cap=200))
+                          if note else "", slug))
+    if t["status"] == "backlog":
+        raise PMError("task %s is in backlog: nothing says its work is "
+                      "finished; once its branch is reviewed, move it to "
+                      "review or in_progress (`pm task move %s review`), or "
+                      "pass --force" % (slug, slug))
 
 
 def _close_run_after_merge(ctx, t, data, lines):
@@ -2013,7 +2129,7 @@ def cmd_merge(ctx, args):
     # the new code over the old modules already loaded (that ended the
     # roadmap-store merge in an AttributeError; pmtool/board_refresh.py).
     from pmtool import (board_refresh, flaky, kb_brief,  # noqa: F401
-                        kb_spike, merge_train, runs)
+                        kb_spike, merge_train, runs, squad_checks)
     args.wait_s, leftover = merge_train.parse_wait(getattr(args, "wait",
                                                            None))
     if leftover is not None:  # `pm merge --wait SLUG`
@@ -2024,10 +2140,14 @@ def cmd_merge(ctx, args):
     t = _get_task(ctx, args.slugs[0])
     if not getattr(args, "force", False):
         _merge_guard(t)
+    into = (getattr(args, "into", None) or "").strip()
+    # What checks the work instead of test_cmd, and the user's acceptance
+    # when the squad's type asks for it; --force skips neither
+    # (pmtool/squad_checks.py).
+    args.squad_check = _squad_check(ctx, args, t, into)
     # Plugin vetoes (before_merge hooks); --force does not skip them.
     from pmtool.plugins import boot
     boot.before_merge(ctx, t, args)
-    into = (getattr(args, "into", None) or "").strip()
     target = into or _base_branch(ctx, ctx.repo_root())
     branches = [t["branch"] or "pm/" + t["slug"]]
     if into and not into.startswith("squad/"):
@@ -2049,17 +2169,53 @@ def cmd_merge(ctx, args):
     return data, "\n".join(lines)
 
 
+def _squad_check(ctx, args, t, into=""):
+    """:func:`pmtool.squad_checks.plan` for merging task ``t`` (its squad,
+    or the squad of ``--into squad/NAME``); PMError when the squad's type
+    can't be used or the user hasn't accepted the branch its type asks
+    them to accept."""
+    from pmtool import squad_checks
+    squad = t.get("squad") or (into[len("squad/"):]
+                               if into.startswith("squad/") else None)
+    p = squad_checks.for_task(ctx, t, "pm merge", skip=args.no_tests,
+                              squad=squad, repo=ctx.repo_root())
+    if p["user"]:  # git is asked only when the type needs it
+        why = squad_checks.acceptance_problem(
+            ctx.conn, ctx.project, t, gitops.main_worktree(ctx.repo_root()),
+            p)
+        if why:
+            raise PMError(why)
+    return p
+
+
+def _check_text(args, chk, tests, lines=None):
+    """``tests passed (Ns)`` / ``check passed (Ns)`` / what ran nothing
+    (:func:`pmtool.squad_checks.none_text`); with ``lines``, appends the
+    line naming a type's check."""
+    from pmtool import squad_checks
+    if lines is not None and chk["shown"]:
+        lines.append(squad_checks.source_line(chk))
+    if tests is None:
+        return squad_checks.none_text(chk, args.no_tests)
+    return "%s passed (%ss)" % (squad_checks.verdict_word(chk),
+                                tests["seconds"])
+
+
 def _merge_into_base(ctx, args, t):
     root = ctx.repo_root()
     base = _base_branch(ctx, root)
     branch = t["branch"] or "pm/" + t["slug"]
     proj = db.get_project(ctx.conn, ctx.project) or {}
-    test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
+    chk = getattr(args, "squad_check", None) or _squad_check(ctx, args, t)
+    test_cmd = chk["cmd"]
     from pmtool import merge_train
-    r = gitops.merge_branch(root, base, branch, test_cmd=test_cmd,
-                            message="Merge %s: %s" % (branch, t["title"]),
-                            test_in_checkout=merge_train.test_in_checkout(ctx),
-                            regenerate_cmd=merge_train.regenerate_cmd(ctx))
+    from pmtool import squad_checks
+    with squad_checks.failing(chk):
+        r = gitops.merge_branch(
+            root, base, branch, test_cmd=test_cmd,
+            message="Merge %s: %s" % (branch, t["title"]),
+            test_in_checkout=merge_train.test_in_checkout(ctx),
+            regenerate_cmd=merge_train.regenerate_cmd(ctx))
     short = r["merge_sha"][:7]
     db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
                    notes="Merged into %s (%s)" % (base, short))
@@ -2069,7 +2225,8 @@ def _merge_into_base(ctx, args, t):
         "branch": branch, "base": base, "merge_sha": r["merge_sha"],
         "head_before": r["head_before"], "tests": tests, "repo": root,
         "worktree": r["worktree"], "worktree_removed": r["worktree_removed"],
-        "branch_deleted": r["branch_deleted"], "warnings": r["warnings"]})
+        "branch_deleted": r["branch_deleted"], "warnings": r["warnings"],
+        **squad_checks.event_field(chk)})
     push = None
     if proj.get("auto_push") and not args.no_push:
         push = _push_base(ctx, root, base, t, r)
@@ -2080,12 +2237,13 @@ def _merge_into_base(ctx, args, t):
             "warnings": r["warnings"], "push": push}
     if r["regenerated"]:     # only with the pref merge.regenerate
         data["regenerated"] = r["regenerated"]
-    if tests is None:
-        ttext = "tests skipped" if args.no_tests else "no test_cmd"
-    else:
-        ttext = "tests passed (%ss)" % tests["seconds"]
+    if chk["shown"]:
+        from pmtool import squad_checks
+        data["check"] = squad_checks.public(chk)
+    extra = []
+    ttext = _check_text(args, chk, tests, extra)
     lines = ["merged %s into %s (%s), %s; %s done"
-             % (branch, base, short, ttext, t["slug"])]
+             % (branch, base, short, ttext, t["slug"])] + extra
     note = gitops.regenerate_note(r["regenerated"])
     if note:
         lines.append(note)

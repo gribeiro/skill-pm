@@ -416,6 +416,65 @@ def lead_check(sq, ttl=0, st=None):
     return alive, True
 
 
+def lead_checks(sqs, ttl=0, sts=None):
+    """``{name: (alive, known)}``: :func:`lead_check` for every squad of
+    ``sqs`` (dicts with ``project``), with ONE ``ps`` call for all the
+    leads that need one, not one per squad. ``sts``: ``{name: runtime
+    state}`` already read. Same cache and same "can't check" rule as
+    :func:`lead_check`: when ``ps`` fails every lead it was asked about
+    is unknown (never dead) and keeps its last known state."""
+    from pmtool import squad_runtime as sr
+    out, ask = {}, {}
+    now = clock()
+    for sq in sqs:
+        pid = sq.get("lead_pid")
+        if not pid:
+            out[sq["name"]] = (False, True)
+            continue
+        hit = _LIVE_CACHE.get(pid)
+        if ttl > 0 and hit is not None and 0 <= now - hit[0] < ttl:
+            out[sq["name"]] = (hit[1], True)
+            continue
+        ask[sq["name"]] = (sq, pid,
+                           sr.lead_exit_file(sq, (sts or {}).get(sq["name"])))
+    answers = {}
+    if len(ask) > 1:
+        need = []
+        for name, (sq, pid, exit_file) in ask.items():
+            if sr._lead_precheck(pid, exit_file) is None:
+                need.append(pid)
+            else:
+                answers[pid] = False
+        ps = sr.ps_commands(need)
+        for name, (sq, pid, exit_file) in ask.items():
+            if pid in ps:
+                answers[pid] = sr._lead_judge(ps[pid], exit_file)
+    for name, (sq, pid, exit_file) in ask.items():
+        # One lead to check: lead_check is that one ps call.
+        alive = answers[pid] if len(ask) > 1 else \
+            sr.lead_check(pid, exit_file)
+        if alive is None:
+            hit = _LIVE_CACHE.get(pid)
+            out[name] = (hit[1] if hit is not None
+                         else sq.get("status") == "running"), False
+            continue
+        _remember(pid, now, bool(alive))
+        out[name] = (bool(alive), True)
+    return out
+
+
+def _remember(pid, now, alive):
+    if len(_LIVE_CACHE) >= _LIVE_CACHE_MAX:
+        _LIVE_CACHE.clear()
+    _LIVE_CACHE[pid] = (now, alive)
+
+
+def liveness_word(check):
+    """``alive``, ``dead`` or ``unknown`` for a ``(alive, known)``."""
+    alive, known = check
+    return "unknown" if not known else ("alive" if alive else "dead")
+
+
 def lead_running(sq, ttl=0):
     """True if squad ``sq``'s lead process is alive (see
     :func:`lead_check`; a check that couldn't be made keeps the last known
@@ -490,7 +549,7 @@ def _ended_early(project, sq, in_progress):
 
 
 def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
-           tasks=None, archived=False):
+           tasks=None, archived=False, ready=None, records=None):
     """One row per squad (by name), then a ``(supervisor)`` row for tasks
     with no squad (or a squad that no longer exists).
 
@@ -508,16 +567,20 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
     ``archived``: whether archived squads get a row (default not; True:
     every squad, as :func:`list_squads`). Their tasks never join the
     supervisor row either way. Every squad row has ``archived`` and
-    ``archived_at``.
+    ``archived_at``. ``ready`` (:func:`db.ready_tasks` for ``sprint``)
+    and ``records`` (:func:`list_squads`), when the caller already read
+    them in the same ``db.read_tx``.
     """
     with db.read_tx(conn):
-        squads = list_squads(conn, project)
+        squads = list_squads(conn, project) if records is None \
+            else list(records)
         names = {s["name"] for s in squads}
         squads = [s for s in squads if archived or not s["archived"]]
         scope = db.sprint_scope(conn, project, sprint)
         if tasks is None:
             tasks = db.list_tasks(conn, project)
-        ready = db.ready_tasks(conn, project, sprint=sprint, tasks=tasks)
+        if ready is None:
+            ready = db.ready_tasks(conn, project, sprint=sprint, tasks=tasks)
         tasks = [t for t in tasks
                  if scope is None or t.get("sprint") == scope]
         proj = db.get_project(conn, project) or {}
@@ -571,22 +634,71 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None):
     ``archived`` as for :func:`rollup` (the board's squads route with ``archived=1``);
     ``hidden``, a list, gets the archived squads' names.
     """
+    from pmtool import squad_state
     with db.read_tx(conn):  # one snapshot for every row
         records = {s["name"]: s for s in list_squads(conn, project)}
         if hidden is not None:
             hidden.extend(n for n, s in records.items() if s["archived"])
-        # Looked up once; rollup and ready_tasks take it as is.
-        sprint = db.resolve_sprint(conn, project, sprint)
+        # Looked up once; rollup and ready_tasks take it as is. The active
+        # sprint (the lead's state, the sprint figures) is the one lookup
+        # when it is the one asked for.
+        act = db.resolve_sprint(conn, project, None)
+        act_scope = db.sprint_scope(conn, project, act)
+        sprint = act if sprint is not None and sprint == act_scope \
+            else db.resolve_sprint(conn, project, sprint)
         scope = db.sprint_scope(conn, project, sprint)
         tasks = db.list_tasks(conn, project)
-        rows = rollup(conn, project, sprint=sprint, ttl=LIVENESS_TTL,
-                      tasks=tasks, archived=archived)
+        shown = [s for s in records.values() if archived or not s["archived"]]
+        # Every lead checked with one ps (cached LIVENESS_TTL seconds).
+        checks = lead_checks([dict(s, project=project) for s in shown],
+                             ttl=LIVENESS_TTL)
+        alive = {n: c[0] for n, c in checks.items()}
+        stops = squad_state.stop_reasons(project, shown, checks, tasks)
+        ready = db.ready_tasks(conn, project, sprint=sprint, tasks=tasks)
+        rows = rollup(conn, project, sprint=sprint, alive=alive, stops=stops,
+                      tasks=tasks, archived=archived, ready=ready,
+                      records=records.values())
+        # The lead's state, the sprint figures and the ready titles are
+        # the active sprint's, whatever ``sprint`` the lanes count. Ready
+        # in a sprint is ready in all tasks and in that sprint.
+        if act_scope != scope:
+            ready = [t for t in ready if t.get("sprint") == act_scope] \
+                if scope is None else None
+        active = rows if act_scope == scope else rollup(
+            conn, project, sprint=act, alive=alive, stops=stops, tasks=tasks,
+            archived=archived, ready=ready, records=records.values())
+        info = squad_state.lead_rows(
+            conn, project, shown, checks,
+            {r["name"]: r for r in active if not r["supervisor"]})
+        # Each squad's type: one statement and one read of the type files
+        # for every row. The board has no checkout of the project, so a
+        # repository's own type files are not looked at here; the launch
+        # and pm squad show look at them (pmtool/squad_type_use.py). A
+        # built-in's path (where pm is installed) is left out.
+        from pmtool import squad_type_use
+        types = squad_type_use.for_squads(
+            conn, project, [r["name"] for r in rows if not r["supervisor"]],
+            paths=False)
+    active = {r["name"]: r for r in active}
+    every = {t["slug"]: t for t in tasks}
     titles = {t["slug"]: t for t in tasks
               if scope is None or t.get("sprint") == scope}
+    finished = squad_state.finished_at(tasks, act_scope)
     out = []
     for row in rows:
         row = dict(row)
         row["squad"] = None if row["supervisor"] else records.get(row["name"])
+        row["sprint"], row["ready_titles"] = squad_state.sprint_info(
+            active[row["name"]], act_scope, every,
+            None if row["supervisor"] else finished.get(row["name"]))
+        lead = info.get(row["name"]) or {}
+        row["liveness"] = lead.get("liveness")
+        row["lead"] = lead.get("lead")
+        row["last_active"] = lead.get("last_active")
+        row["spend"] = lead.get("spend")
+        row["wake_failed"] = lead.get("wake_failed")
+        row["held"] = lead.get("held")
+        row["type"] = types.get(row["name"])
         # Progress: done duplicates left out, as every count but the lanes.
         row["total"] = sum(row["counts"].values()) - row["duplicates"]
         row["done"] = row["counts"].get("done", 0) - row["duplicates"]

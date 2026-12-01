@@ -30,7 +30,8 @@ page holding this task's write-up (:func:`owner`: each save records its
 task in its event; a link to a task is related reading and never makes a
 page its result), else the task's slug, title the task's title, summary the decision paragraph, body the whole write-up (up to
 ``kb.MAX_PAGE_BODY``) and a closing ``Source:`` line with the file and
-commit. Provenance: author ``pm`` (``you`` at a terminal), the task, its
+commit. Provenance: author ``pm`` (``you`` at a terminal, ``agent`` for a
+caller that may not write as the PM: :func:`_author`), the task, its
 last run, the commit. A second finish edits the page (``kb_history`` keeps
 the old text) and writes nothing when nothing changed; a page the user
 removed is left alone, and one deleted for good is not added again
@@ -395,9 +396,21 @@ def hand_command(task_slug, path=None, project=None):
             + ' --decision "<the decision in one paragraph>"')
 
 
-def _author(writer):
-    return ("you" if writer == text_mask.USER else
-            "worker" if os.environ.get("PM_WORKER_TASK") else "pm")
+def _author(writer, conn=None, project=None):
+    """The default author of a spike's page: ``you`` at a terminal,
+    ``worker`` for a pm worker run, ``pm`` for a caller that may write as
+    the PM (:func:`pmtool.kb_review.problem`), ``lead`` for a squad lead,
+    else ``agent`` (a sub-agent, a session that isn't the PM)."""
+    if writer == text_mask.USER:
+        return "you"
+    if os.environ.get("PM_WORKER_TASK"):
+        return "worker"
+    if conn is not None and project:
+        from pmtool import kb_review
+        if kb_review.problem(conn, project, "pm"):
+            return "agent" if kb_review.problem(conn, project, "lead") \
+                else "lead"
+    return "pm"
 
 
 def save(conn, project, task, text, path, sha, decision_text=None,
@@ -421,7 +434,7 @@ def save(conn, project, task, text, path, sha, decision_text=None,
     slug = task["slug"]
     writer = text_mask.check_writer(writer or text_mask.cli_writer())
     if author is None:
-        author = _author(writer)
+        author = _author(writer, conn, project)
     text = text_mask.mask_text(text or "")
     summary = text_mask.mask_text(decision_text) if decision_text else \
         decision(text)
@@ -607,13 +620,17 @@ def locate(root, task, revs):
     return None, path, None, tried
 
 
-def missing(task, path, tried, dry_run=False):
+def missing(task, path, tried, dry_run=False, no_repository=False):
     """The result for a spike whose doc can't be found (no deliverable
-    line, or not in any of the commits ``tried``)."""
+    line, or not in any of the commits ``tried``; ``no_repository``: there
+    is no repository to read it from, a plain folder)."""
     slug = task["slug"]
     if path is None:
         why = ("its detail names no deliverable (a 'Deliverable: "
                "path/to/doc.md' line)")
+    elif no_repository:
+        why = ("there is no git repository to read its deliverable %s from "
+               "(pass the file with --from)" % path)
     else:
         why = "its deliverable %s isn't in %s" % (
             path, " or ".join(tried) or "the repository")
@@ -705,7 +722,8 @@ def after_drop(conn, project, task, writer=None):
             "its decision was never adopted" % (task["slug"], db.now()[:10]),
             e["summary"], e["body"])
         prov = kb.provenance(conn, project, writer=writer,
-                             author=_author(writer), task=task["slug"])
+                             author=_author(writer, conn, project),
+                             task=task["slug"])
         kb.edit_entry(conn, project, eslug, summary=summary, body=body,
                       writer=writer, prov=prov,
                       event={OWNER_KEY: task["slug"]})
@@ -862,7 +880,8 @@ def cmd_spike(ctx, args):
                         "text": "knowledge base: spike %s has its page %s "
                                 "(%s)" % (t["slug"], eslug, why)})
                     continue
-                results.append(missing(t, path, tried, args.dry_run))
+                results.append(missing(t, path, tried, args.dry_run,
+                                       no_repository=root is None))
                 continue
         results.append(save(ctx.conn, ctx.project, t, text, path, sha,
                             decision_text=decision_text, entry=args.entry,

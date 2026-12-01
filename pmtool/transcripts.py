@@ -16,6 +16,9 @@ Four shapes of JSONL are read, line by line:
   lines with ``step_index`` and uppercase ``type`` (``USER_INPUT``,
   ``SYSTEM_MESSAGE``, ``PLANNER_RESPONSE`` with ``thinking``/``content``/
   ``tool_calls``, and ``GENERIC`` tool results);
+* Codex session transcripts (``~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl``):
+  ``{timestamp, type, payload}`` lines, read by :mod:`pmtool.transcript_codex`
+  (built from Codex's published format, not yet checked on a real session);
 * the compacted copy written by :func:`archive_run` (a ``pm-transcript``
   header, then ``pm-item`` lines).
 
@@ -51,7 +54,8 @@ import tempfile
 import threading
 import time
 
-from pmtool import db, runs, transcript_mask, transcript_plain
+from pmtool import db, runs, transcript_codex, transcript_mask, \
+    transcript_plain
 
 KINDS = ("text", "tool_call", "tool_result", "error", "system", "final",
          "output", "exit")
@@ -97,8 +101,8 @@ def _db_dir(conn=None):
 def allowed_roots(conn=None):
     """Folders a transcript may live in (resolved): the DB's folder, the
     squad logs' folder, Claude Code's ``~/.claude/projects``, Antigravity's
-    ``~/.gemini/antigravity*/brain`` (plus ``$ANTIGRAVITY_APP_DATA_DIR/brain``)
-    and the system temp folders, plus any in ``PM_TRANSCRIPT_ROOTS``
+    ``~/.gemini/antigravity*/brain`` (plus ``$ANTIGRAVITY_APP_DATA_DIR/brain``),
+    Codex's ``~/.codex/sessions`` (``$CODEX_HOME/sessions``) and the system temp folders, plus any in ``PM_TRANSCRIPT_ROOTS``
     (``os.pathsep``-separated)."""
     from pmtool import squad_runtime
     home = os.path.expanduser("~")
@@ -108,6 +112,7 @@ def allowed_roots(conn=None):
              os.path.join(home, ".gemini", "antigravity", "brain"),
              os.path.join(home, ".gemini", "antigravity-cli", "brain"),
              os.path.join(home, ".gemini", "antigravity-ide", "brain"),
+             transcript_codex.sessions_dir(),
              tempfile.gettempdir(), "/tmp", "/private/tmp", "/var/tmp"]
     agy_dir = os.environ.get("ANTIGRAVITY_APP_DATA_DIR") or ""
     if agy_dir.strip():
@@ -366,6 +371,8 @@ class Normaliser:
             return self._result(obj)
         if "step_index" in obj and isinstance(t, str) and t.isupper():
             return self._antigravity(obj, t)
+        if transcript_codex.is_line(obj):
+            return transcript_codex.items(self, obj)
         if t in IGNORED or (isinstance(t, str) and (
                 "sessionId" in obj or "session_id" in obj)):
             return []   # Claude Code's bookkeeping

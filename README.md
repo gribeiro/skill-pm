@@ -60,9 +60,9 @@ cd skill-pm
 ./install.sh
 ```
 
-This installs SkillPM once, as `~/.skillpm/app` (a link to your clone, so a `git pull` updates it), and links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity (`~/.gemini/config/plugins/skillpm`), and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to link only those hosts, and `--uninstall` to remove the links (your data stays). It is safe to run again. Start a new session in each host to pick up the skill.
+This installs SkillPM once, as `~/.skillpm/app` (a link to your clone, so a `git pull` updates it), and links the `/pm` skill into Claude Code (`~/.claude/skills/pm`), Codex (`~/.agents/skills/pm`) and Antigravity (`~/.gemini/config/plugins/skillpm`), and the `pm` command into `~/.local/bin`. Pass `--claude`, `--codex` or `--antigravity` to link only those hosts, and `--uninstall` to remove the links that point at this clone (your data stays). It is safe to run again. Run it in your clone, not in a git worktree: from a worktree it refuses and changes nothing (`--force` if you do mean to install that worktree). When an agent runs it, it may make a first install or run it again in the clone you installed, but it refuses to move an install that points at another clone, to install from a worktree, or to uninstall: you run those yourself. Start a new session in each host to pick up the skill.
 
-`pm update` brings an install to the newest release.
+`pm update` brings an install to the newest release. With **Update automatically** on (Settings > Updates; on by default) the board does it for you about once a day when nothing is running; it installs whatever is tagged on the repository's default branch, and turning it off stops every check.
 
 You need Python 3.9 or newer (macOS's own `python3` is fine) and nothing else: no packages, no build step. Squads and Ask the PM also need the `claude` CLI on your `PATH`.
 
@@ -121,7 +121,7 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has eight sections, each also at `/settings/<section>`: Project, Milestones, Board, Models, Server, Network, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has nine sections, each also at `/settings/<section>`: Project, Milestones, Board, Models, Server, Network, Updates, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 

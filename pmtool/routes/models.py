@@ -24,9 +24,10 @@ def _secrets(fn):
 
 
 def _loopback_only(req):
-    # Looked up on the module each time, so tests can patch it.
-    if not model_api._loopback_client(req):
-        raise HTTPError(403, "API keys can only be set from this machine")
+    # pmtool.lan_rules.LOOPBACK_ONLY; it looks model_api._loopback_client
+    # up on the module each time, so tests can patch it.
+    from pmtool import lan_rules
+    lan_rules.loopback_only(req, "API keys can only be set from this machine")
 
 
 @route("GET", "models", doc="{models: [...], key_backend}")

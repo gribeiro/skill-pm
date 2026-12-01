@@ -10,7 +10,7 @@ import tempfile
 import time
 import unittest
 
-from tests import board_files
+from tests import board_files, width_bands
 from tests.test_cli import CLITestCase
 from tests.test_board_leftovers_3 import BROWSER, Browser as _Browser
 
@@ -150,10 +150,13 @@ def run_feed(events):
             "feed.mjs": rewrite(read("feed.js")),
             "plugin-events.mjs": rewrite(read("plugin-events.js")),
             "project-rename.mjs": rewrite(read("project-rename.js")),
+            "squad-actions-feed.mjs": rewrite(read("squad-actions-feed.js")),
+            "lan-actions-feed.mjs": rewrite(read("lan-actions-feed.js")),
             "run.mjs": "globalThis.document = { getElementById() { return null; } };\n"
                        'await import("./feed-quiet.mjs"); await import("./feed-rows.mjs");\n'
                        'await import("./requests.mjs");\n'
                        'await import("./plugin-events.mjs"); await import("./project-rename.mjs");\n'
+                       'await import("./squad-actions-feed.mjs"); await import("./lan-actions-feed.mjs");\n'
                        'const feed = await import("./feed.mjs");\n'
                        "const evs = JSON.parse(process.argv[2]);\n"
                        "console.log(JSON.stringify(evs.map(e => [e.id, feed.inFeed(e), feed.describeEvent(e, e.title)])));\n",
@@ -347,6 +350,16 @@ SAMPLES = [
                               "tasks": [], "changes": {}}),
     ev(48, "request_message", {"request": 4, "author": "pm", "message": 48, "via": "close",
                                "preview": '{"kind": "plan", "sprint": "S2", "tasks": []}'}),
+    # Squad leads started, stopped or resumed from the board (squad_board),
+    # from a device on the network too, and that device's lan_action.
+    ev(49, "squad_board", {"squad": "api", "action": "start", "ok": True, "pid": 4242}),
+    ev(50, "squad_board", {"squad": "api", "action": "stop", "ok": True, "was_running": False}),
+    ev(51, "squad_board", {"squad": "api", "action": "resume", "ok": False, "text": "No session.",
+                           "device": {"addr": "192.168.1.30"}}),
+    ev(52, "squad_board", {"squad": "api", "action": "stop", "ok": True, "pid": 7,
+                           "device": {"addr": "192.168.1.30"}}),
+    ev(53, "lan_action", {"action": "squad_start", "what": "started squad api's lead",
+                          "device": {"addr": "192.168.1.30", "browser": "Phone"}}),
 ]
 for _e in SAMPLES:
     _e["title"] = "Fix the login page" if _e["task_id"] else None
@@ -614,13 +627,20 @@ class TestHeaderOneRowInChrome(unittest.TestCase):
         cls.b = Browser(cls, n_tasks=30, prepare=prepare)
 
     def test_one_row(self):
+        # A fresh load at the first width of each JavaScript band, a resize
+        # for the others (tests/width_bands.py; from 1024 px it is one
+        # band): 6 loads instead of 30. The counts are set again after each
+        # resize, as after each load.
         b = self.b
         for touch in (False, True):
-            for w in (1024, 1280, 1366, 1440, 1600):
-                for path in ("/", "/squads", "/inbox"):
+            for path in ("/", "/squads", "/inbox"):
+                for w, fresh in width_bands.steps((1024, 1280, 1366, 1440, 1600)):
                     with self.subTest(touch=touch, width=w, path=path):
-                        b.size(w, 900, touch=touch)
-                        b.open(path + "?project=demo")
+                        if fresh:
+                            b.size(w, 900, touch=touch)
+                            b.open(path + "?project=demo")
+                        else:
+                            width_bands.resize(b, w)
                         b.js(BIG_COUNTS)
                         got = b.js(HEADER_ROWS)
                         if path == "/" and w in (1024, 1440):
@@ -645,14 +665,22 @@ class TestHeaderOneRowInChrome(unittest.TestCase):
         steps = re.search(r"export var STEPS = (\[.*?\]);", read("nav-room.js")).group(1)
         steps = json.loads(steps)
         before = steps[:steps.index("words")]
+        # One load per JavaScript band (tests/width_bands.py), a resize for
+        # the other widths: 2 loads instead of 20. Both contents set the
+        # same counts (TWO_DIGIT_COUNTS is BIG_COUNTS with other numbers),
+        # so the one set before never shows through.
         for touch in (False, True):
             pointer = "touch" if touch else "mouse"
-            for w in (1280, 1366, 1440, 1600, 1920):
+            for w, fresh in width_bands.steps((1280, 1366, 1440, 1600, 1920)):
                 for content, counts in (("ordinary", TWO_DIGIT_COUNTS), ("three-digit counts", BIG_COUNTS)):
                     where = "%d px, %s, %s" % (w, pointer, content)
                     with self.subTest(width=w, pointer=pointer, content=content):
-                        b.size(w, 900, touch=touch)
-                        b.open("/?project=demo")
+                        if fresh:
+                            b.size(w, 900, touch=touch)
+                            b.open("/?project=demo")
+                            fresh = False
+                        else:
+                            width_bands.resize(b, w)
                         b.js(counts)
                         time.sleep(0.15)  # the fit runs on the next frame after a header change
                         got = b.js(WORDS)

@@ -8,7 +8,7 @@ import time
 import unittest
 
 from pmtool import db, inbox_feed
-from tests import board_files
+from tests import board_files, width_bands
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_board_leftovers_4 import NODE, Browser, ev, run_feed
 from tests.test_qa import P, QATestCase
@@ -396,11 +396,17 @@ class TestSearchRowEveryFilterInChrome(unittest.TestCase):
     def setUpClass(cls):
         cls.b = Browser(cls, n_tasks=10, prepare=prepare_worst_row)
 
-    def worst(self, w, touch):
+    def worst(self, w, touch, fresh=True):
+        # fresh=False: resize the loaded page instead (a width of the same
+        # JavaScript band, tests/width_bands.py); pressing the chips not
+        # pressed yet and picking the label again leave it as a load would.
         from tests.test_board_fixes_s12 import LONG_LABEL
         b = self.b
-        b.size(w, 900, touch=touch)
-        b.open("/?project=demo&view=" + WORST_VIEW)
+        if fresh:
+            b.size(w, 900, touch=touch)
+            b.open("/?project=demo&view=" + WORST_VIEW)
+        else:
+            width_bands.resize(b, w)
         b.wait("!document.getElementById('filter-label-wrap').hidden && !!document.querySelector('.views-btn')")
         b.js("""(() => { for (const c of document.querySelectorAll('#filter-row .chip')) if (c.getAttribute('aria-pressed') !== 'true') c.click();
           const s = document.getElementById('filter-label'); s.value = %s; s.dispatchEvent(new Event('change', {bubbles: true})); return 1; })()"""
@@ -410,11 +416,14 @@ class TestSearchRowEveryFilterInChrome(unittest.TestCase):
         return b.js(SEARCH_ROW)
 
     def test_sweep(self):
+        # A fresh load at the first width of each JavaScript band, a resize
+        # for the others (tests/width_bands.py): 8 loads instead of 42.
         bad = {}
+        widths = (641, 700, 767, 768, 800, 839, 840, 860, 899, 900, 904, 944, 1000, 1023, 1024,
+                  1100, 1279, 1280, 1360, 1439, 1440)
         for touch, one_from in ((False, 840), (True, 900)):
-            for w in (641, 700, 767, 768, 800, 839, 840, 860, 899, 900, 904, 944, 1000, 1023, 1024,
-                      1100, 1279, 1280, 1360, 1439, 1440):
-                r = self.worst(w, touch)
+            for w, fresh in width_bands.steps(widths):
+                r = self.worst(w, touch, fresh)
                 want = 1 if w >= one_from else 2
                 ok = (len(r["lines"]) == want and not r["overflow"] and r["right"] <= w + 1 and r["mod"]
                       and r["links"] == (2 if w >= 1440 else 0)

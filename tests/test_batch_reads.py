@@ -182,12 +182,21 @@ class TestStatementBudget(BoardCase):
     # pm status: +2 for squad messages (open lead questions, and the lead
     # messages waiting on the PM: one statement each, whatever the size);
     # +1 for a change of the roadmap's order waiting on the PM (needs_pm's
-    # roadmap_order: one statement when nothing moved).
-    LOOSE = {"pm status": 53, "pm status --archived": 53,
+    # roadmap_order: one statement when nothing moved); +3 for idle worker
+    # slots (needs_pm's idle_slots: the slots and the hold, ready tasks,
+    # open runs; pmtool/idle_slots.py).
+    LOOSE = {"pm status": 56, "pm status --archived": 56,
              # Per project and per sprint lookup, not per task:
              "GET /api/tasks (all projects)": 20,
              "GET /api/tasks?squad=web": 20,
-             "GET /api/squads?sprint=s2": 20}
+             "GET /api/squads?sprint=s2": 20,
+             # +2: the leads' facts for their state (their start, stop and
+             # wake events; launch claims and pending wakes), one statement
+             # each for every squad (pmtool/squad_state.py); +1: the squads'
+             # board actions and their last results, one statement for every
+             # squad (pmtool/squad_actions.py); +1: the squads' types, one
+             # statement for every squad (pmtool/squad_type_use.py).
+             "GET /api/squads": 20}
 
     def counts(self, n, plugins=False):
         """``{call: statements}`` on a fresh board of ``n`` tasks."""

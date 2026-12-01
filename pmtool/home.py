@@ -347,6 +347,65 @@ def is_default_db(path, env=None):
     return any(_same(path, d) for d in default_db_paths(env))
 
 
+# ``pm serve --ensure`` starts its detached server with ``PM_DB`` set to
+# the database it resolved (so both use the same one), which made that
+# server's ``/api/home`` say "Set by PM_DB" when the user had set nothing.
+# The launcher records here what the user's environment held.
+LAUNCH_ENV = "PM_SERVE_LAUNCH_ENV"
+
+
+def launch_record(env, db_file):
+    """The value of :data:`LAUNCH_ENV` for a server started from ``env``
+    on ``db_file``: the user's own ``PM_DB`` and ``PM_HOME`` (or null). A
+    record ``env`` already holds for the same database is kept, so a
+    server restarted by a server (a hand-over, an update) still knows."""
+    prev = _launch_rec(env, db_file)
+    if prev is not None:
+        return env[LAUNCH_ENV]
+    return json.dumps({"PM_DB": env.get("PM_DB") or None,
+                       "PM_HOME": env.get("PM_HOME") or None,
+                       "db": os.path.abspath(str(db_file))}, sort_keys=True)
+
+
+def _launch_rec(env, db_file):
+    try:
+        rec = json.loads(env.get(LAUNCH_ENV) or "null")
+    except ValueError:
+        return None
+    if not isinstance(rec, dict) or not isinstance(rec.get("db"), str) \
+            or not _same(rec["db"], os.path.abspath(str(db_file))):
+        return None
+    return rec
+
+
+def as_launched(env=None):
+    """``env`` with ``PM_DB`` and ``PM_HOME`` as the user had them when
+    ``pm serve --ensure`` started this server (:data:`LAUNCH_ENV`), so
+    ``pm home status``'s reason describes what the user set. Unchanged
+    without a record, when the record is for another database, or when
+    the user's environment would now resolve to another database than
+    the one in use."""
+    env = os.environ if env is None else env
+    current = env.get("PM_DB")
+    if not current:
+        return env
+    rec = _launch_rec(env, _expand(current, env))
+    if rec is None:
+        return env
+    out = dict(env)
+    out.pop(LAUNCH_ENV, None)
+    for name in ("PM_DB", "PM_HOME"):
+        if isinstance(rec.get(name), str) and rec[name]:
+            out[name] = rec[name]
+        else:
+            out.pop(name, None)
+    try:
+        res = resolve(out, strict=False)
+    except ValueError:
+        return env
+    return out if _same(res.db, _expand(current, env)) else env
+
+
 def check_db_file(path):
     """Refuse a database ``pm home migrate`` moved away (or is moving): its
     folder holds a pointer naming it, or is the destination of a migration

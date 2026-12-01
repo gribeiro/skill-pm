@@ -1,0 +1,257 @@
+"""What a device on the network may do with the board (docs/lan.md, "What
+a logged-in device can do"): the one rule for every route that starts or
+stops an agent, and the list of what stays on this computer.
+
+The user's decision (2026-11-30): a device that logged in with the
+passcode acts as you, so it may start, resume and stop agents (a squad's
+lead, the roadmap's product owner, the PM assistant, the Insights
+analyst). They spend money and run commands on this computer, and the
+connection is plain HTTP. What changes what runs on this computer (model
+keys, plugins, hosts and the rest of :data:`LOOPBACK_ONLY`) stays with the
+computer.
+
+Routes use this module two ways:
+
+* ``@agent_action(ACTION)`` right under ``@route`` on every route that
+  starts or stops an agent: :func:`may_start_agents` decides (a client of
+  the network listener without a live session gets 401, whatever let it
+  past the gate), then the handler runs, then an action a network device
+  got done logs one ``lan_action`` event naming the device: its address,
+  browser and login time from the session record, never the passcode, the
+  cookie or its hash.
+* :func:`loopback_only` as the guard of each route in
+  :data:`LOOPBACK_ONLY`.
+
+``tests/test_lan_rules.py`` walks the real route table: every route that
+starts or stops an agent carries the decorator, and every route with a
+guard is in one list or the other. Standard library only."""
+
+import functools
+import sys
+import time
+
+from pmtool.routes import HTTPError
+
+KIND = "lan_action"   # the event an action from a network device logs
+
+# What a device that logged in with the passcode may start or stop: the
+# action's name -> what the event says it did ({squad}: the route's).
+ACTIONS = {
+    "squad_start": "started squad {squad}'s lead",
+    "squad_resume": "resumed squad {squad}'s lead",
+    "squad_stop": "stopped squad {squad}'s lead",
+    "squad_wake": "woke squad {squad}'s lead with a message",
+    "squad_archive": "stopped squad {squad}'s lead to archive the squad",
+    "roadmap_run": "started the roadmap's product owner",
+    "insights_run": "started the Insights analyst",
+    "insights_ask": "started the Insights analyst on a question",
+    "assistant": "started the PM assistant on a request",
+}
+
+# What stays on this computer: (method, route path, what it is). A path
+# ending in "..." covers every depth below it (a plugin's own routes).
+LOOPBACK_ONLY = (
+    ("PUT", "models/<name>/key", "model API keys"),
+    ("DELETE", "models/<name>/key", "model API keys"),
+    ("PUT", "plugins/<name>", "turning plugins on or off"),
+    ("POST", "x/<plugin>...", "a plugin's own writes"),
+    ("PUT", "x/<plugin>...", "a plugin's own writes"),
+    ("PUT", "projects/<name>/hosts", "the preferred PM host"),
+    ("PUT", "projects/<name>/qa", "turning QA on or off (it makes a squad)"),
+    ("POST", "auto-update/check", "checking for and installing updates"),
+)
+
+# One line, for the docs, pm serve --lan, pm lan status and the login page.
+DEVICE_CAN = ("A device that logs in acts as you: it can start, resume and "
+              "stop agents, which spend money and run commands on this "
+              "computer; it can't change model keys, plugins or hosts.")
+
+
+def loopback_only_route(method, path):
+    """The :data:`LOOPBACK_ONLY` entry for route ``method path``, or None."""
+    for m, p, what in LOOPBACK_ONLY:
+        if m == method and (p == path or (p.endswith("...") and (
+                path == p[:-3] or path.startswith(p[:-3] + "/")))):
+            return (m, p, what)
+    return None
+
+
+# ---------------------------------------------------------------- who
+
+def on_network(req):
+    """Whether ``req`` came in through the network listener (docs/lan.md),
+    the loopback rule aside: a client whose socket peer is loopback is
+    this computer's."""
+    lan = getattr(req.server, "lan", None)
+    if lan is None:
+        return False
+    if getattr(lan, "trust_loopback", False):
+        from pmtool import lan_gate
+        if lan_gate.is_loopback(req.client_address):
+            return False
+    return True
+
+
+def device(req):
+    """None for the user at this computer; the live session record
+    (``{created, expires, addr, agent, pc}``) of a logged-in network
+    device; HTTPError 401 for a network client without one."""
+    if not on_network(req):
+        return None
+    from pmtool import lan_gate
+    rec = lan_gate.current()
+    if not rec or not rec.get("expires", 0) > time.time():
+        raise HTTPError(401, lan_gate.NEED_LOGIN)
+    return rec
+
+
+def may_start_agents(req, action):
+    """The one rule: may the client of ``req`` start or stop an agent
+    (``action``, one of :data:`ACTIONS`)? Yes for the user at this
+    computer and for a device that logged in with the passcode (the user's
+    decision, 2026-11-30); 401 for a network client that didn't. Returns
+    the device's session record, or None at this computer."""
+    if action not in ACTIONS:
+        raise ValueError("unknown agent action %r" % action)
+    return device(req)
+
+
+def allowed(req, action):
+    """:func:`may_start_agents` as a yes or no, for what a page shows
+    (``lead_controls``)."""
+    try:
+        may_start_agents(req, action)
+    except HTTPError:
+        return False
+    return True
+
+
+def loopback_only(req, text):
+    """Guard: refuse (403 ``text``) a client of the network listener,
+    logged in or not, and any client whose address isn't loopback."""
+    from pmtool import model_api
+    if on_network(req) or not model_api._loopback_client(req):
+        raise HTTPError(403, text)
+
+
+def refuse_network(req, text):
+    """The network half of :func:`loopback_only`, for a route whose own
+    guard checks the address (the plugin routes)."""
+    if on_network(req):
+        raise HTTPError(403, text)
+
+
+# ---------------------------------------------------------------- record
+
+def public(rec):
+    """What an event or a page may say about device session ``rec``."""
+    created = rec.get("created")
+    return {"addr": str(rec.get("addr") or "?")[:64],
+            "browser": str(rec.get("agent") or "")[:120] or None,
+            "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(
+                created)) if isinstance(created, (int, float)) else None}
+
+
+def _unpack(result):
+    if isinstance(result, tuple):
+        return result[0], result[1]
+    return 200, result
+
+
+def log(req, action, rec, squad=None):
+    """Log the ``lan_action`` event: network device ``rec`` did ``action``
+    (the route's project; ``squad``, default the route's); its id, or None
+    when it couldn't be written (said on stderr: the action itself
+    happened)."""
+    from pmtool import db
+    params = dict(req.params or {})
+    body = req.body if isinstance(req.body, dict) else {}
+    project = params.get("project") or body.get("project")
+    squad = squad or params.get("name")
+    data = {"action": action, "source": "network-device",
+            "device": public(rec),
+            "what": ACTIONS[action].format(squad=squad or "?")}
+    if squad:
+        data["squad"] = squad
+    try:
+        return db.log_event(req.conn, project or "", KIND, None, data)
+    except Exception as e:  # noqa: BLE001 - never turn a done action into a 500
+        sys.stderr.write("pm: could not log the network device's %s: %s\n"
+                         % (action, e))
+        return None
+
+
+def agent_action(action, started=None):
+    """Decorator, right under ``@route``, for a route that starts or stops
+    an agent: :func:`may_start_agents` before the handler; after it, the
+    ``lan_action`` event when a network device got it done: status below
+    400 and, when given, ``started(req, body)`` says what started (None:
+    nothing, as a message to a running lead; True: ``action``; or
+    ``(action, squad)`` for a route that can start more than one kind)."""
+    if action not in ACTIONS:
+        raise ValueError("unknown agent action %r" % action)
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def handler(req):
+            rec = may_start_agents(req, action)
+            result = fn(req)
+            if rec is not None:
+                status, body = _unpack(result)
+                what = True if started is None or status >= 400 else \
+                    started(req, body)
+                if status < 400 and what:
+                    act, squad = what if isinstance(what, tuple) else \
+                        (action, None)
+                    log(req, act, rec, squad)
+            return result
+        handler.agent_action = action
+        return handler
+    return wrap
+
+
+def lead_woken(req, body):
+    """``started`` for the routes whose write may wake a stopped lead: the
+    answer's ``lead`` says ``waking`` (the squad: the answer's, else the
+    route's)."""
+    if not isinstance(body, dict) or body.get("lead") != "waking":
+        return None
+    return ("squad_wake", body.get("squad") or (req.params or {}).get("name"))
+
+
+def answer_started(req, body):
+    """``started`` for an answer in Needs you: it resumed the PM assistant
+    (a request's questions), or woke a stopped squad lead."""
+    ans = body.get("answer") if isinstance(body, dict) else None
+    if not isinstance(ans, dict):
+        return None
+    if ans.get("reader") == "assistant":
+        return ("assistant", None)
+    if ans.get("lead") == "waking":
+        return ("squad_wake", ans.get("squad"))
+    return None
+
+
+def recent(conn, limit=10):
+    """The newest ``lan_action`` events of every project, newest first."""
+    import json
+    out = []
+    for row in conn.execute("SELECT id, ts, project, data FROM events WHERE"
+                            " kind = ? ORDER BY id DESC LIMIT ?",
+                            (KIND, int(limit))):
+        try:
+            d = json.loads(row[3] or "{}")
+        except ValueError:
+            d = {}
+        out.append({"id": row[0], "time": row[1], "project": row[2],
+                    "text": sentence(d), "action": d.get("action"),
+                    "device": d.get("device")})
+    return out
+
+
+def sentence(d):
+    """The Activity feed's sentence for a ``lan_action`` event (the same
+    as static/lan-actions-feed.js)."""
+    dev = d.get("device") if isinstance(d.get("device"), dict) else {}
+    return "A device on your network (%s) %s" % (
+        str(dev.get("addr") or "?"), str(d.get("what") or "did something"))
