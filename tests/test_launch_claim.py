@@ -33,6 +33,13 @@ def claim_racer(rid, path, rounds, barrier, out):
     """Each round all racers claim squad ``s<round>`` at once; a winner
     records a lead (as a launch does after its spawn), then releases."""
     os.environ["PM_DB"] = path
+    # Every holder here is a live process on this host that releases its
+    # claim within the round, so only the pid check may judge a claim. The
+    # TTL is wall-clock time: a machine sleep between a winner's claim and
+    # its record (15 minutes on 2026-12-01) made that live claim "stale"
+    # on wake and let a second racer win the round. Expiry is
+    # test_stale_claims_expire's.
+    launch_claim.TTL_S = float("inf")
     conn = db.connect(path)
     won, errors = [], []
     try:
