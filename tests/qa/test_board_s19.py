@@ -570,8 +570,15 @@ class SquadThread(Base):
                     H.nav("/squads", P, "!!document.querySelector('.squad-card[data-squad=\"web\"] .sq-card-btn')")
                     txt = H.js("document.querySelector('.squad-card[data-squad=\"web\"] .sq-card-btn').innerText"
                                ".replace(/\\s+/g, ' ').trim()")
+                    # Squads rows (6c54df3, changes/squads-list-rows.md): the
+                    # lead's question is the row's state ("The lead asks: ..."),
+                    # unread stays on Messages, which no longer says
+                    # "Question for you" (updated by qa-s19-land-what-is-done).
+                    row = H.js("document.querySelector('.squad-card[data-squad=\"web\"]').innerText"
+                               ".replace(/\\s+/g, ' ').trim()")
                     cls.res["unread"].append(rec(cls.T, wname, mode, "unread mark on the card",
-                                                 bool(re.search(r"\d+ new", txt)) and "Question for you" in txt, txt))
+                                                 bool(re.search(r"\d+ new", txt)) and "The lead asks" in row,
+                                                 "%s | row: %s" % (txt, row[:160])))
                     open_thread("web")
                     H.wait("document.activeElement.name === 'sq-q0'", what="focus on the question")
                     lib.digit(H, 2)
@@ -687,11 +694,11 @@ class SquadThread(Base):
     def test_lead_reply_by_poll(self):
         self.all_ok("reply")
 
-    @unittest.expectedFailure
     def test_bug_squad_card_unread_stays_after_reading(self):
-        """qa-bug-squad-card-unread-stays-after-reading: a lead reply read
-        in the open thread still shows as "1 new" on the card (40 s and
-        more, until a reload), in about half the tries."""
+        """qa-bug-squad-card-unread-stays-after-reading (fixed on main
+        2026-11-30; mark removed by qa-remove-expected-failure-marks): a
+        lead reply read in the open thread still shows as "1 new" on the
+        card (40 s and more, until a reload), in about half the tries."""
         self.all_ok("cleared")
 
 
@@ -1719,9 +1726,9 @@ class DocsVsBoard(unittest.TestCase):
                            "%s px, %d KB" % (sz, p.stat().st_size // 1024) if sz else "missing"))
         self.assertTrue(out and all(out))
 
-    @unittest.expectedFailure
     def test_bug_readme_roadmap_shot_predates_move(self):
-        """qa-bug-docs-readme-roadmap-shot-predates-move: the README's
+        """qa-bug-docs-readme-roadmap-shot-predates-move (fixed on main
+        2026-11-30; mark removed by qa-remove-expected-failure-marks): the README's
         images show the board as it is: each was retaken after the last
         change to what it shows. The Roadmap image (d394305) predates
         roadmap-reorder-board (3e7f406), which gave every planned goal that

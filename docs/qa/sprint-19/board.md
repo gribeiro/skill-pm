@@ -40,6 +40,28 @@ classes in the same Chrome went on), and re-run alone they passed (7 tests,
 242 s). Without `PM_BROWSER_TESTS` only the 7 DocsVsBoard tests run (1
 expected failure), which is what `pm test` runs.
 
+## Update 2026-12-01 (qa-s19-land-what-is-done, squad/qa merged)
+
+Both bugs above were fixed on main on 2026-11-30; their expected-failure
+marks are removed. With squad/qa (main of 2026-12-01) merged, only
+`SquadThread` and `DocsVsBoard` were re-run (`--browser`, one Chrome):
+
+- `DocsVsBoard`: 7 OK, `test_bug_readme_roadmap_shot_predates_move`
+  passes (the Roadmap image was retaken after the move).
+- `SquadThread`: 5 OK after one intended change:
+  `test_unread_mark_on_card` looked for "Question for you" on the card's
+  Messages button; since the Squads rows (6c54df3,
+  changes/squads-list-rows.md) the question is the row's state ("The lead
+  asks: ...") and Messages keeps only the unread count, so the test reads
+  the row. `test_bug_squad_card_unread_stays_after_reading` passes: the
+  unread mark cleared in every try at 390 / 1024 / 1440, light and dark.
+
+Not re-run on the new main: Rename, NeedsYou, WakeNeverSilent,
+BoardVsSquads, PluginRenderHook, PhoneAndEllipsis, SquadArchive,
+RoadmapMove, HeaderRule, KeyboardAndNames. The Squads page was redesigned
+since run 2 (rows, page head), so BoardVsSquads, SquadArchive and
+WakeNeverSilent may pin the old card; they are the first to re-run.
+
 ## How it was tested
 
 - Harness: `s19_board_lib.Harness` on `s18_board_lib.Harness` (temp
