@@ -56,11 +56,13 @@ marks are removed. With squad/qa (main of 2026-12-01) merged, only
   the row. `test_bug_squad_card_unread_stays_after_reading` passes: the
   unread mark cleared in every try at 390 / 1024 / 1440, light and dark.
 
-Not re-run on the new main: Rename, NeedsYou, WakeNeverSilent,
-BoardVsSquads, PluginRenderHook, PhoneAndEllipsis, SquadArchive,
-RoadmapMove, HeaderRule, KeyboardAndNames. The Squads page was redesigned
-since run 2 (rows, page head), so BoardVsSquads, SquadArchive and
-WakeNeverSilent may pin the old card; they are the first to re-run.
+Not re-run on the new main: Rename, NeedsYou, PluginRenderHook,
+PhoneAndEllipsis, RoadmapMove, HeaderRule, KeyboardAndNames.
+
+`qa-s19-report` re-ran the three Squads classes on squad/qa `9518c618`:
+BoardVsSquads 2 OK after one intended change (the row's "Open board"
+button is gone since 6c54df3; the test clicks the squad's name link),
+SquadArchive 8 OK, WakeNeverSilent 2 OK. See docs/qa/sprint-19.md.
 
 ## How it was tested
 

@@ -828,10 +828,12 @@ class BoardVsSquads(Base):
         H.js("history.forward(), 1")
         results.append(one_view(T, wname, mode, "Forward"))
         H.click("#nav-squads")
-        H.wait("(() => { const o = [...document.querySelectorAll('.squad-card[data-squad=\"web\"] a, "
-               ".squad-card[data-squad=\"web\"] button')].find(n => n.textContent.trim() === 'Open board');"
-               " if (o) o.setAttribute('data-qa-open', '1'); return !!o; })()", what="Open board on web's card")
-        H.click('[data-qa-open]')
+        # Squads rows (6c54df3, changes/squads-list-rows.md): the row has no
+        # "Open board" button any more; the squad's name is the link to its
+        # board (static/squads.js make(): routeLink(name, routeUrl("board"))).
+        H.wait("!!document.querySelector('.squad-card[data-squad=\"web\"] .sq-name a')",
+               what="the name link on web's row")
+        H.click('.squad-card[data-squad="web"] .sq-name a')
         results.append(one_view(T, wname, mode, "a squad's board from its card"))
         H.js("history.back(), 1")
         results.append(one_view(T, wname, mode, "Back from a squad's board"))
