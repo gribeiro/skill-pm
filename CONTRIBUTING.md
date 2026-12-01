@@ -13,8 +13,10 @@ scripts/run_tests.py test_<feature>`; before a sprint closes (and after a
 change to shared board code) run all of them with `scripts/browser_sweep.py`:
 every Chrome class under `tests/` (not `tests/qa`), three at a time by
 default, each job with a temp home of its own, a failed class retried once
-alone (flaky if it then passes), a summary at the end and exit 1 when a
-class fails. `--jobs 1` runs one class at a time (about an hour; use it
+alone the same way, without screenshots (flaky if it then passes), a class
+that fails twice run a third time with screenshots (which never changes
+the verdict: passing only then means a timing problem in the test), a
+summary at the end and exit 1 when a class fails. `--jobs 1` runs one class at a time (about an hour; use it
 when the machine is busy, and as a worker: one Chrome at a time);
 `--only PATTERN` runs a subset and `--resume` skips what passed in the
 last run. A width sweep in a test loads the page once per band between
