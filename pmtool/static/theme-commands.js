@@ -4,23 +4,44 @@
 // and "Theme: show all themes" (Settings > Board's gallery, focus on the
 // theme in use). Once something is typed, one row per theme as well,
 // "Theme: <name>", so 20 or 40 themes never crowd the other commands. Each
-// applies and saves the theme like a pick in the gallery. The mode (System
-// / Light / Dark) is cmdk.js's "Mode: ..." rows.
+// applies and saves the theme like a pick in the gallery: the board's
+// theme, or the project's own while the project shown has one. The mode
+// (System / Light / Dark) is cmdk.js's "Mode: ..." rows.
+// Next to them, while the board shows a project (the hint names it):
+// "Theme for this project: show all themes" (the gallery, on "This
+// project"), "Theme for this project: use the board's theme" while it has
+// its own (clears it), and once something is typed "Theme for this
+// project: <name>" per theme.
 import { feature } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce } from "/keys.js";
 import { openSettings } from "/settings.js";
-import { chooseTheme, listThemes, themeName } from "/theme-name.js";
+import { boardTheme, chooseTheme, listThemes, projectTheme, shownProject, themeName } from "/theme-name.js";
 import { endPreview, themeInUse } from "/theme-preview.js";
 import { focusGallery } from "/theme-gallery.js";
+import { useScope } from "/theme-scope.js";
 
 var rows = null;
 var KEYWORDS = "theme colours colors fonts palette look style";
+var PROJECT_WORDS = " project this own per-project";
 
 function use(id) {
   endPreview();
-  chooseTheme(id);
-  announce("Using the " + themeName(id) + " theme");
+  var p = projectTheme() ? shownProject() : "";
+  chooseTheme(id, p);
+  announce("Using the " + themeName(id) + " theme" + (p ? " for project " + p : ""));
+}
+
+function useHere(id, p) {
+  endPreview();
+  chooseTheme(id, p);
+  announce("Using the " + themeName(id) + " theme for project " + p);
+}
+
+function clearHere(p) {
+  endPreview();
+  chooseTheme(null, p);
+  announce(p + " now uses the board's theme, " + themeName(boardTheme()));
 }
 
 function typed() {
@@ -29,13 +50,35 @@ function typed() {
 }
 
 // After Settings > Board shows (and its gallery has its cards).
-function showAll() {
+function showAll(scope) {
+  useScope(scope);
   openSettings("board");
   var tries = 0;
   (function again() {
     if (focusGallery() || ++tries > 40) return;
     setTimeout(again, 50);
   })();
+}
+
+// The rows for the project shown (`project`, its own theme `own` or null).
+export function projectCommands(list, project, own, board, withEach) {
+  if (!list || !list.length || !project) return [];
+  var out = [{ id: "theme-project:all", title: "Theme for this project: show all themes", hint: project, group: "Theme",
+               keywords: KEYWORDS + PROJECT_WORDS + " gallery choose pick browse settings",
+               run: function () { showAll("project"); } }];
+  if (own) {
+    out.push({ id: "theme-project:clear", title: "Theme for this project: use the board's theme", hint: themeName(board),
+               group: "Theme", keywords: KEYWORDS + PROJECT_WORDS + " clear reset remove board all projects default",
+               run: function () { clearHere(project); } });
+  }
+  if (withEach) {
+    list.forEach(function (r) {
+      if (r.id === own) return;
+      out.push({ id: "theme-project:" + r.id, title: "Theme for this project: " + r.name, hint: project, group: "Theme",
+                 keywords: KEYWORDS + PROJECT_WORDS + " " + r.id, run: function () { useHere(r.id, project); } });
+    });
+  }
+  return out;
 }
 
 export function themeCommands(list, inUse, withEach) {
@@ -50,7 +93,7 @@ export function themeCommands(list, inUse, withEach) {
                keywords: KEYWORDS + " previous back cycle switch change", run: function () { use(prev.id); } });
   }
   out.push({ id: "theme-name:all", title: "Theme: show all themes", hint: "Settings", group: "Theme",
-             keywords: KEYWORDS + " gallery choose pick browse settings", run: showAll });
+             keywords: KEYWORDS + " gallery choose pick browse settings", run: function () { showAll(projectTheme() ? "project" : "all"); } });
   if (withEach) {
     list.forEach(function (r) {
       if (r.id === inUse) return;
@@ -62,7 +105,10 @@ export function themeCommands(list, inUse, withEach) {
   return out;
 }
 
-registerCommand(function () { return themeCommands(rows, themeInUse(), typed()); });
+registerCommand(function () {
+  var p = shownProject(), each = typed();
+  return themeCommands(rows, themeInUse(), each).concat(projectCommands(rows, p, projectTheme(p), boardTheme(), each));
+});
 
 function bindThemeCommands() {
   listThemes().then(function (list) { rows = list; }, function () { /* no list: no theme rows */ });
