@@ -99,11 +99,19 @@ function cardLabel(t) {
   return bits.length ? ", " + bits.join(", ") : "";
 }
 
+// A done duplicate's note is pm's own "Duplicate of <slug>"; the relation
+// line already says it (with the title), so the card says it once.
+function hideRepeatedNote(c, t) {
+  var note = c.querySelector(":scope > .note");
+  if (note) note.hidden = !!t.duplicate_of && note.textContent.trim() === "Duplicate of " + t.duplicate_of;
+}
+
 // After each board render: (re)decorate the cards whose relations changed.
 function renderCards() {
   boardEl.querySelectorAll(".card").forEach(function (c) {
     var t = findTask(c.dataset.id);
     if (!t) return;
+    hideRepeatedNote(c, t);
     var key = cardKey(t);
     if (c.dataset.rel === key && (c.querySelector(".rel-line") || key === "[null,null,null]")) return;
     c.dataset.rel = key;

@@ -266,7 +266,7 @@ rc=0
       "counts": {
         "backlog": 19,
         "blocked": 3,
-        "done": 4,
+        "done": 3,
         "in_progress": 4,
         "review": 4
       },
@@ -310,7 +310,7 @@ rc=0
   "totals": {
     "backlog": 20,
     "blocked": 3,
-    "done": 5,
+    "done": 4,
     "in_progress": 4,
     "review": 4
   }

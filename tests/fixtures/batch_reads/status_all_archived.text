@@ -1,5 +1,5 @@
 rc=0
-all projects (2): 3 blocked, 4 review, 4 in progress, 20 backlog, 12 done (1 closed as duplicate)
+all projects (2): 3 blocked, 4 review, 4 in progress, 20 backlog, 11 done, 1 duplicate left out
 Needs you:
   [P1] alpha/t023  Task 23  — Duplicate of t003
   [P1] alpha/t033  Task 33
@@ -9,5 +9,5 @@ Needs you:
   [P2] alpha/t022  Task 22
   [P1] alpha/t039  Task 39  — Waiting on a decision
 Escalations (waiting on the PM): alpha/t038
-alpha: 3 blocked, 4 review, 4 in progress, 19 backlog, 11 done (1 closed as duplicate); 7 ready; ready to close: t001
+alpha: 3 blocked, 4 review, 4 in progress, 19 backlog, 10 done, 1 duplicate left out; 7 ready; ready to close: t001
 beta: 0 blocked, 0 review, 0 in progress, 1 backlog, 1 done; 1 ready
