@@ -504,7 +504,6 @@ class KbConfirm(_W):
                          [("worked", "claimed"), ("failed", "observed")])
         self.assertNotIn(("flaky", 1), self.claimed())
 
-    @bug(BUG_CONFIRM_TWICE)
     def test_confirming_twice_adds_nothing_the_second_time(self):
         argv = ("kb", "confirm", "flaky", "1", "--observed", "QA saw 20/20",
                 "--author", "qa")

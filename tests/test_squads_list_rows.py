@@ -272,7 +272,7 @@ class SquadStateWordsTest(unittest.TestCase):
         # Stopped by you (thread-header-for-held-lead): a message wakes nobody.
         self.assertEqual(self.out["stopped_held"]["text"],
                          "Nothing to do: no task of Sprint 21 is ready. You stopped the lead, so a message is "
-                         "stored and doesn't wake it.")
+                         "stored and doesn't wake it; Resume has it read your messages.")
         self.assertEqual(self.out["stopped_done_unknown"]["text"],
                          "Finished its tasks of Sprint 21. Nothing to do: no task of Sprint 21 is ready. Writing to "
                          "the squad wakes the lead.")
@@ -457,7 +457,7 @@ class SquadsRowsSeededChromeTest(_SeededChrome):
                          "Resume gives it another 400.")
         self.assertEqual(self.view("far")["say"], "Your messages are waiting, but the lead could not be woken: "
                          + self.srs.FAR_SHORT + ". See why opens the thread at the notice that says what to do.")
-        self.assertIn("pm squad resume money --budget USD", self.view("money")["cap"])
+        self.assertIn("pm squad resume money --budget 40", self.view("money")["cap"])  # twice its $20
         self.assertIsNone(self.view("halted")["cap"])
         self.assertIn("left in progress: Half done", self.view("halted")["say"])
 

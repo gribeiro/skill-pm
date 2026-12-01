@@ -1266,7 +1266,10 @@ def confirm(conn, project, slug, attempt, observed, status=None,
     outcome that corrects the current one (which stays); refused, before
     anything is written, when the attempt has no outcome yet, when
     ``observed`` is empty, or when the new outcome would be another claim
-    (:func:`outcome_basis`). Returns the attempt."""
+    (:func:`outcome_basis`). Returns the attempt. The same observation
+    twice (the current outcome already has this status and observed text
+    from the same author: a retried script, a rerun) adds nothing: the
+    attempt comes back unchanged with ``already_recorded`` True."""
     slug = db._clean_slug(slug)
     row = _live(conn, project, slug)
     n = _seq(attempt)
@@ -1280,10 +1283,30 @@ def confirm(conn, project, slug, attempt, observed, status=None,
     if not isinstance(observed, str) or not observed.strip():
         raise ValueError("--observed is needed: what you saw, and where "
                          "(the test command and its result, the report)")
-    return record_outcome(conn, project, slug, n,
-                          status or cur[0]["outcome"]["status"],
+    status = status or cur[0]["outcome"]["status"]
+    check_status(status)
+    if _same_observation(conn, project, cur[0]["outcome"], status, observed,
+                         writer, prov):
+        return dict(cur[0], already_recorded=True)
+    return record_outcome(conn, project, slug, n, status,
                           observed=observed, correct=True, writer=writer,
                           prov=prov, require_observed=True)
+
+
+def _same_observation(conn, project, outcome, status, observed, writer,
+                      prov):
+    """True when ``outcome`` (an attempt's current one) already holds this
+    confirmation: the same status, the same observed text (as it would be
+    stored) and the same author, and it is an observation (a claim is
+    never confirmed by repeating it: that stays refused). Provenance is
+    checked here as it is when writing, so an author who may not confirm
+    is still refused."""
+    p = _prov(conn, project, writer, prov)
+    if outcome.get("basis") != "observed" or outcome["status"] != status or \
+            outcome["provenance"].get("author") != p["author"]:
+        return False
+    return outcome["observed"] == _text(conn, p["writer"], "observed",
+                                        observed)
 
 
 def link_task(conn, project, slug, task, writer=None, prov=None):
