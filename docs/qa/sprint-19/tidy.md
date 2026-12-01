@@ -31,7 +31,13 @@ throughout run 2 (another QA worker's Chrome and other suites).
 | `test_security_s13.TextMasking.test_keep_code_hash_call` (expectedFailure), `OverMaskCli.test_keep_cases` | Same regression (`password_hash = bcrypt.hashpw(...)`) | `edcc3c9` | Same bug; `test_keep_cases` leaves the open case to its own expected failure |
 | `test_cli_sprint12.SprintMilestonesCli.test_sprints_progress_status_and_duplicates` (expectedFailure) | Product rule, wrong: `pm sprint start` refuses a sprint that is not next in the run order without `--out-of-order`, also when no roadmap goal is involved. The fix (`--out-of-order` only when a roadmap goal's sprint is involved) is task `roadmap-shows-pm-saw-order`, not yet on main at `73c66b0` | `108b2c7` | Left as expectedFailure naming `roadmap-shows-pm-saw-order` (run 2 corrected the comment: the rule is wrong, not the test). Remove the marker when that task merges: the test then passes unchanged and an unexpected success fails the module |
 
-RUN2_ROWS
+| `test_board_s13.GroupedPickers.test_header_picker_groups_as_pm_sprint_list` (`#closed-toggle` not visible at 1440) | Product, intended: on the Board's full row Show closed gives way to the view links | `01f258e` | Clicks it where it shows, else checks the header says it gave way (`data-room` holds "closed") and switches it by script |
+| `test_kb_s16.TestImport.test_imported_observation_heading_says_the_file_says` | Bug fixed on main (`1b57302`) | - | expectedFailure removed (run 2) |
+| `test_cli_sprint12` README Settings sections, `pm serve --status` | Product, intended: nine sections (Settings > Network); a loopback server prints "not reachable from your network (loopback only)" | `43032a9` | Pins the new words |
+
+The run was stopped by the user on 2026-11-30 before its results were
+written; the rows above and the results below were finished by
+`qa-s19-land-what-is-done` on 2026-12-01.
 
 ## Main's masking changes (P6, P7)
 
@@ -39,14 +45,35 @@ RUN2_ROWS
 `0117957` (P7: a UUID after a secret's name whatever its first group
 holds) change no QA result: `test_security_s12` and `test_security_s13`
 give the same results as run 1 (only the open over-mask bug's three
-expected failures), and `test_security_s18` RESULT_S18. The promises
+expected failures), and `test_security_s18` was not re-run (masking is
+frozen: conv-masking-is-frozen). The promises
 themselves are the security worker's to re-test.
 
 ## Results
 
-On `pm/qa-s19-tidy` (main `73c66b0` merged), run 2:
+Run 2 (stopped), logs in `/tmp/qa-s19-tidy-run2f`:
 
-RESULTS
+| Module | Result |
+| --- | --- |
+| `test_board_s11` | 27 run, 1 error: `TouchHeaderCounts.test_two_then_three_digit_counts` (3 digits, 1440 dark, /inbox): CDP socket timed out under load (not a product failure) |
+| `test_board_s13` | 18 run, 2 errors: `DuplicateCounts.test_closed_sprints_strip_and_burnup` (CDP timeout) and `GroupedPickers` (`#closed-toggle` not visible; fixed above) |
+| `test_board_scroll_bottom` | 5 OK |
+| `test_board_s18` | stopped mid-module: the DocsVsBoard tests it reached passed |
+
+2026-12-01, `pm/qa-s19-tidy` with squad/qa (main of that day) merged, the
+modules the last commits changed:
+
+| Module | Result |
+| --- | --- |
+| `test_cli_sprint12` | 41 OK |
+| `test_kb_s16` | 52 OK (the kb `setup` page main writes changes nothing here; TestMasking passes) |
+| `test_board_s13` GroupedPickers, DuplicateCounts (`--browser`) | 11 OK |
+
+Not re-run on 2026-12-01: the modules changed by run 1 and the first
+commit of run 2 (`test_cli_s15`, `test_cli_sprint11`, `test_cli_sprint14`,
+`test_board_core`, `test_board_kb_s16`, `test_board_pages_s10`,
+`test_hosts_s14` here (run on `pm/qa-s19-home`: 29 OK),
+`test_security_s12`, `test_security_s13`).
 
 ## Bugs filed
 
