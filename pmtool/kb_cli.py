@@ -442,10 +442,13 @@ def cmd_export(ctx, args):
         if args.history:
             raise ValueError("--history goes with the Markdown export; the "
                              "import format has no history")
-        doc = kb_import.export(ctx.conn, ctx.project, args.entries)
+        left = []
+        doc = kb_import.export(ctx.conn, ctx.project, args.entries,
+                               left_out=left)
         text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
         data = {"project": ctx.project, "format": "import", "document": doc,
-                "path": None}
+                "path": None, "left_out": left}
+        note = _left_out_note(left)
     else:
         text = kb.export_markdown(ctx.conn, ctx.project, args.entries,
                                   history=args.history)
@@ -455,8 +458,12 @@ def cmd_export(ctx, args):
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         data["path"] = path
+        if args.format == "import" and note:
+            return data, "wrote %s; %s" % (path, note)
         return data, "wrote %s" % path
     if args.format == "import":
+        if note and not ctx.json:
+            print("pm: %s" % note, file=sys.stderr)
         if not ref_fence.for_user():  # still JSON; no bidi passes
             text = json.dumps(doc, indent=2, ensure_ascii=True) + "\n"
         return data, text.rstrip()
@@ -464,6 +471,15 @@ def cmd_export(ctx, args):
         return data, "no knowledge base entries yet"
     return data, ref_fence.block("The knowledge base, as Markdown",
                                  text.rstrip(), WHAT)
+
+
+def _left_out_note(left):
+    """The words for pm's own setup page left out of an import file."""
+    if not left:
+        return ""
+    return ("left out pm's own setup page (%s): its facts are this "
+            "project's; the other project gets its own from `pm kb setup`"
+            % ", ".join(left))
 
 
 def _source(ctx, path):

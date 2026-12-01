@@ -314,6 +314,23 @@ def own_state(conn, project):
     return d.get("entry"), st if isinstance(st, dict) else {}
 
 
+def is_setup_page(conn, project, entry):
+    """Is ``entry`` (:func:`kb.get_entry`) pm's own setup page: the page
+    pm's own writes name, a page pm itself created (author
+    :data:`kb.FACTS_AUTHOR`), or any page holding pm's facts block? Its
+    facts are this project's and this machine's, so ``pm kb export
+    --format import`` leaves it out and ``pm kb import`` skips one."""
+    own, _ = own_state(conn, project)
+    creator = (entry.get("created_by") or {}).get("author")
+    return entry.get("slug") == own or creator == kb.FACTS_AUTHOR or \
+        holds_block(entry.get("body"))
+
+
+def holds_block(body):
+    """Does ``body`` hold pm's facts block (both markers, in order)?"""
+    return split(body) is not None
+
+
 def _live_count(conn, project):
     return conn.execute("SELECT COUNT(*) FROM kb_entries WHERE project = ?"
                         " AND removed IS NULL", (project,)).fetchone()[0]
