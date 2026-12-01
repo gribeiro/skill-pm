@@ -57,9 +57,12 @@ class Base(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = os.path.realpath(tmp.name)
         self.dbfile = os.path.join(self.tmp, "pm.db")
+        # HOME too: `pm update` in WhoMayRun must never find a real
+        # install (~/.skillpm/app) to move.
         p = mock.patch.dict(os.environ, {"PM_DB": self.dbfile,
                                          "PM_HOME": os.path.join(self.tmp,
                                                                  "home"),
+                                         "HOME": self.tmp,
                                          "GIT_CONFIG_GLOBAL": os.devnull,
                                          "GIT_CONFIG_NOSYSTEM": "1"})
         p.start()
@@ -488,6 +491,9 @@ COMMANDS = [
     # The user is refused by the roadmap's own check (only the PM acks).
     (["roadmap", "ack", "9"], "RARRRR"),  # no item 9
     (["pm", "hold", "--reason", "a rename first"], "AARRRR"),
+    # Not installed in this temp home: refused by pm update itself (exit 1).
+    (["update"], "AARRRR"),
+    (["update", "--check"], "AAAAAA"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["recover"], "AAAAAA"),
