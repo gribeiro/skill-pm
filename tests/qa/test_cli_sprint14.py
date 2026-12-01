@@ -913,7 +913,12 @@ class ReadmeSplit(unittest.TestCase):
     def test_readme_for_people(self):
         text = read("README.md")
         lines = text.splitlines()
-        self.assertLess(len(lines), 150, len(lines))
+        # The product's own budget (tests/test_readme.py MAX_README_LINES,
+        # 200 since the split, dc8b475); QA's tighter 150 was passed by the
+        # paste-into-your-agent block (f3d70fa: 136 -> 151 lines), then pm
+        # update, the design note and pm serve --lan (159 at 73c66b0;
+        # qa-s19-tidy).
+        self.assertLessEqual(len(lines), 200, len(lines))
         tables = [ln for ln in lines if re.match(r"\s*\|.*\|\s*$", ln)]
         self.assertEqual(tables, [])
         top = "\n".join(lines[:10])
@@ -1121,20 +1126,32 @@ class RetestDuplicateCounts(Case):
             self.pm("task", "add", s, s.upper())
         self.pm("task", "move", "a", "done")
         self.pm("task", "relate", "b", "duplicate", "a")
+        # Since status-duplicate-count-and-repeats (e3a54f5c, merge
+        # e89c378a) pm status leaves a done duplicate out of total and done,
+        # as every other count, and its head line says "1 done, 1 duplicate
+        # left out" (singular). Before: done 2 and "2 done (1 closed as
+        # duplicate)". Updated by qa-tests-pin-old-status-and-review-rules.
         head = [ln for ln in self.pm("status").splitlines()
                 if ln.startswith("demo:")][0]
-        self.assertTrue(head.endswith("2 done (1 closed as duplicate)"), head)
+        self.assertRegex(head, r"\b1 done\b", head)
+        self.assertRegex(head, r"\b1 duplicate left out\b", head)
+        self.assertNotIn("duplicates", head)  # singular
         d = self.j("status")
-        self.assertEqual((d["counts"]["done"], d["duplicates"]), (2, 1))
+        self.assertEqual((d["counts"]["done"], d["duplicates"]), (1, 1))
+        self.assertEqual(d["total"], 2)  # a, c; b left out
         al = self.j("status", "--all")
         self.assertEqual(al["duplicates"], 1)
-        self.assertIn("closed as duplicate", self.pm("status", "--all"))
+        self.assertIn("1 duplicate left out", self.pm("status", "--all"))
         self.pm("sprint", "close", "S1", "--carry-to", "S2")
         d = self.j("status", "--sprint", "S1")
-        self.assertEqual((d["counts"]["done"], d["duplicates"]), (2, 1))
-        # README_AGENTS names pm status's lane rule.
-        self.assertIn("`pm status` (also `--all` and `--squads`) counts "
-                      "lanes", read("README_AGENTS.md"))
+        self.assertEqual((d["counts"]["done"], d["duplicates"]), (1, 1))
+        # The reference names pm status in the one counting rule (the
+        # sentence moved from README_AGENTS' own text to
+        # reference/project-and-tasks.md, from which README_AGENTS is built).
+        ref = read("reference/project-and-tasks.md")
+        self.assertRegex(ref, r"`pm status` \(also `--all` and `--squads`\)"
+                              r"[^\n]*leaves out only a duplicate that is "
+                              r"done")
 
     def test_burnup_of_a_close_with_a_reopened_duplicate(self):
         # burnup-duplicate-reopened-after-close by its own steps.

@@ -83,7 +83,10 @@ class LanRulesRouteTableTest(unittest.TestCase):
                     self.assertIn(getattr(r.handler, "agent_action", None),
                                   lan_rules.ACTIONS)
                     seen.add((r.method, r.path))
-        self.assertEqual(seen, {(r.method, r.path) for r in agent_routes()})
+        # The rest settle a run on their way (tests/test_lan_rules_reach.py
+        # walks the call graph for those).
+        self.assertLessEqual(seen, {(r.method, r.path)
+                                    for r in agent_routes()})
         self.assertEqual({(r.method, r.path) for r in agent_routes()}, {
             ("POST", "squads/<project>/<name>/start"),
             ("POST", "squads/<project>/<name>/resume"),
@@ -98,7 +101,18 @@ class LanRulesRouteTableTest(unittest.TestCase):
             ("POST", "insights/<project>/<insight>/ask"),
             ("POST", "requests"),
             ("POST", "requests/<project>/<id>/answers"),
-            ("POST", "requests/<project>/<id>/retry")})
+            ("POST", "requests/<project>/<id>/retry"),
+            # Reads (and writes) that settle a run that ended, which can
+            # start its agent again (tests/test_lan_rules_reach.py).
+            ("GET", "requests"),
+            ("GET", "requests/<project>/<id>"),
+            ("POST", "requests/<project>/<id>/undo"),
+            ("GET", "roadmap/<project>"),
+            ("GET", "insights/<project>/current"),
+            ("GET", "insights/<project>/runs"),
+            ("GET", "insights/<project>/runs/<run>"),
+            ("GET", "insights/<project>/history/<key>"),
+            ("GET", "needs")})
 
     def test_every_guard_is_in_the_loopback_only_list(self):
         guarded = [r for r in routes.table() if r.guard]

@@ -27,6 +27,7 @@ def _rid(req):
        phase, label, created, updated, cost_usd, tasks, ...}], settings,
        older: {count, need_you}} (``older``: the requests past the 50, and
        how many of them wait on your answer or failed)""")
+@lan_rules.settles("assistant_nudge")
 def list_requests(req):
     p = _project(req, req.query.get("project", ""))
     rows = [assistant.row(v) for v in assistant.list_views(
@@ -80,6 +81,7 @@ def add_request(req):
 
 @route("GET", "requests/<project>/<id>", doc="""one request: phase,
        label, activity, questions, result, tasks, failure, next, cost""")
+@lan_rules.settles("assistant_nudge")
 def get_request(req):
     p = _project(req, req.params["project"])
     return assistant.view(req.conn, p, _rid(req), **_ctx(req))
@@ -109,6 +111,7 @@ def post_retry(req):
 @route("POST", "requests/<project>/<id>/undo", doc="""drop the request's
        filed tasks still untouched in Backlog: {undo: {removed, kept},
        view}""")
+@lan_rules.settles("assistant_nudge")
 def post_undo(req):
     p, rid = _project(req, req.params["project"]), _rid(req)
     out = assistant.undo(req.conn, p, rid)

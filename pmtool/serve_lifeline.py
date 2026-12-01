@@ -15,14 +15,20 @@ and stops when one of these holds:
   server of the chain started. Only tests set it (``tests/__init__.py``);
   a server passes the absolute time on to a successor it hands over to
   as ``$PM_SERVE_DEADLINE`` (:meth:`Lifeline.env_for_successor`), so the
-  chain keeps one deadline.
+  chain keeps one deadline;
+* the test process that started it is gone: ``$PM_TEST_PID`` names it
+  (tests/__init__.py and scripts/run_tests.py set it to the test
+  process; the variable passes on to a successor with the environment).
+  So a test that is SIGKILLed takes its servers with it within a tick,
+  not at the deadline.
 
-With neither (the user's board: its home exists, nothing sets the
+With none of these (the user's board: its home exists, nothing sets the
 variables) nothing changes. One ``stat`` per tick.
 
 A foreground ``pm serve`` (a terminal's, or a test's child) has no such
 tick; :func:`watch_foreground` gives it the same checks on a sleeping
-thread, but only when a deadline is set, so only in tests.
+thread, but only when a deadline or a test process is set, so only in
+tests.
 """
 
 import os
@@ -32,6 +38,29 @@ import time
 
 MAX_ENV = "PM_SERVE_MAX_S"
 DEADLINE_ENV = "PM_SERVE_DEADLINE"
+OWNER_ENV = "PM_TEST_PID"
+
+
+def owner_from(env):
+    """The pid of the test process this server must not outlive, or
+    None."""
+    try:
+        pid = int(env.get(OWNER_ENV) or "")
+    except ValueError:
+        return None
+    return pid if pid > 1 else None
+
+
+def pid_gone(pid):
+    """Whether no process has ``pid`` (one of another user's counts as
+    there)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def deadline_from(env, now=None):
@@ -55,8 +84,12 @@ def deadline_from(env, now=None):
 
 class Lifeline:
     def __init__(self, home_dir, env=None):
+        env = os.environ if env is None else env
         self.home = os.path.abspath(home_dir) if home_dir else None
-        self.deadline = deadline_from(os.environ if env is None else env)
+        self.deadline = deadline_from(env)
+        self.owner = owner_from(env)
+        if self.owner == os.getpid():
+            self.owner = None   # a test serving in its own process
 
     def why_end(self, now=None):
         """Why the server should stop now, or None."""
@@ -65,6 +98,9 @@ class Lifeline:
         if self.deadline is not None and \
                 (time.time() if now is None else now) >= self.deadline:
             return "its deadline (%s) has passed" % DEADLINE_ENV
+        if self.owner is not None and pid_gone(self.owner):
+            return "the test process that started it (%s=%d) is gone" % (
+                OWNER_ENV, self.owner)
         return None
 
     def env_for_successor(self, env):
@@ -76,11 +112,11 @@ class Lifeline:
 
 
 def watch_foreground(srv, home_dir, tick_s, env=None):
-    """For a foreground server: when a deadline is set, a daemon thread
-    that checks every ``tick_s`` seconds and stops ``srv``; else nothing
-    (None)."""
+    """For a foreground server: when a deadline or a test process is set,
+    a daemon thread that checks every ``tick_s`` seconds and stops
+    ``srv``; else nothing (None)."""
     line = Lifeline(home_dir, env)
-    if line.deadline is None:
+    if line.deadline is None and line.owner is None:
         return None
 
     def run():

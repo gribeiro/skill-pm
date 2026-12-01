@@ -31,7 +31,8 @@ import time
 import unittest
 import urllib.parse
 
-from tests.qa.test_cli_sprint9 import PM, ROOT, S9Case, ServerMixin, read
+from tests.qa.test_cli_sprint9 import (PM, ROOT, S9Case, ServerMixin,
+                                       proc_guard, read)
 
 NODE = shutil.which("node")
 PY = sys.executable
@@ -810,8 +811,18 @@ class SettingsGaps(S10Case, ServerMixin):
         self.assertTrue(d["created_squad"])
         # Same writes; `pm project set` also logs its own project save.
         self.assertEqual([k for k in cli_kinds if k != "project"], web_kinds)
-        self.assertEqual(web_kinds, ["squad", "pref_set"])
+        # The squad, then its prefs: since squad types (5ffe3721) a created
+        # QA squad also stores its type (squad_type_use.set_type, a
+        # pref_set) besides the QA switch; before, one pref_set. Updated by
+        # qa-tests-pin-old-status-and-review-rules.
+        self.assertEqual(web_kinds[0], "squad")
+        self.assertEqual(set(web_kinds[1:]), {"pref_set"})
+        self.assertEqual(len(web_kinds), 3, web_kinds)
         self.assertEqual(self.qa_state("cli"), self.qa_state("web"))
+        self.assertEqual(
+            self.j("squad", "show", "qa", "-p", "cli").get("type"),
+            self.j("squad", "show", "qa", "-p", "web").get("type"))
+        self.assertTrue(self.j("squad", "show", "qa", "-p", "web").get("type"))
         self.assertTrue(self.qa_state("web")[0]["enabled"])
         self.assertEqual(self.api("GET", "/api/projects/web/qa"),
                          self.qa_state("web")[0])
@@ -864,7 +875,10 @@ class InboxImportantOnly(S10Case, ServerMixin):
         self.merged("m3", "Sprint 2")
         self.merged("m4")
         self.pm("task", "add", "r1", "Review me")
-        self.pm("task", "move", "r1", "review")
+        # Since needs-you-count-follows-owner-rule (d684d313) a task in
+        # review waits on you only when owned by you; before, any review
+        # task did. Owner added by qa-tests-pin-old-status-and-review-rules.
+        self.pm("task", "move", "r1", "review", "--owner", "you")
         self.pm("task", "add", "b1", "Blocked one")
         self.pm("task", "update", "b1", "--notes", "needs a key")
         # (blocked with owner pm is an escalation for the PM, not you)
@@ -1080,6 +1094,15 @@ class InboxImportantOnly(S10Case, ServerMixin):
         self.pm("inbox", "read", "task:r1")
         d = self.inbox()
         self.assertEqual((d["waiting"], d["unread"]), (3, 7))
+        # The owner rule (d684d313): the same review task owned by a worker
+        # is theirs to merge and leaves the badge; back to you, it returns.
+        self.pm("task", "update", "r1", "--owner", "worker")
+        self.assertEqual(self.inbox()["waiting"], 2)
+        self.assertNotIn("task:r1", {i["key"] for s in self.inbox()["sections"]
+                                     if s["id"] == "waiting"
+                                     for i in s["items"]})
+        self.pm("task", "update", "r1", "--owner", "you")
+        self.assertEqual(self.inbox()["waiting"], 3)
         self.pm("task", "move", "r1", "done")
         self.assertEqual(self.inbox()["waiting"], 2)
         self.assertEqual(self.j("inbox")["waiting"], 2)
@@ -1206,7 +1229,9 @@ class FeedNoise2(S10Case, ServerMixin):
 
     def test_task_sheet_skips_inbox_kinds(self):
         self.pm("task", "add", "x", "X")
-        self.pm("task", "move", "x", "review")
+        # --owner you: since d684d313 only a review task owned by you is an
+        # inbox item (qa-tests-pin-old-status-and-review-rules).
+        self.pm("task", "move", "x", "review", "--owner", "you")
         self.pm("inbox", "read", "task:x")
         self.pm("inbox", "snooze", "task:x", "--until", "1h")
         self.serve()
@@ -1323,7 +1348,7 @@ class BoardServerDroppedConnections(S10Case):
     def start(self, argv, log):
         f = open(log, "w")
         self.addCleanup(f.close)
-        p = subprocess.Popen(argv, cwd=self.repo, env=self.env, stdout=f,
+        p = proc_guard.popen(argv, cwd=self.repo, env=self.env, stdout=f,
                              stderr=subprocess.STDOUT, text=True)
         self.addCleanup(self._stop, p)
 

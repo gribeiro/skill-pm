@@ -29,19 +29,20 @@ ROOT = Path(__file__).resolve().parent.parent
 
 STUB = textwrap.dedent('''\
     #!%(python)s
-    # A stand-in for Chrome: DevToolsActivePort, two helpers, then sleep.
+    # A stand-in for Chrome: DevToolsActivePort, two helpers, then sleep
+    # (180 s at most: a last resort, after its owner's watchdog and the sweep).
     import os, subprocess, sys, time
     args = sys.argv[1:]
     prof = [a.split("=", 1)[1] for a in args if a.startswith("--user-data-dir=")][0]
     if "--helper" in args:
-        time.sleep(600)
+        time.sleep(180)
         sys.exit(0)
     me = [sys.executable, os.path.abspath(__file__), "--helper", "--user-data-dir=" + prof]
     subprocess.Popen(me, stdin=subprocess.DEVNULL)                          # in the group
     subprocess.Popen(me + ["--left"], stdin=subprocess.DEVNULL, start_new_session=True)
     with open(os.path.join(prof, "DevToolsActivePort"), "w") as f:
         f.write("1\\n/devtools/browser/stub\\n")
-    time.sleep(600)
+    time.sleep(180)
 ''')
 
 DRIVER = textwrap.dedent('''\
@@ -118,10 +119,19 @@ class ChromeCleanupCase(unittest.TestCase):
             time.sleep(0.05)
         return False
 
-    def start_driver(self, mode):
+    def start_driver(self, mode, watchdog=True):
+        """The driver; without ``watchdog`` its Chrome has none
+        (scripts/proc_watch.py), as when the watchdog itself was killed:
+        then only the sweep can clean up."""
+        env = dict(os.environ)
+        # Its watchdog stopping the stub is what is tested, not a leftover
+        # of this test process for scripts/run_tests.py to report.
+        env.pop("PM_TEST_LEFTOVERS", None)
+        if not watchdog:
+            env["PM_PROC_WATCH"] = "0"
         p = subprocess.Popen([sys.executable, self.driver, mode, self.binary()], cwd=self.tmp,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE, text=True)
+                             stderr=subprocess.PIPE, text=True, env=env)
         self.addCleanup(lambda: p.poll() is None and p.kill())
         info = json.loads(p.stdout.readline() or "{}")
         self.assertIn("profile", info, p.stderr.read() if p.poll() is not None else "")
@@ -179,10 +189,21 @@ class ChromeCleanupCase(unittest.TestCase):
     def test_sigint(self):
         self.check_signal(signal.SIGINT, -signal.SIGINT)   # KeyboardInterrupt, atexit, then the signal
 
+    def test_sigkill_watchdog_stops_it(self):
+        # Nothing in the driver runs; its watchdog stops the tree (the
+        # helper that left the group too) and removes the profile.
+        p, info = self.start_driver("wait")
+        self.assertEqual(p.stdout.readline().strip(), "ready")
+        prof = info["profile"]
+        self.assertTrue(self.wait_users(prof, self.expected_users()))
+        p.kill()
+        p.wait(60)
+        self.assertTrue(self.wait_gone(prof, timeout=10.0), users_of(self.cp, prof))
+
     # ------------------------------------------------ the sweep
 
     def test_sweep_after_sigkill(self):
-        p, info = self.start_driver("wait")
+        p, info = self.start_driver("wait", watchdog=False)
         self.assertEqual(p.stdout.readline().strip(), "ready")
         prof = info["profile"]
         self.assertTrue(self.wait_users(prof, self.expected_users()))
@@ -198,7 +219,7 @@ class ChromeCleanupCase(unittest.TestCase):
         self.assertTrue(self.wait_gone(prof), users_of(self.cp, prof))
 
     def test_next_chrome_sweeps_first(self):
-        p, info = self.start_driver("wait")
+        p, info = self.start_driver("wait", watchdog=False)
         self.assertEqual(p.stdout.readline().strip(), "ready")
         p.kill()
         p.wait(60)

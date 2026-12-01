@@ -19,12 +19,19 @@ Routes use this module two ways:
   got done logs one ``lan_action`` event naming the device: its address,
   browser and login time from the session record, never the passcode, the
   cookie or its hash.
+* ``@settles(ACTION)`` on a route that only reads (or writes nothing
+  that starts an agent) but settles a run that ended on its way, which can
+  start that agent again (:mod:`pmtool.settle_starts`): the same rule and
+  the same event, for each start a network device's read caused.
+  :func:`agent_action` logs those too, after the route's own action.
 * :func:`loopback_only` as the guard of each route in
   :data:`LOOPBACK_ONLY`.
 
 ``tests/test_lan_rules.py`` walks the real route table: every route that
 starts or stops an agent carries the decorator, and every route with a
-guard is in one list or the other. Standard library only."""
+guard is in one list or the other; ``tests/test_lan_rules_reach.py`` walks
+pmtool's call graph from each route to the places an agent is launched, so
+a read that can start one carries it too. Standard library only."""
 
 import functools
 import sys
@@ -46,6 +53,10 @@ ACTIONS = {
     "insights_run": "started the Insights analyst",
     "insights_ask": "started the Insights analyst on a question",
     "assistant": "started the PM assistant on a request",
+    # Started while a read settled a run that ended (pmtool/settle_starts.py)
+    "assistant_nudge": "reminded the PM assistant to record its outcome",
+    "roadmap_settle": "resumed the roadmap's product owner",
+    "insights_ask_again": "started the Insights analyst again on a question",
 }
 
 # What stays on this computer: (method, route path, what it is). A path
@@ -166,7 +177,9 @@ def log(req, action, rec, squad=None):
     from pmtool import db
     params = dict(req.params or {})
     body = req.body if isinstance(req.body, dict) else {}
-    project = params.get("project") or body.get("project")
+    query = getattr(req, "query", None) or {}
+    project = params.get("project") or body.get("project") or \
+        query.get("project")
     squad = squad or params.get("name")
     data = {"action": action, "source": "network-device",
             "device": public(rec),
@@ -194,8 +207,17 @@ def agent_action(action, started=None):
     def wrap(fn):
         @functools.wraps(fn)
         def handler(req):
+            from pmtool import settle_starts
             rec = may_start_agents(req, action)
-            result = fn(req)
+            with settle_starts.collect() as settled:
+                try:
+                    result = fn(req)
+                finally:
+                    # What settling a run started happened, whatever the
+                    # route answers.
+                    if rec is not None:
+                        for act in dict.fromkeys(settled):
+                            log(req, act, rec)
             if rec is not None:
                 status, body = _unpack(result)
                 what = True if started is None or status >= 400 else \
@@ -208,6 +230,19 @@ def agent_action(action, started=None):
         handler.agent_action = action
         return handler
     return wrap
+
+
+def _nothing(req, body):
+    return None
+
+
+def settles(action):
+    """Decorator, right under ``@route``, for a route that starts no
+    agent itself but settles a run that ended on its way, which can start
+    ``action`` again (:mod:`pmtool.settle_starts`): the one rule before
+    the handler, and a ``lan_action`` event for each agent the settling
+    started for a network device."""
+    return agent_action(action, started=_nothing)
 
 
 def lead_woken(req, body):

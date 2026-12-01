@@ -431,6 +431,21 @@ class GroupedPickers(Base):
             time.sleep(0.3)
         return lib.open_combo(H, "sprint-combo")
 
+    def toggle_closed(self):
+        """Show closed, clicked where it shows. On the Board's full row it
+        gives way to the view links (a step of "View links first",
+        01f258e, docs/design/direction.md; Settings > Board has it): then
+        the header must say so (data-room holds "closed") and the same
+        control is switched by script, as test_board_s11 / s12 do (seen at
+        1440 light on main 4c47ff8; qa-s19-tidy)."""
+        if H.visible("#closed-toggle"):
+            H.click("#closed-toggle")
+            return
+        self.assertTrue(H.js("/(^| )closed( |$)/.test(document.querySelector("
+                             "'header.top .bar').dataset.room || '')"),
+                        "Show closed is hidden but has not given way")
+        H.js("document.getElementById('closed-toggle').click();true")
+
     def check_groups(self, st, cli, where):
         """Headings and membership as `pm sprint list`; pinned rows outside
         the groups; one status marker, no second line."""
@@ -478,7 +493,7 @@ class GroupedPickers(Base):
         H.key("Escape")
         # Show closed: the closed sprints join their milestone, the closed
         # milestone's heading says (closed).
-        H.click("#closed-toggle")
+        self.toggle_closed()
         time.sleep(0.6)
         st2 = self.open_header()
         bad += self.check_groups(st2, cli, "header, Show closed")
@@ -486,7 +501,7 @@ class GroupedPickers(Base):
         self.assertIn("Shipped (closed)", [n.get("group") for n in st2["tree"]])
         s12.shot_clip(H, "s13-picker-fleet-closed-1440-light", ".combo-pop:popover-open", 4)
         H.key("Escape")
-        H.click("#closed-toggle")
+        self.toggle_closed()
         time.sleep(0.4)
         self.assertEqual(bad, [])
         self.assertNoErrors()

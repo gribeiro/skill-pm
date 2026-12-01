@@ -390,10 +390,14 @@ class TestKnowledgePage(unittest.TestCase):
         finally:
             c.close()
         cli = [kb.check_label(a["outcomes"][0]) for a in e["attempts"]]
-        self.assertEqual(cli, ["checked at review", "self-reported"])
+        # cddef65: "checked at review" / "self-reported" became claimed /
+        # observed (kb.outcome_basis). The PM's attempt recorded with its
+        # outcome in one command is a claim; the board's origin label is
+        # the CLI's words, capitalised (kb-attempts.js origin()).
+        # (qa-s19-tidy)
+        self.assertEqual(cli[0], "claimed")
         self.b.shot("kb-origin-labels-1440-light")
-        self.assertEqual([("Self-reported" in x) for x in board],
-                         [x == "self-reported" for x in cli], board)
+        self.assertEqual(board, [x[:1].upper() + x[1:] for x in cli])
 
     # qa-bug-kb-checked-label-cli-board-disagree: fixed in fix-s15-kb
     def test_6b_confirmation_is_not_a_correction(self):

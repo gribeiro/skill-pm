@@ -8,7 +8,7 @@ changed>, roadmap}`` with the whole roadmap (``GET``'s body). Bad values
 -> 400, an unknown project or item -> 404, a write that lost a race ->
 409."""
 
-from pmtool import db, roadmap as rm, text_mask
+from pmtool import db, lan_rules, roadmap as rm, text_mask
 from pmtool.routes import HTTPError, route
 
 ITEM_FIELDS = ("title", "goal", "rationale")
@@ -69,6 +69,7 @@ def _ids(body):
        task_count, approved_at, planned_at, created, updated}], counts,
        created, updated, run}`` (``run``: the product owner run's
        state, docs/roadmap.md section 13)""")
+@lan_rules.settles("roadmap_settle")
 def get_roadmap(req):
     from pmtool import roadmap_run
     p = _project(req)

@@ -467,6 +467,8 @@ def _ended(conn, project, q, rec, db_path):
                      failure="resume")
                 cfg = settings(conn, project)
                 repo = rec.get("cwd") if rec.get("cwd") != ir._dir() else None
+                from pmtool import settle_starts
+                settle_starts.note("insights_ask_again")
                 return _spawn(conn, project, q, cfg, repo, db_path,
                               fresh=True)
             return _fail(conn, project, q["id"], "startup", detail=detail)

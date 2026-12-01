@@ -1,13 +1,15 @@
 // PM local board: worker runs on cards and in the detail sheet.
 // /api/stats (per project, for the board's sprint scope) gives each task's
 // run count, rework, whether a run is open and outcome counts. It doesn't say
-// when the open run started or which outcome came last, so for the few
-// tasks that need it (an open run, or any failed run) this module also reads
-// `runs` from /api/tasks/<project>/<slug>, cached until the counts change.
+// when the open run started or which outcome came last, so for the tasks
+// that need it (an open run, or any failed run) this module also reads their
+// runs from /api/runs/<project>?slugs=..., one request per CHUNK tasks whose
+// counts changed (routes/task_runs.py), cached until the counts change.
 // It imports only core.js; board.js and detail.js call the render helpers.
 import { ALL, SPRINT_PREFIX, api, el, enc, feature, state, ui, when } from "/core.js";
 
 var STATS_MS = 30000;
+var CHUNK = 200;   // slugs per /api/runs request (task_runs.MAX_SLUGS)
 var KINDS = /^(run_start|run_finish|status|sprint_.*)$/;
 var stats = {};    // "project/slug" -> a stats.task_stats row
 var payloads = {}; // project -> the whole /api/stats payload (sprint.js)
@@ -88,15 +90,25 @@ function loadRuns() {
 }
 
 function fillDetails(rows) {
-  return Promise.all(Object.keys(rows).map(function (k) {
+  var want = {}; // project -> slugs whose counts changed
+  Object.keys(rows).forEach(function (k) {
     var s = rows[k];
-    if (!s.open_run && !(s.outcomes && s.outcomes.failed)) return null;
-    var sig = sigOf(s.runs, s.finished_runs);
-    if (details[k] && details[k].sig === sig) return null;
-    return api("GET", "/api/tasks/" + enc(s.project) + "/" + enc(s.slug)).then(function (d) {
-      var list = (d && d.runs) || [];
-      details[k] = { sig: listSig(list), runs: list };
-    }, function () { /* no detail: the chip shows without the elapsed time */ });
+    if (!s.open_run && !(s.outcomes && s.outcomes.failed)) return;
+    if (details[k] && details[k].sig === sigOf(s.runs, s.finished_runs)) return;
+    (want[s.project] = want[s.project] || []).push(s.slug);
+  });
+  var asks = [];
+  Object.keys(want).forEach(function (p) {
+    for (var i = 0; i < want[p].length; i += CHUNK) asks.push([p, want[p].slice(i, i + CHUNK)]);
+  });
+  return Promise.all(asks.map(function (a) {
+    return api("GET", "/api/runs/" + enc(a[0]) + "?slugs=" + a[1].map(enc).join(",")).then(function (d) {
+      var got = (d && d.runs) || {};
+      a[1].forEach(function (slug) {
+        var list = got[slug];
+        if (list) details[key(a[0], slug)] = { sig: listSig(list), runs: list };
+      });
+    }, function () { /* no detail: the chips show without the elapsed time */ });
   }));
 }
 
