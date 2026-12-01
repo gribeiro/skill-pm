@@ -897,17 +897,21 @@ def wait_recorded(conn, project, name, poll=None):
     and moves the lead's mark only after the lead started, all under the
     claim. A lead that ends at once (a cap before its first turn) can
     end before that. Ends when the claim goes or stops counting
-    (:func:`launch_claim.fresh`: its holder died, or :data:`TTL_S`);
-    returns True when it waited."""
+    (:func:`launch_claim.fresh`: its holder died, or :data:`TTL_S`), and
+    at the latest after :data:`TTL_S` seconds of waiting by the monotonic
+    clock, which a machine sleep does not move (a live holder's claim
+    counts past :data:`TTL_S` of wall clock); returns True when it
+    waited."""
     k = launch_claim.key("squad", name)
     waited = False
+    end = time.monotonic() + launch_claim.TTL_S
     while True:
         try:
             held = launch_claim._read(conn, project, k)
         except Exception:  # noqa: BLE001 - judge on what is recorded
             return waited
         if held is None or held.get("pid") == os.getpid() or \
-                not launch_claim.fresh(held):
+                not launch_claim.fresh(held) or time.monotonic() > end:
             return waited
         waited = True
         time.sleep(poll or RECORDING_POLL_S)

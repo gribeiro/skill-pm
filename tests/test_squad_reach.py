@@ -73,8 +73,8 @@ i = 0
 for step in steps:
     i += 1
     if "wait_file" in step:
-        deadline = time.time() + 60
-        while not os.path.exists(step["wait_file"]) and time.time() < deadline:
+        deadline = time.monotonic() + 60
+        while not os.path.exists(step["wait_file"]) and time.monotonic() < deadline:
             time.sleep(0.05)
     elif "pm" in step:
         cmd = [sys.executable, os.environ["FAKE_PM_BIN"], "-p", "demo"] + \

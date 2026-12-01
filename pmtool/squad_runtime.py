@@ -206,6 +206,37 @@ def ps_command(pid):
     return ("gone", None) if r.returncode == 1 else ("unknown", None)
 
 
+_MONTHS = {m: i + 1 for i, m in enumerate(
+    "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
+
+
+def ps_started(pid):
+    """``(state, started)`` for ``pid`` from ``ps -o lstart=``: ``("ok",
+    epoch seconds)`` when the process started; ``("gone", None)`` when
+    ``ps`` ran and listed no such process; ``("unknown", None)`` when it
+    could not be run, timed out or printed something unreadable. With the
+    pid it names one process: a later process given the same pid started
+    later. A machine sleep does not move it (it is when the process
+    started, not how long it has run)."""
+    try:
+        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           text=True, timeout=PS_TIMEOUT,
+                           env=dict(os.environ, LC_ALL="C"))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return "unknown", None
+    out = (r.stdout or "").split()
+    if not out:
+        return ("gone", None) if r.returncode == 1 else ("unknown", None)
+    try:                                # e.g. "Tue Dec  1 12:27:44 2026"
+        _wday, mon, day, hms, year = out
+        h, m, s = (int(x) for x in hms.split(":"))
+        return "ok", int(time.mktime((int(year), _MONTHS[mon], int(day),
+                                      h, m, s, 0, 0, -1)))
+    except (ValueError, KeyError, OverflowError):
+        return "unknown", None
+
+
 def cmdline(pid):
     """The process's command line (``ps -o command=``), or None (no such
     process, or ``ps`` failed: see :func:`ps_command` to tell them
