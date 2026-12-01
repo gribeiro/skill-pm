@@ -315,7 +315,8 @@ class TestThemePerProjectInChrome(unittest.TestCase):
         b.js("window.__sameDoc = 1; window.__said = []; (() => { const n = document.getElementById('announcer');"
              " new MutationObserver(() => { if (n.textContent) window.__said.push(n.textContent); })"
              ".observe(n, {subtree: true, childList: true, characterData: true}); })(), 1")
-        for project, want in ((B, "gruvbox"), (C, "default"), (A, "nord"), (B, "gruvbox")):
+        themes = "window.__said.filter(t => t.startsWith('Theme: ')).length"
+        for i, (project, want) in enumerate(((B, "gruvbox"), (C, "default"), (A, "nord"), (B, "gruvbox"))):
             with self.subTest(project=project):
                 self.switch(project)
                 # At once: before the switch's fetch, in the same document.
@@ -323,7 +324,11 @@ class TestThemePerProjectInChrome(unittest.TestCase):
                 self.assertEqual(b.js("getComputedStyle(document.body).backgroundColor"), bg(want))
                 self.assertEqual(b.js("window.__sameDoc"), 1)
                 b.shot("theme-per-project-switch-%s" % project)
-        b.wait("window.__said.length >= 4", 3)
+                # announce() speaks 60 ms after its last call (the latest
+                # sentence wins): wait for this switch's sentence before
+                # the next switch. Without PM_SHOTS_DIR (no screenshot in
+                # between) the next switch came first and replaced it.
+                b.wait("%s >= %d" % (themes, i + 1), 10)
         said = [t for t in b.js("window.__said") if t.startswith("Theme: ")]
         # Once per switch that changed the theme.
         self.assertEqual(said, ["Theme: Gruvbox, for project alpha", "Theme: SkillPM, for project beta",

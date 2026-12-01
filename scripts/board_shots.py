@@ -495,8 +495,12 @@ class CDP:
         r = self.call("Runtime.evaluate", expression=expr,
                       returnByValue=True, awaitPromise=True)
         if "exceptionDetails" in r:
-            raise ShotError("page script failed: %s"
-                            % r["exceptionDetails"].get("text"))
+            # "text" is only "Uncaught": the error and its stack are in
+            # the exception's description.
+            d = r["exceptionDetails"]
+            exc = (d.get("exception") or {}).get("description")
+            raise ShotError("page script failed: %s%s"
+                            % (d.get("text"), " " + exc if exc else ""))
         return r.get("result", {}).get("value")
 
 

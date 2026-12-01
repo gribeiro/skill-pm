@@ -124,6 +124,9 @@ def _demo(s):
     squad(s, "design", "Board design passes: one look across every surface, light and dark",
           ("de-rows", "Squads list: rows", "backlog"), ("de-head", "Squad page head", "backlog"),
           ("de-rev", "Header icons", "review"), ("de-d1", "Tokens", "done"), ("de-d2", "Chips", "done"))
+    # Moved to review for the user to accept: only owner you needs you
+    # (db.needs_you, needs-you-count-follows-owner-rule).
+    db.update_task(c, "demo", "de-rev", owner="you")
     _lead(s, "design", 7200, exit={}, results=cost(38.2))
     squad_messages.ask(c, "demo", "design", {"questions": [{
         "header": "Layout", "question": "Rows or cards for the Squads list?",
@@ -157,7 +160,7 @@ def _demo(s):
     squad_archive.archive(c, "demo", "spike", yes=True, caller=squad_messages.board_caller())
     # The supervisor's tasks: one needs you, one waits on the PM.
     for slug, title, status, owner in (("sv-1", "Merge queue", "in_progress", None),
-                                       ("sv-2", "Review the release plan", "review", None),
+                                       ("sv-2", "Review the release plan", "review", "you"),
                                        ("sv-3", "Pick a licence", "blocked", "pm"),
                                        ("sv-4", "CI on PRs", "backlog", None), ("sv-5", "Docs site", "done", None)):
         db.add_task(c, "demo", slug, title, sprint=SPRINT)

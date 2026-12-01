@@ -369,9 +369,12 @@ class TestMergeNoteInChrome(unittest.TestCase):
                 more = cards["waitlist-join"]
                 self.assertTrue(more["shown"], more)
                 self.assertEqual(more["chip"], "merged fb68f81")
-                # Other notes are untouched.
+                # Other notes are untouched (a done duplicate's own
+                # "Duplicate of <slug>" is hidden by relations.js, as its
+                # relation line says it: status-duplicate-count-and-repeats).
                 self.assertTrue(cards["stop-double-bookings"]["shown"])
-                self.assertTrue(cards["confirmation-map"]["shown"])
+                dup = cards["confirmation-map"]
+                self.assertEqual((dup["note"], dup["shown"]), ("Duplicate of clinic-address-map", False))
                 if w == 1440:
                     b.shot("nits-done-lane-1440")
         # The sheet keeps the whole note.
