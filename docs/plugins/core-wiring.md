@@ -36,8 +36,10 @@ Insert three lines before it:
 
 `serve_static(handler, path)` returns False at once for any path not
 starting with `/x/`, so nothing else changes. For `/x/...` it answers with
-`handler._send(200, body, content_type)` (so the CSP, `nosniff` and
-`no-store` headers are the core's) or raises `HTTPError(404)`, which
+`pmtool.static_cache.send(handler, body, content_type)` (so the CSP and
+`nosniff` headers are the core's, and the file gets the board files'
+`ETag` and `Cache-Control: no-cache`, with a 304 for a current copy) or
+raises `HTTPError(404)`, which
 `_dispatch` turns into the usual JSON 404. It serves only files that a
 *mounted* plugin declares in `provides.static`/`provides.css`, and checks
 each one again with `server.resolve_static(..., root=<plugin>/static)`
