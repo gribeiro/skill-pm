@@ -384,17 +384,6 @@ def _minutes(ts, now):
     return request_waiting.minutes_since(ts, now)
 
 
-def asks_you(t, st):
-    """Whether a task that :func:`pmtool.db.needs_you` counts is a question
-    to you: always when someone asked one on it (``st["ask"]``); a task
-    in ``review`` only when it is owned by you ("Merge this?" and "Is this
-    done?" are yours to answer then; in review owned by the PM, a worker
-    or a lead, it is theirs to merge)."""
-    if st["ask"] is not None:
-        return True
-    return t["status"] != "review" or t["owner"] == "you"
-
-
 def _held(conn, project, d, ans, marks):
     """The line for an answer its squad's lead hasn't read because you
     stopped the lead (:data:`pmtool.squad_reach.HELD_NOTE`), else None.
@@ -415,10 +404,11 @@ def task_items(conn, project, hint=None):
     answered or kept ("Keep it") that nobody moved since: they wait on
     whoever asked, not on you (a task in ``review`` still counts in
     :func:`pmtool.db.needs_you`, so the list leaves them out here). A task
-    in review that isn't yours asks nothing (:func:`asks_you`), and one
-    whose latest answer already said to merge its branch as it is now is
-    not asked "Merge this?" again (:func:`merge_answered`); both are in
-    ``kept`` too, which the board's strip leaves out (needs.js)."""
+    in review that isn't yours is not in :func:`pmtool.db.needs_you` at
+    all, and one whose latest answer already said to merge its branch as
+    it is now is not asked "Merge this?" again (:func:`merge_answered`);
+    that one is in ``kept`` too, which the board's strip leaves out
+    (needs.js)."""
     tasks = db.list_tasks(conn, project)
     evs = _task_events(conn, project)
     base = (db.get_project(conn, project) or {}).get("base") or "main"
@@ -441,10 +431,7 @@ def task_items(conn, project, hint=None):
                     answered.append(_receipt(project, t, ans, now))
                     answered[-1]["held"] = _held(conn, project, d, ans,
                                                  marks)
-        if t["status"] == "done" or not db.needs_you(t) or t["id"] in kept:
-            continue
-        if not asks_you(t, st):
-            kept.append(t["id"])  # the board's strip leaves it out too
+        if not db.needs_you(t) or t["id"] in kept:  # the one rule
             continue
         if st["ask"] is None and t["status"] == "review" and \
                 merge_answered(conn, project, t, ans, now, hint):

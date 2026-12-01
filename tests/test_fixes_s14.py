@@ -287,8 +287,9 @@ class SimpleViewKeepsOwnerStripe(unittest.TestCase):
                       board_files.read("settings-board.js"))
         self.assertIn("a card that needs you keeps its purple edge",
                       board_files.read("shortcuts/231-simple-view.html"))
-        self.assertIn('if (t.status === "review" || t.owner === "you") '
-                      'return true;', board_files.read("state.js"))
+        # Owned by you, in review too (needs-you-count-follows-owner-rule).
+        self.assertIn('if (t.owner === "you") return true;',
+                      board_files.read("state.js"))
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")

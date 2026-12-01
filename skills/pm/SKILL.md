@@ -315,7 +315,7 @@ After each outcome, report if something merged (step 6), and go back to step 3 f
 
 After each merge or round, give a short standup, headed by the active sprint's name and goal, and its milestone's progress when it has one ("Milestone Launch: 2 of 4 sprints closed, 31 of 58 tasks done"; `pm status` prints them first, `milestone` in `--json`):
 - **Done:** titles of tasks finished since the last report.
-- **Needs you:** blocked tasks with their questions first, then tasks in `review` waiting on you. Each is a question with choices on the board's Needs you list (or `pm task answer <slug>` in a terminal), so say what you ask and point there: "Needs you: merge auth-refresh? (Needs you on the board)". A blocked task owned by `pm` is yours (or, for a squad lead, the supervisor's) to resolve and is not listed under Needs you (`pm status` reports it under `escalations`), so a question for the user always gets `--owner you`.
+- **Needs you:** blocked tasks with their questions first, then tasks in `review` owned by `you` (in review owned by anyone else is not the user's: to have the user accept a merge, move it with `--owner you`). Each is a question with choices on the board's Needs you list (or `pm task answer <slug>` in a terminal), so say what you ask and point there: "Needs you: merge auth-refresh? (Needs you on the board)". A blocked task owned by `pm` is yours (or, for a squad lead, the supervisor's) to resolve and is not listed under Needs you (`pm status` reports it under `escalations`), so a question for the user always gets `--owner you`.
 - **Running:** what's in progress.
 - **Next:** what starts next.
 

@@ -57,13 +57,17 @@ def is_escalation(task):
 
 
 def needs_you(task):
-    """True if a task needs the user: not done, and in review, owned by
-    ``you``, or blocked with an owner other than ``pm`` (a blocked ``pm``
-    task is an escalation, see :func:`is_escalation`)."""
+    """True if a task needs the user: not done, and owned by ``you`` (in
+    review too: "Merge this?" is asked only then), or blocked with an owner
+    other than ``pm`` (a blocked ``pm`` task is an escalation, see
+    :func:`is_escalation`). A task in review owned by the PM, a worker or a
+    lead is theirs to merge: it does not need you (needs-you-count-follows-
+    owner-rule; the Needs you list, ``pm status`` and the board's badge
+    and count all follow this one rule)."""
     status = task["status"]
     if status == "done":
         return False
-    if status == "review" or task["owner"] == "you":
+    if task["owner"] == "you":
         return True
     return status == "blocked" and not is_escalation(task)
 
