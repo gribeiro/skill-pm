@@ -16,7 +16,7 @@ import { addItems, countsText, model, row } from "/transcript-items.js";
 
 var TAIL = 3, FETCH = 8, SHEET_MS = 5000;
 var index = {};          // project -> {slug: {run, open}}
-var scope = null, inflight = false, again = false;
+var scope = null, inflight = false, again = false, asking = null; // asking: the scope inflight is for
 var sheet = { key: null, at: 0, sig: null, seq: 0 };
 var box = null;          // the sheet section
 
@@ -35,7 +35,7 @@ function loadIndex() {
   if (!state.projects.length) return;
   if (inflight) { again = true; return; }
   inflight = true;
-  var sk = scopeKey();
+  var sk = asking = scopeKey();
   var names = state.project !== ALL ? [state.project] : state.projects.map(function (p) { return p.name; });
   Promise.all(names.map(function (p) {
     return api("GET", "/api/transcripts/" + enc(p)).then(function (d) { return [p, (d && d.tasks) || {}]; },
@@ -75,9 +75,11 @@ function unbutton(b) {
   if (row && "txRow" in row.dataset && !row.children.length) row.remove();
 }
 
-// After every board render: give each card's run chip row its button.
+// After every board render: give each card's run chip row its button (and
+// ask for the index when the scope moved, unless that ask is on its way:
+// each render while it was asked it again, 2 on every first load).
 function decorate() {
-  if (scope !== scopeKey()) { loadIndex(); return; }
+  if (scope !== scopeKey()) { if (!(inflight && asking === scopeKey())) loadIndex(); return; }
   boardEl.querySelectorAll(".card").forEach(function (c) {
     var t = findTask(c.dataset.id), h = has(t), b = c.querySelector(".tx-chip");
     if (!h) { if (b) unbutton(b); return; }

@@ -85,6 +85,40 @@ waste. So, in order:
 
 `--skip-check REASON` skips it; the reason goes into the commit message.
 
+### The checks on the bumped tree
+
+A pass before the bump does not cover what only fails once the number
+changes: a doc or test that names the next version (it becomes the current
+one, which `tests/test_release.py` forbids), or a test pinned below the new
+minor. So the script checks for both:
+
+1. Before anything else is written or the long check runs, it looks for
+   the new version in every tracked file other than the version files,
+   `CHANGELOG.md`, `changes/` and `tests/test_release.py`, version ranges
+   such as `>=X.Y.Z` aside (the same rule as that test). A hit is refused
+   with the file and line, changing nothing; `--dry-run` refuses the same
+   way.
+2. After it writes the bump, the changelog and README_AGENTS.md, and
+   before it commits, it looks again (a generated file may name the new
+   version), then runs the test modules that read the running version
+   (`tests/test_*.py` whose text names `__version__`, `read_versions` or
+   `pm_version`, about ten of them) on the bumped tree, each test class
+   in its own `scripts/run_tests.py`, side by side on half the cores,
+   while still holding the merge lock. `$RELEASE_BUMPED_CHECK_CMD`
+   runs a shell command instead (`scripts/check.sh` for the whole check a
+   second time). `--dry-run` prints what would run.
+
+If either fails, it puts the files back (the same undo as a failed
+commit), refuses with one sentence naming the failed tests or the file
+and line, and exits 1: nothing is committed, tagged or pushed. Fix the
+cause on `main` (the fix's `pm merge` then counts as the check before the
+bump) and run the release again. The tests on
+the bumped tree are not run with `--skip-check`; the search for the new
+version always is. Running the whole `scripts/check.sh` again was the
+other choice: it would catch anything else a version change breaks, but
+it doubles a long wait for what has so far been these two kinds of
+failure.
+
 ## The version number
 
 `--suggest` reads what is pending (the fragments and anything already under

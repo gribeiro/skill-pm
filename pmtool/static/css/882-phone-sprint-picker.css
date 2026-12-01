@@ -1,0 +1,14 @@
+/* The phone's open Filters: the Sprint picker takes its own row
+   (phone-sprint-picker-cut-at-360). 880-phone-filters.css puts the pickers
+   two to a row, and Sprint shared its row with Show closed: at 360 px the
+   picker was about 165 px wide and an ordinary name ("Board polish
+   (active)") lost its end. Now Sprint takes the full row and Show closed
+   goes on its own line under it, still 44 px tall (090-phone.css). A very
+   long name may still end in an ellipsis: the combobox input holds the
+   whole name (what a screen reader reads) and the open list shows it.
+   Project and Squad still share a row (docs/design/direction.md, "Phone:
+   the Filters disclosure"). Structural only, no colours. */
+@media (max-width: 640px) {
+  header.top.filters-open .bar > #sprint-wrap { flex: 1 1 100%; }
+  header.top.filters-open .bar > #closed-wrap { flex: 1 1 100%; align-self: stretch; }
+}
