@@ -368,6 +368,11 @@ def _settle_claim(conn, project, claim, cache, notes, where, missing):
     return c
 
 
+def _holds_setup_block(body):
+    from pmtool import kb_setup
+    return kb_setup.holds_block(body)
+
+
 def plan(conn, project, parsed):
     """What importing ``parsed`` (:func:`parse`) into ``project`` would
     add, without writing: ``{entries: [{slug, kind, title, action, links,
@@ -389,6 +394,13 @@ def plan(conn, project, parsed):
              "tags": e["tags"], "links": [], "attempts": [], "outcomes": [],
              "notes": notes}
         out.append(p)
+        if _holds_setup_block(e["body"]):
+            p["action"] = "skip"
+            notes.append("pm's own setup page from another project (its "
+                         "facts block is that project's); not imported: "
+                         "`pm kb setup` writes this project's")
+            counts["skipped"] += 1
+            continue
         if row is not None and row["removed"]:
             p["action"] = "skip"
             notes.append("removed here on %s; not recreated (`pm kb "
@@ -731,7 +743,7 @@ def _claim_out(prov, created):
     return out
 
 
-def export(conn, project, slugs=None):
+def export(conn, project, slugs=None, left_out=None):
     """The live entries (or ``slugs``) as an import file (``pm kb export
     --format import``): every attempt with all its outcomes, oldest first,
     each with its author, task, run, model, commit, date and ``basis``
@@ -739,12 +751,22 @@ def export(conn, project, slugs=None):
     claim). Importing it elsewhere keeps who recorded what as the file's
     statement and makes every outcome a claim there (:func:`plan` notes
     each observation that comes in as a claim): a round trip never turns
-    a claim into an observation."""
+    a claim into an observation.
+
+    pm's own setup page (:func:`kb_setup.is_setup_page`) is left out, even
+    when named: its facts are this project's and this machine's, and
+    another project gets its own from ``pm kb setup``. Its slug is
+    appended to ``left_out`` when that is a list."""
+    from pmtool import kb_setup
     if not slugs:
         slugs = [e["slug"] for e in kb.list_entries(conn, project)]
     entries = []
     for slug in slugs:
         e = kb.get_entry(conn, project, slug)
+        if kb_setup.is_setup_page(conn, project, e):
+            if isinstance(left_out, list):
+                left_out.append(e["slug"])
+            continue
         out = {"slug": e["slug"], "kind": e["kind"], "title": e["title"],
                "summary": e["summary"], "body": e["body"], "tags": e["tags"],
                "links": e["tasks"]}
