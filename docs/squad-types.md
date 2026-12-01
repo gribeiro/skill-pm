@@ -422,6 +422,24 @@ your acceptance.
 
 ## On the board
 
+New squad (a button at the right of the Squads page head, and "New
+squad" in the command menu) creates a squad from the board: its name,
+goal, type and the paths it may change, as `pm squad add NAME --goal G
+--scope GLOB --type TYPE` does (`POST /api/projects/<name>/squads`, the same
+function, `pmtool/squad_create.py`). The type picker lists every type pm
+may use for the project (`GET /api/projects/<name>/squad-types`): pm's built-ins
+and your own you accepted, each with its description and how it delivers
+and is reviewed; a type of yours not accepted yet, or changed since, is
+named under the list instead. Picking a type fills the paths with the
+scope it suggests until you type your own, and a type that asks for web
+access says to grant it with `pm squad grant SQUAD web` before its lead
+starts. "Define your own type" names the commands: `pm squad type new
+NAME`, edit the file it prints, then `pm squad type accept NAME`;
+accepting stays a command you run in a terminal. Creating is all it
+does: the lead is not started (Start on the squad's row does that). A
+refusal (a name taken, a path that looks like a secret, a type gone)
+shows under its field.
+
 The Squads list shows each squad's type in a quiet tag beside its name
 (none for `build`, the type of every squad that names none). A squad's
 own page shows "Type NAME" in its lead panel: a button that opens the

@@ -155,23 +155,16 @@ def _type_note(sq):
 
 def cmd_squad_add(ctx, args):
     ctx.ensure_project()
-    if args.type is not None:  # refused before the squad is added
-        from pmtool import squad_type_use
-        squad_type_use.check_settable(args.type, ctx.repo, ctx.conn,
-                                              ctx.project)
-    kw = {"goal": args.goal or "", "scope": args.scope or []}
-    if args.max_workers is not None:
-        kw["max_workers"] = args.max_workers
-    if args.worker_model is not None:
-        kw["worker_model"] = args.worker_model
+    # The board's New squad dialog uses the same function (squad_create).
+    from pmtool import squad_create
     writer = text_mask.cli_writer()
-    sq = squads.add_squad(ctx.conn, ctx.project, args.name, writer=writer,
-                          **kw)
+    sq = squad_create.create(
+        ctx.conn, ctx.project, args.name, goal=args.goal or "",
+        scope=args.scope or [], type_name=args.type, writer=writer,
+        repo=ctx.repo, max_workers=args.max_workers,
+        worker_model=args.worker_model)
     text_mask.cli_warn(writer, args.goal)
-    if args.type is not None:
-        sq = _set_type(ctx, sq["name"], args.type)
-    else:
-        sq = _with_type(ctx, [sq])[0]
+    sq = _with_type(ctx, [sq])[0]
     return sq, "added squad " + fmt_squad(sq) + _type_note(sq)
 
 
