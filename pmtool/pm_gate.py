@@ -63,6 +63,14 @@ PM_ONLY = {
     "pmtool.stale_run_cli.cmd_alive": (PM_OR_LEAD, "pm run alive", None),
 }
 
+# PM-only commands that belong to no project: `pm update` moves the install
+# every project on this computer shares. Where pm finds no project to check
+# the role in (a folder that is no project, or a project with no row), a
+# host session may run one only if it is the PM of some project here
+# (:func:`_outside_a_project`); elsewhere a missing project lets a command
+# through, to report it itself.
+INSTALL_WIDE = ("pmtool.update_cli.cmd_update",)
+
 # The roadmap's product owner run (``PM_ROADMAP``, docs/roadmap.md) only
 # proposes: it may read the board and run ``pm roadmap`` (whose commands
 # check the rest: say, ask, item add|update; never approve or plan), and
@@ -189,6 +197,12 @@ def _project(ctx):
         return None
 
 
+def _known(ctx, project):
+    """Has ``project`` a row (a plain folder's own name may not)?"""
+    return ctx.conn.execute("SELECT 1 FROM projects WHERE name = ?",
+                            (project,)).fetchone() is not None
+
+
 def check(ctx, args, force=False, environ=None):
     """Before a command runs: the heartbeat, a demotion notice, and the
     PM-only gate. Raises :class:`Refused`; anything else that goes wrong
@@ -227,7 +241,10 @@ def _check(ctx, args, rule, actor, force):
         # host's marker (hosts.SUBAGENT_MARKERS): for the session whose id
         # it shares.
         project = _project(ctx)
-        if project:
+        # Where pm finds no project for an install-wide command there is
+        # no record to check the parent in: _outside_a_project decides.
+        if project and not (name in INSTALL_WIDE and
+                            not _known(ctx, project)):
             actor = hosts.resolve(ctx.conn, project, actor)
             if actor.get("parent_error"):
                 hosts.warn("%s is ignored: %s; this session counts as "
@@ -249,9 +266,9 @@ def _check(ctx, args, rule, actor, force):
     if actor["role"] != "host":
         return _delegate(args, rule, command, actor)
     project = _project(ctx)
-    if not project or ctx.conn.execute(
-            "SELECT 1 FROM projects WHERE name = ?",
-            (project,)).fetchone() is None:
+    if not project or not _known(ctx, project):
+        if name in INSTALL_WIDE:
+            return _outside_a_project(ctx, args, rule, command, actor, force)
         return None  # nothing to coordinate (the command reports it)
     role = hosts.get_role(ctx.conn, project)
     if role and role["host"] == actor["host"] and \
@@ -289,6 +306,47 @@ def _check(ctx, args, rule, actor, force):
         "it (Settings > Project > Preferred PM, or `pm pm release` in a "
         "terminal). If the user told you to run this anyway, add %s (it is "
         "logged)." % (command, project, reason, FORCE_FLAG))
+
+
+def _outside_a_project(ctx, args, rule, command, actor, force):
+    """An :data:`INSTALL_WIDE` command run by a host session where pm finds
+    no project: the role is per project and there is none here to check or
+    claim, so the session must be the PM of some project on this computer
+    (it could run the command from that project anyway). A sub-agent is
+    refused as it is in a project (it acts for its parent, with a worker's
+    rights); ``--force-pm`` is logged under no project."""
+    p = actor.get("parent")
+    if p and "error" not in p:
+        # No project to check PM_PARENT_SESSION against: it is a sub-agent
+        # whatever session it names, and may run what a worker may.
+        return _delegate(args, rule, command, dict(actor, role="subagent"))
+    if p:
+        hosts.warn("%s is ignored: %s; this session counts as itself"
+                   % (hosts.PARENT_ENV, p["error"]))
+    if actor["session"]:
+        rows = ctx.conn.execute(
+            "SELECT project FROM pm_roles WHERE host = ? AND session_id = ?"
+            " ORDER BY project", (actor["host"], actor["session"])).fetchall()
+        if rows:
+            return "pm"
+        reason = "this session is the PM of no project on this computer"
+    else:
+        reason = ("this %s session has no session id (%s is not set), so it "
+                  "is the PM of no project" % (
+                      hosts.LABELS[actor["host"]],
+                      hosts.SESSION_ENVS[actor["host"]]))
+    if force:
+        hosts.log_forced(ctx.conn, "", actor, command, None)
+        hosts.warn("%s: running it although this session is not a PM (%s; "
+                   "logged)" % (FORCE_FLAG, reason))
+        return "forced"
+    raise Refused(
+        "`%s` changes pm for every project on this computer, so it is for a "
+        "project's PM, and pm finds no project here to check the role in: "
+        "%s. Run it from the folder of the project where this session is the"
+        " PM (or with -p PROJECT), or tell the user. If the user told you to"
+        " run this anyway, add %s (it is logged)." % (command, reason,
+                                                     FORCE_FLAG))
 
 
 def _owner(args, rule):

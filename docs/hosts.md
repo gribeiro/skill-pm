@@ -182,6 +182,19 @@ pmtool/cli.py`, `runpy` and a symlinked `pm` are gated the same
 | `pm pm set`; `pm prefs set\|unset` of a `hosts.*` or `launch.*` key (not PM-only commands: refused for every agent, the PM too) | A | R | R | R | R | R |
 | everything else (`pm status`, `pm task ...`, `pm route SLUG`, `pm route rule list`, `pm request result`, `pm recover`, `pm comment`, ...) | A | A | A | A | A | A |
 
+The role is per project, and a project's own command run where pm finds
+no project (a folder that is no project, or `-p` naming one that doesn't
+exist) is let through to report that itself. `pm update` is the
+exception: it moves the install every project shares and runs anywhere.
+There, a host session may run it only if it is the PM of some project on
+this computer (it could run it from that project anyway); any other host
+session is refused, and with `--force-pm` it runs and is logged as a
+`pm_force` event under no project. A sub-agent (`PM_PARENT_SESSION`)
+is refused there whatever session it names, since there is no project to
+check its parent in; workers, leads and the request assistant are refused
+as everywhere; the user runs it anywhere (`pm_gate.INSTALL_WIDE`,
+`tests/test_update_gate_no_project.py`).
+
 Where the list comes from (callers in the code, not the task's list):
 the PM's steps in `skills/pm/SKILL.md`; the lead's rules there (it merges
 `--into squad/<name>`, records runs, recovers its own tasks, never touches
