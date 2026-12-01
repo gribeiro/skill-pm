@@ -257,11 +257,14 @@ class TestWhenMergeThisIsAsked(AnswerStepsCase):
             self.pm("task", "move", slug, "review", "--owner", owner)
         self.assertEqual([k for k in self.keys() if k.startswith("task:")],
                          ["task:y"])
-        # The board's strip leaves out what is in kept (needs.js).
+        # One rule (needs-you-count-follows-owner-rule): in review owned by
+        # the PM or a worker doesn't need you at all, so pm status counts
+        # only y, and nothing has to be kept out of the board's strip.
+        self.assertEqual(sorted(t["slug"] for t in self.pmj("status")["needs_you"]
+                                if t["slug"] in "pwy"), ["y"])
         kept = na.items(self.conn(), PROJ, hint=self.repo)["kept"]
         ids = {s: self.show(s)["id"] for s in "pwy"}
-        self.assertEqual(sorted(ids[s] for s in "pw"),
-                         sorted(i for i in kept if i in ids.values()))
+        self.assertEqual([i for i in kept if i in ids.values()], [])
         waiting = [i["key"] for i in inbox_feed.build(self.conn(), PROJ)[0]
                    if i["needs_you"]]
         self.assertNotIn("task:p", waiting)
