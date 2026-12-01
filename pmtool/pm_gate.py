@@ -26,7 +26,8 @@ PM = "pm"                  # the PM session only
 PM_OR_LEAD = "pm-or-lead"  # also squad leads (for their own squad's work)
 MERGE = "merge"            # leads: only --into squad/<their squad>
 
-# handler -> (rule, the command as people type it, only when ...)
+# handler -> (rule, the command as people type it, only when ...): "only
+# when" names an option that must be given, or with "!" one that must not.
 PM_ONLY = {
     "pmtool.cli.cmd_merge": (MERGE, "pm merge", None),
     "pmtool.squad_merge.cmd_integrate": (PM, "pm squad integrate", None),
@@ -55,6 +56,9 @@ PM_ONLY = {
     "pmtool.roadmap_cli.cmd_ack": (PM, "pm roadmap ack", None),
     # Why worker slots stay free (pmtool/idle_slots.py).
     "pmtool.slots_hold_cli.cmd_hold": (PM, "pm pm hold", None),
+    # Moving the install to a new version is the user's (docs/releasing.md);
+    # the PM runs it only when the user asks. --check only reads.
+    "pmtool.update_cli.cmd_update": (PM, "pm update", "!check"),
 }
 
 # The roadmap's product owner run (``PM_ROADMAP``, docs/roadmap.md) only
@@ -131,15 +135,18 @@ def handler_name(func):
 
 def rule_for(args):
     """``(rule, command)`` when ``args`` is a PM-only command as given
-    (a dry run, or ``pm recover`` without ``--apply``, is not), else
-    None."""
+    (a dry run, ``pm recover`` without ``--apply`` or ``pm update
+    --check`` is not), else None."""
     spec = PM_ONLY.get(handler_name(getattr(args, "func", None)))
     if spec is None:
         return None
     rule, command, only_when = spec
     if getattr(args, "dry_run", False):
         return None
-    if only_when and not getattr(args, only_when, False):
+    if only_when and only_when.startswith("!"):
+        if getattr(args, only_when[1:], False):
+            return None
+    elif only_when and not getattr(args, only_when, False):
         return None
     return rule, command
 

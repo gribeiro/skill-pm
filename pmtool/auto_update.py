@@ -351,10 +351,25 @@ def prune_backups(home_dir, keep=KEEP_BACKUPS):
 
 # ---------------------------------------------------------------- the ticks
 
-def _default_apply():
-    env = dict(os.environ)
+def apply_env(environ=None):
+    """The environment of the automatic ``pm update``: this server's,
+    with :data:`BY_ENV` set to ``auto`` and no agent markers. The board
+    server acts for the user (the switch on Settings > Updates is theirs),
+    but it inherits the environment of whatever started it, often an agent
+    session's (``pm serve --ensure``), and ``pm update`` is PM-only
+    (:data:`pmtool.pm_gate.PM_ONLY`): with the markers left in, the update
+    would be refused, or count as that session claiming the PM role."""
+    from pmtool import hosts, plugin_trust
+    env = dict(os.environ if environ is None else environ)
+    for name in plugin_trust.AGENT_ENVS + (hosts.PARENT_ENV,):
+        env.pop(name, None)
     env[BY_ENV] = "auto"
-    return update.apply_in_new_process(timeout=APPLY_TIMEOUT_S, env=env)
+    return env
+
+
+def _default_apply():
+    return update.apply_in_new_process(timeout=APPLY_TIMEOUT_S,
+                                       env=apply_env())
 
 
 class Scheduler:
