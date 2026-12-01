@@ -52,9 +52,11 @@ app (a worktree's or a clone's board never updates anything).
 What it writes: the state file only. The update itself writes what ``pm
 update`` writes, including its one ``app_update`` event (with ``"by":
 "auto"``, from the environment :data:`BY_ENV`). A skipped check logs
-nothing. After an automatic update it keeps the newest :data:`KEEP_BACKUPS`
-``pm-before-update-*.db`` backups in ``<home>/backups/`` and removes older
-ones of that exact name form; no other file there is ever touched.
+nothing. ``pm update`` itself (by hand or automatic) keeps the newest
+:data:`KEEP_BACKUPS` ``pm-before-update-*.db`` backups in
+``<home>/backups/`` and removes older ones of that exact name form; no
+other file there is ever touched. An automatic update prunes once more
+after it (a no-op unless the child ran a version that did not prune).
 
 ``GET /api/auto-update`` and ``POST /api/auto-update/check`` (Check now)
 are in ``pmtool/routes/auto_update.py``; the page is
@@ -66,7 +68,6 @@ import datetime
 import json
 import os
 import random
-import re
 import tempfile
 import threading
 import time
@@ -80,8 +81,8 @@ LOCK_FILE = "auto-update.lock"
 BY_ENV = update.BY_ENV           # "auto": pm update records who ran it
 OFF_ENV = "PM_AUTO_UPDATE"       # "0": never start (any environment)
 TEMP_OK_ENV = "PM_AUTO_UPDATE_IN_TEMP"   # "1": tests of this feature only
-KEEP_BACKUPS = 5
-BACKUP_RE = re.compile(r"^pm-before-update-.+-(\d{8}T\d{6}Z)\.db$")
+KEEP_BACKUPS = update.KEEP_BACKUPS
+BACKUP_RE = update.BACKUP_RE
 
 
 def _env_s(name, default):
@@ -324,29 +325,9 @@ def _classify(r):
 
 # ---------------------------------------------------------------- backups
 
-def prune_backups(home_dir, keep=KEEP_BACKUPS):
-    """Keep the newest ``keep`` backups ``pm update`` made in
-    ``<home>/backups/`` (``pm-before-update-<from>-to-<to>-<time>.db``, by
-    the time in the name); remove the older ones. Any other file, link or
-    folder there is left alone. The removed names."""
-    folder = os.path.join(home_dir, "backups")
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        return []
-    ours = []
-    for n in names:
-        m = BACKUP_RE.match(n)
-        p = os.path.join(folder, n)
-        if m and os.path.isfile(p) and not os.path.islink(p):
-            ours.append((m.group(1), n))
-    ours.sort(reverse=True)
-    gone = []
-    for _, n in ours[keep:]:
-        with contextlib.suppress(OSError):
-            os.remove(os.path.join(folder, n))
-            gone.append(n)
-    return gone
+# pm update prunes its own backups (pmtool.update.prune_backups); these
+# names stay for callers and tests of this module.
+prune_backups = update.prune_backups
 
 
 # ---------------------------------------------------------------- the ticks

@@ -44,7 +44,8 @@ How it decides, in order (each refusal before anything is written):
 The switch, holding a lock (``<git dir>/pm-update.lock``: a second ``pm
 update`` says one is running) and the checkout's busy lock (so the board
 server's self-restart waits for it): a backup of the database (SQLite's
-backup API, ``<home>/backups/pm-before-update-<from>-to-<to>-<time>.db``),
+backup API, ``<home>/backups/pm-before-update-<from>-to-<to>-<time>.db``;
+the newest :data:`KEEP_BACKUPS` of those are kept, :func:`prune_backups`),
 then ``git merge --ff-only`` to exactly the tag's commit when HEAD is on
 the default branch, else ``git checkout --detach``. Never a merge commit,
 a rebase, a forced checkout or a reset, except to put back a switch that
@@ -90,6 +91,9 @@ HISTORY = 20
 ANCESTRY_CHECKS = 3   # then one rev-list of the default branch (_pick)
 FAULT_ENV = "PM_UPDATE_FAULT"   # tests: "after_move" fails the switch
 BY_ENV = "PM_UPDATE_BY"   # "auto": the automatic update ran it (the record)
+KEEP_BACKUPS = 5          # pm update's own backups kept in <home>/backups
+# Exactly the name backup_db() gives; nothing else is ever pruned.
+BACKUP_RE = re.compile(r"^pm-before-update-.+-to-.+-(\d{8}T\d{6}Z)\.db$")
 
 
 def _env_s(name, default):
@@ -338,6 +342,33 @@ def backup_db(db_file, home_dir, old, new):
     finally:
         src.close()
     return path
+
+
+def prune_backups(home_dir, keep=KEEP_BACKUPS):
+    """Keep the newest ``keep`` backups ``pm update`` made in
+    ``<home>/backups/`` (``pm-before-update-<from>-to-<to>-<time>.db``,
+    :data:`BACKUP_RE`, by the time in the name); remove the older ones.
+    Any other file (``pm project rename``'s ``pm-before-rename-*``, a
+    copy you made), link or folder there is left alone. The removed
+    names, oldest first."""
+    folder = os.path.join(home_dir, "backups")
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    ours = []
+    for n in names:
+        m = BACKUP_RE.match(n)
+        p = os.path.join(folder, n)
+        if m and os.path.isfile(p) and not os.path.islink(p):
+            ours.append((m.group(1), n))
+    ours.sort(reverse=True)
+    gone = []
+    for _, n in reversed(ours[max(keep, 1):]):
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(folder, n))
+            gone.append(n)
+    return gone
 
 
 # ---------------------------------------------------------------- the install
@@ -854,6 +885,8 @@ def apply(p, env=None):
     with checkout_lock.busy(p["checkout"], "pm update"):
         backup = backup_db(p["db"], p["home"], old, p["target_version"])
         _switch(p)
+    # Defined in this module: nothing of the new version is imported.
+    pruned = prune_backups(p["home"]) if backup else []
     entry = {"from": old, "to": p["target_version"], "tag": p["target"],
              "from_commit": p["head"], "to_commit": p["commit"],
              "at": _now(), "backup": backup, "how": p["how"],
@@ -866,7 +899,8 @@ def apply(p, env=None):
     err = _log(p, dict(entry, links=links.get("ran", False),
                        board=board.get("restarted", False)))
     return dict(p, state="updated", backup=backup, links_result=links,
-                board=board, record=entry, event_error=err)
+                board=board, record=entry, event_error=err,
+                backups_pruned=pruned, backups_kept=KEEP_BACKUPS)
 
 
 # ---------------------------------------------------------------- the one call
@@ -986,10 +1020,13 @@ def text(r):
             what, r["installed"], r["target_version"],
             "an upgrade" if r["direction"] == "forward" else
             "back to an older release"))
-        lines.append("It would back up the database to %s first." % _tilde(
-            os.path.join(r["home"], "backups", "pm-before-update-%s-to-%s-"
-                         "<time>.db" % (r["installed"],
-                                        r["target_version"]))))
+        lines.append("It would back up the database to %s first, and keep "
+                     "the newest %d of its update backups there." % (_tilde(
+                         os.path.join(r["home"], "backups",
+                                      "pm-before-update-%s-to-%s-<time>.db"
+                                      % (r["installed"],
+                                         r["target_version"]))),
+                         KEEP_BACKUPS))
         lines += _after_lines(r, would=True)
         if r["dry_run"]:
             lines.append("Dry run: nothing was changed.")
@@ -1007,6 +1044,8 @@ def text(r):
                                   r["default_branch"] or "main"))
         if r["backup"]:
             lines.append("Database backup: %s" % _tilde(r["backup"]))
+            lines.append(_pruned_text(r.get("backups_pruned") or [],
+                                      r.get("backups_kept", KEEP_BACKUPS)))
         lines += _after_lines(r, would=False)
         lr = r["links_result"]
         if lr.get("ran"):
@@ -1033,6 +1072,15 @@ def text(r):
     if last and r.get("check"):
         lines.append(last)
     return "\n".join(lines)
+
+
+def _pruned_text(pruned, kept):
+    """The line about pm update's backups after an update (the folder is
+    on the line before it)."""
+    if not pruned:
+        return "Update backups: pm keeps the newest %d; none removed." % kept
+    return "Update backups: pm keeps the newest %d; removed %d older: %s." % (
+        kept, len(pruned), ", ".join(pruned))
 
 
 def ignored_lines(r):
