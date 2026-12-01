@@ -49,9 +49,8 @@ rc=0
       "liveness": "dead",
       "name": "core",
       "needs_resume": true,
-      "needs_you": 3,
+      "needs_you": 2,
       "needs_you_tasks": [
-        "t027",
         "t033",
         "t039"
       ],
@@ -96,11 +95,8 @@ rc=0
       "liveness": "dead",
       "name": "web",
       "needs_resume": true,
-      "needs_you": 2,
-      "needs_you_tasks": [
-        "t037",
-        "t022"
-      ],
+      "needs_you": 0,
+      "needs_you_tasks": [],
       "open_total": 9,
       "ready": [
         "t016",
