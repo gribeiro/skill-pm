@@ -58,7 +58,10 @@ COLUMNS = {
     "events": {
         "id": _ID, "ts": _TS, "project": _PROJECT, "task_id": _TASK,
         "kind": (OPAQUE, "event kind (code)"),
-        "data": (TEXT, "db._log (always masked)")},
+        "data": (TEXT, "db._log (always masked)"),
+        "host_session": (IDENT, "<host>:<8 chars of a session id> "
+                                "(event_host.writer: hosts.detect, "
+                                "text_mask.check_session_id)")},
     "favourites": {
         "project": _PROJECT, "kind": (OPAQUE, "enum"),
         "ref": (IDENT, "a task slug or view id (views._resolve)"),

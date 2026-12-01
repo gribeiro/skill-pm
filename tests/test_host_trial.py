@@ -444,8 +444,13 @@ class HostTrialReportTest(TrialCase):
             "works with limits: 2 of 3 runs; none for reading-time"),
             res["transcripts"])
         self.assertIn("Codex sub-agent transcripts", res["transcripts"])
-        self.assertTrue(res["second"].startswith("works with limits: 1"),
-                        res["second"])
+        self.assertIn("--codex-thread", res["transcripts"])
+        # The refused claim is an event (role_refused), so step 17 is seen.
+        self.assertTrue(res["second"].startswith(
+            "works: 1 other Codex session(s) asked for the role and were "
+            "refused"), res["second"])
+        # Runs name the host that started them (events.host_session).
+        self.assertIn("started by Codex", res["subagents"])
         for key in ("shows", "squads", "assistant", "owner", "leak"):
             self.assertIsNone(res[key], key)
         out = os.path.join(self.tmp, "filled.md")

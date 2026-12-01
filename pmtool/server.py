@@ -174,6 +174,8 @@ class BoardServer(http.server.ThreadingHTTPServer):
         # ``lan`` (a pmtool.lan_serve.Lan): this is the network listener of
         # `pm serve --lan`, behind the passcode gate (docs/lan.md).
         self.lan = lan
+        from pmtool import event_host
+        event_host.board_process()  # its events are the board user's
         if lan is None and host not in LOOPBACK_HOSTS:
             raise ValueError(
                 "refusing to serve on %r: the board has no authentication, "

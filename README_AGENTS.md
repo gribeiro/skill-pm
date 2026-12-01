@@ -203,7 +203,7 @@ Several AI hosts (Claude Code, Codex, Antigravity) can work on one project; one 
 | `pm pm set [--preferred any\|claude-code\|codex\|antigravity] [--connected-minutes N] [--stale-minutes N]` | the user's settings for the project (refused for agents); no option shows them |
 | `pm pm status` | who is the PM (since, last seen, stale), the preferred host, the windows, this session's place and the connected sessions (a session that isn't the PM sees other sessions' ids cut to 8 characters and no pid, `ids: "short"`); `pm status` and `pm orient` carry it as `pm_role` and a "PM:" line |
 
-PM-only commands refuse a host session that isn't the PM: `pm merge` (a squad lead: only `--into squad/<its squad>`), `pm squad integrate`, `pm sprint start|close`, `pm squad launch|resume|stop`, `pm request reply|ack|close`, `pm roadmap ack|planned`, `pm route rule add|update|remove|move`, and, also open to squad leads, `pm run start|finish`, `pm worker launch|stop`, `pm recover --apply`. With nobody holding the role, the session's first PM-only command claims it, so a single host needs no setup. `--force-pm` on such a command runs it anyway for a host session the user allowed (a `pm_force` event); it does nothing for pm's own agents. Events: `pm_claim`, `pm_demote`, `pm_release`, `pm_force` (in the Activity feed).
+PM-only commands refuse a host session that isn't the PM: `pm merge` (a squad lead: only `--into squad/<its squad>`), `pm squad integrate`, `pm sprint start|close`, `pm squad launch|resume|stop`, `pm request reply|ack|close`, `pm roadmap ack|planned`, `pm route rule add|update|remove|move`, and, also open to squad leads, `pm run start|finish`, `pm worker launch|stop`, `pm recover --apply`. With nobody holding the role, the session's first PM-only command claims it, so a single host needs no setup. `--force-pm` on such a command runs it anyway for a host session the user allowed (a `pm_force` event); it does nothing for pm's own agents. Events: `pm_claim`, `pm_demote`, `pm_release`, `pm_force`, and `role_refused` for a session refused the role (once per session per 10 minutes; in the Activity feed). Every event also records the host session that wrote it (`host_session`, ids cut to 8 characters; docs/hosts.md).
 
 What a session that isn't the PM does: everything that isn't PM-only (read state, `pm task move|update`, `pm comment add`, `pm triage add`, `pm kb ...`, `pm route SLUG`, `pm review`, `pm test`), so it can work as a worker on a task the user names or as an observer; the skill's orient step offers both. The preferred PM and the windows are project prefs (`hosts.preferred_pm`, `hosts.connected_minutes`, `hosts.pm_stale_minutes`) that only the user changes: `pm pm set` and `pm prefs set|unset` refuse an agent (any host marker or `PM_AGENT`) for `hosts.*`, pointing at `pm pm set`.
 
@@ -388,7 +388,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Runs and stats
 
-<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, b332d5e9 -->
+<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, ce2b6fa3 -->
 | command | does |
 |---|---|
 | `pm insights [--window sprint\|N\|all] [--all]` | findings to act on, one sentence each: what keeps going wrong, where the work gets stuck, what it cost (default: the last 3 sprints; at most 5 per question, `--all`: every one; `--json`: as `GET /api/insights/findings`) |
@@ -412,7 +412,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm run alive SLUG [--minutes N] [--note TEXT]` | the PM (or a lead, or you): the task's run, open for hours, is alive; for N minutes (default 60, at most 240) `pm request wait` doesn't wake the PM for it as a stale run, and `pm status --json` shows `seen_alive_until` on it. `pm run finish` ends the mark. Logged as `run_alive` |
 | `pm run list SLUG` | a task's runs and their summary |
 | `pm run archive-transcript SLUG [--run N]` | keep a compacted copy of a run's transcript next to the DB (what `pm run finish` does) |
-| `pm run attach SLUG --transcript PATH [--run N]` | record where a run's agent transcript is (default: the open run, else the latest) |
+| `pm run attach SLUG --transcript PATH\|--codex-thread ID [--run N]` | record where a run's agent transcript is (default: the open run, else the latest); `--codex-thread`: that Codex thread's session file under `~/.codex/sessions` (docs/hosts.md) |
 | `pm run transcript SLUG [--run N] [--tail N]` | print a run's agent transcript, one line per item (`--json`: the items) |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint |
 | `pm stats --burnup [--sprint NAME]` | a sprint's burn-up series: scope, started and completed over time |
