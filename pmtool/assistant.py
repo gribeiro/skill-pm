@@ -63,7 +63,6 @@ library only.
 import contextlib
 import json
 import os
-import shutil
 import signal
 import sys
 import threading
@@ -541,7 +540,15 @@ def _spawn_locked(conn, project, rid, kind, prompt, sid, resume, hint,
     cwd = gitlinks.repo_for(conn, project, hint) or _dir(project)
     os.makedirs(_dir(project), exist_ok=True)
     run["cwd"] = cwd
-    if shutil.which(argv[0]) is None:
+    from pmtool import agent_guard
+    try:
+        exe = agent_guard.which(argv[0], agent_guard.CLAUDE_ENV)
+    except agent_guard.Refused as e:
+        run["done"] = True
+        write_state(project, rid, st)
+        _fail(conn, project, rid, "start", detail=str(e))
+        return
+    if exe is None:
         run["done"] = True
         write_state(project, rid, st)
         _fail(conn, project, rid, "missing",
@@ -549,7 +556,7 @@ def _spawn_locked(conn, project, rid, kind, prompt, sid, resume, hint,
         return
     exit_file = _exit_path(project, rid, sid, len(st["runs"]))
     wrap = [sys.executable, "-I", wr.WRAP, exit_file, "-", "--",
-            shutil.which(argv[0])] + argv[1:]
+            exe] + argv[1:]
     try:
         env = env_for(db_path)
         # Tasks it files are tagged with the request (request_goal.ENV).

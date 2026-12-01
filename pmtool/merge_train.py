@@ -781,27 +781,45 @@ def cmd_merge_many(ctx, args):
     return data, "\n".join(lines)
 
 
+def _prepare_plans(ctx, args, tasks):
+    """Each task's command for ``--prepare``: a squad task's comes from
+    ``squad_checks.plan``, as on every other path (a type with no check
+    runs the project's test command, or nothing, saying so; a type with a
+    check was refused by :func:`_squad_refusal`); ``None`` for a task in
+    no squad (the project's command)."""
+    from pmtool import squad_checks
+    return [squad_checks.for_task(ctx, t, "pm merge", skip=args.no_tests)
+            if t.get("squad") else None for t in tasks]
+
+
 def _prepare(ctx, args, root, base, tasks):
     proj = db.get_project(ctx.conn, ctx.project) or {}
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
     jobs = args.jobs or os.cpu_count() or 2
+    plans = _prepare_plans(ctx, args, tasks)
     results = []
     if tasks:
         import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor(
                 max_workers=min(jobs, len(tasks))) as ex:
             futs = [ex.submit(prepare_branch, root, base, _branch(t),
-                              test_cmd) for t in tasks]
+                              p["cmd"] if p else test_cmd)
+                    for t, p in zip(tasks, plans)]
             results = [f.result() for f in futs]
     out, lines = [], []
-    for t, r in zip(tasks, results):
+    from pmtool import squad_checks
+    for t, r, p in zip(tasks, results, plans):
         r = dict(r, slug=t["slug"])
+        if p is not None and p["shown"]:
+            r["check"] = squad_checks.public(p)
         out.append(r)
         if r["status"] == "clean" and r.get("merged_base"):
             db.log_event(ctx.conn, ctx.project, "merge_prepare", t["id"], {
                 "branch": r["branch"], "base": base, "sha": r["sha"],
                 "sha_before": r["sha_before"]})
         lines.append("  " + _prepare_line(r, base))
+        if p is not None and p["shown"]:
+            lines.append("    " + squad_checks.source_line(p))
     clean = sum(1 for r in out if r["status"] == "clean")
     head = ("prepare %d task(s) against %s (%d job(s)): %d clean"
             % (len(out), base, min(jobs, max(1, len(out))), clean))

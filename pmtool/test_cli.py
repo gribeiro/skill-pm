@@ -1,4 +1,5 @@
-"""``pm test [PATH] [--timeout SECONDS]``: run ``test_cmd`` in a work tree.
+"""``pm test [PATH] [--task SLUG] [--timeout SECONDS]``: run ``test_cmd``
+in a work tree.
 
 Lets a headless worker run the project's tests in its own worktree with
 one ``pm`` call (allowed by ``Bash(pm *)``), since Bash runs in the lead's
@@ -13,7 +14,10 @@ there are any) and a warning line each; they are not filed in triage
 Work of a squad (PATH has a task's branch checked out, or ``squad/NAME``)
 whose type has a ``check`` runs that command instead, the same way, and
 the output says which check it is and where it came from; a squad whose
-type pm can't use is refused (:mod:`pmtool.squad_checks`).
+type pm can't use is refused (:mod:`pmtool.squad_checks`). ``--task
+SLUG`` names the work instead (its squad), for a PATH whose checkout
+doesn't say (a detached head); PATH holding another squad's branch is
+refused.
 
 Read-only: no event is logged. Exit code 0 when the tests pass, 1 when
 they fail or time out (rc -1), 2 for pm's own errors.
@@ -69,6 +73,21 @@ def _squad_of(ctx, path_root):
     return None
 
 
+def _task_squad(ctx, slug, path_root, found):
+    """The squad of task ``slug`` (``--task``): found from the task, not
+    from what PATH has checked out (a detached head, a copy). Refused when
+    PATH has another squad's work checked out."""
+    t = cli._get_task(ctx, slug)
+    squad = t.get("squad")
+    if found and found != squad:
+        raise ValueError(
+            "%s has squad %s's work checked out, and task %s is %s: run pm "
+            "test in the task's own worktree" % (
+                path_root, found, t["slug"],
+                "in squad %s" % squad if squad else "in no squad"))
+    return squad
+
+
 def cmd_test(ctx, args):
     if args.timeout is not None and args.timeout <= 0:
         raise ValueError("--timeout must be a positive number of seconds")
@@ -90,6 +109,8 @@ def cmd_test(ctx, args):
     # (pmtool/squad_checks.py); pm refuses a type it can't use.
     from pmtool import squad_checks
     squad = _squad_of(ctx, path_root)
+    if getattr(args, "task", None):
+        squad = _task_squad(ctx, args.task, path_root, squad)
     p = squad_checks.plan(ctx.conn, ctx.project, squad, _repo(ctx),
                           proj.get("test_cmd"), "pm test")
     test_cmd = p["cmd"]
@@ -145,5 +166,8 @@ def register(subparsers):
     p.add_argument("path", nargs="?", metavar="PATH",
                    help="directory to run in: the main checkout or a "
                         "worktree of the project's repo (default: cwd)")
+    p.add_argument("--task", metavar="SLUG",
+                   help="whose work PATH holds: its squad's type decides "
+                        "the check, whatever PATH has checked out")
     p.add_argument("--timeout", type=float, metavar="SECONDS",
                    help="kill the tests after this long (default: 900)")

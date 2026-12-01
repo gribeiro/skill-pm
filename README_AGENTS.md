@@ -429,7 +429,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Git: review, test, merge, recover, gc
 
-<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, b119bff4 -->
+<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, 266b0274 -->
 | command | does |
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
@@ -441,6 +441,8 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone |
 | a squad's work in `pm test`, `pm review`, `pm merge` (`--into` too) and `pm squad integrate` | its type's `check` runs instead of `test_cmd`, saying which (`check` in `--json`), only for a built-in or accepted type; a type pm can't use is refused. `pm review` prints the type's checklist ([squad types](docs/squad-types.md)) |
 | `pm merge SLUG` of a squad task whose type has `review: user` | refused, `--force` too, until the user said "Merge it" in Needs you for the branch's current head (less than 24 hours ago); a batch refuses it too |
+| `pm test PATH --task SLUG` | the check of task SLUG's squad's type, for a PATH whose checkout doesn't say whose work it is (a detached head); refused when PATH has another squad's branch checked out |
+| a squad's type check and the agents' allow lists | no `Bash(...)` entry for it, for the lead or a `pm worker launch` worker: they run it with `pm test <worktree>`; `pm merge --prepare` takes a squad task's command from the same plan ([squad types](docs/squad-types.md)) |
 
 **`pm review`** runs in a scratch worktree, against the base, or against `squad/NAME` for a task in a squad once that branch exists (what `pm merge --into` will hit); `--against BRANCH` overrides the target, and the output names it. Tests run on the branch merged into the target (`--test-branch-only`: the branch alone; `--no-tests`: none). Commits, files, diff stat and the squad scope check cover only the branch's own work: base commits the target lacks, and merges the worker made of the base or target, are left out (the output says how many base commits the merge also brings into the target). For a task in a squad it also warns about files outside the squad's scope (see [Review scope](#review-scope)).
 
@@ -706,7 +708,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, d6d72b30 -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 75e4cd57 -->
 | command | does |
 |---|---|
 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) or one you accepted (default `build`) |
@@ -737,6 +739,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad type accept NAME [--digest D] [--withdraw]` | only you, at a terminal: print a type that isn't built in, whole, with its origin, path and digest, and accept that exact file for the project; a changed file needs it again. `--digest`: refuse unless it is that one. `build` can't be accepted |
 | `pm squad type new NAME [--from TYPE] [--in-repo]` | copy a type's file byte for byte (default: NAME when built in, else `build`) to `<pm home>/templates/squads/` (or the repository's `.pm/templates/squads/`) to edit; never overwrites; may override a built-in by name |
 | `pm squad type brief --task SLUG` | the worker text of the task's squad type, framed, for the lead to put in the worker's prompt (`--json`: `text`, `chars`, `type`); nothing for no squad or `build`; `pm worker launch` adds it by itself |
+| any agent pm starts (a lead, a worker, the assistant, the product owner, the Insights analyst) from a temp `HOME`/`PM_HOME`/`PM_DB` or a worktree's code | a default-named `claude`/`codex` is refused with why; named with `PM_CLAUDE_BIN`/`PM_CODEX_BIN` it starts; `PM_ALLOW_REAL_AGENT=1` is the user's override ([agent guard](docs/agent-guard.md)) |
 
 The details are under [Squads](#squads) below.
 
@@ -1266,7 +1269,7 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, af8194dc -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, f87b4c27 -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1297,3 +1300,4 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/paper/`: a short paper on the design (`harness-within-a-harness.md`, written by the theory squad) and its working notes in `docs/paper/notes/`: the survey of prior work with every source opened and quoted, the evidence from this repository, and the review.
 - `docs/lan.md`: reaching the board from another device (`pm serve --lan`): the decisions, what a device can reach before it logs in, the loopback rule, plain HTTP and the threats covered and not covered.
 - `docs/plain-folders.md`: a project folder with no git repository: what works without one, `pm project init-repo` (who may run it, what goes into the first commit and what is left out, its refusals) and the warning for a folder a sync service copies.
+- `docs/agent-guard.md`: pm starts a real agent only in a real setup: the rule (a default-named binary, a temp home or a worktree's code, the override), what each launcher does when refused, and how the walk test keeps new launch sites behind the guard.
