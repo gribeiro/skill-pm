@@ -84,9 +84,11 @@ export function waitTexts(r, now) {
   var s = r.pm_session, w = r.words || words(r.goals);
   if (!s) return out;  // hosts are off: nobody is recorded
   // seen: a check surely after the start (the notes say what happens
-  // next only without one); maybe: one the write limit may have hidden
-  // after it, so the line gives the check's time, not "none since".
-  var checked = ms(r.pm_checked), seen = checked !== null && checked >= start;
+  // next only without one); both times are whole seconds, so a check in
+  // the start's own second may have come before it and is not one;
+  // maybe: one the write limit may have hidden after it, so the line
+  // gives the check's time, not "none since".
+  var checked = ms(r.pm_checked), seen = checked !== null && checked > start;
   var maybe = checked !== null && checked + CHECK_EVERY > start;
   out.check = maybe ? checkText(checked, now) : w.nocheck;
   if (s.state === "gone") {
