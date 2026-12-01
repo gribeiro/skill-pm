@@ -301,7 +301,61 @@ prefs (`hosts.preferred_pm`, `hosts.connected_minutes`,
 Events (Activity feed sentences in `hosts-pm.js`): `pm_claim` `{host,
 session, how, implicit, replaced}`, `pm_demote` `{host, session, by_host,
 by_session, why}`, `pm_release` `{host, session, by: self|you|forced}`,
-`pm_force` `{host, session, command, pm_host, pm_session}`.
+`pm_force` `{host, session, command, pm_host, pm_session}`; and
+`role_refused` (below, "Refused claims").
+
+### Events name their host session (migration v20)
+
+Every event carries `events.host_session`, the host session whose `pm`
+command wrote it (`pmtool/event_host.py`, filled by `db._log`):
+`<host>:<id>` (`codex:1a2b3c4d`), `<host>:<parent>/<id>` for a sub-agent
+whose `PM_PARENT_SESSION` names a session recorded in the project (the
+shape of its `host_sessions` row), or `<host>` alone for a host session
+with no usable id. Ids are cut to 8 characters: every agent reads events
+(`pm log --json`), and pm hands full ids only to the user and the PM
+("What pm hands out" below). NULL for the user, scripts, the board server
+(started from a host session, it still writes for the board's user) and
+the processes pm starts (leads, `pm worker` runs, the assistant, the
+product owner, the analyst), and for every event older than the
+migration. It is recorded whether or not host recording is on (it is
+history, not a permission), and it says what the environment said, like
+the role itself ("Not covered"). So a report can tell which host started
+a run from its `run_start` event (`scripts/host_trial_report.py`, step 7)
+instead of guessing from who holds the PM role. The migration adds one
+nullable column; `db._log` still writes an event without it to a
+database that hasn't been upgraded yet.
+
+### Refused claims
+
+A host session that asks for the role and doesn't get it, by `pm pm
+claim` or by a PM-only command's implicit claim, logs `role_refused`
+`{host, session, pm_host, pm_session, reason, implicit}`
+(`pmtool/claim_refusals.py`), as does a session with no id that runs a
+PM-only command while someone holds the role (`session` null). One event
+per session per 10 minutes, so a session that keeps trying is one line in
+the Activity feed (`hosts-refused.js`), not one per command. It is not a
+`pm_*` kind: those are the role's changes, and a refusal changes nothing.
+"A second session was refused" (the hosts checklist, step 17) is now in
+the data.
+
+### Transcripts of host sub-agents
+
+`pm run attach SLUG --transcript PATH` records a run's transcript, and pm
+reads it only inside `transcripts.allowed_roots`: the database's folder,
+the temp folders, Claude Code's `~/.claude/projects`, Antigravity's
+`~/.gemini/antigravity*/brain`, and Codex's `$CODEX_HOME/sessions`
+(`~/.codex/sessions` by default). For Codex, `pm run attach SLUG
+--codex-thread ID` finds the thread's session file there
+(`sessions/YYYY/MM/DD/rollout-<time>-<ID>.jsonl`, the newest when several
+match) and records it. `pmtool/transcript_codex.py` reads its lines
+(`session_meta`, `response_item` messages, reasoning summaries, function
+calls and their output; `event_msg` only for errors). **Not verified on a
+real Codex session:** the reader follows Codex's published rollout format
+and was tested with fixture files only; a line of another shape shows as
+plain output, never dropped. Whether the id Codex's spawn tool returns for
+a sub-agent names its session file is also unconfirmed, so the skill has
+the worker attach its own transcript too, with `--codex-thread
+"$CODEX_THREAD_ID"` (the hosts checklist, step 10, checks it).
 
 ## A running system on upgrade
 

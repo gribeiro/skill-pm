@@ -28,6 +28,7 @@ rc=0
         "squad": "web",
         "title": "Task 13"
       },
+      "host_session": null,
       "id": 25,
       "kind": "task_add",
       "project": "alpha",
