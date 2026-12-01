@@ -142,7 +142,7 @@
 
 710 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread (also `squad`, `lead`); both return `needs` |
 
-720 | `GET /api/inbox?project=&unread=&limit=&before=&snoozed=` | the Inbox, as `pm inbox --json`: `sections` (`id`, `title`, `count`, `items`), `summary` (`counts`, `text`), `waiting` (the badge), `items` (each with `key`, `section`, `title`, `unread`, a roll-up's `members`...), `more`; `before`: the last item's `event_id` |
+720 | `GET /api/inbox?project=&unread=&limit=&before=&snoozed=` | the Inbox, as `pm inbox --json`: `sections`, `summary`, `waiting` (the badge), `readable` (what Mark all read reads), `items` (each with `key`, `section`, `title`, `unread`, a roll-up's `members`...), `more`; `before`: the last item's `event_id`; the board asks `limit=1` unless the Inbox shows |
 
 730 | `POST /api/inbox/read` / `.../snooze` / `.../seen` | `{project, key \| all: true, read?}` mark read or unread (`all` leaves what waits on you) / `{project, key, until \| until_change: true}` snooze (`until: null` un-snoozes) / `{project}` record "seen"; an unknown key: 404 |
 
