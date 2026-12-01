@@ -502,7 +502,9 @@ class TestSprintClose(Seeded):
         out = self.ok(*self.P, "sprint", "close")
         self.assertIn("closed Sprint 24", out)
         self.assertIn("warning: insights were not written: the analyst "
-                      "stopped before it finished: the claude command", out)
+                      "stopped before it finished: it runs through Claude "
+                      "Code's claude command for now, and claude wasn't "
+                      "found", out)
         conn = self.conn()
         self.assertEqual(db.get_sprint(conn, P, "Sprint 24")["status"],
                          "closed")

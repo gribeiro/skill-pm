@@ -690,7 +690,7 @@ finished: "):
 
 | Case | `reason` |
 |---|---|
-| no `claude` on PATH | `the claude command wasn't found on the board server's PATH (set PM_CLAUDE_BIN)` |
+| no `claude` on PATH | `it runs through Claude Code's claude command for now, and claude wasn't found on the board server's PATH (install Claude Code or set PM_CLAUDE_BIN)` |
 | the spawn raised | `it could not be started: {error}` |
 | started, but no process recorded 60 s later (the starting pm died) | `it was started but its process never ran (the pm that started it stopped first)` |
 | the process exited before its first event (start-up death) | `it stopped as it started, before reading anything: exit status 1: {its last stderr line}` |
@@ -887,7 +887,7 @@ answer is not stored.
 
 | Case | `reason` (after "The analyst stopped before it answered: ") | counts |
 |---|---|---|
-| no `claude` on PATH | `the claude command wasn't found on the board server's PATH (set PM_CLAUDE_BIN)` | no |
+| no `claude` on PATH | `it runs through Claude Code's claude command for now, and claude wasn't found on the board server's PATH (install Claude Code or set PM_CLAUDE_BIN)` | no |
 | the spawn raised | `it could not be started: {error}` | no |
 | no process recorded 60 s later | `it was started but its process never ran (the pm that started it stopped first)` | no |
 | died before its first event (a new session) | `it stopped as it started, before reading anything: {exit and stderr}` | no |

@@ -356,7 +356,7 @@ def test_model(conn, name, timeout=None):
     if not m["enabled"]:
         out["note"] = "model is disabled"
     if m["runner"] == "agent":
-        out.update(ok=True, note="runs through the Claude Code Agent tool; "
+        out.update(ok=True, note="runs through the host's sub-agent tool; "
                                  "no API call to test")
         return out
     if m["provider"] == "command":

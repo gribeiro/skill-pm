@@ -97,8 +97,10 @@ may have filed are in `pm task list --label from-user`; don't file them
 twice (list any that belong to this request in `tasks`).
 """
 FAILURES = {
-    "missing": "Couldn't start the assistant: the claude command wasn't "
-               "found on the board server's PATH (set PM_CLAUDE_BIN).",
+    "missing": "Couldn't start the assistant: it runs through Claude "
+               "Code's claude command for now, and claude wasn't found on "
+               "the board server's PATH (install Claude Code or set "
+               "PM_CLAUDE_BIN).",
     "start": "Couldn't start the assistant.",
     "crash": "The assistant stopped with an error before finishing.",
     "turns": "The assistant hit its turn limit before finishing.",

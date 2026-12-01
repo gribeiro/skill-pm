@@ -86,7 +86,7 @@ The CLI also runs as `python3 -m pmtool`. It needs Python 3.9 or newer (macOS's 
 
 ### Using with Codex
 
-Install with `./install.sh --codex`, open Codex in the target repository and enter `$pm <goal>` or `$pm status`. The PM delegates to Codex subagents or a registered CLI worker and reviews the resulting worktrees. Allow access to the PM database (`~/.skillpm/pm.db`) and worktree directories (`~/projects/.pm-worktrees/<project>/`) when prompted. Headless squad leads and the board request assistant still require the Claude CLI.
+Install with `./install.sh --codex`, open Codex in the target repository and enter `$pm <goal>` or `$pm status`. The PM delegates to Codex subagents or a registered CLI worker and reviews the resulting worktrees. Allow access to the PM database (`~/.skillpm/pm.db`) and worktree directories (`~/projects/.pm-worktrees/<project>/`) when prompted. Squad leads, the board's Ask the PM assistant, the Roadmap's product owner and the Insights analyst still run only through the `claude` program (Claude Code's command-line tool), so they need it on `PATH` (see below).
 
 - **The PM role:** `$pm` claims the project's PM role first, like `/pm` in the other hosts ([Hosts and the PM role](#hosts-and-the-pm-role)). Each Codex subagent has its own thread id, so the skill's brief has it run `pm` with `PM_PARENT_SESSION=codex:<the PM's thread id>`: pm then counts it as a sub-agent of the PM (once that session is recorded in the project), its `pm` commands keep the PM's session fresh, and Settings > Project > Connected shows it on the PM's row ("with 3 sub-agents"; `pm host list` prints one "sub-agent" line each under the PM). A sub-agent may run what a `pm worker` run may: PM-only commands are refused, also with `--force-pm`, and it never claims. Any local process can set the variable, so it grants nothing; the trust argument is in [`docs/hosts.md`](docs/hosts.md), "Sub-agents". A subagent without it counts as another Codex session, as before.
 - **Models:** a Codex subagent runs a registered model only when the model has a Codex name in `options.host_alias` (`pm model update gpt --host-alias codex=gpt-5-codex`, or Settings > Models, "Name in each host"); `pm route <slug>` says what to use, and without one the PM uses `pm worker launch` or the session's own model ([Model routing](#model-routing)).
@@ -97,7 +97,7 @@ Install with `./install.sh --codex`, open Codex in the target repository and ent
 - **Sandbox permissions:** Antigravity's terminal sandbox restricts loopback port binding (`pm serve --ensure`) and paths outside the workspace (`~/projects/.pm-worktrees/<project>/`, `~/.skillpm/pm.db`). Approve sandbox bypass when prompted or allow non-workspace access for the project in Antigravity Settings.
 - **Agent safety:** `ANTIGRAVITY_AGENT` is treated like `CLAUDECODE` — secrets written by an Antigravity agent through `pm` are masked automatically, plugin trust commands (`pm plugin add|enable`, `pm hooks add`) refuse under Antigravity, and `ANTIGRAVITY_*` session variables are stripped from child processes launched by `pm`.
 - **The PM role and models:** `/pm` claims the project's PM role first, as in the other hosts ([Hosts and the PM role](#hosts-and-the-pm-role)); a session is its `ANTIGRAVITY_CONVERSATION_ID`. Each `invoke_subagent` worker has a conversation id of its own, so its brief has it run `pm` with `PM_PARENT_SESSION=antigravity:<the PM's id>`, as in Codex (a sub-agent of the PM: listed under it, keeping it fresh, allowed what a worker is). Workers started with `invoke_subagent` run a registered model only when it has an Antigravity name (`pro`, `flash`, `flash_lite`) in `options.host_alias`; otherwise they inherit the session's model or the PM uses `pm worker launch` (`pm route <slug>` says which; [Model routing](#model-routing)).
-- **Headless squad leads and Ask the PM:** `pm squad launch` and the board's Ask-the-PM assistant currently launch headless `claude -p` sessions, so they require the `claude` CLI on `PATH` (or `$PM_CLAUDE_BIN`). Without `claude`, single-PM mode and `pm worker launch` (with any `codex` or `command` runner) work without it.
+- **What still needs the `claude` program:** `pm squad launch` (squad leads), the board's Ask-the-PM assistant, the Roadmap's product owner and the Insights analyst start headless `claude -p` sessions whatever host the PM runs in, so they require the `claude` CLI on `PATH` (or `$PM_CLAUDE_BIN`). Without `claude`, single-PM mode and `pm worker launch` (with any `codex` or `command` runner) work without it.
 
 ## Quick start
 
@@ -1082,7 +1082,7 @@ Each squad has one message thread, a single stream between you, the PM and the s
 
 ### Launching leads
 
-A squad's lead PM runs as a detached headless Claude Code session (design: `docs/squads-spike.md`; a live run is in `docs/squad-live-dogfood.md`).
+A squad's lead PM runs as a detached headless Claude Code session whatever host the PM runs in, so squads need the `claude` program until leads can run on other hosts (design: `docs/squads-spike.md`; a live run is in `docs/squad-live-dogfood.md`).
 
 - **`pm squad launch NAME`** starts `claude -p "/pm squad-lead NAME: <goal>"` detached in the repo root with a new `--session-id`, stream-json output and the same `PM_DB`, and sets the squad `running` with its session and pid. The goal is `--goal` or the squad's goal; one of them is required. It refuses while the lead is alive (and, when `ps` fails, says it couldn't check and starts nothing).
 - **The wrapper:** `claude` runs under `pmtool/worker_wrap.py` (as `pm worker launch` and the request assistant do), which writes the run's exit status, signal and end time to `<name>-<session>-<run>.exit.json` whoever reaps it. The squad's pid is the wrapper's, which leads the lead's process group; the argv shown and stored is still `claude`'s. Leads launched before this have no exit record and are checked as before.
@@ -1118,7 +1118,7 @@ Because `Bash(pm *)` is always allowed, headless workers run their tests with `p
 
 ### Environment
 
-The lead gets your environment with `PM_DB` (absolute), `PM_HOME` (absolute, if set) and `PM_AGENT=1` (so it can't enable plugins) added, minus the variables a parent Claude Code or Antigravity session sets for its own process tree, so a lead launched from inside an agent session doesn't take on that session's identity, RPC tokens or messaging socket: `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_SSE_PORT` and anything starting with `CLAUDE_CODE_MESSAGING_`, `CLAUDE_CODE_CHILD_`, `CLAUDE_CODE_BRIDGE_` or `ANTIGRAVITY_`. Auth and configuration (API keys, `CLAUDE_CONFIG_DIR`, model and provider settings, proxies) are kept.
+The lead gets your environment with `PM_DB` (absolute), `PM_HOME` (absolute, if set) and `PM_AGENT=1` (so it can't enable plugins) added, minus the variables a parent Claude Code, Codex or Antigravity session sets for its own process tree, so a lead launched from inside an agent session doesn't take on that session's identity, RPC tokens or messaging socket: `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`, `CLAUDE_CODE_SSE_PORT`, `CODEX_THREAD_ID`, `CODEX_SESSION_ID`, `CODEX_TOOL_CALL_ID` and anything starting with `CLAUDE_CODE_MESSAGING_`, `CLAUDE_CODE_CHILD_`, `CLAUDE_CODE_BRIDGE_` or `ANTIGRAVITY_`. Auth and configuration (API keys, `CLAUDE_CONFIG_DIR`, model and provider settings, proxies) are kept.
 
 ### Watching leads: `ps`, totals and logs
 
@@ -1184,7 +1184,7 @@ Each squad collects its workers' work on its own branch, `squad/<name>`; the sup
 
 ## Workers on other models
 
-Claude Code's Agent tool only runs Claude models (the seeded `opus`, `sonnet` and `haiku`, runner `agent`). For any other registered model, `pm worker` starts the worker itself, as a detached process in the task's worktree.
+A host's own sub-agent tool runs only the models that host offers: in Claude Code the seeded `opus`, `sonnet` and `haiku` (runner `agent`), in Codex and Antigravity a model with a name for that host in `options.host_alias` ([Model routing](#model-routing)). For any other registered model, `pm worker` starts the worker itself, as a detached process in the task's worktree.
 
 | command | does |
 |---|---|
