@@ -56,6 +56,7 @@ PM_ONLY = {
     "pmtool.roadmap_cli.cmd_ack": (PM, "pm roadmap ack", None),
     # Why worker slots stay free (pmtool/idle_slots.py).
     "pmtool.slots_hold_cli.cmd_hold": (PM, "pm pm hold", None),
+    "pmtool.stale_run_cli.cmd_alive": (PM_OR_LEAD, "pm run alive", None),
 }
 
 # The roadmap's product owner run (``PM_ROADMAP``, docs/roadmap.md) only

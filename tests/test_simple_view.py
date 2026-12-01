@@ -156,6 +156,7 @@ global.window = { localStorage: { getItem: function (k) { return k in store ? st
                                   setItem: function () {} },
                   location: { search: %s }, addEventListener: function () {} };
 global.document = { readyState: "complete", documentElement: {
+    getAttribute: function (k) { return k in attrs ? attrs[k] : null; },
     setAttribute: function (k, v) { attrs[k] = v; }, removeAttribute: function (k) { delete attrs[k]; },
     classList: { add: function () {} } },
   querySelector: function () { return null; }, querySelectorAll: function () { return []; },

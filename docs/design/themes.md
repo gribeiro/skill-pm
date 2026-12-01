@@ -342,8 +342,10 @@ list arrives, without saving over the pick.
 **`window.pmTheme`** (theme.js): `ownName()` this device's pick or null,
 `currentName()` the id in effect, `chooseName(id)` apply and save (fires
 `pm-theme-name-choice` on `document`), `sharedName(v)` the shared default,
-`applyName(id)` apply without saving. Mode: `own()`, `current()`,
-`shared()` as before.
+`applyName(id)` apply without saving, `boardName()` the board's theme,
+`project(p, id)` the project shown and its own pick (theme-name.js calls
+it on a switch), `projectName()` that pick while it exists, `known(ids)`
+the listed themes. Mode: `own()`, `current()`, `shared()` as before.
 
 **`theme-name.js`** (feature order 670), for the picker to import:
 
@@ -351,8 +353,9 @@ list arrives, without saving over the pick.
 |---|---|
 | `listThemes()` | Promise of the `GET /api/themes` rows (fetched once per page) |
 | `currentTheme()` | the id in effect (`"default"` for the default) |
-| `chooseTheme(id)` | apply and save a pick |
-| `onThemeChange(fn)` | `fn(id)` after any change (here, another tab, another browser); returns an unsubscribe function |
+| `chooseTheme(id, project)` | apply and save a pick: the project's own with a project (`null` clears it), else the board's |
+| `boardTheme()`, `projectTheme(p)`, `shownProject()` | the board's theme; project `p`'s own (default: the one shown) or null; the project shown |
+| `onThemeChange(fn)` | `fn(id)` after any change (here, another tab, another browser, a project switch); returns an unsubscribe function |
 | `themeName(id)` | a theme's display name |
 | `THEME_NAME_PREF`, `DEFAULT_THEME` | `"board.theme-name"`, `"default"` |
 
@@ -398,6 +401,78 @@ colour, font family, font size in px, corner radius or shadow written by
 hand outside a custom property. A new feature that needs a new value adds a
 token (CONTRIBUTING.md); if it is one a theme should reach, add it to
 `pmtool/themes.py` (`OPTIONAL`, with bounds) and to this document.
+
+## Theme per project
+
+So you can tell at a glance which project is open, a project can have its
+own theme. The **mode** (System, Light, Dark) stays one choice for the
+whole board; only the **theme** can differ per project.
+
+**Where it is kept.** A project's pick is the project pref
+`board.theme-name` (the same key as the board's, in that project's layer
+of `prefs.js`; no new store), so it is shared by every browser and tab,
+and a change made elsewhere arrives with the poll's `pref_set` event. No
+project pick means the project follows the board's theme, exactly as
+before. A network device logged in with the passcode reads and writes it
+like any other pref (`PUT /api/prefs` is not loopback-only).
+
+**The order** (`theme.js`'s `loadName()`): the project's own pick, then
+this device's pick, then the shared default, then the default theme. Under
+All projects, and on a page with no project, there is no project pick.
+
+**Before the first paint.** `theme.js` reads the project the board opens
+on (`?project=`, else `board.last-project`) and that project's pick from
+prefs.js's local copy (`pm-prefs`, keyed by project name), so a reload on
+a project with its own theme paints that theme from the first frame. A
+browser that has never shown the project has no copy yet: it paints the
+board's theme and switches once, when the project's prefs arrive.
+Applying the same id again writes nothing, so a poll that brings the same
+value neither flickers nor ends a preview.
+
+**A project switch** in the header applies the new project's theme at
+once, in the same document, from the select's `change` event
+(`theme-name.js`), before the new project's tasks arrive; every render
+after that checks again. The board asks once for every project's prefs
+when it loads, so a project not shown yet has its pick at hand; the
+switch also asks the server for the new project's prefs again (a pick
+changed elsewhere while another project was shown, whose `pref_set` the
+poll for the shown project did not bring) and corrects a stale one. The
+change is announced once, after that answer: "Theme: Nord, for project
+NAME" (or "for all projects").
+
+**A gone theme** (an id with no file, or a pick from a newer board) gives
+way to the board's theme without an error: `theme.js` knows the listed
+themes from the theme links in `<head>` at `DOMContentLoaded`, and from
+`GET /api/themes` later. `pm prefs get board.theme-name` says so on a
+second line.
+
+**Renamed or removed projects.** The cache is keyed by the project's name.
+`pm project rename` moves the project's prefs rows with it, and the board
+follows the new name; when a page asks for the prefs of a project that no
+longer exists (a 404), `prefs.js` drops that project's cached layer, so a
+later project with the old name never inherits its theme.
+
+**Entry points.**
+
+- Settings > Board, above the theme gallery while a project is shown: "A
+  pick applies to" with two radios, "This project (NAME)" and "All
+  projects", each with the theme it has now on a second line ("No theme
+  of its own" for a project without one), and "Use the board's theme",
+  shown while the project has its own, which clears it. The choice starts
+  on This project when the project has its own theme, else on All
+  projects, and a poll never resets it. Try-before-you-pick works for
+  both. Tab reaches the checked radio; the arrow keys move and choose,
+  Space and Enter choose.
+- The command menu (group Theme): "Theme for this project: show all
+  themes" (the gallery, on This project), "Theme for this project: use the
+  board's theme" while it has its own, and once something is typed
+  "Theme for this project: NAME" per theme; the hint names the project.
+  "Theme: next", "Theme: previous" and "Theme: NAME" change the theme you
+  see: the project's own while it has one, else the board's.
+- The command line: `pm -p NAME prefs set board.theme-name nord` sets it
+  (an id that is not a listed theme is refused with the list of themes),
+  `pm -p NAME prefs unset board.theme-name` clears it, and `pm prefs set
+  --global board.theme-name nord` is the board's shared default.
 
 ## Plugins
 
