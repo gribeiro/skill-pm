@@ -439,7 +439,9 @@ one (which stays): the same status confirms it, another refutes it. It
 refuses, before writing, when the result would be another claim (the
 worker on its own change; the PM in the change's task without
 `--observed-by`), when the attempt has no outcome, or with nothing
-observed. `--observed-by` (also on `pm kb outcome`) records the outcome
+observed. The same observation again (the current outcome is already an
+observation with this status, author and observed text) writes nothing
+and says it was already recorded (`already_recorded` in `--json`). `--observed-by` (also on `pm kb outcome`) records the outcome
 as coming from that task and run; only `pm`, a `lead`, `qa` or the user
 may name one. The user's Confirm and Refute on the Knowledge page are
 observations (author `you`).

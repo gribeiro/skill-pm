@@ -404,10 +404,10 @@ def blockers(conn, old):
         if not name.endswith(".json"):
             continue
         st = worker_runtime.read_state(old, name[:-5])
-        if (st.get("status") == "running" and st.get("pid")
-                and worker_runtime.wrapper_alive(st["pid"])):
-            out.append("pm worker %s is running (pid %s)"
-                       % (name[:-5], st["pid"]))
+        if st.get("status") == "running" and st.get("pid"):
+            text = worker_runtime.running_text(name[:-5], st["pid"])
+            if text:
+                out.append(text)
     for t in db.list_tasks(conn, old):
         if runs.summary(conn, old, t["slug"])["open"]:
             out.append("task %s has an open worker run: finish it with "

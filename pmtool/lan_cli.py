@@ -172,7 +172,15 @@ def cmd_off(ctx, args):
     from pmtool import lan_serve, server
     closed = []
     for pid, port, host, lan in _boards():
-        if not lan or not server._is_serve_process(pid):
+        if not lan:
+            continue
+        check = server._serve_check(pid)
+        if check is None:
+            # Never say "no board is reachable" about one not checked.
+            raise PMError((server.BUSY_PS_TEXT % (pid, "closed")) +
+                          "; the board may still be reachable from your "
+                          "network")
+        if not check:
             continue
         os.kill(pid, signal.SIGUSR2)
         deadline = time.monotonic() + 10

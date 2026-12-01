@@ -239,7 +239,6 @@ NOT_AGENTS = {
     ("request_wait_code.py", "follow"): "pm itself (re-exec)",
     ("secrets_store.py", "KeychainBackend._run"): "macOS security",
     ("serve_handover.py", "Watcher.handover"): "pm serve (pm itself)",
-    ("server.py", "_is_serve_process"): "ps",
     ("server.py", "_spawn"): "pm serve (pm itself)",
     ("squad_reach.py", "_spawn_detached"):
         "pm squad wake (pm itself; its resume goes through the guard)",

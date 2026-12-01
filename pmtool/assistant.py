@@ -623,12 +623,8 @@ def _wrapper_alive(pid):
     proc = sr._CHILDREN.get(pid)
     if proc is not None:
         return proc.poll() is None
-    if not sr.pid_exists(pid):
-        return False
-    cmd = sr.cmdline(pid)
-    if cmd is None:
-        return True
-    return "worker_wrap" in cmd and "<defunct>" not in cmd
+    from pmtool import worker_runtime as wr
+    return wr.wrapper_alive(pid)
 
 
 def _reap(pid, seconds=2.0):
@@ -823,7 +819,9 @@ def _settle(run, seconds=5.0):
     if sr._wait_gone(pid, seconds):
         return
     if run.get("exit_file"):
-        alive, kill = wr.wrapper_alive(pid), os.killpg
+        # Signalled only when ps confirms it is the wrapper: a ps with no
+        # answer leaves it be (the pid may be another process's by now).
+        alive, kill = wr.wrapper_alive(pid, unknown=False), os.killpg
     else:
         alive, kill = sr.is_claude(pid), os.kill
     if alive:

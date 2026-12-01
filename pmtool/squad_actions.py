@@ -602,7 +602,11 @@ def controls(sq, row, project, may=True):
         turns = out["max_turns"]
         said, flag = "", squad_reach.CAP_FLAG[cap]
         if cap == "budget" and st.get("budget"):
+            # The stored cap, and twice it as a command Copy can run as it
+            # is (as the turn cap below).
             said = " (%s)" % sr.budget_text(st.get("budget"))
+            flag = "--budget %s" % sr.budget_text(
+                st.get("budget") * 2).lstrip("$")
         elif cap == "max_turns" and turns:
             # The stored cap, and a command Copy can run as it is.
             said = " (%d turns)" % turns

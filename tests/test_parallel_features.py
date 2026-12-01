@@ -18,6 +18,12 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GIT = shutil.which("git")
+# The demo features' number: their stylesheets must sort after every real
+# one. Stylesheets load in file-name order, so this is the highest
+# three-digit number, which CONTRIBUTING.md keeps for this test
+# (tests/test_stylesheet_numbers.py holds every real file under it).
+# It used to be 900, and a real stylesheet numbered 900 or more broke it.
+LAST = 999
 
 
 def feature_files(name, order):
@@ -108,8 +114,8 @@ class TestParallelFeaturesMerge(unittest.TestCase):
 
     def test_two_features_merge_cleanly_and_both_are_wired(self):
         # The same order value on both sides: ties are broken by name.
-        self.add_feature("pm/alpha", "alpha", 900)
-        self.add_feature("pm/beta", "beta", 900)
+        self.add_feature("pm/alpha", "alpha", LAST)
+        self.add_feature("pm/beta", "beta", LAST)
         self.ok("merge", "-q", "--no-edit", "pm/alpha")
         rc, out = self.git("merge", "--no-edit", "pm/beta")
         self.assertEqual(rc, 0, "conflict merging the second feature:\n" + out)
@@ -143,15 +149,15 @@ class TestParallelFeaturesMerge(unittest.TestCase):
             with self.subTest(feature=name):
                 self.assertIn(name + ".js", got["modules"])
                 self.assertIn('import "/%s.js";' % name, got["modules_js"])
-                self.assertIn("/css/900-%s.css" % name, got["css"])
+                self.assertIn("/css/%d-%s.css" % (LAST, name), got["css"])
                 self.assertIn(name, got["routes"])
                 self.assertIn("pmtool.%s_cli" % name, got["plugins"])
         self.assertTrue(got["shortcuts"])
         self.assertTrue(got["doc"])
         self.assertEqual(got["pm"], "beta")
         # The feature CSS stays after the base stylesheets.
-        self.assertEqual(got["css"][-2:], ["/css/900-alpha.css",
-                                           "/css/900-beta.css"])
+        self.assertEqual(got["css"][-2:], ["/css/%d-alpha.css" % LAST,
+                                           "/css/%d-beta.css" % LAST])
 
         # The repo's own checks still pass on the merged tree.
         for cmd in (["scripts/changelog.py", "check"],

@@ -1,0 +1,2 @@
+section: Security
+- The squad lead's and a `pm worker launch` worker's allow list no longer hold `Bash(<test_cmd>*)`: its trailing `*` matched any text after the command, so `make test` also allowed `make test-other` or `make test FOO=x`. Agents run the project's tests with `pm test <worktree>` (allowed by `Bash(pm *)`), as they already did for a squad type's check; the skill, README_AGENTS.md and `docs/squad-types.md` say so, and `--dry-run` of `pm squad launch` and `pm worker launch` shows the shorter list.

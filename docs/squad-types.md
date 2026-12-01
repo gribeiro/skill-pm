@@ -341,8 +341,10 @@ run only in the lead's folder, the main checkout, since `cd X && ...` is
 denied. Until this was decided the entry was `Bash(<check>*)`, and a
 trailing `*` matches any text after the command, so `make test` also
 allowed `make test-other` or `make test FOO=x`. The project's test
-command still has its `Bash(<test_cmd>*)` entry, with the same width; it
-is left as it was.
+command has no entry either, for the same reason
+(test-cmd-allow-entry-no-wildcard): its `Bash(<test_cmd>*)` entry is gone,
+and agents run it with `pm test <worktree>` too. Whether the host offers
+an exact-match pattern was not established, so nothing depends on one.
 
 A type with no `check` (`build` and `qa` among them) runs the project's
 test command exactly as before, and prints what it printed before. So
@@ -470,5 +472,6 @@ repository has isn't either (as above).
   with a real launch yet.
 - No editing, accepting or granting on the board (by design for the last
   two: only you, at a terminal).
-- Neither the lead's nor a worker's allow list gets the type's check as a
-  Bash entry (decided, above); they run it with `pm test <worktree>`.
+- Neither the lead's nor a worker's allow list gets the type's check, or
+  the project's test command, as a Bash entry (decided, above); they run
+  them with `pm test <worktree>`.

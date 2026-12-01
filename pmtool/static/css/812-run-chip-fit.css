@@ -1,7 +1,8 @@
-/* The running chip on a card ("Running, run 1, under a minute", runs.js):
-   each phrase is one unbroken box, so where the card is narrower than the
-   whole sentence (1024 px: five lanes) the time moves under "Running,
-   run 1," as a whole instead of being cut ("under / a minute"). Nothing
-   is shortened or hidden. */
+/* The running chip on a card ("Run 1, just started", "Run 1, 2h 5m",
+   runs.js) fits one line on a card at 1024 px (five lanes, about 143 px)
+   and wider: the words were shortened for it (pass-2.md, "Run chip
+   wording"). Each phrase is still one unbroken box, so where a card is
+   narrower still (or a theme's font wider) the time moves under "Run 1,"
+   as a whole instead of being cut ("2h / 5m"). Nothing is hidden. */
 .run-chip.running .run-what,
 .run-chip.running .since { white-space: nowrap; }

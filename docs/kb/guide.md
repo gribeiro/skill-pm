@@ -310,6 +310,10 @@ observation.
 worker on its own change, or the PM in the change's task without
 `--observed-by`. The original claim always stays.
 
+The same confirm run twice (same author, status and observed text as the
+outcome it would follow: a retried script, a rerun) adds nothing and
+says it was already recorded.
+
 `--author pm`, `lead` and `qa` come from who is running the command, not
 from the flag: pm refuses them for a `pm worker` run (a worker never
 reviews its own work; the QA task's run may write as `qa`), for the
