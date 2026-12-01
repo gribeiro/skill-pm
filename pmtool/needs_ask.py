@@ -513,6 +513,24 @@ def items(conn, project, hint=None, db_path=None):
             "kept": kept, "count": len(out)}
 
 
+def strip_view(out, rows):
+    """The board strip's read of :func:`items`' result (``GET
+    /api/needs?rows=``, docs/needs-you.md section 5): the full question
+    only for the tasks whose id is in ``rows`` (the rows the strip shows)
+    and for the items not about one task (a squad's round, a request, a
+    setup: few); ``waiting`` maps every waiting task's id to its
+    ``updated``, so the board can count and see what changed without the
+    questions (125 KB on a 300-task board with 99 waiting). ``count``,
+    ``answered`` and ``kept`` are the full read's; ``brief`` is true."""
+    rows = set(rows)
+    tasks = [i for i in out["items"] if i.get("task")]
+    return dict(out, brief=True,
+                waiting={i["task"]["id"]: i["task"]["updated"]
+                         for i in tasks},
+                items=[i for i in out["items"]
+                       if not i.get("task") or i["task"]["id"] in rows])
+
+
 def find(conn, project, key, hint=None, db_path=None):
     for it in items(conn, project, hint, db_path)["items"]:
         if it["key"] == key:

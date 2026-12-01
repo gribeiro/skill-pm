@@ -213,6 +213,23 @@ can't be taken back (their threads are append-only).
 /api/needs/<project>/answer` `{key, answers, confirm?, seen?}`, `POST
 /api/needs/<project>/undo` `{key}`; shapes in README_AGENTS.md, JSON API.
 
+`GET /api/needs?project=&rows=ID,ID` is the board strip's read
+(`needs_ask.strip_view`): the whole question only for the tasks named in
+`rows` and for the items not about a task (a squad's round, a request, a
+setup), plus `waiting`, `{task id: updated}` for every waiting task, and
+`brief: true`; `count`, `answered` and `kept` are the full read's. The
+strip names its first 3 task rows and 2 more (in case some turn out
+kept): 12 KB instead of 125 KB on a 300-task board with 99 waiting. The
+other rows' questions are asked for when "Show all" is pointed at,
+focused or pressed; questions already read are kept while their task's
+`updated` doesn't move. After a poll, the board reads again only when an
+event can change what waits on you (`NEEDS_KINDS` in
+`needs-ask-data.js`): a task added, moved, edited or deleted, asked,
+answered, an answer taken back or read, a review, a merge, a finished run,
+a request's or a squad's events, a renamed project; not comments, run
+heartbeats and the other kinds. A squad lead reading your answer logs no
+event, so "Read" shows on the next read.
+
 ## 6. Not done here
 
 - `pm status` and `pm status --all` still count a task in review that you

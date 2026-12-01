@@ -139,7 +139,8 @@ class TestShownCount(unittest.TestCase):
                               .replace('from "/needs-ask-data.js"', 'from "./data.mjs"') \
                               .replace('from "/needs-rows.js"', 'from "./rows.mjs"')
         data = ("export var data = {}; export function freshFor() { return true; }\n"
-                "export function onNeedsData() {} export function reload() {}\n")
+                "export function onNeedsData() {} export function reload() {}\n"
+                "export function loadFull() {} export function stripRows() {}\n")
         rows = ("export function askLine() {} export function badgeFor() {} export function doneLine() {}\n"
                 "export function fillRow() {} export function receiptList() {}\n")
         for name, text in (("needs.mjs", src), ("core.mjs", STUB), ("run.mjs", RUN),

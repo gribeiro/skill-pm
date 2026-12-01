@@ -30,7 +30,7 @@ def _all(req, project):
     return out
 
 
-@route("GET", "needs", query="project=", doc="""Needs you as questions:
+@route("GET", "needs", query="project=&rows=", doc="""Needs you as questions:
        {project, items: [{key (task:SLUG, squad:NAME, request:ID or
        setup:NAME), kind (review, blocked, escalation, yours, ask, squad,
        request; setup: read-only, no questions, read_only true, command:
@@ -42,13 +42,20 @@ def _all(req, project):
        reader_label, read, can_undo, held (the line to show while its
        squad's lead, stopped by you, hasn't read it, else null)}], kept:
        [task id], count}; no
-       ``project``: every project""")
+       ``project``: every project. With ``rows`` (task ids, comma
+       separated, may be empty): the board strip's read, ``items`` only
+       for those tasks and the items not about a task, plus ``waiting``
+       {task id: updated} for every waiting task and ``brief: true``""")
 @lan_rules.settles("assistant_nudge")
 def get_needs(req):
     p = req.query.get("project", "")
     if p:
         _project(req, p)
-    return _all(req, p)
+    out = _all(req, p)
+    rows = req.query.get("rows")
+    if rows is not None:
+        out = na.strip_view(out, [r for r in rows.split(",") if r])
+    return out
 
 
 @route("POST", "needs/<project>/answer", doc="""{key, answers:
