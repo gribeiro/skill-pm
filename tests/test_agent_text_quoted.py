@@ -268,6 +268,8 @@ COMMANDS = {
                        H("MKARGRUNNOTE")],
     ("run", "finish"): ["run", "finish", "t-ready", "--outcome", "ok",
                         "--verdict", H("MKARGVERDICT", True)],
+    ("run", "alive"): ["run", "alive", "t-ready", "--minutes", "30",
+                       "--note", H("MKARGALIVE")],
     ("run", "attach"): ["run", "attach", "t-ready", "--transcript",
                         "{world}/transcript.jsonl"],
     ("run", "transcript"): ["run", "transcript", "t-ready"],

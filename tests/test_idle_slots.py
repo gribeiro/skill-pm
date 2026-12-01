@@ -151,7 +151,8 @@ class LineAndField(Slots):
         e = self.entry(d)
         self.assertEqual((e["free"], e["stale_runs"]),
                          (0, [{"slug": "a1", "run": 1,
-                               "hours": idle_slots.STALE_HOURS}]))
+                               "hours": idle_slots.STALE_HOURS,
+                               "seen_alive_until": None}]))
         self.assertIn("run #1 of a1 open %d h with no live process: pm "
                       "recover checks it" % idle_slots.STALE_HOURS,
                       self.ok(*self.P, "status").splitlines()[0])

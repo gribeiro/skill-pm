@@ -17,7 +17,8 @@ PM_HOME and working directory, so tests can't share temp paths, the
 database or cwd. The slowest classes start first (times are remembered in
 the system temp directory). Failures are printed in full with the test id;
 the last line is the summary with the number of tests run. Exits non-zero
-on any failure, error or crashed worker.
+on any failure, error or crashed worker, and when a test process leaves
+a ``pm serve`` naming its temp folder running (tests/serve_procs.py).
 
 With --retry-failed N, a work item that failed in the parallel pass runs
 again on its own, up to N times. If a retry passes, the run still passes,
@@ -284,8 +285,45 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
                 "errors": [(label, f"worker exited with rc {rc} and no "
                                    f"result\n{output[-8000:]}")]}
     data["wall"] = elapsed
+    left = servers_left(work)
+    if left:
+        data["errors"] = list(data["errors"]) + [(
+            f"{label} (left a board server running)",
+            "pm serve processes naming this test process's temp folder "
+            "were still running after it ended (now stopped); stop each "
+            "server a test starts in a cleanup registered before it "
+            "starts (tests/serve_procs.py):\n" + "\n".join(
+                f"  pid {pid}: {cmd[:300]}" for pid, cmd in left))]
     shutil.rmtree(work, ignore_errors=True)
     return label, data, output
+
+
+def _serve_procs():
+    mod = sys.modules.get("pm_serve_procs")
+    if mod is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "pm_serve_procs", TESTS / "serve_procs.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["pm_serve_procs"] = mod
+    return mod
+
+
+def servers_left(work):
+    """``pm serve`` processes still running whose command line names the
+    unit's folder ``work`` (its TMPDIR, PM_HOME and cwd are in it), after
+    the unit ended; each is stopped. One ``ps`` call when there are none
+    (tests/serve_procs.py). A timed-out unit was killed before its
+    cleanups ran: its servers are found and stopped here too."""
+    try:
+        procs = _serve_procs()
+        left = procs.settle([str(work)])
+        procs.stop([pid for pid, _ in left])
+        return left
+    except Exception as e:   # never fail a run over the check itself
+        print(f"[run_tests] server check skipped: {e}", file=sys.stderr)
+        return []
 
 
 def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):

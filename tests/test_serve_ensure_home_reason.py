@@ -127,6 +127,8 @@ class EnsureBoardTest(Box):
         return p.stdout
 
     def ensure(self, env):
+        from tests import serve_procs  # before the start: one cut short too
+        self.addCleanup(serve_procs.stop_under, self.tmp)
         out = json.loads(self.pm(env, "--json", "serve", "--ensure",
                                  "--port", str(free_port())))
         self.addCleanup(self.stop, env, out["pid"])

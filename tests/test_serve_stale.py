@@ -33,6 +33,12 @@ def old_info(req):
 info.handler = old_info
 srv = server.BoardServer("127.0.0.1", %d)
 srv.quiet = True
+import os, threading, time
+def orphaned(parent=os.getppid()):  # ends with its test process
+    while os.getppid() == parent:
+        time.sleep(1)
+    os._exit(0)
+threading.Thread(target=orphaned, daemon=True).start()
 srv.serve_forever()
 """
 
