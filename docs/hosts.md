@@ -161,7 +161,10 @@ worker` run, and a host's sub-agent that named its parent with
 assistant. A dry run (`--dry-run`), and `pm update --check`,
 is never gated. `tests/test_hosts.py`, `WhoMayRun.test_every_cell`, runs
 every cell, and checks that the table in `pm_gate.PM_ONLY` names real
-handlers.
+handlers. The table is keyed by the pm file that defines a handler, never
+by the name Python gave the module, so `python3 -m pmtool.cli`, `python3
+pmtool/cli.py`, `runpy` and a symlinked `pm` are gated the same
+(`tests/test_gate_entry_points.py` runs every cell through `-m`).
 
 | command | user | PM | other | lead | worker | assistant |
 |---|---|---|---|---|---|---|

@@ -131,8 +131,37 @@ def pm_only_text():
 
 
 def handler_name(func):
-    return "%s.%s" % (getattr(func, "__module__", "?"),
-                      getattr(func, "__name__", "?"))
+    """``module.function`` for a command's handler, the key of every table
+    of handlers (:data:`PM_ONLY`, the owner's and analyst's reads,
+    ``cli._READS``, ``needs_pm``, ``squad_reach``). The module is the one
+    pm's package names, however pm was started: a pmtool file loaded under
+    another name (``__main__`` for ``python3 -m pmtool.cli``, or ``cli``
+    with pmtool/ on sys.path) is named by where it is (:func:`_module_of`),
+    so no way of starting pm can step around the gate."""
+    module = getattr(func, "__module__", None) or "?"
+    if module != "pmtool" and not module.startswith("pmtool."):
+        module = _module_of(func) or module
+    return "%s.%s" % (module, getattr(func, "__name__", "?"))
+
+
+def _module_of(func):
+    """The ``pmtool.*`` name of the file that defines ``func``, or None when
+    it is not one of pm's own files (a plugin's handler keeps its name)."""
+    import inspect
+    import os
+    try:
+        path = os.path.realpath(inspect.unwrap(func).__code__.co_filename)
+        root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    except (AttributeError, TypeError, ValueError, OSError):
+        return None
+    rel = os.path.relpath(path, root)
+    if not rel.endswith(".py") or rel.startswith(os.pardir) or \
+            not rel.startswith("pmtool" + os.sep):
+        return None
+    parts = rel[:-3].split(os.sep)
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
 
 
 def rule_for(args):
