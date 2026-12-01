@@ -1,0 +1,2 @@
+section: Changed
+- `scripts/release.py` now checks the tree after the version bump, before it commits, tags or pushes. It refuses at once, changing nothing, when a file already names the new version where the script does not bump it. After writing the bump it looks again and runs the test modules that read the running version (or `$RELEASE_BUMPED_CHECK_CMD`). If they fail, it puts the files back and refuses with one sentence naming the failed tests. Nothing is committed, tagged or pushed. docs/releasing.md, "The checks on the bumped tree".
