@@ -53,8 +53,9 @@ class TypeCheckAllowListTest(ChecksCase):
         self.assertFalse([a for a in self.allowed(after)
                           if "echo check" in a], self.allowed(after))
         self.assertIn("Bash(pm *)", self.allowed(after))
-        # The project's test command keeps its entry, as before.
-        self.assertIn("Bash(%s*)" % self.project_cmd, self.allowed(after))
+        # Nor for the project's test command (test-cmd-allow-entry-no-
+        # wildcard): agents run both with pm test.
+        self.assertNotIn("Bash(%s*)" % self.project_cmd, self.allowed(after))
 
     def test_a_worker_gets_no_entry_for_the_check(self):
         self.use_type()

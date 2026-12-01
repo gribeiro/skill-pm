@@ -108,7 +108,8 @@ LEAD_TOOLS = ("Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent",
               "Skill", "ListAgents", "SendMessage", "TaskStop")
 TRUST_PROFILES = ("tight", "broad")
 # Bash patterns per profile; the non-Bash tools in LEAD_TOOLS are always
-# pre-approved too. The project's test_cmd is added to both.
+# pre-approved too. Neither gets an entry for the project's test_cmd (see
+# the note above allow_list).
 _BASH_ALLOW = {
     "tight": ("Bash(git *)", "Bash(pm *)"),
     "broad": ("Bash(git *)", "Bash(python3 *)", "Bash(pm *)"),
@@ -714,13 +715,23 @@ def summarize(lines):
 
 # ---------------------------------------------------------------- argv
 
-def allow_list(trust="broad", test_cmd=None, extra=()):
+# Why no agent's allow list has a Bash entry for the project's test
+# command (nor for a squad type's check): an entry is a prefix pattern,
+# Bash(<test_cmd>*), and its trailing * matches any text after the
+# command, so `make test` also allowed `make test-other` or
+# `make test FOO=x`; it also ran only in the lead's folder, since
+# `cd X && ...` is denied. Whether the host offers an exact-match pattern
+# is not documented here, so nothing depends on one: agents run the tests
+# with `pm test <worktree>` (allowed by Bash(pm *)), which runs exactly
+# the stored command in that worktree, and pm review / pm merge run it
+# themselves.
+
+
+def allow_list(trust="broad", extra=()):
     if trust not in TRUST_PROFILES:
         raise ValueError("invalid trust profile %r; expected one of: %s"
                          % (trust, ", ".join(TRUST_PROFILES)))
     out = list(_BASH_ALLOW[trust])
-    if test_cmd and test_cmd.strip():
-        out.append("Bash(%s*)" % test_cmd.strip())
     out += [t for t in LEAD_TOOLS if t != "Bash"]
     for a in extra or ():
         a = (a or "").strip()
@@ -1034,7 +1045,6 @@ def _budget(args, base, qa_cap=None):
 
 def _opts(ctx, sq, args, base=None):
     base = base or {}
-    proj = db.get_project(ctx.conn, ctx.project) or {}
     trust = args.trust or base.get("trust") or "broad"
     allow = list(base.get("allow") or []) + list(args.allow or [])
     model = args.model or base.get("model") or sq["worker_model"]
@@ -1045,10 +1055,11 @@ def _opts(ctx, sq, args, base=None):
     from pmtool import qa
     budget, notes = _budget(args, base, qa.lead_budget(ctx.conn, ctx.project,
                                                        sq["name"]))
-    # A type's check gets no Bash entry: pm test, pm review and pm merge
-    # run it (pmtool/squad_checks.py), and the lead's workers run it with
-    # `pm test <worktree>` (squad_type_use.for_launch says why).
-    allowed = allow_list(trust, proj.get("test_cmd"), allow)
+    # Neither the project's test command nor a type's check gets a Bash
+    # entry: pm test, pm review and pm merge run them
+    # (pmtool/squad_checks.py), and the lead and its workers run them
+    # with `pm test <worktree>` (the note above allow_list says why).
+    allowed = allow_list(trust, allow)
     return {"trust": trust, "allow": allow, "model": model,
             "max_turns": max_turns, "budget": budget}, allowed, notes
 

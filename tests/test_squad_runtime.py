@@ -214,7 +214,6 @@ class SquadRuntimeTest(SquadRuntimeCase):
                          "ListAgents,SendMessage,TaskStop")
         self.assertEqual(self.allowed(argv), [
             "Bash(git *)", "Bash(python3 *)", "Bash(pm *)",
-            "Bash(python3 -m unittest*)",
             "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill",
             "ListAgents", "SendMessage", "TaskStop"])
         joined = " ".join(argv)
@@ -235,7 +234,7 @@ class SquadRuntimeTest(SquadRuntimeCase):
         argv = self.pj("squad", "launch", "api", "--dry-run",
                        "--trust", "tight")["argv"]
         self.assertEqual(self.allowed(argv), [
-            "Bash(git *)", "Bash(pm *)", "Bash(python3 -m unittest*)",
+            "Bash(git *)", "Bash(pm *)",
             "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill",
             "ListAgents", "SendMessage", "TaskStop"])
         self.assertNotIn("Bash(python3 *)", argv)

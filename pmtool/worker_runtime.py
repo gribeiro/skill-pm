@@ -205,12 +205,12 @@ def _template(m, kind, allowed, tools=()):
     return tpl, stdin
 
 
-def allow_list(test_cmd=None, extra=()):
+def allow_list(extra=()):
     """The ``claude`` runner's ``--allowedTools``: the squad's tight Bash
-    patterns (git, pm, the project's test_cmd) plus the file tools."""
+    patterns (git, pm) plus the file tools. No entry for the project's
+    test command: the worker runs it with ``pm test <worktree>``
+    (the note above :func:`squad_runtime.allow_list`)."""
     out = list(sr._BASH_ALLOW["tight"])
-    if test_cmd and test_cmd.strip():
-        out.append("Bash(%s*)" % test_cmd.strip())
     out += [t for t in WORKER_TOOLS if t != "Bash"]
     for a in extra or ():
         if not isinstance(a, str) or not a.strip():
@@ -289,9 +289,7 @@ def build(ctx, m, kind, slug, worktree, brief_file, brief, max_turns,
     """``(argv, shown_argv, stdin)``: ``shown_argv`` has the brief text
     replaced by a pointer to its file (what records and dry runs show).
     ``tools``: :func:`granted_tools` (the ``claude`` template only)."""
-    proj = db.get_project(ctx.conn, ctx.project) or {}
-    allowed = allow_list(proj.get("test_cmd"),
-                         (m.get("options") or {}).get("allow") or ())
+    allowed = allow_list((m.get("options") or {}).get("allow") or ())
     tpl, stdin = _template(m, kind, allowed, tools)
     values = {"worktree": worktree, "brief_file": brief_file,
               "brief": brief, "model": m.get("model_id") or m["name"],
