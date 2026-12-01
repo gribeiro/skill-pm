@@ -136,8 +136,12 @@ function open(spec, done) {
   form.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); }
   });
+  var busy = false;
   form.addEventListener("submit", function (e) {
     e.preventDefault();
+    // One request at a time: a double click or a second Ctrl+Enter while
+    // the first is in flight sends nothing more.
+    if (busy) return;
     error.hidden = true;
     var vals = {}, bad = null;
     fields.forEach(function (f) {
@@ -150,14 +154,16 @@ function open(spec, done) {
       if (missing && !bad) bad = f;
     });
     if (bad) { (bad.node.querySelector("input") || bad.node).focus(); return; }
-    save.disabled = true;
+    busy = save.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    function idle() { busy = save.disabled = false; form.removeAttribute("aria-busy"); }
     spec.save(vals).then(function (res) {
-      save.disabled = false;
+      idle();
       cur.opener = cur.fallback = null; // the view focuses what changed
       close();
       if (done) done(res);
     }, function (err) {
-      save.disabled = false;
+      idle();
       error.textContent = "Couldn't save: " + (err.message || err);
       error.hidden = false;
     });
