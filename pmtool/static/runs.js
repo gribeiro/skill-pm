@@ -16,7 +16,7 @@ var payloads = {}; // project -> the whole /api/stats payload (sprint.js)
 var details = {};  // "project/slug" -> {sig, runs} from the task endpoint
 var scope = null;  // scopeKey() the map was built for
 var fetchedAt = 0;
-var inflight = null, again = false;
+var inflight = null, again = false, asking = null; // asking: the scope inflight is for
 var sheet = null;  // {runs} shown in the open detail sheet
 
 function key(project, slug) { return project + "/" + slug; }
@@ -38,9 +38,12 @@ function listSig(list) {
 
 // ------------------------------------------------------------ fetching
 
-// Called from board render(): fetch when the project or sprint scope moved.
+// Called from board render(): fetch when the project or sprint scope moved,
+// unless that scope is already being asked for (each render while the first
+// /api/stats was on its way asked for it again: 2 on every first load).
 export function syncRuns() {
-  if (state.projects.length && scopeKey() !== scope) loadRuns();
+  var sk = scopeKey();
+  if (state.projects.length && sk !== scope && !(inflight && asking === sk)) loadRuns();
 }
 
 // core.js hook: the events of one poll, before the board refetches.
@@ -59,6 +62,7 @@ function loadRuns() {
   if (!scopeReady()) return Promise.resolve();
   if (inflight) { again = true; return inflight; }
   var sk = scopeKey(), sprint = sprintParam();
+  asking = sk;
   var projects = state.project !== ALL ? [state.project]
     : state.projects.map(function (p) { return p.name; });
   inflight = Promise.all(projects.map(function (p) {
