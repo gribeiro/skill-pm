@@ -558,12 +558,18 @@ def apply(conn, project, planned, source, importer, writer=None):
     author, host}``) and ``source`` the file's name, both put in each
     event's ``import`` data with the attempt's key. ``writer`` is accepted
     for the masking registry and must be the agent's: imported text is
-    always masked. Returns ``planned`` with each new attempt's ``seq``."""
+    always masked. Returns ``planned`` with each new attempt's ``seq``.
+
+    It never creates ``project``: the caller does, with
+    ``cli.Context.ensure_project`` (``kb_cli.cmd_import``), which keeps the
+    plain-folder rule (docs/plain-folders.md); a project with no row is
+    refused before anything is written."""
     if writer not in (None, text_mask.AGENT):
         raise ValueError("imported text is written as an agent's (masked)")
     w = text_mask.AGENT
     if db.get_project(conn, project) is None:
-        db.upsert_project(conn, project)
+        raise ValueError("unknown project %r: create it before importing "
+                         "into it (cli.Context.ensure_project)" % project)
     base = {"file": source, "by": importer}
     for p in planned["entries"]:
         if p["action"] in ("skip", "unchanged"):

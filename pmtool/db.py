@@ -57,13 +57,17 @@ def is_escalation(task):
 
 
 def needs_you(task):
-    """True if a task needs the user: not done, and in review, owned by
-    ``you``, or blocked with an owner other than ``pm`` (a blocked ``pm``
-    task is an escalation, see :func:`is_escalation`)."""
+    """True if a task needs the user: not done, and owned by ``you`` (in
+    review too: "Merge this?" is asked only then), or blocked with an owner
+    other than ``pm`` (a blocked ``pm`` task is an escalation, see
+    :func:`is_escalation`). A task in review owned by the PM, a worker or a
+    lead is theirs to merge: it does not need you (needs-you-count-follows-
+    owner-rule; the Needs you list, ``pm status`` and the board's badge
+    and count all follow this one rule)."""
     status = task["status"]
     if status == "done":
         return False
-    if status == "review" or task["owner"] == "you":
+    if task["owner"] == "you":
         return True
     return status == "blocked" and not is_escalation(task)
 
@@ -1946,9 +1950,13 @@ def sprint_scope(conn, project, sprint=None):
 def add_sprint(conn, project, name, goal="", position=None, writer=None):
     """Add a planned sprint. ``writer``: who wrote the goal
     (:mod:`pmtool.text_mask`; None: an agent, masked)."""
-    from pmtool import text_mask
+    from pmtool import sprint_text, text_mask
     name = _clean_sprint_name(name)
-    goal = text_mask.prepare(conn, writer, goal)
+    # At the door only (lookups of a name already stored still work): no
+    # ESC or bidi control in a new name, and the goal is one line.
+    if sprint_text.has_unsafe(name):
+        raise ValueError(sprint_text.NAME_REFUSAL)
+    goal = text_mask.prepare(conn, writer, sprint_text.one_line(goal))
     if get_project(conn, project) is None:
         raise ValueError("unknown project %r" % (project,))
     if get_sprint(conn, project, name) is not None:

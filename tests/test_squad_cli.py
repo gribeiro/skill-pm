@@ -163,7 +163,7 @@ class SquadCLITest(CLITestCase):
         self.pm("task", "add", "b", "B", "--squad", "ui", "--priority", "P0")
         self.pm("task", "add", "c", "C", "--owner", "you")
         self.pm("task", "add", "d", "D")
-        self.pm("task", "move", "b", "review")
+        self.pm("task", "move", "b", "review", "--owner", "you")
         self.pm("task", "move", "a", "in_progress")
         d = self.pj("status", "--squads")
         self.assertEqual(d["project"], "demo")

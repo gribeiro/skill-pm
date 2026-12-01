@@ -132,8 +132,9 @@ class EscalationsTest(SquadsTestCase):
     def check(self, rows):
         by = {r["name"]: r for r in rows}
         api, sup = by["api"], by[squads.SUPERVISOR]
+        # rev is in review owned by pm: the PM's to merge, not yours.
         self.assertEqual((api["needs_you"], sorted(api["needs_you_tasks"])),
-                         (2, ["ask", "rev"]))
+                         (1, ["ask"]))
         self.assertEqual((api["escalations"], api["escalation_tasks"]),
                          (1, ["esc"]))
         self.assertEqual((sup["needs_you"], sup["escalations"],

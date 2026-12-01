@@ -4,9 +4,10 @@ scope again. pmtool/db.py done_duplicate() and static/sprint.js
 doneDuplicate() are the rule; this feeds one fixture to every counter:
 milestone progress, ``pm stats``, Insights, the burn-up, ``pm sprint
 show`` / ``list``, the sprint retro of ``pm sprint close``, and the sprint
-strip's countTasks() / carriedOver() in Node; the lane views (``pm
-status``, ``--all``, ``--squads``, ``GET /api/squads``) keep done
-duplicates in Done and say how many they are.
+strip's countTasks() / carriedOver() in Node, and ``pm status`` (``--all``,
+``--squads``) and ``GET /api/squads``'s progress. ``pm status`` still lists
+a done duplicate under Done and says how many it left out; the squads
+rows' lane ``counts`` keep it.
 
 Fixture: sprint S1 (milestone M, started) with a done, b a duplicate of a
 reopened to backlog, c in progress, d a duplicate of a (done), e in review:
@@ -134,28 +135,29 @@ class OneRuleForDuplicates(CLITestCase):
         count = self.strip("S1")["count"]
         self.assertEqual((count["total"], count["done"]), (4, 1))
 
-    def test_the_lane_views_say_what_they_keep(self):
-        # pm status (and --all, --squads, GET /api/squads) count lanes, as
-        # the board's lanes: Done holds a and the done duplicate d. They
-        # say how many of the done are duplicates (left out elsewhere), and
-        # progress (the Squads page's done/total) leaves them out.
+    def test_pm_status_counts_by_the_same_rule(self):
+        # pm status (and --all, --squads) count as every other count: the
+        # done duplicate d is in neither total nor done. Done still lists
+        # it (as the board's Done lane shows its card) and the head line
+        # says how many were left out, in pm sprint show's words.
         st = self.pj("status", "--sprint", "S1")
         self.assertEqual((st["total"], st["counts"]["done"], st["duplicates"]),
-                         (5, 2, 1))
-        self.assertEqual(st["total"] - st["duplicates"], 4)
-        self.assertEqual(st["counts"]["done"] - st["duplicates"], 1)
+                         (4, 1, 1))
+        self.assertEqual(sorted(t["slug"] for t in st["columns"]["done"]),
+                         ["a", "d"])
         head = self.pm("status", "--sprint", "S1").splitlines()
         self.assertIn("demo: 0 blocked, 1 review, 1 in progress, 1 backlog, "
-                      "2 done (1 closed as duplicate)", head)
+                      "1 done, 1 duplicate left out", head)
         al = self.j("status", "--all")
         row = [p for p in al["projects"] if p["name"] == "demo"][0]
-        self.assertEqual((row["counts"]["done"], row["duplicates"]), (2, 1))
+        self.assertEqual((row["counts"]["done"], row["duplicates"]), (1, 1))
+        self.assertEqual(al["totals"]["done"], 1)
         self.assertEqual(al["duplicates"], 1)
         text = self.ok("status", "--all")
-        self.assertIn("2 done (1 closed as duplicate)", text)
+        self.assertIn("1 done, 1 duplicate left out", text)
         sq = self.pj("status", "--squads", "--sprint", "S1")["squads"]
         self.assertEqual(sum(r["duplicates"] for r in sq), 1)
-        self.assertIn("2 done (1 closed as duplicate)",
+        self.assertIn("1 done, 1 duplicate left out",
                       self.pm("status", "--squads", "--sprint", "S1"))
         conn = db.connect()
         self.addCleanup(conn.close)
