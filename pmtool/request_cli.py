@@ -139,8 +139,7 @@ def fmt_view(v):
 
 
 def cmd_add(ctx, args):
-    if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+    ctx.ensure_project()
     writer = text_mask.cli_writer()
     v = assistant.submit(ctx.conn, ctx.project, args.text, hint=ctx.repo,
                          assistant=not args.no_assistant, writer=writer,

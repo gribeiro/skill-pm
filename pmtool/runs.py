@@ -196,6 +196,8 @@ def finish_run(conn, project, slug, outcome, verdict=None, archive=True):
             raise ValueError("task %r has no open run; start one with "
                              "`pm run start`" % t["slug"])
         data = _finish(conn, project, t, open_run, outcome, verdict)
+        from pmtool import idle_slots  # its pm run alive mark ends too
+        idle_slots.clear_alive(conn, project, t["slug"])
     if archive and open_run.get("transcript"):
         from pmtool import transcripts
         data = dict(data, archive=transcripts.archive_run(

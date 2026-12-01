@@ -23,6 +23,7 @@ import unittest
 from unittest import mock
 
 from pmtool import checkout_lock, gitops, serve_presence, server
+from tests import serve_procs
 from tests.test_cli import CLITestCase
 from tests.test_serve_ensure import free_port
 
@@ -172,6 +173,7 @@ class CopyCase(CLITestCase):
         for pid in self.pids:
             if server._pid_alive(pid) and server._is_serve_process(pid):
                 server._terminate(pid)
+        serve_procs.stop_under(self.tmp)  # any other naming this folder
 
     def pm(self, *argv, check=True):
         p = subprocess.run([sys.executable, os.path.join(self.co, "bin",

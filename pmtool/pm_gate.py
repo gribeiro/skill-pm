@@ -59,6 +59,7 @@ PM_ONLY = {
     # Moving the install to a new version is the user's (docs/releasing.md);
     # the PM runs it only when the user asks. --check only reads.
     "pmtool.update_cli.cmd_update": (PM, "pm update", "!check"),
+    "pmtool.stale_run_cli.cmd_alive": (PM_OR_LEAD, "pm run alive", None),
 }
 
 # The roadmap's product owner run (``PM_ROADMAP``, docs/roadmap.md) only

@@ -57,6 +57,24 @@ starts or lapses, or :data:`REPEAT_S` passes. The record is in the
 database, so it survives the wait re-executing itself after a merge
 (:mod:`pmtool.request_wait_code`) and the next wait the PM starts.
 
+**Stale runs** (stale-run-flag-wakes-pm-repeatedly). Under load a
+healthy worker's run stays open for hours, and an Agent-tool worker has
+no pid to look at: a stale run alone used to wake the PM again after every
+run start or finish, for hours. Now, when no slot is free (stale runs
+counted as used), the wait returns for a stale run once, when it first
+crosses :data:`STALE_HOURS` (``woke_for: "stale_runs"`` and a ``why``
+naming the run and what to do), again only after :data:`REPEAT_S` if the
+PM did nothing, and not at all while the PM says it saw it alive: ``pm run
+alive SLUG [--minutes N] [--note TEXT]`` (:mod:`pmtool.stale_run_cli`, at
+most :data:`ALIVE_MAX_MINUTES`), stored like the hold in the internal
+project pref :data:`ALIVE_KEY` (``{slug: {run, event, since, until, ...}}``,
+for that run only: a new run on the task is not covered), logged as
+``run_alive``, cleared by ``pm run finish``. Each stale run carries
+``seen_alive_until`` (null when not marked); with every stale run seen
+alive and no slot free the entry is shown with ``counts: false``. When
+the mark lapses, the run wakes the PM once more. Free slots with ready
+work wake it as before (the stale runs are named in that line too).
+
 Cheap: three statements for ``pm status`` and ``pm next`` (the slots and
 the hold, ready tasks, open runs; one when no worker ever ran there,
 two when nothing is ready), a few more
@@ -74,11 +92,16 @@ HOLD_DEFAULT_MINUTES = 30
 REASON_MAX = 300         # characters of a hold's reason
 CAP = 5                  # slugs listed per group
 
+ALIVE_MAX_MINUTES = 240  # pm run alive
+ALIVE_DEFAULT_MINUTES = 60
+
 HOLD_KEY = "slots.hold"  # internal project prefs (pmtool.prefs)
 TOLD_KEY = "slots.told"
+ALIVE_KEY = "slots.alive"   # internal: the "slots." prefix (pmtool.prefs)
 EVENT_HOLD = "slots_hold"
 EVENT_CLEAR = "slots_hold_clear"
-EVENT_KINDS = (EVENT_HOLD, EVENT_CLEAR)
+EVENT_ALIVE = "run_alive"
+EVENT_KINDS = (EVENT_HOLD, EVENT_CLEAR, EVENT_ALIVE)
 
 # Events that mean the PM is moving things: the grace starts again.
 _ACTIVITY = ("run_start", "run_finish", "merge", "status", "task_add",
@@ -230,16 +253,21 @@ def entry(conn, project, squad=None, now=None):
         return None  # the usual quiet case: two statements
     runs = open_runs(conn, project, squad)
     now = _now() if now is None else now
-    stale = []
+    stale, events = [], {}
     from pmtool import hosts
     for r in runs:
         t = _ts(r["started"])
         hours = (now - t) / 3600.0 if t is not None else 0
         if hours >= STALE_HOURS and not (r["pid"] and hosts._alive(r["pid"])):
             stale.append({"slug": r["slug"], "run": r["run"],
-                          "hours": int(hours)})
+                          "hours": int(hours), "seen_alive_until": None})
+            events[r["slug"]] = r["event"]
     if len(runs) - len(stale) >= m:
         return None  # full (and none of it looks dead)
+    marks = alive_marks(conn, project) if stale else {}
+    for s in stale:
+        s["seen_alive_until"] = seen_alive_until(
+            marks.get(s["slug"]), events[s["slug"]], now)
     hold = active_hold(rec, now)
     out = {"scope": "squad" if squad else "project", "squad": squad,
            "max_workers": m, "running": len(runs),
@@ -249,9 +277,15 @@ def entry(conn, project, squad=None, now=None):
            "ready_in_planned_count": len(planned), "stale_runs": stale,
            "hold": hold,
            # What the wait compares to know the situation changed.
-           "_runs": [r["event"] for r in runs], "_ready": here + planned}
-    if hold:
-        out["counts"] = False  # shown, but nothing waits on the PM for it
+           "_runs": [r["event"] for r in runs], "_ready": here + planned,
+           "_stale": {s["slug"]: events[s["slug"]] for s in stale
+                      if not s["seen_alive_until"]},
+           "_marks": {s["slug"]: _ts((marks.get(s["slug"]) or {})
+                                     .get("until")) for s in stale}}
+    if hold or (not out["free"] and not out["_stale"]):
+        # A hold; or no slot free and every stale run seen alive: shown,
+        # but nothing waits on the PM for it.
+        out["counts"] = False
     return out
 
 
@@ -298,7 +332,7 @@ def wake(conn, project, now=None):
     Reads only; :func:`told` records that the PM was told."""
     now = _now() if now is None else now
     e = entry(conn, project, now=now)
-    if e is None or e.get("hold"):
+    if e is None or e.get("hold") or e.get("counts") is False:
         return None, None
     rec = hold_record(conn, project)
     start = _last_activity(conn, project)
@@ -310,6 +344,8 @@ def wake(conn, project, now=None):
     if start is not None and now - start < GRACE_S:
         return None, GRACE_S - (now - start)
     t = _pref(conn, project, TOLD_KEY)
+    if not e["free"]:  # no slot free: only stale runs, each told once
+        return _stale_wake(e, t, now)
     if t is not None:
         at = _ts(t.get("at")) or 0
         same = (t.get("run_mark") == _run_mark(conn, project) and
@@ -317,8 +353,39 @@ def wake(conn, project, now=None):
                 t.get("hold") == _hold_mark(rec))
         if same and now - at < REPEAT_S:
             return None, REPEAT_S - (now - at)
-    e = dict(e, _hold=_hold_mark(rec), _run_mark=_run_mark(conn, project))
+    e = dict(e, _hold=_hold_mark(rec), _run_mark=_run_mark(conn, project),
+             woke_for="free_slots", why=facts(e))
     return e, 0
+
+
+def _stale_wake(e, t, now):
+    """:func:`wake` when no slot is free: ``(e, 0)`` for the stale runs
+    not marked alive that the PM was not told about (or told
+    :data:`REPEAT_S` ago, or before a mark on it lapsed), else ``(None,
+    seconds until one is due or None)``."""
+    told_at = (t or {}).get("stale") or {}
+    due, later = [], []
+    for s in e["stale_runs"]:
+        ev = e["_stale"].get(s["slug"])
+        if ev is None:
+            continue  # seen alive
+        at = _ts(told_at.get(str(ev)))
+        mark = e["_marks"].get(s["slug"])
+        if at is None or now - at >= REPEAT_S or (mark and at < mark):
+            due.append(s)
+        else:
+            later.append(REPEAT_S - (now - at))
+    if not due:
+        return None, (min(later) if later else None)
+    return dict(e, woke_for="stale_runs", stale_due=[s["slug"] for s in due],
+                why="; ".join(stale_why(s) for s in due)), 0
+
+
+def stale_why(s):
+    """Why the wait returned for the stale run ``s``, and what to do."""
+    return ("run %s has been open %d hours: check its processes, then `pm "
+            "run alive %s --minutes 120`, or `pm run finish %s --outcome "
+            "abandoned`" % (s["slug"], s["hours"], s["slug"], s["slug"]))
 
 
 def told(conn, project, e, now=None):
@@ -326,9 +393,23 @@ def told(conn, project, e, now=None):
     :func:`public`). Never raises: the wait's answer comes first."""
     import sqlite3
     now = _now() if now is None else now
-    rec = {"at": _iso(now), "runs": e.get("_runs") or [],
-           "run_mark": e.get("_run_mark"), "ready": e.get("_ready") or [],
-           "hold": e.get("_hold")}
+    prev = _pref(conn, project, TOLD_KEY) or {}
+    # The stale runs named in this wake (by their run_start event), kept
+    # for the open runs only.
+    told_stale = {k: v for k, v in (prev.get("stale") or {}).items()
+                  if k in {str(x) for x in e.get("_runs") or []}}
+    named = e.get("_stale") or {}
+    if e.get("woke_for") == "stale_runs":
+        named = {k: v for k, v in named.items() if k in e["stale_due"]}
+    for ev in named.values():
+        told_stale[str(ev)] = _iso(now)
+    if e.get("woke_for") == "stale_runs":  # the slots' situation as it was
+        rec = dict(prev, stale=told_stale)
+    else:
+        rec = {"at": _iso(now), "runs": e.get("_runs") or [],
+               "run_mark": e.get("_run_mark"),
+               "ready": e.get("_ready") or [], "hold": e.get("_hold"),
+               "stale": told_stale}
     try:
         with conn:
             _put_pref(conn, project, TOLD_KEY, rec)
@@ -338,6 +419,50 @@ def told(conn, project, e, now=None):
                 conn.rollback()
         except sqlite3.Error:
             pass
+
+
+# ---------------------------------------------------------------- seen alive
+
+def alive_marks(conn, project):
+    """``{slug: mark}`` the PM stated with ``pm run alive`` (lapsed ones
+    too, until the run finishes)."""
+    return _pref(conn, project, ALIVE_KEY) or {}
+
+
+def seen_alive_until(mark, event, now=None):
+    """``mark``'s ``until`` while it holds for the run whose ``run_start``
+    is ``event``, else None."""
+    if not isinstance(mark, dict) or mark.get("event") != event:
+        return None
+    until = _ts(mark.get("until"))
+    now = _now() if now is None else now
+    return mark["until"] if until is not None and until > now else None
+
+
+def set_alive(conn, project, task, run, minutes, note, by):
+    """Mark ``run`` (an open run of ``task``: ``{run, event}``) as seen
+    alive for ``minutes``: stored and logged; returns the mark."""
+    from pmtool import db
+    now = _now()
+    mark = {"run": run["run"], "event": run["event"], "since": _iso(now),
+            "minutes": minutes, "until": _iso(now + 60 * minutes),
+            "note": note, "by": by}
+    with conn:
+        marks = alive_marks(conn, project)
+        marks[task["slug"]] = mark
+        _put_pref(conn, project, ALIVE_KEY, marks)
+        db._log(conn, project, EVENT_ALIVE, task["id"], {
+            "run": run["run"], "minutes": minutes, "until": mark["until"],
+            "note": note, "by": by})
+    return mark
+
+
+def clear_alive(conn, project, slug):
+    """Drop ``slug``'s mark (``pm run finish``; inside its transaction)."""
+    marks = alive_marks(conn, project)
+    if slug in marks:
+        del marks[slug]
+        _put_pref(conn, project, ALIVE_KEY, marks)
 
 
 # ---------------------------------------------------------------- the hold
@@ -400,14 +525,29 @@ def facts(e):
         "" if e["max_workers"] == 1 else "s", e["ready"],
         "" if e["ready"] == 1 else "s", "; ".join(bits))
     for r in e.get("stale_runs") or []:
-        s += ("; run #%s of %s open %d h with no live process: pm recover "
-              "checks it" % (r["run"] or "?", r["slug"], r["hours"]))
+        if r.get("seen_alive_until"):
+            s += ("; run #%s of %s open %d h, seen alive until %s"
+                  % (r["run"] or "?", r["slug"], r["hours"],
+                     _clock(r["seen_alive_until"])))
+        else:
+            s += ("; run #%s of %s open %d h with no live process: pm "
+                  "recover checks it, or pm run alive %s says it is alive"
+                  % (r["run"] or "?", r["slug"], r["hours"], r["slug"]))
     return s
+
+
+def todo(e):
+    """What to do about the entry ``e``: :data:`TODO`, or
+    :data:`TODO_STALE` when no slot is free (only stale runs)."""
+    return TODO if e.get("free") else TODO_STALE
 
 
 TODO = ("start a worker on each free slot now (pm next; move ready tasks of "
         "planned sprints into the active sprint first), or state why you "
         "hold them (pm pm hold --reason TEXT)")
+TODO_STALE = ("check each run open for hours: its processes, then pm run "
+              "alive SLUG --minutes N, or pm run finish SLUG --outcome "
+              "abandoned")
 TODO_LEAD = ("start a worker on each free slot now (pm next), pulling "
              "your squad's ready tasks of planned sprints in")
 

@@ -9,14 +9,21 @@ from pmtool import cli, squad_archive as sa
 
 
 def _repo(ctx):
+    """A checkout of the project; False in a plain folder that is the
+    project's own (its name, no --project) when pm knows no checkout
+    either: there is no repository, so no squad branch to check
+    (docs/plain-folders.md); None when pm can't tell."""
     try:
         return ctx.repo_root()
     except Exception:  # noqa: BLE001 - not in a checkout: found from events
         from pmtool import gitlinks
         try:
-            return gitlinks.repo_for(ctx.conn, ctx.project, None)
+            found = gitlinks.repo_for(ctx.conn, ctx.project, None)
         except Exception:  # noqa: BLE001 - the guard says it couldn't check
-            return None
+            found = None
+        if found is None and ctx.project_from_folder:
+            return False
+        return found
 
 
 def cmd_archive(ctx, args):
