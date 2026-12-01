@@ -74,14 +74,15 @@ function build() {
   link.setAttribute("aria-current", "false");
   var board = $("nav-board");
   if (board) board.after(link);
-  // On a phone, a row of the Filters disclosure (with Inbox and Settings).
+  // On a phone, a row of the Filters disclosure (with Inbox and Settings),
+  // in the header's page order: after Board, before Insights.
   phoneLink = el("a", "roadmap-open");
   phoneLink.id = "roadmap-open";
   phoneLink.href = "/roadmap";
   phoneLink.dataset.route = "";
   phoneLink.append(roadIcon(), el("span", null, "Roadmap"));
-  var gear = $("settings-open"), bar = document.querySelector("header.top .bar");
-  if (gear) gear.before(phoneLink); else if (bar) bar.append(phoneLink);
+  var next = $("insights-open") || $("settings-open"), bar = document.querySelector("header.top .bar");
+  if (next) next.before(phoneLink); else if (bar) bar.append(phoneLink);
   onChange(paint);
 }
 

@@ -431,7 +431,11 @@ the import.
   outcome is a claim with the file's words on it, and each observation
   made here is noted at import as coming in as a claim: a round trip
   never turns a claim into an observation. Imported back where it came
-  from, it adds nothing, and the observations made there stay.
+  from, it adds nothing, and the observations made there stay. pm's own
+  setup page is left out (its facts are this project's and this
+  machine's; another project gets its own from `pm kb setup`), and the
+  export says so; an import skips a page holding pm's facts block, with
+  a note, so an older file can't bring one in.
 - Who ran the import, the file's name and each attempt's key are in the
   events' `import` data.
 

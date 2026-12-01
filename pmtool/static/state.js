@@ -149,11 +149,12 @@ export function when(iso) {
   return t ? new Date(t).toLocaleString() : (iso || "");
 }
 
-// db.needs_you: not done, and in review, owned by you, or blocked with an
-// owner other than pm (that one is an escalation, see isEscalation()).
+// db.needs_you: not done, and owned by you (in review too), or blocked with
+// an owner other than pm (that one is an escalation, see isEscalation()). In
+// review owned by someone else is theirs to merge.
 export function needsYou(t) {
   if (t.status === "done") return false;
-  if (t.status === "review" || t.owner === "you") return true;
+  if (t.owner === "you") return true; // in review too: only then "Merge this?"
   return t.status === "blocked" && !isEscalation(t);
 }
 
