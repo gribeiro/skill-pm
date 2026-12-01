@@ -93,9 +93,11 @@ def merge_into_squad(ctx, args, t):
     wt = gitops.ensure_worktree(root, target,
                                 integration_path(ctx.project, sq["name"]),
                                 base)
+    from pmtool import test_timeout
     with squad_checks.failing(chk):
         r = gitops.merge_branch(
             root, base, branch, test_cmd=test_cmd, into=target,
+            timeout=test_timeout.for_ctx(ctx),
             message="Merge %s into %s: %s" % (branch, target, t["title"]),
             test_in_checkout=merge_train.test_in_checkout(ctx))
     short = r["merge_sha"][:7]
@@ -196,9 +198,11 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, chk):
     if not rv["merge"]["clean"]:
         raise PMError(_conflict_message(ctx, root, sq, sbranch, base,
                                         rv["merge"]["conflicts"]))
+    from pmtool import test_timeout
     with squad_checks.failing(chk):
         r = gitops.merge_branch(
             root, base, sbranch, test_cmd=test_cmd, keep_branch=True,
+            timeout=test_timeout.for_ctx(ctx),
             message="Merge %s into %s" % (sbranch, base),
             test_in_checkout=merge_train.test_in_checkout(ctx),
             regenerate_cmd=merge_train.regenerate_cmd(ctx))
