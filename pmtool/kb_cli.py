@@ -353,6 +353,10 @@ def cmd_brief(ctx, args):
                                                        task)
                      if r["finished"] is None]
         run = open_runs[-1] if open_runs else None
+    # pm's own page learns the repository the first time the knowledge
+    # base is read from inside it (a project set up from the board alone).
+    from pmtool import kb_setup
+    kb_setup.record_root(ctx.conn, ctx.project, ctx.repo)
     b = kb_brief.build(ctx.conn, ctx.project, task=task, run=run,
                        role=args.role, max_chars=args.max_chars)
     if b["mode"] == "empty":
