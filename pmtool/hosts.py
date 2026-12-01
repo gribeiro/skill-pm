@@ -21,10 +21,10 @@ Who is who (:func:`detect`):
   :func:`resolve` found that parent recorded in the project. It refreshes
   the parent's heartbeat, is listed under it, never claims, and may run
   what a ``pm worker`` run may (``docs/hosts.md``, "Sub-agents"). A
-  host's own sub-agent that shares its parent's session id (Claude Code's
-  Agent tool) is one too, told apart by a variable the host sets only in
-  its sub-agents' tool environment (:data:`SUBAGENT_MARKERS`; its parent
-  is the session id itself, so it needs no record).
+  host's own sub-agent that shares its parent's session id would be one
+  too if the host marked it (:data:`SUBAGENT_MARKERS`, empty today:
+  Claude Code's Agent-tool sub-agents can't be told apart, so they count
+  as the PM).
 - ``lead``, ``worker``, ``assistant``, ``owner``: processes pm started
   (``PM_AGENT``): a squad lead, a ``pm worker`` run (``PM_WORKER_TASK``),
   the request assistant (``PM_REQUEST``), the roadmap's product owner run
@@ -45,7 +45,6 @@ only.
 
 import json
 import os
-import re
 import sqlite3
 import sys
 import time
@@ -66,18 +65,15 @@ SESSION_ENVS = {"claude-code": "CLAUDE_CODE_SESSION_ID",
 PID_ENVS = {"claude-code": "CLAUDE_PID"}
 # A host's sub-agent that inherits its parent's session id, told apart by
 # a variable the host sets in its sub-agents' tool environment and not in
-# the main session's: host kind -> ((variable, pattern of its value), ...).
-# docs/hosts.md, "Sub-agents", says which rows were checked and how; add a
-# row only for a marker seen in both a sub-agent and its main session.
-# Claude Code (seen in 2.1.332): the main session's tools get
-# AI_AGENT=claude-code_<version>_harness, an Agent-tool sub-agent's get
-# claude-code_<version>_agent (the pattern is Claude Code's own test for
-# its agent processes). Codex and Antigravity sub-agents have ids of their
-# own and name their parent with PM_PARENT_SESSION.
-SUBAGENT_MARKERS = {
-    "claude-code": (
-        ("AI_AGENT", re.compile(r"^claude-code[_/].+[_/]agent$")),),
-}
+# the main session's: host kind -> ((variable, re.compile(pattern of its
+# value)), ...). Empty: no host has such a marker that pm could verify
+# (docs/hosts.md, "Sub-agents that share their parent's id"). Claude Code
+# 2.1.332 gives the main session's shells and an Agent-tool sub-agent's
+# shells the same variables with the same values (AI_AGENT is
+# claude-code_<version>_agent in both; CLAUDE_CODE_CHILD_SESSION is 1 in
+# both), so its sub-agents count as the PM. Add a row only for a marker
+# printed from both a sub-agent's shell and its main session's shell.
+SUBAGENT_MARKERS = {}
 SQUAD_ENV = "PM_SQUAD"          # set by `pm squad launch` for its lead
 PARENT_ENV = "PM_PARENT_SESSION"  # <host>:<id> of the session that started
 #                                  this one (set by the skill: docs/hosts.md)

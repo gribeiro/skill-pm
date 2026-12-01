@@ -15,8 +15,8 @@ parser sees it) lets a host session that is not the PM run a PM-only
 command anyway, when the user's instruction allows it; it is logged
 (``pm_force``). It does nothing for pm's own agents (leads, workers, the
 request assistant) nor for a host's sub-agent (``PM_PARENT_SESSION``, or
-a host's marker such as Claude Code's ``AI_AGENT``: ``hosts.SUBAGENT_MARKERS``;
-it runs what a worker may): no user is there to allow it. Standard library only.
+a host's marker in ``hosts.SUBAGENT_MARKERS``, empty today; it runs what a
+worker may): no user is there to allow it. Standard library only.
 """
 
 from pmtool import hosts

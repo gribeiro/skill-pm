@@ -1,13 +1,11 @@
 section: Security
-- A Claude Code `Agent` sub-agent no longer counts as the PM. It shares the
-  PM's session id, so pm tells it apart by `AI_AGENT=claude-code_<version>_agent`,
-  which Claude Code sets only for sub-agents (`hosts.SUBAGENT_MARKERS`, a
-  table per host). Such a session is a sub-agent of the PM: PM-only commands
-  (with or without `--force-pm`), `pm pm release` and `--author pm|lead|qa`
-  are refused, it never claims the role, and its commands keep the PM's
-  session fresh. The PM's own commands from its main session are unchanged
-  (docs/hosts.md, "Sub-agents that share their parent's id").
-- `pm kb import --author pm|lead|qa` is checked like every other kb write;
-  a spike page saved by an agent that may not write as the PM defaults to
-  author `agent`, not `pm`; `pm hooks remove` is the user's, like
-  `pm plugin disable`.
+- `pm kb import --author pm|lead|qa` is checked like every other kb write.
+  A spike page saved by an agent that may not write as the PM defaults to
+  author `lead` (a squad lead) or `agent`, not `pm`. `pm hooks remove` is
+  the user's, like `pm plugin disable`.
+- `hosts.SUBAGENT_MARKERS`: a table, per host, of a variable that marks a
+  sub-agent sharing its parent's session id, so pm can treat it as a
+  sub-agent of that session. It is empty: Claude Code's Agent-tool
+  sub-agents have the same environment as the main session, so they still
+  count as the PM (docs/hosts.md, "Sub-agents that share their parent's
+  id").

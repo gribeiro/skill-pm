@@ -21,8 +21,8 @@ module writes nothing about hosts):
   hosts off (:func:`pmtool.hosts.active`: a test or temp database without
   ``PM_HOSTS=1``) no role is kept, so every host session counts as the PM,
   as for the PM-only commands (``pmtool/pm_gate.py``). A host's sub-agent
-  (``PM_PARENT_SESSION``, or a host's marker such as Claude Code's
-  ``AI_AGENT``: ``hosts.SUBAGENT_MARKERS``) runs what a worker may: none.
+  (``PM_PARENT_SESSION``, or a host's marker in
+  ``hosts.SUBAGENT_MARKERS``, empty today) runs what a worker may: none.
 - a squad lead pm started (``PM_AGENT``, no worker task): ``lead``; the QA
   squad's lead also ``qa``.
 - a ``pm worker`` run (``PM_WORKER_TASK``): none, except ``qa`` for the run
