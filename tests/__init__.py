@@ -49,5 +49,5 @@ for _name in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID",
               "PM_AGENT", "ANTIGRAVITY_AGENT", "ANTIGRAVITY_CONVERSATION_ID",
               "CODEX_THREAD_ID", "PM_WORKER_TASK", "PM_WORKER_RUN",
               "PM_REQUEST", "PM_ROADMAP", "PM_INSIGHTS", "PM_SQUAD",
-              "PM_PARENT_SESSION", "PM_HOSTS"):
+              "PM_PARENT_SESSION", "PM_HOSTS", "AI_AGENT"):
     os.environ.pop(_name, None)

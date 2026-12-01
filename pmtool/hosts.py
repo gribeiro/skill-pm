@@ -20,7 +20,11 @@ Who is who (:func:`detect`):
   Antigravity PM's sub-agents, which have ids of their own), once
   :func:`resolve` found that parent recorded in the project. It refreshes
   the parent's heartbeat, is listed under it, never claims, and may run
-  what a ``pm worker`` run may (``docs/hosts.md``, "Sub-agents").
+  what a ``pm worker`` run may (``docs/hosts.md``, "Sub-agents"). A
+  host's own sub-agent that shares its parent's session id (Claude Code's
+  Agent tool) is one too, told apart by a variable the host sets only in
+  its sub-agents' tool environment (:data:`SUBAGENT_MARKERS`; its parent
+  is the session id itself, so it needs no record).
 - ``lead``, ``worker``, ``assistant``, ``owner``: processes pm started
   (``PM_AGENT``): a squad lead, a ``pm worker`` run (``PM_WORKER_TASK``),
   the request assistant (``PM_REQUEST``), the roadmap's product owner run
@@ -41,6 +45,7 @@ only.
 
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -59,6 +64,20 @@ SESSION_ENVS = {"claude-code": "CLAUDE_CODE_SESSION_ID",
 # The host's own process id, where the host exports one: a liveness and
 # continuity hint for the holder (never its identity).
 PID_ENVS = {"claude-code": "CLAUDE_PID"}
+# A host's sub-agent that inherits its parent's session id, told apart by
+# a variable the host sets in its sub-agents' tool environment and not in
+# the main session's: host kind -> ((variable, pattern of its value), ...).
+# docs/hosts.md, "Sub-agents", says which rows were checked and how; add a
+# row only for a marker seen in both a sub-agent and its main session.
+# Claude Code (seen in 2.1.332): the main session's tools get
+# AI_AGENT=claude-code_<version>_harness, an Agent-tool sub-agent's get
+# claude-code_<version>_agent (the pattern is Claude Code's own test for
+# its agent processes). Codex and Antigravity sub-agents have ids of their
+# own and name their parent with PM_PARENT_SESSION.
+SUBAGENT_MARKERS = {
+    "claude-code": (
+        ("AI_AGENT", re.compile(r"^claude-code[_/].+[_/]agent$")),),
+}
 SQUAD_ENV = "PM_SQUAD"          # set by `pm squad launch` for its lead
 PARENT_ENV = "PM_PARENT_SESSION"  # <host>:<id> of the session that started
 #                                  this one (set by the skill: docs/hosts.md)
@@ -179,10 +198,32 @@ def detect(environ=None):
     pid = (env.get(PID_ENVS.get(kind, "")) or "").strip()
     if pid.isdigit() and 0 < int(pid) < 2 ** 31:
         out["pid"] = int(pid)
+    via = subagent_marker(env, kind)
+    if via:
+        # Its parent is the session whose id it inherited (resolve() makes
+        # it a sub-agent; PM_PARENT_SESSION can't make it anything else).
+        out["parent"] = {"host": kind, "session": out["session"],
+                         "via": via}
+        return out
     raw = (env.get(PARENT_ENV) or "").strip()
     if raw:
         out["parent"] = parse_parent(raw, kind)
     return out
+
+
+def subagent_marker(environ, kind):
+    """The variable of :data:`SUBAGENT_MARKERS` that marks this process as
+    a sub-agent of a ``kind`` session sharing its id, or None."""
+    for name, pattern in SUBAGENT_MARKERS.get(kind, ()):
+        if pattern.match((environ.get(name) or "").strip()):
+            return name
+    return None
+
+
+def why_sub(parent):
+    """The variable that made a process a sub-agent of ``parent``: a host's
+    marker (:data:`SUBAGENT_MARKERS`) or :data:`PARENT_ENV`."""
+    return (parent or {}).get("via") or PARENT_ENV
 
 
 def parse_parent(raw, kind):
@@ -216,6 +257,9 @@ def resolve(conn, project, actor):
     p = actor.get("parent")
     if actor.get("role") != "host" or not p:
         return actor
+    if p.get("via"):
+        # A host's sub-agent sharing its parent's id: no record to check.
+        return dict(actor, role="subagent")
     out = dict(actor, parent=None)
     if "error" in p:
         out["parent_error"] = p["error"]
@@ -554,7 +598,7 @@ def _touch_sub(conn, project, actor):
     t = _clock()
     ts, cut = _iso(t), _iso(t - HEARTBEAT_EVERY_S)
     keys = [(project, p["host"], p["session"])]
-    if actor.get("session"):
+    if actor.get("session") and actor["session"] != p["session"]:
         keys.append((project, actor["host"],
                      p["session"] + SUB_SEP + actor["session"]))
     due = []
@@ -770,7 +814,8 @@ def release(conn, project, actor, force=False):
             raise ValueError(
                 "this session is a sub-agent (%s) and can't release the PM "
                 "role of %s (%s holds it), --force included: only that "
-                "session or the user can" % (PARENT_ENV, project, holder))
+                "session or the user can" % (why_sub(actor.get("parent")),
+                                             project, holder))
         if by is None and who != "host":
             raise ValueError(
                 "this is %s, started by pm for the PM: it can't release the "
