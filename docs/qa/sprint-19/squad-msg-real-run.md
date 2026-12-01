@@ -31,8 +31,8 @@ in docs/qa/ and problems are filed".
 
 No squad was launched for this task alone. The PM used the QA squad
 (`qa`), whose lead was already running Sprint 18's QA pass
-(`qa-sprint-18`). The task's run list holds no runs (0 runs, 0 s): the
-work was done in the PM's own session, through the QA squad's thread.
+(`qa-sprint-18`). The task's run list holds no runs (0 runs, 0 s): no
+worker ran it. The checks were the PM's messages in the QA squad's thread.
 The task went from backlog straight to done on 2026-11-29 at 15:14:13
 (events #4700 and #4701), with this note:
 
