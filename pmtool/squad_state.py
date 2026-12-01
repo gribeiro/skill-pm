@@ -236,8 +236,16 @@ def lead_rows(conn, project, sqs, checks, active, questions=None,
         except OSError:
             log_mtime = None
         transition, busy = _transition(sq, claims, wake_evs)
+        # Stopped on purpose (squad_reach.stopped_on_purpose's rule: the
+        # newest start, stop or exit is a stop): a message is stored and
+        # wakes nobody until it is started or resumed.
+        ends = [e["kind"] for e in evs if e["kind"] in STOP_KINDS]
+        held = bool(ends) and ends[-1] == "squad_stop" and not alive
         unreachable = wake_failed = None
-        if sq.get("lead_session") and not busy and not (
+        # A failed wake doesn't make it "can't be woken" once you stopped
+        # the lead: the thread's top line says it is stopped by you
+        # (squad-thread-data.js HELD_HEAD), and so does the row.
+        if sq.get("lead_session") and not busy and not held and not (
                 sq.get("status") == "running" and alive) and wake_evs and \
                 wake_evs[-1]["kind"] == "squad_wake" and \
                 not wake_evs[-1]["data"].get("ok"):
@@ -274,12 +282,9 @@ def lead_rows(conn, project, sqs, checks, active, questions=None,
         if spend:
             info["spend"] = _spend(sq, evs, st, log, alive and known)
         # From the events already read (no statement of their own): why
-        # the last wake failed, and whether the lead was stopped on purpose
-        # (squad_reach.stopped_on_purpose's rule: a message is stored and
-        # wakes nobody until it is started or resumed).
+        # the last wake failed, and whether the lead was stopped on purpose.
         info["wake_failed"] = wake_failed
-        ends = [e["kind"] for e in evs if e["kind"] in STOP_KINDS]
-        info["held"] = bool(ends) and ends[-1] == "squad_stop" and not alive
+        info["held"] = held
         out[name] = info
     return out
 

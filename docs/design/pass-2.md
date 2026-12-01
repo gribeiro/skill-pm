@@ -217,7 +217,7 @@ For the follow-ups; each changes tests that pin the string.
 | Roadmap subtitle (`roadmap.js`) | demo · 2 sprints planned · 1 waiting for the PM · 2 proposed | 2 sprints planned, 1 waiting for the PM, 2 proposed (the project is in the header) |
 | Roadmap sprint row (`roadmap-rows.js`) | Sprint Board polish · 20 tasks / Open sprint Board polish | Sprint Board polish, 20 tasks / Open on the board |
 | Roadmap label (`roadmap.js`) | Vision (label above the sentence) | no label: the sentence is the heading's content, "Vision" stays only as the edit button's name ("Edit the vision") |
-| Run chip (`runs.js`) | running · run 1 · <1m | Running, run 1, under a minute |
+| Run chip (`runs.js`) | running · run 1 · <1m | Running, run 1, under a minute (now "Run 1, just started": "Run chip wording") |
 | Request meta (`requests.js`, `ask-view.js`) | #1 · just now | `.meta-line`: #1, just now |
 | Inbox section (`inbox-view.js`) | Waiting on you (12) | (removed: the subtitle says it) |
 | Inbox row | New (on every unread row) | the unread dot alone, named "Unread" |
@@ -385,8 +385,8 @@ Left as they are (for the PM to file or decide):
 
 Run chip casing (decided, `roadmap-goal-per-sprint-and-leftovers`):
 **sentence case**, as the status badges ("Review", "Assigned to you") and
-the copy sheet's own row: "Running, run 1, under a minute", "Last run
-failed", "Rework 1". The git chips of the gitlinks plugin ("3 commits",
+the copy sheet's own row: "Running, run 1, under a minute" (since
+shortened, "Run chip wording" below), "Last run failed", "Rework 1". The git chips of the gitlinks plugin ("3 commits",
 "merged 1a2b3c4") stay as written: a count and a commit id, not words.
 Inside a sentence (the card's description for screen readers, ", running
 run 2 for 12m") the words stay lower case. On a card narrower than the
@@ -394,3 +394,18 @@ whole chip (1024 px, five lanes: about 120 px of text for about 170 px of
 words) each phrase is one unbroken box (`css/812-run-chip-fit.css`), so
 the time moves under "Running, run 1," whole instead of breaking as
 "under / a minute"; nothing is shortened or hidden.
+
+Run chip wording (decided, `run-chip-one-line-at-1024`): the running
+chip reads **"Run 1, just started"**, then "Run 1, 12m", "Run 1, 2h 5m",
+"Run 1, 1d 3h" ("Run 1, running" while its start time is not loaded).
+"Running, run 1, under a minute" was 193 px and a card at 1024 px gives
+its chips 143 px (164 px at 1440), so it took two lines at every desktop
+width. The new words measure 125 px at most for run 1 ("Run 12, 23h
+59m" 119 px), one line from 1024 px up. "Running" left the words because
+the chip already says it twice: the pulsing dot and the accent colour
+are only ever on a running chip, and its title says "Run 1 is running;
+it started ...". The card's description for screen readers keeps the
+whole sentence (", running run 1 for under a minute"). "just started"
+replaces "under a minute" on the chip only; tables and the peek keep
+"<1m". Each phrase stays one unbroken box, for a narrower card or a
+theme with a wider font.

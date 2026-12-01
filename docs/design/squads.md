@@ -731,3 +731,13 @@ note:
 - **Not done here:** a repository's file that overrides a built-in type's
   name is still not seen by the board (it has no checkout), which shows
   the built-in as usable and offers Start; the launch then refuses it.
+- **Small leftovers** (`squads-rows-small-leftovers`): a lead you stopped
+  is "Stopped" even when a wake had failed before (the thread's top line
+  says the same), not "Can't be woken"; a lead you stopped with nothing
+  ready offers Resume, not as the primary ("Resume has it read your
+  messages."), as the thread's top line says to resume it; the budget cap
+  note's command is twice the stored cap (`--budget 40` for $20), as the
+  turn cap's; a squad that never ran and whose type stops a start says
+  "Its type stops it from starting: the line under the actions says what
+  to run in a terminal." instead of "Start it when you want the squad to
+  work".
