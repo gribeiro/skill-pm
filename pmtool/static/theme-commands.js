@@ -6,7 +6,10 @@
 // "Theme: <name>", so 20 or 40 themes never crowd the other commands. Each
 // applies and saves the theme like a pick in the gallery: the board's
 // theme, or the project's own while the project shown has one. The mode
-// (System / Light / Dark) is cmdk.js's "Mode: ..." rows.
+// (System / Light / Dark) is cmdk.js's "Mode: ..." rows. The list of
+// themes (GET /api/themes, 33 KB) is asked for when the menu first needs it
+// (or its header button is pointed at or focused), not at start; rows that
+// come while the menu is open are added to it.
 // Next to them, while the board shows a project (the hint names it):
 // "Theme for this project: show all themes" (the gallery, on "This
 // project"), "Theme for this project: use the board's theme" while it has
@@ -16,12 +19,11 @@ import { feature } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce } from "/keys.js";
 import { openSettings } from "/settings.js";
-import { boardTheme, chooseTheme, listThemes, projectTheme, shownProject, themeName } from "/theme-name.js";
+import { boardTheme, chooseTheme, knownThemes, listThemes, projectTheme, shownProject, themeName } from "/theme-name.js";
 import { endPreview, themeInUse } from "/theme-preview.js";
 import { focusGallery } from "/theme-gallery.js";
 import { useScope } from "/theme-scope.js";
 
-var rows = null;
 var KEYWORDS = "theme colours colors fonts palette look style";
 var PROJECT_WORDS = " project this own per-project";
 
@@ -105,13 +107,27 @@ export function themeCommands(list, inUse, withEach) {
   return out;
 }
 
+// Ask for the list; once it is in, an open menu shows its rows (cmdk.js
+// ranks again on input, as when typing).
+function fetchRows() {
+  if (knownThemes()) return;
+  listThemes().then(function () {
+    var d = document.getElementById("cmdk"), q = document.getElementById("cmdk-q");
+    if (d && d.open && q) q.dispatchEvent(new Event("input"));
+  }, function () { /* no list: no theme rows */ });
+}
+
 registerCommand(function () {
-  var p = shownProject(), each = typed();
+  var rows = knownThemes(), p = shownProject(), each = typed();
+  if (!rows) { fetchRows(); return []; }
   return themeCommands(rows, themeInUse(), each).concat(projectCommands(rows, p, projectTheme(p), boardTheme(), each));
 });
 
 function bindThemeCommands() {
-  listThemes().then(function (list) { rows = list; }, function () { /* no list: no theme rows */ });
+  var btn = document.getElementById("cmdk-open");
+  if (!btn) return;
+  btn.addEventListener("pointerenter", fetchRows);
+  btn.addEventListener("focus", fetchRows);
 }
 
 feature({ name: "theme-commands", order: 712, bind: bindThemeCommands });

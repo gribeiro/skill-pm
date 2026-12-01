@@ -12,7 +12,9 @@
 //   listThemes()        Promise of [{id, name, author, licence, credit,
 //                       description, fonts, preview: {light, dark,
 //                       style}}], the
-//                       default first (fetched once per page);
+//                       default first (fetched once per page, when the
+//                       gallery or the command menu first needs it);
+//   knownThemes()       those rows once they arrived, else null;
 //   currentTheme()      the id in use ("default" for the default);
 //   boardTheme()        the board's theme (every project without its own);
 //   projectTheme(p)     project p's own theme (default: the one shown), or
@@ -41,6 +43,14 @@ export function currentTheme() {
   var v = document.documentElement.getAttribute("data-theme-name");
   return v || DEFAULT_THEME;
 }
+
+// The page links every theme's stylesheet in <head> (board_assets.py), so
+// a theme in use with its stylesheet there needs no list at start.
+function linked(id) {
+  return id === DEFAULT_THEME || !!document.querySelector('link[rel="stylesheet"][href="/themes/' + id + '.css"]');
+}
+
+export function knownThemes() { return known; }
 
 function listed(id) {
   return id === DEFAULT_THEME || !known || known.some(function (r) { return r.id === id; });
@@ -100,6 +110,9 @@ function changed() {
 // is gone already gave way to the board's theme (theme.js).
 function dropUnknown() {
   var t = T(), id = t ? t.currentName() : DEFAULT_THEME;
+  // No stylesheet for it: the list says whether it still exists (33 KB,
+  // asked for at start only then; its answer calls this again).
+  if (t && !known && !linked(id)) listThemes().catch(function () { /* the theme stays as applied */ });
   if (t && known && id !== DEFAULT_THEME && !listed(id)) t.applyName(DEFAULT_THEME);
   changed();
 }
@@ -138,8 +151,10 @@ function follow() {
   dropUnknown();
   if (!switched) return;
   // The cached pick applied at once; the server's answer corrects a stale
-  // one (onPref below), then the theme shown is announced, once.
-  (p ? refreshPrefs(p) : Promise.resolve()).catch(function () { /* the cached pick stays */ }).then(function () {
+  // one (onPref below), then the theme shown is announced, once, by its
+  // name (the list, asked for at the first switch if nothing needed it yet).
+  var names = listThemes().catch(function () { /* the id stands in for the name */ });
+  Promise.all([(p ? refreshPrefs(p) : Promise.resolve()).catch(function () { /* the cached pick stays */ }), names]).then(function () {
     var now = currentTheme();
     if (shownProject() === p && followedProject === p && now !== before) {
       announce("Theme: " + nameOf(now) + ", for " + (p ? "project " + p : "all projects"));
@@ -178,7 +193,7 @@ function bindThemeName() {
     else t.sharedName(saved);
     dropUnknown();
   });
-  listThemes().catch(function () { /* the list is for the gallery and commands; the theme still applies */ });
+  dropUnknown();
 }
 
 export { nameOf as themeName };

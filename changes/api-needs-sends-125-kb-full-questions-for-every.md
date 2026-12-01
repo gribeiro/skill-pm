@@ -1,0 +1,2 @@
+section: Changed
+- Needs you reads less: the strip asks only for the questions of the rows it shows (`GET /api/needs?rows=`, new, with `waiting` for the counts), 12 KB instead of 125 KB on a 300-task board, and the other rows' questions when "Show all" is pointed at, focused or pressed. After a poll it reads again only for events that can change what waits on you, not for comments or run heartbeats.

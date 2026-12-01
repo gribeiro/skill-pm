@@ -901,7 +901,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, d50eded1 -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, fd03c29d -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -998,6 +998,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/insights/<project>/run` / `GET /api/insights/<project>/run` | `{}`: start the analyst as you: 202 + `{run, launch: {session, log, max_turns, budget_usd, model}}`; 409 while one runs, 400 when the assistant is off / the latest run, settled first: `{latest, launch}` ([docs/insights-store.md](docs/insights-store.md), 13) |
 | `GET /api/insights/<project>/runs?limit=` / `GET /api/insights/<project>/runs/<run>` | the analyst's runs, newest first (`pm insights runs --json`) / one run's conclusions (the payload of `current`) |
 | `GET /api/needs?project=` | Needs you as questions ([docs/needs-you.md](docs/needs-you.md), section 5): `{project, items, answered, kept, count}`; each item has `key` (`task:SLUG`, `squad:NAME`, `request:ID`), `kind`, `asker`, `question` and `questions` with their choices; no `project`: every project |
+| `GET /api/needs?project=&rows=` | the board strip's read: `rows` (task ids, comma separated, may be empty) names the tasks whose questions to send; `items` holds those and the items not about a task, `waiting` is `{task id: updated}` for every waiting task, `brief` is true; `count`, `answered`, `kept` as the full read |
 | `GET /api/needs` / `POST /api/needs/<project>/answer`: `held` | on each answer in `answered` its squad's lead hasn't read because you stopped it, and on an answer that went to such a lead: the thread's line (stored, not woken); else null or left out |
 | `GET /api/needs`: kind `setup` | read-only item for a squad that can't start until you act in a terminal (its type waits for your acceptance, or a tool isn't granted): `key` `setup:SQUAD`, `read_only: true`, `questions: []`, `command` to copy, `why` (`accept`, `changed`, `grant`); answering it is refused |
 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread (also `squad`, `lead`); both return `needs` |

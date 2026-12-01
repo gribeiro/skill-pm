@@ -1,0 +1,2 @@
+section: Changed
+- The board's first load asks for a little less: on a 300-task board, 29 API requests and 416 KB instead of 31 and 448 KB. The display options and the other board preferences share one `/api/prefs?project=` request; the requests list and the git chips are asked for once even when the board renders while they are on their way (it asked again on each render); the list of themes (33 KB) is fetched when the theme gallery or the command menu first needs it, or at start only when the theme in use is one that was removed.
