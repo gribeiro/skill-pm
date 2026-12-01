@@ -473,7 +473,8 @@ def _failed(it, res):
                 output_tail=_tail(res["output"]))
 
 
-def run_train(repo, base, items, test_cmd=None, timeout=900, max_runs=None,
+def run_train(repo, base, items, test_cmd=None,
+              timeout=gitops.DEFAULT_TEST_TIMEOUT, max_runs=None,
               regenerate=None):
     """Merge ``items`` (``[{key, branch, message}]``, in merge order) onto
     ``base`` in a temporary worktree, test, bisect, and fast-forward the
@@ -597,7 +598,8 @@ def cleanup_branch(root, branch):
 _wt_lock = threading.Lock()
 
 
-def prepare_branch(root, base, branch, test_cmd=None, timeout=900):
+def prepare_branch(root, base, branch, test_cmd=None,
+                   timeout=gitops.DEFAULT_TEST_TIMEOUT):
     """Merge ``base`` into ``branch`` in its worktree, test, and commit the
     merge only if it is clean and the tests pass. Thread-safe.
 
@@ -797,13 +799,15 @@ def _prepare(ctx, args, root, base, tasks):
     test_cmd = None if args.no_tests else (proj.get("test_cmd") or None)
     jobs = args.jobs or os.cpu_count() or 2
     plans = _prepare_plans(ctx, args, tasks)
+    from pmtool import test_timeout
+    limit = test_timeout.for_ctx(ctx)
     results = []
     if tasks:
         import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor(
                 max_workers=min(jobs, len(tasks))) as ex:
             futs = [ex.submit(prepare_branch, root, base, _branch(t),
-                              p["cmd"] if p else test_cmd)
+                              p["cmd"] if p else test_cmd, limit)
                     for t, p in zip(tasks, plans)]
             results = [f.result() for f in futs]
     out, lines = [], []
@@ -890,7 +894,9 @@ def _batch(ctx, args, root, base, tasks):
              for t in allowed]
     mode = "ready" if args.ready else "batch"
     if items:
+        from pmtool import test_timeout
         r = run_train(root, base, items, test_cmd=test_cmd,
+                      timeout=test_timeout.for_ctx(ctx),
                       max_runs=args.max_test_runs,
                       regenerate=regenerate_cmd(ctx))
     else:

@@ -24,6 +24,17 @@ a process running: a ``pm serve`` or anything else naming its temp folder
 ``PM_TEST_PID`` set to its own pid, which board servers and fake agents
 watch to end with it.
 
+Nothing it starts outlives it (check-sh-fork-server-ends-with-its-parent).
+On TERM, INT or HUP, or when the process that started it is gone (its
+parent pid changes), the runner stops every test process and the fork
+server, says which work items were still running, and exits with 128 +
+the signal number. Each test process holds the read end of a pipe whose
+write end only its starter holds (the runner, or the fork server for a
+forked one), runs in a process group of its own, and kills that group
+the moment the pipe reads end of file: so even a SIGKILL of the runner
+alone leaves nothing behind. The fork server stops its test processes
+when its stdin (from the runner) closes or on TERM, INT or HUP.
+
 With --retry-failed N, a work item that failed in the parallel pass runs
 again on its own, up to N times. If a retry passes, the run still passes,
 but the test is reported as FLAKY: a banner before the summary, "flaky=K"
@@ -43,6 +54,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -63,6 +75,179 @@ PER_MODULE_TIMEOUT = 120
 # report says where it was waiting; then it is killed.
 DUMP_SIGNAL = getattr(signal, "SIGUSR1", None)
 DUMP_WAIT = 5
+
+# --- stopping: nothing the runner starts outlives it ------------------------
+
+STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGTERM", "SIGINT",
+                                                    "SIGHUP")
+                     if hasattr(signal, n))
+# A test process's end of its lifeline pipe (an fd number); see
+# _follow_lifeline().
+LIFELINE_ENV = "PM_TEST_LIFELINE"
+STOP_GRACE_S = 2.0       # TERM, then KILL after this long
+PARENT_POLL_S = 0.5
+
+_STOP = threading.Event()       # set once the run is being stopped
+_STOP_WHY = []                  # why, when it isn't a signal of ours
+_PROCS_LOCK = threading.Lock()
+_SPAWNED = {}                   # pid -> (Popen, leads its own group)
+_LIFELINE = []                  # [read fd, write fd] of the runner's pipe
+_RUNNING = {}                   # label -> start (monotonic) of running items
+_RUNNING_AT_STOP = []           # their labels when the stop began
+
+
+class Interrupted(BaseException):
+    """Raised in the runner's main thread by a stop signal."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def _on_stop_signal(signum, frame):
+    if _STOP.is_set():
+        return   # already stopping
+    _RUNNING_AT_STOP[:] = sorted(list(_RUNNING))   # no lock in a handler
+    _STOP.set()
+    raise Interrupted(signum)
+
+
+def _watch_parent():
+    """Stop the run (as on SIGHUP) when the process that started the
+    runner is gone: its parent pid changes (to 1 or a subreaper)."""
+    start = os.getppid()
+    if start <= 1:
+        return
+
+    def loop():
+        while not _STOP.is_set():
+            time.sleep(PARENT_POLL_S)
+            if os.getppid() != start:
+                _STOP_WHY.append("the process that started it is gone")
+                os.kill(os.getpid(), signal.SIGHUP)
+                return
+    threading.Thread(target=loop, daemon=True,
+                     name="run_tests-parent").start()
+
+
+def _lifeline_fd():
+    """The read end of the runner's lifeline pipe, created on first use.
+    Its write end stays in this process only (not inheritable), so a test
+    process holding the read end sees end of file when the runner is gone,
+    however it ended."""
+    with _PROCS_LOCK:
+        if not _LIFELINE:
+            _LIFELINE.extend(os.pipe())
+        return _LIFELINE[0]
+
+
+def _signal_proc(pid, group, sig):
+    try:
+        if group:
+            os.killpg(pid, sig)
+        else:
+            os.kill(pid, sig)
+    except OSError:
+        pass
+
+
+def _kill_proc(proc, group):
+    """Kill a spawned test process (its whole group when it leads one)."""
+    _signal_proc(proc.pid, group, signal.SIGKILL)
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _follow_lifeline():
+    """In a test process: end it, with its process group when it leads one,
+    as soon as its lifeline pipe (``$PM_TEST_LIFELINE``, from the runner or
+    the fork server) reads end of file, i.e. its starter is gone. The
+    variable is removed, so nothing the tests start sees it."""
+    try:
+        fd = int(os.environ.pop(LIFELINE_ENV, ""))
+        os.set_inheritable(fd, False)
+    except (ValueError, OSError):
+        return
+
+    def wait():
+        try:
+            while os.read(fd, 64):
+                pass
+        except OSError:
+            return   # not our pipe after all: never kill on a doubt
+        pid = os.getpid()
+        try:
+            if os.getpgrp() == pid:
+                os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        os.kill(pid, signal.SIGKILL)
+    threading.Thread(target=wait, daemon=True,
+                     name="run_tests-lifeline").start()
+
+
+def _stop_children():
+    """Stop every process the runner started: the fork server (which stops
+    its own test processes when its stdin closes) and each spawned test
+    process with its group. TERM first, KILL after STOP_GRACE_S."""
+    _STOP.set()
+    with _PROCS_LOCK:
+        spawned = list(_SPAWNED.values())
+    server = _FORK
+    if server is not None and server.proc is not None:
+        try:
+            server.proc.stdin.close()
+        except (OSError, ValueError):
+            pass
+    for proc, group in spawned:
+        _signal_proc(proc.pid, group, signal.SIGTERM)
+    end = time.monotonic() + STOP_GRACE_S
+    procs = [(p, g) for p, g in spawned]
+    if server is not None and server.proc is not None:
+        procs.append((server.proc, False))
+    for proc, group in procs:
+        try:
+            proc.wait(max(0.0, end - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            pass
+    for proc, group in procs:
+        # A group can outlive its leader: KILL it whether or not the
+        # leader is gone (a no-op when the group is empty).
+        _signal_proc(proc.pid, group, signal.SIGKILL)
+        if not group and proc.poll() is None:
+            _signal_proc(proc.pid, False, signal.SIGKILL)
+    for proc, _ in procs:
+        try:
+            proc.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _interrupted(signum, t0, total):
+    """Say why and where the run stopped (stderr), then exit at once with
+    128 + ``signum`` (pool threads are not waited for)."""
+    why = (_STOP_WHY[0] if _STOP_WHY
+           else f"it received {signal.Signals(signum).name}")
+    running = _RUNNING_AT_STOP
+    lines = [f"[run_tests] stopped after {time.monotonic() - t0:.1f}s: "
+             f"{why}. Every test process it started was stopped."]
+    if total:
+        lines.append(f"[run_tests] {total[1]} of {total[0]} work items had "
+                     "finished.")
+    if running:
+        lines.append("[run_tests] still running when it stopped: "
+                     + ", ".join(running[:20])
+                     + (f" and {len(running) - 20} more"
+                        if len(running) > 20 else ""))
+    try:
+        sys.stdout.flush()
+        sys.stderr.write("\n".join(lines) + "\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        pass
+    os._exit(128 + signum)
 
 
 def unit_timeout(names):
@@ -211,6 +396,7 @@ def iter_tests(suite):
 
 
 def child_main(out_path, names, verbosity):
+    _follow_lifeline()
     setup_path()
     os.environ["PM_TEST_PID"] = str(os.getpid())   # see tests/__init__.py
     if DUMP_SIGNAL is not None:
@@ -272,12 +458,18 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
            "--verbosity", str(verbosity), *names]
     timeout = unit_timeout(names)
     t0 = time.monotonic()
-    forked = None if live or _FORK is None else _FORK.run(
-        cmd[1:], str(work), env, str(work / "output.log"), timeout)
-    if forked is not None:
-        output, rc = forked
-    else:
-        output, rc = _spawn_unit(cmd, work, env, live, timeout)
+    with _PROCS_LOCK:
+        _RUNNING[label] = t0
+    try:
+        forked = None if live or _FORK is None else _FORK.run(
+            cmd[1:], str(work), env, str(work / "output.log"), timeout)
+        if forked is not None:
+            output, rc = forked
+        else:
+            output, rc = _spawn_unit(cmd, work, env, live, timeout)
+    finally:
+        with _PROCS_LOCK:
+            _RUNNING.pop(label, None)
     elapsed = time.monotonic() - t0
     data = None
     try:
@@ -291,7 +483,8 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
                 "errors": [(label, f"worker exited with rc {rc} and no "
                                    f"result\n{output[-8000:]}")]}
     data["wall"] = elapsed
-    data["errors"] = list(data["errors"]) + leftover_errors(label, work)
+    if not _STOP.is_set():   # when stopping, the runner stops it all
+        data["errors"] = list(data["errors"]) + leftover_errors(label, work)
     shutil.rmtree(work, ignore_errors=True)
     return label, data, output
 
@@ -369,20 +562,39 @@ def leftover_errors(label, work):
 
 
 def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):
-    """Run the child command ``cmd`` as a new process: (output, rc)."""
+    """Run the child command ``cmd`` as a new process: (output, rc). It
+    gets the runner's lifeline (it ends when the runner is gone) and,
+    unless ``live`` (writing to this terminal), a session and so a process
+    group of its own, which is what is killed."""
     pipe = None if live else subprocess.PIPE
-    proc = subprocess.Popen(cmd, cwd=str(work), env=env, stdout=pipe,
-                            stderr=None if live else subprocess.STDOUT,
-                            text=True, errors="replace",
-                            stdin=subprocess.DEVNULL)
+    group = not live
+    fd = _lifeline_fd()
+    env = dict(env)
+    env[LIFELINE_ENV] = str(fd)
+    with _PROCS_LOCK:
+        if _STOP.is_set():
+            return "[run_tests] not started: the run is stopping", -1
+        proc = subprocess.Popen(cmd, cwd=str(work), env=env, stdout=pipe,
+                                stderr=None if live else subprocess.STDOUT,
+                                text=True, errors="replace",
+                                stdin=subprocess.DEVNULL, pass_fds=(fd,),
+                                start_new_session=group)
+        _SPAWNED[proc.pid] = (proc, group)
+    try:
+        return _wait_unit(proc, group, timeout)
+    finally:
+        with _PROCS_LOCK:
+            _SPAWNED.pop(proc.pid, None)
+
+
+def _wait_unit(proc, group, timeout):
     try:
         out, _ = proc.communicate(timeout=timeout)
         return out or "", proc.returncode
     except subprocess.TimeoutExpired:
         pass
     except BaseException:
-        proc.kill()
-        proc.wait()
+        _kill_proc(proc, group)
         raise
     # Still running: ask for its tracebacks (where it waits), then kill it.
     out = ""
@@ -491,6 +703,8 @@ class ForkServer:
         server isn't available (the caller spawns the child instead)."""
         import threading
         with self.lock:
+            if _STOP.is_set():
+                return "[run_tests] not started: the run is stopping", -1
             if not self.alive or (self.proc is None and not self._start()):
                 return None
             self.next_id += 1
@@ -557,21 +771,29 @@ def fork_server_main():
     if threading.active_count() != 1:
         print("no: threads", flush=True)   # forking with threads is unsafe
         return 1
-    print("ready", flush=True)
     children = {}   # pid -> id
     ids = {}        # id -> pid
+    lifelines = {}  # pid -> write end of that child's lifeline pipe
+    # Stopped (by a signal, or the runner closing stdin, which it does
+    # only when no work item is running, or when it is gone): every test
+    # process goes, with its group.
+    saved = {s: signal.getsignal(s) for s in STOP_SIGNALS}
+
+    def stop(signum=None, frame=None):
+        _end_forked(children)
+        os._exit(128 + signum if signum else 0)
+    for s in STOP_SIGNALS:
+        signal.signal(s, stop)
+    print("ready", flush=True)
     buf = b""
     stdin = sys.stdin.fileno()
-    eof = False
-    while not eof or children:
-        if not eof:
-            r, _, _ = select.select([stdin], [], [], 0.01 if children else None)
-            if r:
-                chunk = os.read(stdin, 65536)
-                eof = not chunk
-                buf += chunk
-        else:
-            time.sleep(0.01)
+    while True:
+        r, _, _ = select.select([stdin], [], [], 0.01 if children else None)
+        if r:
+            chunk = os.read(stdin, 65536)
+            if not chunk:
+                stop()
+            buf += chunk
         while b"\n" in buf:
             line, buf = buf.split(b"\n", 1)
             msg = json.loads(line)
@@ -583,11 +805,33 @@ def fork_server_main():
                     except OSError:
                         pass
                 continue
+            # Signals wait until the child has its own handlers back.
+            mask = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+            life_r, life_w = os.pipe()
             pid = os.fork()
             if pid == 0:
+                for s, h in saved.items():
+                    signal.signal(s, h)
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+                # Only the server may hold a write end: a sibling's would
+                # keep that sibling's lifeline open.
+                for fd in [life_w, *lifelines.values()]:
+                    os.close(fd)
+                try:
+                    os.setpgid(0, 0)
+                except OSError:
+                    pass
+                msg["env"][LIFELINE_ENV] = str(life_r)
                 _forked_child(msg)   # never returns
+            os.close(life_r)
+            try:
+                os.setpgid(pid, pid)   # also here: no race with a kill
+            except OSError:
+                pass
+            lifelines[pid] = life_w
             children[pid] = msg["run"]
             ids[msg["run"]] = pid
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         while children:
             try:
                 pid, status = os.waitpid(-1, os.WNOHANG)
@@ -596,11 +840,36 @@ def fork_server_main():
             if pid == 0:
                 break
             uid = children.pop(pid, None)
+            fd = lifelines.pop(pid, None)
+            if fd is not None:
+                os.close(fd)
             if uid is not None:
                 ids.pop(uid, None)
-                print("done %d %d" % (uid, os.waitstatus_to_exitcode(status)),
-                      flush=True)
-    return 0
+                try:
+                    print("done %d %d" % (uid, os.waitstatus_to_exitcode(
+                        status)), flush=True)
+                except (OSError, ValueError):
+                    stop()   # the runner is gone
+
+
+def _end_forked(children):
+    """Stop the fork server's test processes, each with its group: TERM,
+    KILL after STOP_GRACE_S (or at once if they are gone by then)."""
+    for pid in children:
+        _signal_proc(pid, True, signal.SIGTERM)
+    end = time.monotonic() + STOP_GRACE_S
+    left = set(children)
+    while left and time.monotonic() < end:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            break
+        if pid:
+            left.discard(pid)
+        else:
+            time.sleep(0.02)
+    for pid in children:   # a group can outlive its leader
+        _signal_proc(pid, True, signal.SIGKILL)
 
 
 def _forked_child(msg):
@@ -727,8 +996,26 @@ def main(argv=None):
              for n in (Path(n).stem if n.endswith(".py") else n
                        for n in args.names)]
     verbosity = 2 if args.verbose else 1
-    base_tmp = tempfile.mkdtemp(prefix="pm-tests-")
     t0 = time.monotonic()
+    progress = []   # [work items, finished]
+    old = {}
+    if threading.current_thread() is threading.main_thread():
+        old = {s: signal.signal(s, _on_stop_signal) for s in STOP_SIGNALS}
+        _watch_parent()
+    try:
+        return run_all(args, names, verbosity, t0, progress)
+    except Interrupted as e:
+        _stop_children()
+        _interrupted(e.signum, t0, progress)   # never returns
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+
+
+def run_all(args, names, verbosity, t0, progress):
+    """The run proper (main()'s): plan, run every work item, retry, report."""
+    base_tmp = tempfile.mkdtemp(prefix="pm-tests-")
+    pool = None
     try:
         if names:
             jobs = 1
@@ -741,34 +1028,46 @@ def main(argv=None):
             jobs = max(1, args.jobs)
             units = [(label, unit_names) for label, unit_names, _ in
                      plan(discover_units(args.qa), load_times(), jobs)]
+        progress[:] = [len(units), 0]
         results = []
         global _FORK
         if len(units) > 1 and _no_fork_reason() is None:
             _FORK = ForkServer()
-        with cf.ThreadPoolExecutor(max_workers=jobs) as pool:
-            futs = [pool.submit(run_unit, unit_names, verbosity, base_tmp,
-                                label, len(units) == 1)
-                    for label, unit_names in units]
-            for fut in cf.as_completed(futs):
-                label, data, output = fut.result()
-                results.append((label, data, output))
-                bad = data["failures"] or data["errors"] or data["unexpected"]
-                if args.verbose or bad:
-                    sys.stdout.write(f"{'FAIL' if bad else 'ok  '} {label} "
-                                     f"({data['run']} tests, "
-                                     f"{data['wall']:.1f}s)\n")
-                    sys.stdout.flush()
+        # Not a with block: on a stop signal its exit would wait for every
+        # running work item.
+        pool = cf.ThreadPoolExecutor(max_workers=jobs)
+        futs = [pool.submit(run_unit, unit_names, verbosity, base_tmp,
+                            label, len(units) == 1)
+                for label, unit_names in units]
+        for fut in cf.as_completed(futs):
+            label, data, output = fut.result()
+            results.append((label, data, output))
+            progress[1] += 1
+            bad = data["failures"] or data["errors"] or data["unexpected"]
+            if args.verbose or bad:
+                sys.stdout.write(f"{'FAIL' if bad else 'ok  '} {label} "
+                                 f"({data['run']} tests, "
+                                 f"{data['wall']:.1f}s)\n")
+                sys.stdout.flush()
+        pool.shutdown()
         if _FORK is not None:   # retries start their child from scratch
             _FORK.close()
             _FORK = None
         flaky = retry_failed(results, dict(units), args.retry_failed,
                              verbosity, base_tmp)
+    except Interrupted:
+        _stop_children()   # first, so nothing below waits on a test
+        raise
     finally:
+        stopping = _STOP.is_set()
+        if pool is not None:
+            pool.shutdown(wait=not stopping, cancel_futures=True)
         if _FORK is not None:
             _FORK.close()
             _FORK = None
         shutil.rmtree(base_tmp, ignore_errors=True)
-        sweep_chrome()
+        if not stopping:
+            sweep_chrome()
     wall = time.monotonic() - t0
     return report(results, wall, jobs, args, names, flaky)
 

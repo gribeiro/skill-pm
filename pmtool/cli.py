@@ -471,6 +471,9 @@ def fmt_project(p, user=None):
             "%d day%s" % (n, "" if n == 1 else "s") if n else "never"))
     for k in db.BOOL_PROJECT_FIELDS:
         lines.append("  %s: %s" % (k, "yes" if p.get(k) else "no"))
+    if p.get("test_timeout") is not None:
+        from pmtool import test_timeout
+        lines.append("  " + test_timeout.fmt_line(p["test_timeout"]))
     if p.get("qa") is not None:
         from pmtool import qa
         lines.append("  " + qa.fmt_settings(p["qa"]))
@@ -505,6 +508,10 @@ def cmd_project_set(ctx, args):
     if args.qa_budget is not None:
         qa.set_budget(ctx.conn, ctx.project, _qa_budget_arg(args.qa_budget))
     row["qa_budget"] = qa.budget(ctx.conn, ctx.project)
+    from pmtool import test_timeout
+    if args.test_timeout is not None:
+        test_timeout.set_seconds(ctx.conn, ctx.project, args.test_timeout)
+    row["test_timeout"] = test_timeout.payload(ctx.conn, ctx.project)
     text = fmt_project(row)
     if row["qa"].get("created_squad"):
         text += "\ncreated QA squad %s" % row["qa"]["squad"]
@@ -550,6 +557,8 @@ def cmd_project_show(ctx, args):
     row = _project_out(ctx.require_project())
     row["qa"] = qa.settings(ctx.conn, ctx.project)
     row["qa_budget"] = qa.budget(ctx.conn, ctx.project)
+    from pmtool import test_timeout
+    row["test_timeout"] = test_timeout.payload(ctx.conn, ctx.project)
     return row, fmt_project(row)
 
 
@@ -584,6 +593,11 @@ def register_project(sub):
                    help="push the base branch after each `pm merge` "
                         "(default off); --auto-push also resumes pushing "
                         "after a failed push")
+    s.add_argument("--test-timeout", dest="test_timeout", metavar="SECONDS",
+                   help="kill the tests of pm merge, pm review, pm test and "
+                        "pm squad integrate after this many whole seconds "
+                        "(default 900; - goes back to it); pm test "
+                        "--timeout still wins for one run")
     s.add_argument("--max-workers", dest="max_workers", type=int,
                    metavar="N", help="workers to run at once (default 6)")
     s.add_argument("--worker-model", dest="worker_model", metavar="NAME",
@@ -1751,8 +1765,10 @@ def cmd_review(ctx, args):
                                 repo=root)
     test_cmd = chk["cmd"]
     test_target = "branch" if args.test_branch_only else "merge"
+    from pmtool import test_timeout
     r = gitops.review(root, target, branch, test_cmd=test_cmd,
-                      test_target=test_target, upstream=base)
+                      test_target=test_target, upstream=base,
+                      timeout=test_timeout.for_ctx(ctx))
     r["target"] = target
     r["base"] = base
     summary = {
@@ -2210,9 +2226,11 @@ def _merge_into_base(ctx, args, t):
     test_cmd = chk["cmd"]
     from pmtool import merge_train
     from pmtool import squad_checks
+    from pmtool import test_timeout
     with squad_checks.failing(chk):
         r = gitops.merge_branch(
             root, base, branch, test_cmd=test_cmd,
+            timeout=test_timeout.for_ctx(ctx),
             message="Merge %s: %s" % (branch, t["title"]),
             test_in_checkout=merge_train.test_in_checkout(ctx),
             regenerate_cmd=merge_train.regenerate_cmd(ctx))

@@ -19,6 +19,10 @@ SLUG`` names the work instead (its squad), for a PATH whose checkout
 doesn't say (a detached head); PATH holding another squad's branch is
 refused.
 
+The tests are killed after ``--timeout`` seconds, else the project's
+test time limit (``pm project set --test-timeout``,
+:mod:`pmtool.test_timeout`; 900 by default).
+
 Read-only: no event is logged. Exit code 0 when the tests pass, 1 when
 they fail or time out (rc -1), 2 for pm's own errors.
 """
@@ -29,6 +33,10 @@ from pmtool import cli, flaky, gitops, ref_fence
 from pmtool.gitops import GitError
 
 TAIL_LINES = 40
+# After "[pm] test command timed out ...": this run's limit is --timeout,
+# or the project's (gitops.TIMEOUT_HINT).
+_TIMEOUT_HINT = ("To allow longer, pass --timeout SECONDS, or run: %s"
+                 % gitops.TIMEOUT_RAISE_COMMAND)
 
 
 def _common_dir(root):
@@ -128,7 +136,10 @@ def cmd_test(ctx, args):
             "main checkout or one of its worktrees)"
             % (path, ctx.project, gitops.main_worktree(ref_root)))
 
-    r = gitops._run_cmd(path, test_cmd, timeout=args.timeout or 900)
+    from pmtool import test_timeout
+    r = gitops._run_cmd(path, test_cmd,
+                        timeout=test_timeout.for_ctx(ctx, args.timeout),
+                        hint=_TIMEOUT_HINT)
     rc = r["returncode"]
     data = {
         "project": ctx.project,
@@ -170,4 +181,6 @@ def register(subparsers):
                    help="whose work PATH holds: its squad's type decides "
                         "the check, whatever PATH has checked out")
     p.add_argument("--timeout", type=float, metavar="SECONDS",
-                   help="kill the tests after this long (default: 900)")
+                   help="kill the tests after this long (default: the "
+                        "project's test time limit, 900 unless pm project "
+                        "set --test-timeout changed it)")

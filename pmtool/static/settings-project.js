@@ -262,7 +262,7 @@ function render() {
 }
 
 settingsSection({ id: "project", title: "Project", order: 10,
-                  keywords: "goal base branch test command qa conventions auto-merge auto-push pull request workers model archive id rename",
+                  keywords: "goal base branch test command time limit timeout qa conventions auto-merge auto-push pull request workers model archive id rename",
                   build: build, render: render,
                   show: function () { loadModels().then(function () { if (state.view === "settings") render(); }, function () {}); } });
 

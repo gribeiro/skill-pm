@@ -392,6 +392,7 @@ def serve_static(handler, path):
     return True, else return False (core-wiring.md)."""
     if not path.startswith(STATIC_PREFIX):
         return False
+    from pmtool import static_cache
     body, ctype = static_response(path)
-    handler._send(200, body, ctype)
+    static_cache.send(handler, body, ctype)  # ETag + no-cache, 304s
     return True
