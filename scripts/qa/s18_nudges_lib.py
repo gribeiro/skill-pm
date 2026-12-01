@@ -361,7 +361,7 @@ class World18(s14.World14):
         import re as _re
         e = dict(self.env)
         e.update(markers or {})
-        self.server = subprocess.Popen(
+        self.server = s11.proc_guard.popen(
             [sys.executable, PM, "serve", "--port", "0"], cwd=self.repo,
             env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         line = self.server.stdout.readline()

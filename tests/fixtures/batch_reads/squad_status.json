@@ -40,6 +40,13 @@ rc=0
         "t036",
         "t021"
       ],
+      "last_active": null,
+      "lead": {
+        "since": null,
+        "state": "not_started",
+        "was": null
+      },
+      "liveness": "dead",
       "name": "core",
       "needs_resume": true,
       "needs_you": 3,
@@ -57,6 +64,7 @@ rc=0
       "ready_to_close": [],
       "resume_cmd": "pm squad launch core",
       "resume_reason": "3 ready: t012, t006, t018; 2 in progress with no live lead: t036, t021 (their workers were probably cut off when the lead stopped: check for uncommitted work)",
+      "state_word": "Not started",
       "status": "idle",
       "stop_reason": null,
       "supervisor": false
@@ -79,6 +87,13 @@ rc=0
       "in_progress": [
         "t031"
       ],
+      "last_active": null,
+      "lead": {
+        "since": null,
+        "state": "not_started",
+        "was": null
+      },
+      "liveness": "dead",
       "name": "web",
       "needs_resume": true,
       "needs_you": 2,
@@ -98,6 +113,7 @@ rc=0
       ],
       "resume_cmd": "pm squad launch web",
       "resume_reason": "4 ready: t016, t028, t019, t034; 1 in progress with no live lead: t031 (its worker was probably cut off when the lead stopped: check for uncommitted work)",
+      "state_word": "Not started",
       "status": "idle",
       "stop_reason": null,
       "supervisor": false

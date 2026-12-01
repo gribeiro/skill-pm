@@ -11,6 +11,7 @@
 /* contrast: focus on progress-soft text: the "Trying" tag */
 /* contrast: muted on card text: a card's credit and description */
 /* contrast: fg on card text: a card's name and the "Trying ..." line */
+/* contrast: muted on card text: the theme under an unchecked "applies to" radio */
 
 /* The mode: the first field of Settings > Board, label and buttons on one
    line. The gallery is the section's last field, set off by a --line rule
@@ -66,3 +67,22 @@
 .tg-m-focus { background: var(--tp-focus); }
 .tg-m-you { background: var(--tp-you); }
 .tg-m-btn { margin-top: auto; align-self: flex-end; padding: 1px var(--space-1); font-family: var(--tp-font-heading); font-size: var(--text-3xs); font-weight: var(--weight-semibold); line-height: 1.2; color: var(--tp-accent-fg); background: var(--tp-accent); border-radius: calc(var(--tp-radius-md) / 2); }
+
+/* What a pick applies to (theme-scope.js): above the cards while the
+   board shows a project. Two radios in the mode's segmented look
+   (.settings-theme), each with the theme it has now on a second line, and
+   "Use the board's theme" after them. The checked radio is --accent-soft
+   with --accent text, like a pressed mode button. */
+.tg-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 var(--space-1); min-width: 0; }
+.tg-scope[hidden] { display: none; }
+.tg-scope .settings-help { flex: 1 1 100%; margin: 0; }
+.tg-scope-label { margin: 0; }
+.tg-scope-group { min-width: 0; }
+.tg-scope-group .tg-scope-opt { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-width: 0; max-width: 100%; padding: var(--space-0) var(--space-2); text-align: start; }
+.tg-scope-group .tg-scope-opt[aria-checked="true"] { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.tg-scope-name { font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.tg-scope-sub { font-size: var(--text-xs); overflow-wrap: anywhere; }
+.tg-scope-opt[aria-checked="false"] .tg-scope-sub { color: var(--muted); }
+.tg-scope-opt:focus { outline: none; }
+.tg-scope-opt:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.tg-scope-clear[hidden] { display: none; }

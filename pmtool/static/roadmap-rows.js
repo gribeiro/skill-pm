@@ -6,7 +6,12 @@
 // (request-goal.js's button). Its task count is the item's `task_count` (or
 // its `tasks`: roadmap-handoff, a list or a number) when the API gives it,
 // else the board's tasks in that sprint; either way without the tasks done
-// as duplicates, as the sprint strip counts (sprint.js countTasks()). In the "Waiting for the PM to plan" group each goal
+// as duplicates, as the sprint strip counts (sprint.js countTasks()). The row
+// shows done/total ("2/5 tasks done"): the item's `progress` (one goal per
+// sprint, so the sprint's tasks and the ones filed for the goal, each once;
+// pmtool/roadmap_one_goal.py), and a goal that shares its sprint with
+// another (planned before that rule) says so and counts only the tasks
+// filed for it. In the "Waiting for the PM to plan" group each goal
 // says whether the PM has seen it (pmLine: pm_ack, pm_waiting), and the
 // group says, with the request wait lines (request-wait.js, in the goals'
 // wording), how long the oldest unseen goal has waited, when the PM last
@@ -100,6 +105,31 @@ export function taskCount(it, sprint) {
   return countTasks(state.tasks.filter(function (t) { return t.sprint === sprint.name && (!t.project || t.project === state.project); })).total;
 }
 
+// {done, total} for a planned row: the item's progress, else the board's
+// tasks in its sprint; done is null when only a count is known.
+export function taskDone(it, sprint) {
+  var p = it && it.progress;
+  if (p && typeof p.total === "number") return { done: p.done, total: p.total, shared: p.shared_with || [] };
+  if (it) { var n = taskCount(it, sprint); return n === null ? null : { done: null, total: n, shared: [] }; }
+  if (!sprint) return null;
+  var c = countTasks(state.tasks.filter(function (t) { return t.sprint === sprint.name && (!t.project || t.project === state.project); }));
+  return { done: c.done, total: c.total, shared: [] };
+}
+
+// "2/5 tasks done", "No tasks yet", or "3 tasks" when done is unknown.
+export function doneText(c) {
+  if (!c.total) return "No tasks yet";
+  if (c.done === null || c.done === undefined) return plural(c.total, "task");
+  return c.done + "/" + plural(c.total, "task") + " done";
+}
+
+// "Shares its sprint with goal #3, counts its own tasks": an old sprint
+// holding two goals (docs/roadmap.md, section 17).
+export function sharedText(ids) {
+  var g = ids.map(function (i) { return "#" + i; }).join(" and ");
+  return "Shares its sprint with goal" + (ids.length === 1 ? " " : "s ") + g + ", counts its own tasks";
+}
+
 // The planned group: the board's open sprints, then goals planned into an
 // open sprint the board doesn't list yet.
 export function plannedEntries(d) {
@@ -129,9 +159,11 @@ export function plannedRow(e, n, nextName) {
   head.append(el("span", "rm-title", it ? it.title : s.goal || sprintLabel(s.name)));
   // The group says "Planned"; only the sprint under way gets a word.
   if (now) head.append(tone(el("span", "badge rm-state", "Now"), "accent"));
-  var tasks = taskCount(it, s), bits = [sprintLabel(s.name)], acts = el("div", "rm-acts");
+  var tasks = taskDone(it, s), bits = [sprintLabel(s.name)], acts = el("div", "rm-acts");
   if (s.name === nextName) bits.push("Runs next");
-  if (tasks !== null) bits.push(plural(tasks, "task"));
+  if (tasks !== null) bits.push(doneText(tasks));
+  if (tasks && tasks.shared.length) bits.push(sharedText(tasks.shared));
+  if (tasks && tasks.shared.length) li.dataset.shared = "yes";
   var open = sprintButton(state.project, s.name);
   open.textContent = "Open on the board";
   open.setAttribute("aria-label", "Open " + sprintLabel(s.name, true) + " on the board");

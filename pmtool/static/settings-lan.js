@@ -81,7 +81,7 @@ function show(s) {
   if (s.this_device && s.this_device.network) fact("This device", "Logged in over the network");
   notes.append(para("settings-help", [
     "It is plain HTTP: anyone on the same network can read the traffic, the passcode at login and the session cookie too. ",
-    "Fine on a home network you trust, not on a shared or public one. A device that logs in acts as you: it can answer the PM, approve goals and edit tasks."]));
+    "Fine on a home network you trust, not on a shared or public one. A device that logs in acts as you: it can start, resume and stop agents, which spend money and run commands on this computer; it can't change model keys, plugins or hosts."]));
   if (s.this_device && s.this_device.network) actions.append(button("Log out this device", null, logoutThisDevice));
   actions.append(button("Log out every device", null, function () {
     return api("POST", "/api/lan/logout-all", {}).then(function (r) {

@@ -135,8 +135,7 @@ def _prov(ctx, args, writer):
 
 
 def _ensure_project(ctx):
-    if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+    ctx.ensure_project()
 
 
 # ---------------------------------------------------------------- text
@@ -483,6 +482,9 @@ def _source(ctx, path):
 
 def cmd_import(ctx, args):
     _require_on(ctx)
+    # --author names who runs the import: pm, lead and qa only for who the
+    # caller is, as for every other kb write (pmtool/kb_review.py).
+    kb_review.check(ctx.conn, ctx.project, args.author)
     path = os.path.abspath(os.path.expanduser(args.file))
     parsed = kb_import.parse(kb_import.load(path))
     if parsed["project"] and parsed["project"] != ctx.project:

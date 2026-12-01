@@ -174,6 +174,8 @@ class BoardServer(http.server.ThreadingHTTPServer):
         # ``lan`` (a pmtool.lan_serve.Lan): this is the network listener of
         # `pm serve --lan`, behind the passcode gate (docs/lan.md).
         self.lan = lan
+        from pmtool import event_host
+        event_host.board_process()  # its events are the board user's
         if lan is None and host not in LOOPBACK_HOSTS:
             raise ValueError(
                 "refusing to serve on %r: the board has no authentication, "
@@ -1235,6 +1237,10 @@ def cmd_serve(ctx, args):
         server.watcher.start()
         from pmtool import auto_update  # the daily update check
         auto_update.start(server)
+    else:  # one a test started: ends by itself too (only with a deadline)
+        from pmtool import serve_lifeline
+        serve_lifeline.watch_foreground(server, home_dir,
+                                        serve_handover.RECHECK_S)
     if handover:
         serve_handover.say_ready(handover, server)
     out = sys.stderr if ctx.json else sys.stdout

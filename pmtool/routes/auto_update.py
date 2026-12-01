@@ -9,13 +9,14 @@ clients only, like the other changes to what runs on this machine.
 The switch itself is the global pref ``update.auto`` (``PUT /api/prefs``).
 """
 
-from pmtool import auto_update, model_api
+from pmtool import auto_update
 from pmtool.routes import HTTPError, route
 
 
 def _loopback_only(req):
-    if not model_api._loopback_client(req):
-        raise HTTPError(403, "updates can only be checked from this machine")
+    from pmtool import lan_rules  # its LOOPBACK_ONLY list
+    lan_rules.loopback_only(req, "updates can only be checked from this "
+                                 "machine")
 
 
 @route("GET", "auto-update", doc="""{enabled, source, key, installed,

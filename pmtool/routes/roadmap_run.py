@@ -3,7 +3,7 @@ roadmap's product owner run from the board (:mod:`pmtool.roadmap_run`;
 docs/roadmap.md, section 13). The board writes as you: a message or
 answers in the body are stored as typed and said first."""
 
-from pmtool import db, roadmap as rm, roadmap_run, text_mask
+from pmtool import db, lan_rules, roadmap as rm, roadmap_run, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -12,6 +12,7 @@ from pmtool.routes import HTTPError, route
        first), or retry it after a failure; while it runs, a message or
        answers queue the next turn, and an empty body is refused (409);
        202 + {run, roadmap}""")
+@lan_rules.agent_action("roadmap_run")
 def post_run(req):
     p = req.params["project"]
     if db.get_project(req.conn, p) is None:

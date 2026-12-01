@@ -4,6 +4,30 @@ Task `serve-lan-with-passcode`. The board was loopback-only with no login.
 This note is the design of the one way to open it to the local network
 (a phone, another computer at home), what it protects and what it does not.
 
+## What a logged-in device can do
+
+A device that knows the passcode acts as you. It can start, resume and
+stop agents: a squad's lead, the roadmap's product owner, the PM assistant
+and the Insights analyst. Agents spend money and run commands on this
+computer, and the connection is plain HTTP on the network (below). It can
+also answer the PM's questions, approve goals, and edit, move and delete
+tasks.
+
+It cannot set or remove model keys, turn plugins on or off (or use a
+plugin's own writes), change the preferred PM host, turn QA on or off, or
+check for and install updates: those stay on this computer.
+
+One rule decides it, in one place: `pmtool/lan_rules.py`.
+`may_start_agents()` is used by every route that starts or stops an agent
+(squad start, resume, stop and archive, a message or an answer that wakes
+a stopped lead, the roadmap's product owner run, the PM assistant, the
+Insights analyst); a network client that has not logged in gets nothing.
+`LOOPBACK_ONLY` lists what stays on this computer. Each agent a device
+starts or stops logs a `lan_action` event naming the device (its address,
+browser and login time; never the passcode or the cookie). You see them
+in the Activity feed, in the Inbox ("Done from a device on your network")
+and in `pm lan status`.
+
 ## What you run
 
 ```sh
@@ -106,10 +130,10 @@ device and the board: the passcode when it is typed at login, the session
 cookie, and everything the board shows. With the cookie they act as you
 until it ends. This is acceptable on a home network you trust; it is not on
 a shared or public one (an office, a café, a hotel). `pm serve --lan` says
-so when it starts. A logged-in device acts as you: it can answer the PM's
-questions, approve goals, edit, move and delete tasks, and start what the
-board can start. Give the passcode only to people you would let use your
-computer's board.
+so when it starts. A logged-in device acts as you (see "What a logged-in
+device can do" above): it can start, resume and stop agents, which spend
+money and run commands on this computer. Give the passcode only to people
+you would let use your computer.
 
 ## Threats
 
@@ -124,4 +148,4 @@ computer's board.
 | A stolen cookie | ends at 30 days, `pm lan logout-all`, a new passcode |
 | **Not covered:** someone on the network sniffing the login or the cookie | plain HTTP (above) |
 | **Not covered:** an agent that removes its markers or edits pm's files | the same limit as plugin trust: these checks stop accidents, not a process set on it |
-| **Not covered:** a device you let in doing something | it acts as you |
+| **Not covered:** a device you let in doing something | it acts as you, agents included; each agent it starts or stops is a `lan_action` event (Activity feed, Inbox, `pm lan status`) |

@@ -1,16 +1,21 @@
 // PM local board: where a squad's message thread (squad-thread.js) is
 // reached, with its counts where you already look:
-//   - on each squad's card (Squads view): "Messages", your unread count
-//     ("2 new") and "Question for you" while its lead's question waits;
-//   - on a squad's board, beside its name in the crumb: the same button;
+//   - in each squad's row (Squads view), in its action group after the
+//     state's action: "Messages" and your unread count ("2 new"); the
+//     lead's open question is the row's state ("Waiting for you", with
+//     Answer: squad-state.js), so it is not repeated on this button;
+//   - on a squad's board, in the crumb's action group (squad-page-head.js
+//     puts it there): the same button; the question is the head's state
+//     ("Waiting for you", with Answer), so it is not repeated here either;
 //   - a lead's open question is a row of Needs you (needs-rows.js).
 // The counts come from GET /api/squad-messages/<project> (every squad in
 // brief), fetched when the project changes, on squad_message events, after
 // your read mark is saved and when the tab is shown or focused again. A
 // new message from a lead whose thread isn't open is announced politely.
-// Movable on purpose: nothing here is in squads.js (the Squads page will
-// be redesigned); the card button is added after each render of the card.
-import { $, ALL, SUPERVISOR, el, feature, state } from "/core.js";
+// Movable on purpose: nothing here is in squads.js; the row's button is
+// added after each render of the rows, and the rows are drawn again when the
+// counts or the question change (the row's state reads questionFor()).
+import { $, ALL, SUPERVISOR, el, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 import { brief, loadBrief, onRead, questionFor, unreadFor } from "/squad-thread-data.js";
 import { isOpen, onThreadChange, openThread } from "/squad-thread.js";
@@ -23,7 +28,7 @@ function load() {
   if (loading) { again = true; return; }
   loading = loadBrief(p).then(function () {
     loadedFor = p;
-    paint();
+    repaint();
   }, function () { loadedFor = p; /* no thread API (or a network blip): no counts */ }).then(function () {
     loading = null;
     if (again) { again = false; load(); }
@@ -32,10 +37,9 @@ function load() {
 
 function realSquad(name) { return !!name && name !== ALL && name !== SUPERVISOR; }
 
-// "Messages", "2 new", "Question for you"; named for screen readers.
+// "Messages", "2 new"; named for screen readers.
 function fill(btn, name) {
-  var n = unreadFor(name), q = !!questionFor(name);
-  var s = [n, q].join("/");
+  var n = unreadFor(name), s = String(n);
   if (btn.dataset.sig !== s) {
     btn.dataset.sig = s;
     var parts = [el("span", "sq-btn-word", "Messages")];
@@ -44,14 +48,9 @@ function fill(btn, name) {
       c.dataset.tone = "accent";
       parts.push(c);
     }
-    if (q) {
-      var b = el("span", "badge", "Question for you");
-      b.dataset.tone = "you";
-      parts.push(b);
-    }
     btn.replaceChildren.apply(btn, parts);
   }
-  var label = "Messages with squad " + name + (n ? ", " + n + " new" : "") + (q ? ", its lead asks you a question" : "");
+  var label = "Messages with squad " + name + (n ? ", " + n + " new" : "");
   if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
   btn.dataset.unread = String(n);
 }
@@ -77,8 +76,9 @@ function paintCards() {
     var name = card.dataset.squad, b = card.querySelector(".sq-card-btn");
     if (!b) {
       b = button(name, "sq-card-btn");
-      var at = card.querySelector(".open-board");
-      if (at) card.insertBefore(b, at); else card.append(b);
+      // After the state's action, before Stop and Archive.
+      var acts = card.querySelector(".sq-acts") || card, act = acts.querySelector(":scope > .sq-act");
+      if (act) act.after(b); else acts.prepend(b);
     }
     fill(b, name);
     if (cardFocus === name) refocus = b;
@@ -112,6 +112,15 @@ function paint() {
   paintCrumb();
 }
 
+// The counts or a question changed: on the Squads page the rows' states
+// too (a full render, which paints the buttons again), else the buttons
+// and a squad page's head (its state reads questionFor() too).
+function repaint() {
+  if (state.view === "squads" && ui.render) { ui.render(); return; }
+  paint();
+  if (ui.paintSquadHead) ui.paintSquadHead();
+}
+
 function render() {
   if (!state.ready) return;
   if (state.project === ALL) { brief.project = null; brief.by = {}; brief.questions = []; loadedFor = null; paint(); return; }
@@ -131,7 +140,7 @@ function onEvents(events) {
   });
 }
 
-onThreadChange(function () { paint(); });
+onThreadChange(function () { repaint(); });
 // Your read mark saved (this tab): the counts again, now that the server
 // has it. Read marks log no event, so another tab's mark is caught when
 // this tab is shown or focused again.

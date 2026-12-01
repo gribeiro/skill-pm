@@ -254,6 +254,7 @@ def fmt(out, project):
         from pmtool import idle_slots
         for e in n.get("idle_slots", []):
             lines.append(idle_slots.held_line(e, user=user) if e.get("hold")
+                         else e["why"] if e.get("woke_for") == "stale_runs"
                          else idle_slots.facts(e))
         for kind, items in needs_pm.other_kinds(n):
             for item in items:
@@ -276,8 +277,9 @@ def fmt(out, project):
         if n.get("squads"):
             todo.append("read each squad's thread (pm squad thread NAME) "
                         "and answer its lead (pm squad say NAME \"...\")")
-        if any(not e.get("hold") for e in n.get("idle_slots", [])):
-            todo.append(idle_slots.TODO)
+        for e in n.get("idle_slots", []):
+            if not e.get("hold") and e.get("counts") is not False:
+                todo.append(idle_slots.todo(e))
         for kind, _ in needs_pm.other_kinds(n):
             todo.append("handle each %s" % needs_pm.kind_label(kind))
         todo = "; ".join(todo) or "handle each"

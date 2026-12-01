@@ -51,8 +51,10 @@ alive, which falls back to the staleness rule below: the safe direction.
 
 **Sub-agents and workers act for the session that started them.** A Claude
 Code `Agent` sub-agent runs in its parent's process and sees the parent's
-`CLAUDE_CODE_SESSION_ID`: to pm it *is* the PM session (its brief, not pm,
-keeps it from merging). Codex sub-agents have their own thread ids, and
+`CLAUDE_CODE_SESSION_ID`, and nothing else in its environment differs
+from the PM's ("Sub-agents that share their parent's id" below): to pm
+it *is* the PM session (its brief, not pm, keeps it from merging). Codex
+sub-agents have their own thread ids, and
 Antigravity's `invoke_subagent` workers their own conversation ids, so
 the skill tells each of them to run `pm` with
 `PM_PARENT_SESSION=<host>:<the PM's id>` (see "Sub-agents" below). Such a
@@ -116,14 +118,47 @@ that never ran `pm`) from doing anything. What a misuse can do is keep a
 quiet PM from going stale, which the user ends with `pm pm release` or a
 `pm pm claim --force` they ask for.
 
+### Sub-agents that share their parent's id
+
+A Claude Code `Agent` sub-agent inherits its parent's
+`CLAUDE_CODE_SESSION_ID` and carries no `PM_AGENT`, `PM_WORKER_TASK` or
+`PM_PARENT_SESSION`. `hosts.SUBAGENT_MARKERS` is where a host's marker
+would go: per host kind, a variable and the pattern of its value that the
+host sets in its sub-agents' tool shells and not in the main session's. A
+matching session would be a sub-agent of the session whose id it carries
+(no record needed; `PM_PARENT_SESSION` couldn't undo it), with everything
+"Sub-agents" above lists, and refusals would name the variable. The
+table is **empty**: no host has a marker pm could verify.
+
+| Host | Marker | Checked |
+|---|---|---|
+| Claude Code | none found | 2.1.332, 2026-12-01: a sub-agent's shell and the main session's shell printed the same variables with the same values |
+| Codex | none needed | own thread id, `PM_PARENT_SESSION` |
+| Antigravity | none needed | own conversation id, `PM_PARENT_SESSION` |
+
+What was compared for Claude Code, a sub-agent's shell against the main
+session's: the variables `AI_AGENT` (`claude-code_<version>_agent` in
+both: the `_harness` value in Claude Code's code is its own process's,
+never a shell's), `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_PID`,
+`CLAUDE_CODE_CHILD_SESSION` (`1` in both), `CLAUDE_CODE_CHILD_NOTES_DIR`,
+`CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH`,
+`CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_SESSION_ATTENDED`,
+`CLAUDE_EFFORT`, and the bridge session and messaging token (set in
+both); the process ancestry (each shell's parent is the Claude Code
+process itself, no process in between); the working directory (the
+session's start folder); the child notes folder (empty, shared). Add a
+row only for a marker printed from both a sub-agent's shell and its main
+session's shell.
+
 ### Who may run what
 
 Allowed (A) or refused (R). "PM" is the PM session (and its Claude Code
-sub-agents); "other" is any other host session; "lead" is a squad lead
+sub-agents, which pm can't tell apart); "other" is any other host
+session; "lead" is a squad lead
 started by `pm squad launch` (and its sub-agents); "worker" is a `pm
 worker` run, and a host's sub-agent that named its parent with
 `PM_PARENT_SESSION` ("Sub-agents" above); "assistant" is the request
-assistant. A dry run (`--dry-run`)
+assistant. A dry run (`--dry-run`), and `pm update --check`,
 is never gated. `tests/test_hosts.py`, `WhoMayRun.test_every_cell`, runs
 every cell, and checks that the table in `pm_gate.PM_ONLY` names real
 handlers.
@@ -140,6 +175,7 @@ handlers.
 | `pm worker launch`, `pm worker stop` | A | A | R | A | R | R |
 | `pm recover --apply` | A | A | R | A | R | R |
 | `pm route rule add`, `update`, `remove`, `move` (the routing rules: [routing.md](routing.md)) | A | A | R | R | R | R |
+| `pm update` (not `--check` or `--dry-run`; the PM runs it only when the user asks) | A | A | R | R | R | R |
 | `pm pm set`; `pm prefs set\|unset` of a `hosts.*` or `launch.*` key (not PM-only commands: refused for every agent, the PM too) | A | R | R | R | R | R |
 | everything else (`pm status`, `pm task ...`, `pm route SLUG`, `pm route rule list`, `pm request result`, `pm recover`, `pm comment`, ...) | A | A | A | A | A | A |
 
@@ -300,7 +336,61 @@ prefs (`hosts.preferred_pm`, `hosts.connected_minutes`,
 Events (Activity feed sentences in `hosts-pm.js`): `pm_claim` `{host,
 session, how, implicit, replaced}`, `pm_demote` `{host, session, by_host,
 by_session, why}`, `pm_release` `{host, session, by: self|you|forced}`,
-`pm_force` `{host, session, command, pm_host, pm_session}`.
+`pm_force` `{host, session, command, pm_host, pm_session}`; and
+`role_refused` (below, "Refused claims").
+
+### Events name their host session (migration v20)
+
+Every event carries `events.host_session`, the host session whose `pm`
+command wrote it (`pmtool/event_host.py`, filled by `db._log`):
+`<host>:<id>` (`codex:1a2b3c4d`), `<host>:<parent>/<id>` for a sub-agent
+whose `PM_PARENT_SESSION` names a session recorded in the project (the
+shape of its `host_sessions` row), or `<host>` alone for a host session
+with no usable id. Ids are cut to 8 characters: every agent reads events
+(`pm log --json`), and pm hands full ids only to the user and the PM
+("What pm hands out" below). NULL for the user, scripts, the board server
+(started from a host session, it still writes for the board's user) and
+the processes pm starts (leads, `pm worker` runs, the assistant, the
+product owner, the analyst), and for every event older than the
+migration. It is recorded whether or not host recording is on (it is
+history, not a permission), and it says what the environment said, like
+the role itself ("Not covered"). So a report can tell which host started
+a run from its `run_start` event (`scripts/host_trial_report.py`, step 7)
+instead of guessing from who holds the PM role. The migration adds one
+nullable column; `db._log` still writes an event without it to a
+database that hasn't been upgraded yet.
+
+### Refused claims
+
+A host session that asks for the role and doesn't get it, by `pm pm
+claim` or by a PM-only command's implicit claim, logs `role_refused`
+`{host, session, pm_host, pm_session, reason, implicit}`
+(`pmtool/claim_refusals.py`), as does a session with no id that runs a
+PM-only command while someone holds the role (`session` null). One event
+per session per 10 minutes, so a session that keeps trying is one line in
+the Activity feed (`hosts-refused.js`), not one per command. It is not a
+`pm_*` kind: those are the role's changes, and a refusal changes nothing.
+"A second session was refused" (the hosts checklist, step 17) is now in
+the data.
+
+### Transcripts of host sub-agents
+
+`pm run attach SLUG --transcript PATH` records a run's transcript, and pm
+reads it only inside `transcripts.allowed_roots`: the database's folder,
+the temp folders, Claude Code's `~/.claude/projects`, Antigravity's
+`~/.gemini/antigravity*/brain`, and Codex's `$CODEX_HOME/sessions`
+(`~/.codex/sessions` by default). For Codex, `pm run attach SLUG
+--codex-thread ID` finds the thread's session file there
+(`sessions/YYYY/MM/DD/rollout-<time>-<ID>.jsonl`, the newest when several
+match) and records it. `pmtool/transcript_codex.py` reads its lines
+(`session_meta`, `response_item` messages, reasoning summaries, function
+calls and their output; `event_msg` only for errors). **Not verified on a
+real Codex session:** the reader follows Codex's published rollout format
+and was tested with fixture files only; a line of another shape shows as
+plain output, never dropped. Whether the id Codex's spawn tool returns for
+a sub-agent names its session file is also unconfirmed, so the skill has
+the worker attach its own transcript too, with `--codex-thread
+"$CODEX_THREAD_ID"` (the hosts checklist, step 10, checks it).
 
 ## A running system on upgrade
 
@@ -359,20 +449,17 @@ processes of the user's account, as above.
   it out counts as another session of its host.
 - **A Claude Code sub-agent is the PM to pm.** A sub-agent started with
   the host's own Agent tool (not `pm worker`) inherits the host's
-  session id (`CLAUDE_CODE_SESSION_ID`) and carries no `PM_AGENT`,
-  `PM_WORKER_TASK` or `PM_PARENT_SESSION`, so pm sees it as the PM
-  session, PM-only commands included. `CLAUDE_CODE_CHILD_SESSION` does
-  not tell them apart: it is set in the main session too (checked on
-  2026-11-28). Setting `PM_PARENT_SESSION` would not help as things
-  stand: pm ignores it when it names the session's own id, and the
-  skill's sub-agent line is written for Codex and Antigravity only
-  (skills/pm/SKILL.md, "Not in Claude Code"). What limits the harm today
-  is convention, not a check: the PM's worker brief tells workers to
+  session id and has the same environment as the main session's shells
+  (checked on 2026-12-01: "Sub-agents that share their parent's id"), so
+  pm sees it as the PM session, PM-only commands and `--author pm`
+  included, and `hosts.SUBAGENT_MARKERS` stays empty. Setting
+  `PM_PARENT_SESSION` would not help: pm ignores it when it names the
+  session's own id, and a sub-agent could leave it out. What limits the
+  harm is convention, not a check: the PM's worker brief tells workers to
   write to the task store only through `pm` and to run every `pm`
-  command, test and server with a temp `PM_DB`, so their commands reach
-  a throwaway database, not the real one. A sub-agent that ignores its
-  brief can run PM-only commands on the real database as the PM: this
-  limit is open.
+  command, test and server with a temp `PM_DB`. A sub-agent that ignores
+  its brief can run PM-only commands on the real database as the PM:
+  this limit is open.
 - `pm prefs set|unset` refuses agents the `hosts.*` keys (pointing at
   `pm pm set`) and pm's launch claims, `launch.*`
   (`pmtool/prefs_cli.py`, `AGENT_REFUSED`). The board's `PUT /api/prefs`

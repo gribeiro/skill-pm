@@ -18,6 +18,11 @@ def _board():
 
 
 def _loopback_only(req):
+    # pmtool.lan_rules.LOOPBACK_ONLY: never a network device, logged in or
+    # not; then the plugin system's own address check.
+    from pmtool import lan_rules
+    lan_rules.refuse_network(req, "plugins can only be changed from this "
+                                  "machine")
     _board().loopback_only(req)
 
 

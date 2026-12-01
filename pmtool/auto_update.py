@@ -52,9 +52,11 @@ app (a worktree's or a clone's board never updates anything).
 What it writes: the state file only. The update itself writes what ``pm
 update`` writes, including its one ``app_update`` event (with ``"by":
 "auto"``, from the environment :data:`BY_ENV`). A skipped check logs
-nothing. After an automatic update it keeps the newest :data:`KEEP_BACKUPS`
-``pm-before-update-*.db`` backups in ``<home>/backups/`` and removes older
-ones of that exact name form; no other file there is ever touched.
+nothing. ``pm update`` itself (by hand or automatic) keeps the newest
+:data:`KEEP_BACKUPS` ``pm-before-update-*.db`` backups in
+``<home>/backups/`` and removes older ones of that exact name form; no
+other file there is ever touched. An automatic update prunes once more
+after it (a no-op unless the child ran a version that did not prune).
 
 ``GET /api/auto-update`` and ``POST /api/auto-update/check`` (Check now)
 are in ``pmtool/routes/auto_update.py``; the page is
@@ -66,7 +68,6 @@ import datetime
 import json
 import os
 import random
-import re
 import tempfile
 import threading
 import time
@@ -80,8 +81,8 @@ LOCK_FILE = "auto-update.lock"
 BY_ENV = update.BY_ENV           # "auto": pm update records who ran it
 OFF_ENV = "PM_AUTO_UPDATE"       # "0": never start (any environment)
 TEMP_OK_ENV = "PM_AUTO_UPDATE_IN_TEMP"   # "1": tests of this feature only
-KEEP_BACKUPS = 5
-BACKUP_RE = re.compile(r"^pm-before-update-.+-(\d{8}T\d{6}Z)\.db$")
+KEEP_BACKUPS = update.KEEP_BACKUPS
+BACKUP_RE = update.BACKUP_RE
 
 
 def _env_s(name, default):
@@ -243,7 +244,25 @@ def not_here(env=None):
 
 def classify(r):
     """``(kind, reason)`` for a :func:`pmtool.update.run` result: a kind
-    from :data:`DAILY_KINDS` or :data:`BUSY`, and one plain sentence."""
+    from :data:`DAILY_KINDS` or :data:`BUSY`, and one plain sentence (then
+    one more per higher release tag pm update ignored because it is not on
+    origin's default branch, so Settings says why it was not installed)."""
+    kind, reason = _classify(r)
+    return kind, reason + ignored_note(r)
+
+
+def ignored_note(r):
+    """`` Ignored vX.Y.Z: not on origin's default branch (main).`` for the
+    higher tags a non-refused result ignored, else ``""``."""
+    ignored = [i for i in r.get("ignored") or () if isinstance(i, dict)]
+    if not ignored or r.get("state") == "refused":
+        return ""
+    return " Ignored %s: not on origin's default branch%s." % (
+        ", ".join(str(i.get("tag")) for i in ignored),
+        " (%s)" % r["default_branch"] if r.get("default_branch") else "")
+
+
+def _classify(r):
     st = r.get("state")
     if st == "current":
         return "current", "SkillPM %s is the newest release." % (
@@ -291,6 +310,12 @@ def classify(r):
                              "is nowhere to get a release from.")
     if "has no release yet" in text:
         return "no_release", "The repository has no release yet."
+    if "has no release on its default" in text:
+        return "no_release", (
+            "The repository has no release on its default branch: its "
+            "release tags (%s) are not on that branch, so pm ignores them."
+            % ", ".join(str(i.get("tag")) for i in r.get("ignored") or ()
+                        if isinstance(i, dict)))
     if "not from the install" in text or "not a link to a source" in text \
             or "not the top of a git checkout" in text:
         return "not_install", ("This board does not run the installed app, "
@@ -300,37 +325,32 @@ def classify(r):
 
 # ---------------------------------------------------------------- backups
 
-def prune_backups(home_dir, keep=KEEP_BACKUPS):
-    """Keep the newest ``keep`` backups ``pm update`` made in
-    ``<home>/backups/`` (``pm-before-update-<from>-to-<to>-<time>.db``, by
-    the time in the name); remove the older ones. Any other file, link or
-    folder there is left alone. The removed names."""
-    folder = os.path.join(home_dir, "backups")
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        return []
-    ours = []
-    for n in names:
-        m = BACKUP_RE.match(n)
-        p = os.path.join(folder, n)
-        if m and os.path.isfile(p) and not os.path.islink(p):
-            ours.append((m.group(1), n))
-    ours.sort(reverse=True)
-    gone = []
-    for _, n in ours[keep:]:
-        with contextlib.suppress(OSError):
-            os.remove(os.path.join(folder, n))
-            gone.append(n)
-    return gone
+# pm update prunes its own backups (pmtool.update.prune_backups); these
+# names stay for callers and tests of this module.
+prune_backups = update.prune_backups
 
 
 # ---------------------------------------------------------------- the ticks
 
-def _default_apply():
-    env = dict(os.environ)
+def apply_env(environ=None):
+    """The environment of the automatic ``pm update``: this server's,
+    with :data:`BY_ENV` set to ``auto`` and no agent markers. The board
+    server acts for the user (the switch on Settings > Updates is theirs),
+    but it inherits the environment of whatever started it, often an agent
+    session's (``pm serve --ensure``), and ``pm update`` is PM-only
+    (:data:`pmtool.pm_gate.PM_ONLY`): with the markers left in, the update
+    would be refused, or count as that session claiming the PM role."""
+    from pmtool import hosts, plugin_trust
+    env = dict(os.environ if environ is None else environ)
+    for name in plugin_trust.AGENT_ENVS + (hosts.PARENT_ENV,):
+        env.pop(name, None)
     env[BY_ENV] = "auto"
-    return update.apply_in_new_process(timeout=APPLY_TIMEOUT_S, env=env)
+    return env
+
+
+def _default_apply():
+    return update.apply_in_new_process(timeout=APPLY_TIMEOUT_S,
+                                       env=apply_env())
 
 
 class Scheduler:
@@ -455,6 +475,8 @@ class Scheduler:
                 "newest": r.get("newest"), "by": forced or "timer"}
         if r.get("refused"):
             last["detail"] = r["refused"]
+        if r.get("ignored"):
+            last["ignored"] = r["ignored"]
         if extra:
             last.update(extra)
         _update_state(self.home, last_check=last, next_check=t,
@@ -493,8 +515,8 @@ class Scheduler:
             done = {"from": rec.get("from"), "to": rec.get("to"),
                     "at": rec.get("at") or _iso(now),
                     "by": applying.get("by")}
-            kind, reason = "updated", "Updated from %s to %s." % (
-                done["from"], done["to"])
+            kind, reason = "updated", "Updated from %s to %s.%s" % (
+                done["from"], done["to"], ignored_note(data))
             prune_backups(self.home)
             self._record(now, kind, reason, data, applying.get("by"))
             _update_state(self.home, applying=None, last_auto=done)

@@ -14,7 +14,7 @@
 import { $, api, el, enc, eventKind, feature, state } from "/core.js";
 
 var box = null, data = null, forProject = null, seq = 0, at = 0, sig = "", timer = null;
-var KINDS = /^(run_start|run_finish|status|task_add|task_delete|update|merge|project|sprint_[a-z_]+|slots_hold(_clear)?)$/;
+var KINDS = /^(run_start|run_finish|run_alive|status|task_add|task_delete|update|merge|project|sprint_[a-z_]+|slots_hold(_clear)?)$/;
 
 function clock(iso) {
   var t = Date.parse(iso || "");
@@ -27,6 +27,11 @@ eventKind("slots_hold", { board: false, sentence: function (d) {
   var who = d.by === "you" ? "You" : "The PM";
   return [who + " held free worker slots for " + plural(Number(d.minutes) || 0, "minute", "minutes") +
           (d.reason ? ": " + String(d.reason) : "")];
+} });
+eventKind("run_alive", { board: false, sentence: function (d) {
+  var who = d.by === "you" ? "You" : "The PM";
+  return [who + " saw run #" + (d.run || "?") + " alive, for " + plural(Number(d.minutes) || 0, "minute", "minutes") +
+          (d.note ? ": " + String(d.note) : "")];
 } });
 eventKind("slots_hold_clear", { board: false, sentence: function (d) {
   return [(d.by === "you" ? "You" : "The PM") + " ended the hold on free worker slots"];
@@ -47,8 +52,9 @@ export function slotLines(d) {
                " since " + clock(h.since) + " (until " + clock(h.until) + "): " + String(h.reason || "no reason given") });
   }
   (e.stale_runs || []).forEach(function (r) {
-    out.push({ cls: "idle-slots-stale", text: "The run on " + r.slug + " has been open " + r.hours +
-               " h with no live worker: pm recover checks it." });
+    out.push({ cls: "idle-slots-stale", text: "The run on " + r.slug + " has been open " + r.hours + " h" +
+               (r.seen_alive_until ? "; the PM saw it alive (until " + clock(r.seen_alive_until) + ")."
+                                   : " with no live worker: pm recover checks it.") });
   });
   return out;
 }

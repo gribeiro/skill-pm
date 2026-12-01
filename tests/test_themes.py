@@ -181,7 +181,9 @@ class TestThemeJs(unittest.TestCase):
         self.assertIn('root.removeAttribute("data-theme-name")', js)
         self.assertIn('var NAME_KEY = "pm-theme-name", NAME_PREF = "board.theme-name";', js)
         self.assertIn("var NAME_RE = /^[a-z][a-z0-9-]{1,31}$/;", js)
-        self.assertIn("function loadName() { return ownName() || nameShared || cachedName() || \"default\"; }", js)
+        # The order: the project's own pick, this device's, the shared default.
+        self.assertIn("function boardName() { return ownName() || nameShared || cachedName() || \"default\"; }", js)
+        self.assertIn("function loadName() { return projectPick() || boardName(); }", js)
         # Applied at once (before the first paint), not only on DOMContentLoaded.
         self.assertIn("  apply(load());\n  applyName(loadName());\n", js)
         self.assertEqual(themes.ID_RE.pattern.strip("^$"), "[a-z][a-z0-9-]{1,31}")

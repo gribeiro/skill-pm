@@ -1,24 +1,32 @@
 // PM local board: the theme (docs/design/themes.md), on top of the System /
 // Light / Dark mode. theme.js applies it before the first paint
-// (data-theme-name on <html>, none for the default) from this device's pick
-// or the shared default; this module saves each pick as the global pref
-// "board.theme-name" (prefs.js), follows that pref when it changes
-// elsewhere, lists the themes (GET /api/themes, one per file in
-// static/themes/). The gallery (theme-gallery.js, Settings > Board) and
-// the command menu's "Theme: ..." rows (theme-commands.js) build on the
-// exports:
+// (data-theme-name on <html>, none for the default) in this order: the
+// project's own pick, this device's pick, the shared default. This module
+// saves each board-wide pick as the global pref "board.theme-name"
+// (prefs.js) and a project's pick as that project's "board.theme-name"
+// (empty: it follows the board's theme), follows both when they change
+// elsewhere and when the header switches project, and lists the themes
+// (GET /api/themes, one per file in static/themes/). The gallery
+// (theme-gallery.js, Settings > Board) and the command menu's "Theme: ..."
+// rows (theme-commands.js) build on the exports:
 //   listThemes()        Promise of [{id, name, author, licence, credit,
 //                       description, fonts, preview: {light, dark,
 //                       style}}], the
 //                       default first (fetched once per page);
 //   currentTheme()      the id in use ("default" for the default);
-//   chooseTheme(id)     apply and save a pick (this device, and the shared
-//                       default);
+//   boardTheme()        the board's theme (every project without its own);
+//   projectTheme(p)     project p's own theme (default: the one shown), or
+//                       null (none, or one that no longer exists);
+//   shownProject()      the project shown, "" under All projects;
+//   chooseTheme(id, p)  apply and save a pick: for project p, else the
+//                       board's (this device, and the shared default); id
+//                       null with a project clears the project's pick;
 //   onThemeChange(fn)   fn(id) after any change: a pick here, another tab,
-//                       another browser.
+//                       another browser, a project switch.
 import { api } from "/api.js";
-import { feature } from "/core.js";
-import { getPref, onPref, prefsReady, setPref } from "/prefs.js";
+import { $, feature, state } from "/core.js";
+import { announce } from "/keys.js";
+import { getPref, onPref, prefsReady, refreshPrefs, setPref } from "/prefs.js";
 
 export var THEME_NAME_PREF = "board.theme-name";
 export var DEFAULT_THEME = "default";
@@ -34,10 +42,30 @@ export function currentTheme() {
   return v || DEFAULT_THEME;
 }
 
+function listed(id) {
+  return id === DEFAULT_THEME || !known || known.some(function (r) { return r.id === id; });
+}
+
+export function boardTheme() {
+  var t = T(), id = t ? t.boardName() : DEFAULT_THEME;
+  return listed(id) ? id : DEFAULT_THEME;
+}
+
+export function shownProject() { return state.project || ""; }
+
+export function projectTheme(p) {
+  if (p === undefined) p = shownProject();
+  if (!p) return null;
+  var v = getPref(THEME_NAME_PREF, null, p);
+  return typeof v === "string" && v && listed(v) ? v : null;
+}
+
 export function listThemes() {
   if (!list) {
     list = api("GET", "/api/themes").then(function (data) {
       known = (data && data.themes) || [];
+      var t = T();
+      if (t && t.known) t.known(known.map(function (r) { return r.id; }));
       dropUnknown();
       return known;
     }, function (err) { list = null; throw err; });
@@ -45,9 +73,13 @@ export function listThemes() {
   return list;
 }
 
-export function chooseTheme(id) {
+export function chooseTheme(id, project) {
   var t = T();
-  if (t) t.chooseName(id);
+  if (!t) return;
+  if (!project) { t.chooseName(id); return; }
+  setPref(THEME_NAME_PREF, id || null, project);
+  if (project === shownProject()) { followed = project + "\n" + (id || ""); t.project(project, id || null); }
+  changed();
 }
 
 export function onThemeChange(fn) {
@@ -64,12 +96,11 @@ function changed() {
 }
 
 // A theme whose file is gone (an old pick, or a pref from a newer board):
-// show the default, without saving over the pick.
+// show the default, without saving over the pick. A project's pick that
+// is gone already gave way to the board's theme (theme.js).
 function dropUnknown() {
   var t = T(), id = t ? t.currentName() : DEFAULT_THEME;
-  if (t && known && id !== DEFAULT_THEME && !known.some(function (r) { return r.id === id; })) {
-    t.applyName(DEFAULT_THEME);
-  }
+  if (t && known && id !== DEFAULT_THEME && !listed(id)) t.applyName(DEFAULT_THEME);
   changed();
 }
 
@@ -78,17 +109,69 @@ function nameOf(id) {
   return r ? r.name : id;
 }
 
+// The project shown and its own pick, as theme.js last applied them: a
+// poll or render that brings the same pair changes nothing.
+var followed = null, followedProject = null, preloaded = false;
+var PRELOAD_MAX = 50;
+
+// Every project's prefs, once: a switch to a project not shown yet then
+// has its pick at hand (prefs.js caches it for the next first paint too).
+function preload() {
+  if (preloaded || !state.projects.length) return;
+  preloaded = true;
+  state.projects.slice(0, PRELOAD_MAX).forEach(function (r) { getPref(THEME_NAME_PREF, null, r.name); });
+}
+
+function follow() {
+  var t = T();
+  if (!t || (!state.ready && !state.projects.length)) return;
+  preload();
+  var p = shownProject(), pick = p ? getPref(THEME_NAME_PREF, null, p) : null;
+  pick = typeof pick === "string" ? pick : "";
+  var key = p + "\n" + pick;
+  if (key === followed) return;
+  var switched = followedProject !== null && followedProject !== p;
+  followed = key;
+  followedProject = p;
+  var before = currentTheme();
+  t.project(p, pick || null);
+  dropUnknown();
+  if (!switched) return;
+  // The cached pick applied at once; the server's answer corrects a stale
+  // one (onPref below), then the theme shown is announced, once.
+  (p ? refreshPrefs(p) : Promise.resolve()).catch(function () { /* the cached pick stays */ }).then(function () {
+    var now = currentTheme();
+    if (shownProject() === p && followedProject === p && now !== before) {
+      announce("Theme: " + nameOf(now) + ", for " + (p ? "project " + p : "all projects"));
+    }
+  });
+}
+
 function bindThemeName() {
   var t = T();
   if (!t) return;
   last = currentTheme();
+  // The project the first paint used: asking for its prefs drops a cached
+  // copy of a project that is gone or was renamed (prefs.js).
+  if (t.projectId && t.projectId()) getPref(THEME_NAME_PREF, null, t.projectId());
   document.addEventListener("pm-theme-name-choice", function (e) {
     setPref(THEME_NAME_PREF, e.detail);
     changed();
   });
   // Another tab: theme.js re-applies on the storage event.
   window.addEventListener("storage", function () { setTimeout(dropUnknown, 0); });
-  onPref(THEME_NAME_PREF, function (v) { t.sharedName(v); dropUnknown(); });
+  onPref(THEME_NAME_PREF, function (v, p) {
+    if (!p) { t.sharedName(v); dropUnknown(); return; }
+    if (p === shownProject() || (!state.ready && p === t.projectId())) {
+      followed = null;
+      if (state.ready || state.projects.length) follow();
+      else { t.project(p, typeof v === "string" ? v : null); dropUnknown(); }
+    }
+  });
+  // The header's project switch: at once, before the new project's tasks
+  // arrive (board.js switches state.project first; this listener is later).
+  var sel = $("project");
+  if (sel) sel.addEventListener("change", follow);
   prefsReady().then(function () {
     var mine = t.ownName(), saved = getPref(THEME_NAME_PREF, null);
     if (mine && saved === null) setPref(THEME_NAME_PREF, mine);
@@ -100,4 +183,4 @@ function bindThemeName() {
 
 export { nameOf as themeName };
 
-feature({ name: "theme-name", order: 670, bind: bindThemeName });
+feature({ name: "theme-name", order: 670, bind: bindThemeName, render: follow });

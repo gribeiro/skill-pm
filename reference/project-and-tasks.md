@@ -24,7 +24,7 @@
 
 120 | `pm task answers [--no-mark]` | the PM: the user's answers in Needs you it hasn't read; reading them here marks them read |
 
-130 | `pm task ask SLUG --data JSON\|--file F` | the PM, or a squad's lead about its own squad's task: put a question with 2 to 4 choices to the user (`{"questions": [...]}`, the request assistant's schema); the task moves to them (owner `you`, `blocked` unless in `review`) |
+130 | `pm task ask SLUG --data JSON\|--file F` | the PM, or a squad's lead about its own squad's task: put a question with 2 to 4 choices to the user (`{"questions": [...]}`, the request assistant's schema); the task moves to them (owner `you`, `blocked` unless in `review`); the answer puts it back where it was (docs/needs-you.md, 3.1) |
 
 140 | `pm task lint SLUG ...` / `pm task lint --all-open` | check tasks have a done definition and no unfilled `[[...]]` template blanks; exit 1 when one hasn't (see [Task templates](#task-templates)) |
 
@@ -52,7 +52,7 @@
 
 ## project-and-tasks.notes
 
-10 - `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--archive-after DAYS`, `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...` (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
+10 - `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--archive-after DAYS`, `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...`, `--qa-budget USD` (`-` clears it) (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
 
 20 - Tasks have a status (`backlog`, `in_progress`, `review`, `blocked`, `done`), a priority (`P0`, `P1`, `P2`), an owner (`pm`, `worker`, `you`), a branch, notes, dependencies, a sprint and an optional squad. `pm task add` takes `--detail`, `--priority`, `--owner`, `--dep SLUG` (repeatable, or `a,b`), `--squad NAME`, `--sprint NAME` `--request N` (filed for request N: its `task_add` event records `source: "request:<N>"`, as for the tasks a request's assistant files) and `--roadmap ID` (filed for approved roadmap goal ID, into its sprint: `source: "roadmap:<ID>"`; refused for a goal that isn't approved, into another sprint than a planned goal's, or by an agent that isn't the PM; `pm task show --json` has `roadmap_item: {id, title, state, sprint}`) and `--insight ID` (filed from Insights finding ID, as `pm insights --json` gives it: its `task_add` event records `insight: "<ID>"` beside its usual source, and the finding's `followup` then shows the task), or `--insight-run RUN --insight KEY` (filed from the analyst's insight KEY of run RUN, by you or the PM: its `task_add` event records `insight_run`, `insight_key` and `insight_id`, and the insight records it as acted in the same transaction: "Filed as SLUG", or "The PM filed SLUG from this"); new tasks default to the active sprint, and `--sprint ""` leaves a task unscheduled.
 

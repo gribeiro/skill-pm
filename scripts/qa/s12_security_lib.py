@@ -339,7 +339,7 @@ class Server:
         e = dict(world.env)
         e["PM_AGENT"] = s11.AGENT_NAME
         self.logf = open(self.log, "w")
-        self.p = subprocess.Popen(
+        self.p = s11.proc_guard.popen(
             [sys.executable, s11.PM, "serve", "--port", "0"], cwd=world.repo,
             env=e, stdout=subprocess.PIPE, stderr=self.logf, text=True)
         line = self.p.stdout.readline()

@@ -31,7 +31,8 @@ import time
 import unittest
 import urllib.parse
 
-from tests.qa.test_cli_sprint9 import PM, ROOT, S9Case, ServerMixin, read
+from tests.qa.test_cli_sprint9 import (PM, ROOT, S9Case, ServerMixin,
+                                       proc_guard, read)
 
 NODE = shutil.which("node")
 PY = sys.executable
@@ -1323,7 +1324,7 @@ class BoardServerDroppedConnections(S10Case):
     def start(self, argv, log):
         f = open(log, "w")
         self.addCleanup(f.close)
-        p = subprocess.Popen(argv, cwd=self.repo, env=self.env, stdout=f,
+        p = proc_guard.popen(argv, cwd=self.repo, env=self.env, stdout=f,
                              stderr=subprocess.STDOUT, text=True)
         self.addCleanup(self._stop, p)
 

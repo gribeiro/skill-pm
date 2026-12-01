@@ -150,10 +150,13 @@ def run_feed(events):
             "feed.mjs": rewrite(read("feed.js")),
             "plugin-events.mjs": rewrite(read("plugin-events.js")),
             "project-rename.mjs": rewrite(read("project-rename.js")),
+            "squad-actions-feed.mjs": rewrite(read("squad-actions-feed.js")),
+            "lan-actions-feed.mjs": rewrite(read("lan-actions-feed.js")),
             "run.mjs": "globalThis.document = { getElementById() { return null; } };\n"
                        'await import("./feed-quiet.mjs"); await import("./feed-rows.mjs");\n'
                        'await import("./requests.mjs");\n'
                        'await import("./plugin-events.mjs"); await import("./project-rename.mjs");\n'
+                       'await import("./squad-actions-feed.mjs"); await import("./lan-actions-feed.mjs");\n'
                        'const feed = await import("./feed.mjs");\n'
                        "const evs = JSON.parse(process.argv[2]);\n"
                        "console.log(JSON.stringify(evs.map(e => [e.id, feed.inFeed(e), feed.describeEvent(e, e.title)])));\n",
@@ -347,6 +350,16 @@ SAMPLES = [
                               "tasks": [], "changes": {}}),
     ev(48, "request_message", {"request": 4, "author": "pm", "message": 48, "via": "close",
                                "preview": '{"kind": "plan", "sprint": "S2", "tasks": []}'}),
+    # Squad leads started, stopped or resumed from the board (squad_board),
+    # from a device on the network too, and that device's lan_action.
+    ev(49, "squad_board", {"squad": "api", "action": "start", "ok": True, "pid": 4242}),
+    ev(50, "squad_board", {"squad": "api", "action": "stop", "ok": True, "was_running": False}),
+    ev(51, "squad_board", {"squad": "api", "action": "resume", "ok": False, "text": "No session.",
+                           "device": {"addr": "192.168.1.30"}}),
+    ev(52, "squad_board", {"squad": "api", "action": "stop", "ok": True, "pid": 7,
+                           "device": {"addr": "192.168.1.30"}}),
+    ev(53, "lan_action", {"action": "squad_start", "what": "started squad api's lead",
+                          "device": {"addr": "192.168.1.30", "browser": "Phone"}}),
 ]
 for _e in SAMPLES:
     _e["title"] = "Fix the login page" if _e["task_id"] else None

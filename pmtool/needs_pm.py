@@ -288,9 +288,10 @@ def summary_line(n, user=None):
     if n.get("squads"):
         todo.append("read each squad's thread (pm squad thread NAME) and "
                     "answer the lead there (pm squad say NAME \"...\")")
-    idle = [e for e in n.get("idle_slots", []) if not e.get("hold")]
-    if idle:
-        todo.append(idle_slots.TODO)
+    idle = [e for e in n.get("idle_slots", []) if not e.get("hold")
+            and e.get("counts") is not False]
+    for e in idle:
+        todo.append(idle_slots.todo(e))
     from pmtool import needs_ask
     for a in n.get("answers", []):
         bits.append(needs_ask.line(a, user=user))

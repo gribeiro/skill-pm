@@ -33,7 +33,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from tests.qa.test_cli_sprint9 import ROOT, ServerMixin, read
+from tests.qa.test_cli_sprint9 import ROOT, ServerMixin, proc_guard, read
 from tests.qa.test_cli_sprint10 import NODE, PY, S10Case, write_exe
 from tests.qa.test_cli_sprint11 import (FakeAssistantMixin, run_feed,
                                         run_product_tests)
@@ -971,6 +971,13 @@ class CarriedOverReopenedDuplicates(S10Case, ApiMixin):
 # ================================================ flaky-serve-stale-restart
 # (and insights-milestones-leftovers item 8: TestStatusStale)
 
+def under_load(token=None):
+    """The CPU load of FlakyServeStale.test_under_load: 3 burners (never
+    one per CPU), each ending by itself when its parent changes or after
+    300 s, in their own process groups (scripts/qa/proc_guard.py)."""
+    return proc_guard.Burners(3, seconds=300, token=token)
+
+
 class FlakyServeStale(unittest.TestCase):
     """The two flaky test_serve_stale tests, 10 times each in one process,
     once alone and once with every CPU busy."""
@@ -993,14 +1000,13 @@ class FlakyServeStale(unittest.TestCase):
                 self.run10(name)
 
     def test_under_load(self):
-        burners = [subprocess.Popen([PY, "-c", "while True: pass"])
-                   for _ in range(max(2, os.cpu_count() or 2))]
-
-        def stop():
-            for b in burners:
-                b.kill()
-                b.wait()
-        self.addCleanup(stop)
+        # qa-test-under-load-leaves-cpu-burners: this once started one
+        # `while True: pass` per CPU and stopped them only in addCleanup; a
+        # killed run left 10 of them at full CPU for 9.5 hours. Now 3
+        # burners that end by themselves when this process dies or after
+        # 5 minutes (tests/qa/test_no_orphans_s20.py SIGKILLs this load).
+        burners = under_load().start()
+        self.addCleanup(burners.stop)
         for name in self.NAMES:
             with self.subTest(name=name):
                 self.run10(name)
@@ -1290,15 +1296,22 @@ class InboxWordsLikeTheFeed(S10Case, ApiMixin, FakeAssistantMixin):
 # and board-leftovers-6 item 4 (pm serve --status's short check)
 
 HUNG_SERVER = '''#!%s
-import socket, sys
+import os, socket, sys, time
+# Ends by itself when the test is gone or after 5 minutes, even if the
+# test was killed before its cleanup (qa-test-under-load-leaves-cpu-burners).
+ppid, end = os.getppid(), time.time() + 300
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", 0))
 s.listen(16)
+s.settimeout(0.5)
 print(s.getsockname()[1], flush=True)
 held = []
-while True:
-    c, _ = s.accept()
+while os.getppid() == ppid and time.time() < end:
+    try:
+        c, _ = s.accept()
+    except socket.timeout:
+        continue
     held.append(c)  # never answers
 '''
 

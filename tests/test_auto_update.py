@@ -35,7 +35,7 @@ from unittest import mock
 
 from pmtool import auto_update, db, prefs, update
 from tests import board_files
-from tests.test_update import UpdateWorld
+from tests.test_update import UpdateWorld, set_version
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DAY = auto_update.DAY_S
@@ -352,6 +352,16 @@ class SkipReasonTest(SchedulerWorld):
          "newer schema"),
         (refused("something new"), "refused", "pm update refused: something "
          "new."),
+        (refused("origin (/x) has no release on its default branch (main): "
+                 "its release tags (v70.5.0) are not on that branch's "
+                 "history; nothing to update to", newest=None,
+                 ignored=[{"tag": "v70.5.0"}]), "no_release",
+         "no release on its default branch: its release tags (v70.5.0) are "
+         "not on that branch, so pm ignores them."),
+        ({"state": "current", "installed": "70.4.0", "target": "v70.4.0",
+          "default_branch": "main", "ignored": [{"tag": "v70.5.0"}]},
+         "current", "SkillPM 70.4.0 is the newest release. Ignored v70.5.0: "
+         "not on origin's default branch (main)."),
     )
 
     def test_each_reason_waits_a_day(self):
@@ -717,6 +727,28 @@ class InstallTest(UpdateWorld):
         self.assertEqual(out["tick"], "current")
         self.assertEqual(len(self.events()), 1)
 
+    def test_a_stray_higher_tag_does_not_stop_the_daily_update(self):
+        """A higher release tag pushed from a side branch (not on origin's
+        default branch) is ignored: the daily check still moves the install
+        to the newest release on main, and Settings' line names the tag."""
+        self.seed_db()
+        self.git(self.src, "checkout", "-q", "-b", "side")
+        self.release("70.5.0", push=False)
+        self.git(self.src, "push", "-q", "origin", "v70.5.0")
+        self.git(self.src, "checkout", "-q", "main")
+        set_version(self.src, "70.3.0")
+        good = self.release("70.4.0")
+        auto_update.write_state(self.pmhome, {"next_check": 1.0})
+        out = self.tick(1_900_000_000.0)
+        self.assertEqual(out["tick"], "updating")
+        self.assertEqual((self.version(), self.head()), ("pm 70.4.0", good))
+        last = self.state()["last_check"]
+        self.assertEqual(last["kind"], "updated")
+        self.assertEqual(last["reason"], "Updated from 70.3.0 to 70.4.0. "
+                         "Ignored v70.5.0: not on origin's default branch "
+                         "(main).")
+        self.assertEqual([i["tag"] for i in last["ignored"]], ["v70.5.0"])
+
     def test_off_leaves_it_alone_with_no_git_at_all(self):
         self.release("70.4.0")
         p = self.pm("prefs", "set", "update.auto", "false", "--global")
@@ -867,6 +899,8 @@ class BoardServerTest(UpdateWorld):
         self.seed_db()
         self.release("70.4.0", files={"pmtool/static/zz-auto-test.txt":
                                      "new code\n"})
+        from tests import serve_procs  # before the start (test_update's)
+        self.addCleanup(serve_procs.stop_under, self.tmp)
         p = self.pm("--json", "serve", "--ensure", "--port", str(free_port()),
                     env=env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

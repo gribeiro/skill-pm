@@ -272,8 +272,9 @@ them) but applies to user plugins too. Built-ins are not hashed.
    `Bash(pm *)`, so the trust-granting commands (`pm plugin add|enable`,
    the hooks-bridge's `pm hooks add`) refuse unless the user runs them at a
    terminal, with a message telling the user to run it themselves.
-   `list`, `info`, `doctor` and `pm hooks list|remove` always work;
-   `disable` and `remove` work for the user (no terminal needed) and
+   `list`, `info`, `doctor` and `pm hooks list` always work;
+   `disable`, `remove` and `pm hooks remove` work for the user (no
+   terminal needed) and
    refuse under an agent marker (`plugin_trust.agent_problem`): turning a
    plugin off is the user's choice too, and an agent that turned off the
    built-in `kb` hid the knowledge base from every later brief
@@ -333,8 +334,9 @@ so a manifest marks such a setting `"trusted": true` (optionally with
   setting is refused the same way.
 - Only the plugin writes it, with `api.set_setting`, from its own command,
   which must call `plugin_trust.trust_problem()` first when the change
-  makes more code run (`pm hooks add` does; `pm hooks remove` doesn't need
-  to). pm has no generic "set a plugin setting" command.
+  makes more code run (`pm hooks add` does; `pm hooks remove` checks only
+  `plugin_trust.agent_problem()`, as `pm plugin disable` does). pm has no
+  generic "set a plugin setting" command.
 - Migration: a value stored under the old `plugin.<name>.<key>` key is
   ignored (`pm plugin doctor`/`info` note it) and moved to the new key by
   the next `pm plugin enable NAME`, which is trust-checked and prints the
