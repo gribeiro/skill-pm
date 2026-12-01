@@ -32,8 +32,11 @@ run_step() {
     # Tests that only passed on a retry: the banner, so it can't be missed.
     if grep -q '^FLAKY: ' "$LOG"; then
       sed -n '/^!!!!!!!!/,/^!!!!!!!!/p' "$LOG"
-      tail -n 1 "$LOG"
     fi
+    # The test runner's totals line ("Ran N tests in ...: OK (skipped=M)",
+    # with any FLAKY count), so a passing run can be reported with exact
+    # counts without printing the whole log.
+    { grep -E '^Ran [0-9]+ tests? in ' "$LOG" || true; } | tail -n 1
   else
     echo "FAIL $name"
     cat "$LOG"

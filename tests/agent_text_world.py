@@ -328,8 +328,15 @@ def build(root):
            "--milestone", w.ids["milestone"])
     w.must(pm, "sprint", "start", "S21")
     w.ids["sprint2"] = " ".join(hostile("MKSPRINTNAME", one=True).split())
-    w.must(pm, "sprint", "add", w.ids["sprint2"], "--goal",
-           hostile("MKSPRINT2GOAL"))
+    # pm sprint add refuses ESC and bidi controls in a new name
+    # (multiline-sprint-goals-and-names); a database may hold one from
+    # before, so the world stores it directly and readers must cope.
+    w.must(pm, "sprint", "add", "S22", "--goal", hostile("MKSPRINT2GOAL"))
+    conn = db.connect(w.dbfile)
+    with conn:
+        conn.execute("UPDATE sprints SET name = ? WHERE project = ? AND "
+                     "name = 'S22'", (w.ids["sprint2"], PROJECT))
+    conn.close()
     w.must("user", "sprint", "update", "S21", "--health", "at-risk",
            "--text", hostile("MKSPRUPDATE"))
     w.must(pm, "squad", "add", "web", "--goal", hostile("MKSQGOAL"),

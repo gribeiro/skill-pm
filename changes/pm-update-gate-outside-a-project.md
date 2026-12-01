@@ -1,0 +1,2 @@
+section: Security
+- `pm update` run by an agent where pm finds no project (a folder that is no project, or `-p` naming none) is no longer let through: a host session may run it there only if it is the PM of some project on this computer, any other is refused (`--force-pm` runs it and logs it under no project), and a sub-agent is refused whatever session it names. The user at a terminal runs it anywhere, as before (`pmtool/pm_gate.py`; docs/hosts.md, "Who may run what").

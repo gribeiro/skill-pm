@@ -1029,9 +1029,11 @@ def cmd_sprint_add(ctx, args):
     text_mask.cli_warn(writer, args.goal)
     # "added Sprint 9", not "added sprint Sprint 9"; "added sprint S2".
     from pmtool.sprint_label import sprint_label
-    from pmtool import ref_fence
-    return s, "added " + _fmt_sprint_head(s, sprint_label(
+    from pmtool import ref_fence, sprint_text
+    text = "added " + _fmt_sprint_head(s, sprint_label(
         ref_fence.name(s["name"]), lower=True))
+    note = sprint_text.goal_note(args.goal)
+    return s, text + ("\n" + note if note else "")
 
 
 def cmd_sprint_list(ctx, args):
@@ -1076,11 +1078,13 @@ def cmd_sprint_start(ctx, args):
 def fmt_retro(r, user=None):
     """The retro. An agent reads the sprint names as identifiers or
     quoted and the goal quoted (:mod:`pmtool.ref_fence`)."""
-    from pmtool import ref_fence
+    from pmtool import ref_fence, sprint_text
     if user is None:
         user = ref_fence.for_user()
-    lines = ["closed %s%s" % (ref_fence.name(r["sprint"], user=user),
-                              (": " + ref_fence.quote(r["goal"], 200,
+    # The user reads one line whatever is stored (pmtool.sprint_text).
+    plain = sprint_text.one_line if user else (lambda x: x)
+    lines = ["closed %s%s" % (ref_fence.name(plain(r["sprint"]), user=user),
+                              (": " + ref_fence.quote(plain(r["goal"]), 200,
                                                       user=user))
                               if r.get("goal") else "")]
     for k, label in (("done", "Done"), ("carried", "Carried over"),
@@ -1298,17 +1302,19 @@ def _status_data_tx(ctx, args):
     else:
         n_arch = sum(1 for t in arch if name is None or t["sprint"] == name)
     columns = {s: [t for t in tasks if t["status"] == s] for s in STATUS_ORDER}
-    counts = {s: len(columns[s]) for s in STATUS_ORDER}
+    # One rule for every count (db.count_tasks): a done duplicate is in
+    # neither the total nor done, only in `duplicates`.
+    counted = db.count_tasks(tasks)
+    counts = {s: counted[s] for s in STATUS_ORDER}
     # One read for the active sprint and the next one (pm status's
     # statement budget, tests/test_batch_reads.py); active_sprint's rule.
     sprints = db.list_sprints(ctx.conn, ctx.project) if exists else []
     active = next((s for s in sprints if s["status"] == "active"), None)
-    # A lane view: Done lists every done task (as the board's Done lane),
-    # and `duplicates` says how many of them are done duplicates, which the
-    # other counts leave out (db.done_duplicate).
+    # The Done column still lists every done task (as the board's Done
+    # lane); the counts leave the done duplicates out, as every other count.
     return {"project": ctx.project, "exists": exists, "order":
-            list(STATUS_ORDER), "counts": counts, "total": len(tasks),
-            "duplicates": _done_duplicates(tasks),
+            list(STATUS_ORDER), "counts": counts, "total": counted["total"],
+            "duplicates": counted["duplicates"],
             "columns": columns, "ready": ready,
             "needs_you": sorted((t for t in tasks if db.needs_you(t)),
                                 key=_needs_rank),
@@ -1352,16 +1358,16 @@ def _status_all_tx(conn, archived):
             every, arch = archive.unarchived(conn, name)
             tasks, n_arch = every, len(arch)
         n_archived += n_arch
-        counts = {s: 0 for s in STATUS_ORDER}
-        for t in tasks:
-            counts[t["status"]] += 1
-            totals[t["status"]] += 1
-        dups = _done_duplicates(tasks)
+        counted = db.count_tasks(tasks)  # pm status's rule, as above
+        counts = {s: counted[s] for s in STATUS_ORDER}
+        for s in STATUS_ORDER:
+            totals[s] += counts[s]
+        dups = counted["duplicates"]
         n_dups += dups
         mine = [t for t in tasks if db.needs_you(t)]
         needs_you.extend(mine)
         escalations.extend(t for t in tasks if db.is_escalation(t))
-        open_total = len(tasks) - counts["done"]
+        open_total = counted["total"] - counts["done"]
         if open_total == 0:
             quiet.append(name)
             continue
@@ -1385,19 +1391,12 @@ def _status_all_tx(conn, archived):
     return out
 
 
-def _done_duplicates(tasks):
-    return sum(1 for t in tasks if db.done_duplicate(t))
-
-
 def _fmt_counts(c, dups=0):
-    """``N blocked, ..., N done``; with ``dups`` done duplicates among the
-    done (pm status counts lanes, as the board): "(N closed as
-    duplicates)" after it, the tasks every other count leaves out."""
-    out = ", ".join("%d %s" % (c[s], STATUS_LABEL[s].lower())
-                    for s in STATUS_ORDER)
-    if dups:
-        out += " (%d closed as duplicate%s)" % (dups, "" if dups == 1 else "s")
-    return out
+    """``N blocked, ..., N done``, counted by :func:`db.count_tasks`'s rule
+    (``c`` leaves the done duplicates out); with ``dups`` of them, ", N
+    duplicate(s) left out" after it, as ``pm sprint list`` / ``show``."""
+    return ", ".join("%d %s" % (c[s], STATUS_LABEL[s].lower())
+                     for s in STATUS_ORDER) + _dups_text(dups)
 
 
 def _cmd_status_all(ctx, args):
@@ -1599,13 +1598,14 @@ def _fmt_sprint_head(s, name=None, user=None):
     """``NAME (status): goal``; ``user`` False (an agent reads it; None:
     :func:`pmtool.ref_fence.for_user` decides): the name and the goal
     quoted (:mod:`pmtool.ref_fence`)."""
-    from pmtool import ref_fence
+    from pmtool import ref_fence, sprint_text
     if user is None:
         user = ref_fence.for_user()
-    if user:
-        line = "%s (%s)" % (name or s["name"], s["status"])
+    if user:  # one line, whatever is stored (pmtool.sprint_text)
+        line = "%s (%s)" % (name or sprint_text.one_line(s["name"]),
+                            s["status"])
         if s.get("goal"):
-            line += ": " + s["goal"]
+            line += ": " + sprint_text.one_line(s["goal"])
         return line
     line = "%s (%s)" % (name or ref_fence.ident(s["name"], user=False),
                         s["status"])
@@ -2814,4 +2814,11 @@ def _main(argv, plugins=True, deferred=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Run as `python3 -m pmtool.cli`, `python3 pmtool/cli.py` or through
+    # runpy, this file is the module __main__, a second copy of pmtool.cli:
+    # its handlers would be named __main__.cmd_* and miss every table keyed
+    # on pmtool.cli.* (the PM-only gate first), and its PMError would not be
+    # the one other modules raise. Hand over to the real module, as bin/pm
+    # and `python3 -m pmtool` do (tests/test_gate_entry_points.py).
+    from pmtool.cli import main as _main_of_pmtool_cli
+    sys.exit(_main_of_pmtool_cli())

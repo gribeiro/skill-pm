@@ -54,7 +54,9 @@ update`` writes, including its one ``app_update`` event (with ``"by":
 "auto"``, from the environment :data:`BY_ENV`). A skipped check logs
 nothing. ``pm update`` itself (by hand or automatic) keeps the newest
 :data:`KEEP_BACKUPS` ``pm-before-update-*.db`` backups in
-``<home>/backups/`` and removes older ones of that exact name form; no
+``<home>/backups/``, and the newest taken before a schema migration
+(``update.KEEP_MIGRATION_BACKUPS``), and removes older ones of that exact
+name form; no
 other file there is ever touched. An automatic update prunes once more
 after it (a no-op unless the child ran a version that did not prune).
 

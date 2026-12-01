@@ -158,7 +158,6 @@ class OnlyKnownCallersCreateProjectsTest(PlainFolderCase):
     ALLOWED = {
         ("pmtool/cli.py", "cmd_project_set"),
         ("pmtool/cli.py", "ensure_project"),
-        ("pmtool/kb_import.py", "apply"),  # after kb_cli._ensure_project
         ("pmtool/routes/project_settings.py", "set_project"),  # the board
     }
 

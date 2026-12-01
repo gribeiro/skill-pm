@@ -150,9 +150,12 @@ class TestNeedsYouStrip(ServerTestCase):
                       re.S)
         self.assertIsNotNone(m)
         body = m.group(1)
-        for part in (b'"done"', b'"blocked"', b'"review"', b'"you"',
+        for part in (b'"done"', b'"blocked"', b't.owner === "you"',
                      b"isEscalation(t)"):
             self.assertIn(part, body)
+        # In review only when owned by you: no rule of its own for review
+        # (needs-you-count-follows-owner-rule).
+        self.assertNotIn(b'"review"', body)
         m = re.search(rb"export function isEscalation\(t\) \{(.*?)\n\}", js,
                       re.S)
         self.assertIsNotNone(m)
