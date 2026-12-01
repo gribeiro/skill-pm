@@ -161,6 +161,19 @@ def chrome_procs():
     return mod
 
 
+def proc_watch():
+    """scripts/proc_watch.py, loaded once per process (as chrome_procs)."""
+    mod = sys.modules.get("pm_proc_watch")
+    if mod is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "pm_proc_watch", pathlib.Path(__file__).with_name("proc_watch.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod = sys.modules.setdefault("pm_proc_watch", mod)
+    return mod
+
+
 class Chrome:
     """Headless Chrome in its own process group with a temp profile.
 
@@ -169,7 +182,9 @@ class Chrome:
     that a sweep can find it if this process dies without cleaning up.
     ``close()`` stops Chrome's whole process tree and removes the profile;
     a Chrome not closed is closed at exit and on SIGTERM/SIGHUP (see
-    scripts/chrome_procs.py). Usable as a context manager."""
+    scripts/chrome_procs.py), and when this process dies without any of
+    that (SIGKILL), a watchdog stops it (scripts/proc_watch.py). Usable as
+    a context manager."""
 
     # --use-mock-keychain and --password-store=basic: with a temp HOME a
     # macOS Chrome otherwise waits on a login keychain in that HOME and
@@ -215,6 +230,12 @@ class Chrome:
             raise
         cp.set_chrome_pid(str(self.profile_dir), self.proc.pid)
         cp.register(self)
+        # Cleanup never runs when this process is SIGKILLed: a watchdog
+        # stops the group and the profile's processes the moment it is
+        # gone (scripts/proc_watch.py), not at the next sweep.
+        with contextlib.suppress(Exception):
+            proc_watch().watch(self.proc.pid, label="headless Chrome",
+                               chrome_profile=str(self.profile_dir))
         count("launch")
         self.port = None
 

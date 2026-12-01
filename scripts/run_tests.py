@@ -18,7 +18,11 @@ database or cwd. The slowest classes start first (times are remembered in
 the system temp directory). Failures are printed in full with the test id;
 the last line is the summary with the number of tests run. Exits non-zero
 on any failure, error or crashed worker, and when a test process leaves
-a ``pm serve`` naming its temp folder running (tests/serve_procs.py).
+a process running: a ``pm serve`` or anything else naming its temp folder
+(tests/serve_procs.py), or a helper its watchdog had to stop
+(scripts/proc_watch.py reports to ``$PM_TEST_LEFTOVERS``). Each child has
+``PM_TEST_PID`` set to its own pid, which board servers and fake agents
+watch to end with it.
 
 With --retry-failed N, a work item that failed in the parallel pass runs
 again on its own, up to N times. If a retry passes, the run still passes,
@@ -208,6 +212,7 @@ def iter_tests(suite):
 
 def child_main(out_path, names, verbosity):
     setup_path()
+    os.environ["PM_TEST_PID"] = str(os.getpid())   # see tests/__init__.py
     if DUMP_SIGNAL is not None:
         import faulthandler
         try:
@@ -261,7 +266,8 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
     out = work / "result.json"
     env = dict(os.environ)
     env.update(TMPDIR=str(tmp), TEMP=str(tmp), TMP=str(tmp),
-               PM_DB=str(work / "pm.db"), PM_HOME=str(work / "home"))
+               PM_DB=str(work / "pm.db"), PM_HOME=str(work / "home"),
+               PM_TEST_LEFTOVERS=str(work / LEFTOVERS))
     cmd = [sys.executable, str(Path(__file__).resolve()), "--child", str(out),
            "--verbosity", str(verbosity), *names]
     timeout = unit_timeout(names)
@@ -285,15 +291,7 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
                 "errors": [(label, f"worker exited with rc {rc} and no "
                                    f"result\n{output[-8000:]}")]}
     data["wall"] = elapsed
-    left = servers_left(work)
-    if left:
-        data["errors"] = list(data["errors"]) + [(
-            f"{label} (left a board server running)",
-            "pm serve processes naming this test process's temp folder "
-            "were still running after it ended (now stopped); stop each "
-            "server a test starts in a cleanup registered before it "
-            "starts (tests/serve_procs.py):\n" + "\n".join(
-                f"  pid {pid}: {cmd[:300]}" for pid, cmd in left))]
+    data["errors"] = list(data["errors"]) + leftover_errors(label, work)
     shutil.rmtree(work, ignore_errors=True)
     return label, data, output
 
@@ -310,20 +308,64 @@ def _serve_procs():
     return mod
 
 
+LEFTOVERS = "helpers-left.log"   # in a unit's folder: $PM_TEST_LEFTOVERS
+
+
 def servers_left(work):
-    """``pm serve`` processes still running whose command line names the
-    unit's folder ``work`` (its TMPDIR, PM_HOME and cwd are in it), after
-    the unit ended; each is stopped. One ``ps`` call when there are none
-    (tests/serve_procs.py). A timed-out unit was killed before its
-    cleanups ran: its servers are found and stopped here too."""
+    """``(processes, watchdogs, reports)`` a unit left behind, all stopped
+    by now. ``processes``: ``[(pid, command)]`` still running whose
+    command line names the unit's folder ``work`` (its TMPDIR, PM_HOME and
+    cwd are in it): board servers, a fake agent copied into it and its
+    wrapper. ``watchdogs``: scripts/proc_watch.py watchdogs that had not
+    ended 10 s after the unit (killed). ``reports``: the lines watchdogs
+    wrote when they had to stop a helper (Chrome, a stand-in process)
+    because its test process ended without stopping it. One ``ps`` call
+    when there is nothing (tests/serve_procs.py). A timed-out unit was
+    killed before its cleanups ran: its helpers are found and stopped here
+    too."""
     try:
         procs = _serve_procs()
-        left = procs.settle([str(work)])
+        stuck = procs.wait_watchers([str(work)])
+        left = procs.settle([str(work)], any_command=True)
         procs.stop([pid for pid, _ in left])
-        return left
+        try:
+            with open(work / LEFTOVERS, errors="replace") as f:
+                reports = [l.rstrip() for l in f if l.strip()]
+        except OSError:
+            reports = []
+        return left, stuck, reports
     except Exception as e:   # never fail a run over the check itself
-        print(f"[run_tests] server check skipped: {e}", file=sys.stderr)
-        return []
+        print(f"[run_tests] leftover check skipped: {e}", file=sys.stderr)
+        return [], [], []
+
+
+def leftover_errors(label, work):
+    """The errors for what the unit in ``work`` left running (stopped by
+    now): ``[(id, text)]``, empty when it left nothing."""
+    left, stuck, reports = servers_left(work)
+    errors = []
+    procs = _serve_procs()
+    servers = [(p, c) for p, c in left if procs.is_serve_cmd(c)]
+    others = [(p, c) for p, c in left if not procs.is_serve_cmd(c)]
+    if servers:
+        errors.append((
+            f"{label} (left a board server running)",
+            "pm serve processes naming this test process's temp folder "
+            "were still running after it ended (now stopped); stop each "
+            "server a test starts in a cleanup registered before it "
+            "starts (tests/serve_procs.py):\n" + "\n".join(
+                f"  pid {pid}: {cmd[:300]}" for pid, cmd in servers)))
+    if others or stuck or reports:
+        lines = [f"  pid {pid}: {cmd[:300]}" for pid, cmd in others + stuck]
+        lines += [f"  {r[:300]}" for r in reports]
+        errors.append((
+            f"{label} (left a helper process running)",
+            "processes this test process started were still running after "
+            "it ended (now stopped); stop each helper in a cleanup, and "
+            "start it so that it ends by itself when its test process is "
+            "gone (scripts/proc_watch.py, $PM_TEST_PID):\n"
+            + "\n".join(lines)))
+    return errors
 
 
 def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):

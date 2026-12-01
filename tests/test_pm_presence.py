@@ -23,7 +23,7 @@ import unittest
 from unittest import mock
 
 from pmtool import db, hosts, plugin_trust, pm_presence, prefs
-from tests import board_files
+from tests import board_files, serve_procs
 from tests.test_request_wait_code import append, copy_pm
 from tests.test_server import ServerTestCase
 
@@ -91,7 +91,8 @@ class Presence(ServerTestCase):
     # ---------------------------------------------------------- processes
 
     def host_process(self):
-        p = subprocess.Popen(["sleep", "600"])
+        # Ends with this test process even if it is SIGKILLed.
+        p = serve_procs.proc_watch().popen(["sleep", "600"])
         self.addCleanup(lambda: p.poll() is None and (p.kill(), p.wait()))
         return p
 
@@ -416,9 +417,9 @@ class InChrome(unittest.TestCase):
         on.start()
         cls.addClassCleanup(on.stop)
         cls.b = Browser(cls, n_tasks=20, prepare=prepare_page)
-        cls.claude = subprocess.Popen(["sleep", "600"])
+        cls.claude = serve_procs.proc_watch().popen(["sleep", "600"])
         cls.addClassCleanup(lambda: (cls.claude.kill(), cls.claude.wait()))
-        cls.waiter = subprocess.Popen(["sleep", "600"])  # stands for a wait
+        cls.waiter = serve_procs.proc_watch().popen(["sleep", "600"])  # a wait
         cls.addClassCleanup(lambda: (cls.waiter.kill(), cls.waiter.wait()))
         env = clean_env(CLAUDE_PID=str(cls.claude.pid),
                         **dict(PAGE_PM, **{hosts.ENABLE_ENV: "1"}))

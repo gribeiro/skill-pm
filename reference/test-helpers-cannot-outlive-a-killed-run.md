@@ -1,0 +1,3 @@
+## development.list
+
+155 - **`scripts/proc_watch.py`** keeps a helper process a test starts from outliving it when the test is SIGKILLed (no cleanup runs): `watch(pid)` (or `popen(argv)`, which starts the helper in its own session too) starts a small watchdog holding a pipe only its starter writes to, and stops the helper's process group when that pipe closes or at an optional deadline. `board_shots.Chrome` uses it, and the tests' stand-in processes. Helpers it can't wrap end with `$PM_TEST_PID`, the test process's pid: board servers (`pmtool/serve_lifeline.py`) and the fake agents' `hang` modes. `scripts/run_tests.py` fails a test process that leaves a helper behind (a watchdog's report, or any process naming its temp folder) and stops it.
