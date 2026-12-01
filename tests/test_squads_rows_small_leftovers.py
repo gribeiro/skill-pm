@@ -73,7 +73,7 @@ class BudgetCapCommandTest(PageDataCase):
         self.assertEqual(c["cap"]["fix"], "pm squad resume money --budget 5")
         self.assertIn("($2.5)", c["cap"]["text"])
 
-    def test_without_a_stored_budget_the_placeholder_stays(self):
+    def test_without_a_stored_budget_there_is_no_placeholder(self):
         self.squad("money", ("money-1", "backlog"))
         self.lead("money", results=[result("error_max_budget_usd",
                                            "budget_exhausted")],
@@ -82,8 +82,12 @@ class BudgetCapCommandTest(PageDataCase):
         st["budget"] = None
         squad_runtime.write_state(P, "money", st)
         c = self.api_rows()["money"]["lead_controls"]
-        self.assertEqual(c["cap"]["fix"],
-                         "pm squad resume money --budget USD")
+        # failed-wake-notice-names-a-runnable-command: never a command
+        # Copy can't run; the words say what to pass.
+        self.assertIsNone(c["cap"]["fix"])
+        self.assertEqual(c["cap"]["text"], "The lead stopped at its budget "
+                         "cap. From a terminal, run pm squad resume money "
+                         "with a higher --budget.")
 
 
 REFUSAL = {"reason": "grant", "missing": ["web"], "why": "not granted"}
