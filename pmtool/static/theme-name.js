@@ -26,7 +26,7 @@
 import { api } from "/api.js";
 import { $, feature, state } from "/core.js";
 import { announce } from "/keys.js";
-import { getPref, onPref, prefsReady, setPref } from "/prefs.js";
+import { getPref, onPref, prefsReady, refreshPrefs, setPref } from "/prefs.js";
 
 export var THEME_NAME_PREF = "board.theme-name";
 export var DEFAULT_THEME = "default";
@@ -111,24 +111,40 @@ function nameOf(id) {
 
 // The project shown and its own pick, as theme.js last applied them: a
 // poll or render that brings the same pair changes nothing.
-var followed = null;
+var followed = null, followedProject = null, preloaded = false;
+var PRELOAD_MAX = 50;
+
+// Every project's prefs, once: a switch to a project not shown yet then
+// has its pick at hand (prefs.js caches it for the next first paint too).
+function preload() {
+  if (preloaded || !state.projects.length) return;
+  preloaded = true;
+  state.projects.slice(0, PRELOAD_MAX).forEach(function (r) { getPref(THEME_NAME_PREF, null, r.name); });
+}
 
 function follow() {
   var t = T();
   if (!t || (!state.ready && !state.projects.length)) return;
+  preload();
   var p = shownProject(), pick = p ? getPref(THEME_NAME_PREF, null, p) : null;
   pick = typeof pick === "string" ? pick : "";
   var key = p + "\n" + pick;
   if (key === followed) return;
-  var switched = followed !== null && followed.split("\n")[0] !== p;
+  var switched = followedProject !== null && followedProject !== p;
   followed = key;
+  followedProject = p;
   var before = currentTheme();
   t.project(p, pick || null);
   dropUnknown();
-  var now = currentTheme();
-  if (switched && now !== before) {
-    announce("Theme: " + nameOf(now) + ", for " + (p ? "project " + p : "all projects"));
-  }
+  if (!switched) return;
+  // The cached pick applied at once; the server's answer corrects a stale
+  // one (onPref below), then the theme shown is announced, once.
+  (p ? refreshPrefs(p) : Promise.resolve()).catch(function () { /* the cached pick stays */ }).then(function () {
+    var now = currentTheme();
+    if (shownProject() === p && followedProject === p && now !== before) {
+      announce("Theme: " + nameOf(now) + ", for " + (p ? "project " + p : "all projects"));
+    }
+  });
 }
 
 function bindThemeName() {

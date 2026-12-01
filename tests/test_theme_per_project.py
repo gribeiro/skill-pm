@@ -56,6 +56,12 @@ class TestPerProjectWiring(unittest.TestCase):
         self.assertIn('announce("Theme: " + nameOf(now) + ", for " + (p ? "project " + p : "all projects"));', js)
         # A project's own pref never lands in the board-wide default.
         self.assertIn("if (!p) { t.sharedName(v); dropUnknown(); return; }", js)
+        # Every project's pick is asked for once, so a switch to a project
+        # not shown yet has it at hand; a switch asks again (a stale cached
+        # pick) and announces after that answer, once.
+        self.assertIn("state.projects.slice(0, PRELOAD_MAX).forEach(function (r) { getPref(THEME_NAME_PREF, null, r.name); });", js)
+        self.assertIn("(p ? refreshPrefs(p) : Promise.resolve())", js)
+        self.assertLess(js.index("refreshPrefs(p)"), js.index('announce("Theme: "'))
 
     def test_gallery_scope_and_commands(self):
         s = board_files.read("theme-scope.js")
@@ -80,6 +86,7 @@ class TestPerProjectWiring(unittest.TestCase):
         js = board_files.read("prefs.js")
         self.assertIn("if (err && err.status === 404) { migrated(p, {}, true); forget(p); return; }", js)
         self.assertIn("delete layers[p];", js)
+        self.assertIn("export function refreshPrefs(p) {", js)
 
     def test_docs(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -361,6 +368,38 @@ class TestThemePerProjectInChrome(unittest.TestCase):
             self.assertEqual(b.js("window.__names"), ["floe", "nord"])
         finally:
             b.cdp.call("Page.removeScriptToEvaluateOnNewDocument", identifier=ident)
+
+    def test_a_change_made_elsewhere_to_a_project_not_shown(self):
+        """alpha's theme changes in another browser while demo is shown: the
+        switch to alpha ends on the new theme and says so once."""
+        from pmtool import db, prefs
+        b = self.b
+        b.open("/?project=%s" % A)
+        b.wait("%s === 'nord'" % NAME, 10)
+        time.sleep(0.5)   # every project's pick asked for once
+        conn = db.connect(b.db_path)
+        try:
+            prefs.set_pref(conn, "project", "board.theme-name", "floe", B)
+        finally:
+            conn.close()
+        try:
+            b.js("window.__said = []; (() => { const n = document.getElementById('announcer');"
+                 " new MutationObserver(() => { if (n.textContent) window.__said.push(n.textContent); })"
+                 ".observe(n, {subtree: true, childList: true, characterData: true}); })(), 1")
+            self.switch(B)
+            b.wait("%s === 'floe'" % NAME, 5)
+            time.sleep(1)
+            names = {r["id"]: r["name"] for r in themes.listing()}
+            said = [t for t in b.js("window.__said") if t.startswith("Theme: ")]
+            self.assertEqual(said, ["Theme: %s, for project %s" % (names["floe"], B)])
+        finally:
+            conn = db.connect(b.db_path)
+            try:
+                prefs.set_pref(conn, "project", "board.theme-name", "gruvbox", B)
+            finally:
+                conn.close()
+            b.open("/?project=%s" % A)
+            b.wait("%s === 'nord'" % NAME, 10)
 
     def reload_with_slow_modules(self, path, scheme):
         """Navigate with app.js held back (the modules come after the first

@@ -432,8 +432,13 @@ value neither flickers nor ends a preview.
 **A project switch** in the header applies the new project's theme at
 once, in the same document, from the select's `change` event
 (`theme-name.js`), before the new project's tasks arrive; every render
-after that checks again. The change is announced once: "Theme: Nord, for
-project NAME" (or "for all projects").
+after that checks again. The board asks once for every project's prefs
+when it loads, so a project not shown yet has its pick at hand; the
+switch also asks the server for the new project's prefs again (a pick
+changed elsewhere while another project was shown, whose `pref_set` the
+poll for the shown project did not bring) and corrects a stale one. The
+change is announced once, after that answer: "Theme: Nord, for project
+NAME" (or "for all projects").
 
 **A gone theme** (an id with no file, or a pick from a newer board) gives
 way to the board's theme without an error: `theme.js` knows the listed
