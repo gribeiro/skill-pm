@@ -88,8 +88,9 @@ function build() {
   f.name.spellcheck = false;
   f.name.maxLength = 80;
   f.nameBox = fieldBox("Name", f.name, "sq-new-name", "Lowercase letters, digits and dashes, for example docs.");
-  f.nameNote = el("p", "sq-new-hint sq-new-slug");
-  f.nameNote.setAttribute("aria-live", "polite");
+  f.nameNote = el("p", "sq-new-hint sq-new-slug");   // read with the field, not live (one live region)
+  f.nameNote.id = "sq-new-name-slug";
+  f.name.setAttribute("aria-describedby", "sq-new-name-hint sq-new-name-slug sq-new-name-err");
   f.nameBox.insertBefore(f.nameNote, f.nameBox.querySelector(".field-error"));
   f.goal = el("textarea");
   f.goal.rows = 2;

@@ -1,7 +1,6 @@
 """Creating a squad: the one function ``pm squad add`` and the board's
-New squad dialog (``POST /api/squads/<project>``,
-:mod:`pmtool.routes.squad_create`) both use, so both check the same
-things in the same order and store the same rows.
+New squad dialog (:mod:`pmtool.routes.squad_create`) both use, so both
+check the same things in the same order and store the same rows.
 
 Creating is all it does: no lead is launched, nothing is claimed. The
 type is checked before the squad is added (a type pm may not use, one
