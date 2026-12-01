@@ -59,6 +59,15 @@
   header.top.filters-open .filters-foot { display: flex; justify-content: flex-end; padding-block: 0 var(--space-3); }
   .filters-close { min-height: 44px; padding-inline: var(--space-4); }
 }
+/* Below 390 px (a 360 px phone) the third line, Knowledge, Settings and
+   Command menu, was about 11 px too long and Command menu took a fourth.
+   The links' insets and the icon-to-word gap go one step down (8 px less
+   per link); each stays 44 px tall, at least 44 px wide, with its words. */
+@media (max-width: 389px) {
+  header.top.filters-open .bar > :is(h1, #inbox-open, .triage-open, .settings-open, .cmdk-open, #insights-open, #roadmap-open, .plugin-nav-row) {
+    gap: var(--space-1); padding-inline: var(--space-0);
+  }
+}
 @media (min-width: 641px) {
   header.top .filters-foot { display: none; }
 }
