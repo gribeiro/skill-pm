@@ -29,9 +29,12 @@
   header.top.filters-open .bar::after { order: 8; height: var(--border-width); margin-block: var(--space-1); background: var(--line); }
 
   /* Navigation: the mark and the page links, one wrapping row, in their
-     order in the page (so the keyboard meets them as they are drawn). */
+     order in the page (so the keyboard meets them as they are drawn).
+     A --space-1 inline padding keeps them to three lines at 390 px with
+     the Hello and Knowledge pages (with --space-2, Command menu took a
+     fourth line once Roadmap moved before Insights). */
   header.top.filters-open .bar > :is(h1, #inbox-open, .triage-open, .settings-open, .cmdk-open, #insights-open, #roadmap-open, .plugin-nav-row) {
-    order: 2; flex: 0 0 auto; gap: var(--space-2); padding-inline: var(--space-2); white-space: nowrap;
+    order: 2; flex: 0 0 auto; gap: var(--space-2); padding-inline: var(--space-1); white-space: nowrap;
   }
   header.top.filters-open h1 a { padding-inline: 0; }
 
