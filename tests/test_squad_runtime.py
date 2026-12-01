@@ -82,8 +82,11 @@ if mode == "budget":
            stop_reason=None, errors=["Reached maximum budget ($0.01)"])
     sys.exit(1)
 
-deadline = time.time() + 120
-while time.time() < deadline:
+# Bounded so it can't outlive its test, by its own running time: on the
+# wall clock a machine sleep ended it at once on wake (15 minutes on
+# 2026-12-01: a live lead read as exited mid-test in test_squad_liveness).
+deadline = time.monotonic() + 120
+while time.monotonic() < deadline:
     time.sleep(0.1)
 '''
 
