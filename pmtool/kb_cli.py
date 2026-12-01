@@ -260,9 +260,16 @@ def cmd_confirm(ctx, args):
     a = kb.confirm(ctx.conn, ctx.project, args.entry, args.attempt,
                    observed or "", status=args.status, writer=writer,
                    prov=_prov(ctx, args, writer))
-    text_mask.cli_warn(writer, observed)
     slug = db._clean_slug(args.entry)
-    return dict(a, entry=slug), _outcome_text(slug, a)
+    if a.get("already_recorded"):
+        o = a["outcome"]
+        return dict(a, entry=slug), (
+            "attempt %d on %s: already recorded, nothing added (its current "
+            "outcome is %s, %s, with the same observed text)"
+            % (a["seq"], slug, o["status"], kb.basis_label(o)))
+    text_mask.cli_warn(writer, observed)
+    return dict(a, entry=slug, already_recorded=False), \
+        _outcome_text(slug, a)
 
 
 def _claimed_rows(rows):
