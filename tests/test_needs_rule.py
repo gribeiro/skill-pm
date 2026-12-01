@@ -25,7 +25,9 @@ def expected(t):
         return (False, False)
     if s == "blocked" and o == "pm":
         return (False, True)
-    return (s in ("blocked", "review") or o == "you", False)
+    # In review only when owned by you (needs-you-count-follows-owner-rule):
+    # "Merge this?" is asked only then, and every count follows the list.
+    return (s == "blocked" or o == "you", False)
 
 
 class TestSharedRule(unittest.TestCase):
@@ -42,8 +44,10 @@ class TestSharedRule(unittest.TestCase):
         self.assertFalse(db.needs_you(t("blocked", "pm")))
         self.assertTrue(db.needs_you(t("blocked", "you")))
         self.assertTrue(db.needs_you(t("blocked", "worker")))
+        self.assertTrue(db.needs_you(t("review", "you")))
         for o in db.OWNERS:
-            self.assertTrue(db.needs_you(t("review", o)))
+            if o != "you":
+                self.assertFalse(db.needs_you(t("review", o)))
             self.assertFalse(db.needs_you(t("done", o)))
             self.assertFalse(db.is_escalation(t("done", o)))
 
@@ -93,14 +97,16 @@ class TestJSMirror(unittest.TestCase):
 
 def _seed(conn, project):
     """One task per case, in squad ``api``: esc (blocked/pm), ask
-    (blocked/you), wrk (blocked/worker), rev (review/pm), mine (backlog/you),
-    fin (done/you), todo (backlog/pm)."""
+    (blocked/you), wrk (blocked/worker), rev (review/pm: the PM's to merge,
+    not yours), yrev (review/you), mine (backlog/you), fin (done/you), todo
+    (backlog/pm)."""
     db.upsert_project(conn, project)
     squads.add_squad(conn, project, "api")
     for slug, status, owner in (("esc", "blocked", "pm"),
                                 ("ask", "blocked", "you"),
                                 ("wrk", "blocked", "worker"),
                                 ("rev", "review", "pm"),
+                                ("yrev", "review", "you"),
                                 ("mine", "backlog", "you"),
                                 ("fin", "done", "you"),
                                 ("todo", "backlog", "pm")):
@@ -108,7 +114,7 @@ def _seed(conn, project):
         db.update_task(conn, project, slug, status=status, owner=owner)
 
 
-NEEDS = ["ask", "mine", "rev", "wrk"]
+NEEDS = ["ask", "mine", "wrk", "yrev"]
 
 
 class TestCallers(CLITestCase):

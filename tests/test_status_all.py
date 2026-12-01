@@ -36,7 +36,9 @@ class StatusAllTest(CLITestCase):
                 "waiting on API key\nsecond line")
         self.ok("-p", "beta", "task", "add", "b2", "Beta review",
                 "--priority", "P0")
-        self.ok("-p", "beta", "task", "move", "b2", "review")
+        # Owned by you: in review it needs you only then.
+        self.ok("-p", "beta", "task", "move", "b2", "review", "--owner",
+                "you")
         self.ok("-p", "beta", "task", "add", "b3", "Beta yours",
                 "--owner", "you")
         # gamma: blocked P0 with owner pm -> an escalation, not needs-you.

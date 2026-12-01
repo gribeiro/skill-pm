@@ -28,7 +28,7 @@ class SquadServerTestCase(ServerTestCase):
         squads.assign(conn, "alpha", "api", "back")
         db.update_task(conn, "alpha", "ui", status="in_progress",
                        owner="worker")
-        db.update_task(conn, "alpha", "css", status="review")
+        db.update_task(conn, "alpha", "css", status="review", owner="you")
         db.update_task(conn, "alpha", "db", status="done")
         db.update_task(conn, "alpha", "ci", status="blocked")
         conn.close()

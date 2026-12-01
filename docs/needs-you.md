@@ -19,12 +19,14 @@ when "Merge this?" is asked, `pm merge`'s refusals).
 
 ## 1. What lands in Needs you, and the question each asks
 
-A task is in Needs you by the one rule `db.needs_you` (in review, owned by
-`you`, or blocked by someone other than the PM), with one exception: a task
-in review that is not owned by `you` asks nothing (`needs_ask.asks_you`):
-in review owned by the PM, a worker or a lead it is theirs to merge, so
-"Merge this?" is asked only once the task is yours. (It keeps its "Review"
-badge on the board, and `pm status` still counts it under `needs_you`.) If
+A task is in Needs you by the one rule `db.needs_you`: owned by `you` (in
+review too), or blocked by someone other than the PM. A task in review
+that is not owned by `you` does not need you: in review owned by the PM, a
+worker or a lead it is theirs to merge, so "Merge this?" is asked only once
+the task is yours. The same rule gives the board's "Review" badge, the
+Needs me view, `pm status`'s `needs_you` and the squads' counts (a squad
+lead that wants the user to accept a merge moves the task to review with
+`--owner you`). If
 the PM or a lead asked a question on it with `pm task ask`, that question
 is shown. Otherwise pm writes one from the task's state:
 
