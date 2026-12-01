@@ -45,7 +45,9 @@ The switch, holding a lock (``<git dir>/pm-update.lock``: a second ``pm
 update`` says one is running) and the checkout's busy lock (so the board
 server's self-restart waits for it): a backup of the database (SQLite's
 backup API, ``<home>/backups/pm-before-update-<from>-to-<to>-<time>.db``;
-the newest :data:`KEEP_BACKUPS` of those are kept, :func:`prune_backups`),
+the newest :data:`KEEP_BACKUPS` of those are kept, and the newest
+:data:`KEEP_MIGRATION_BACKUPS` taken before a schema migration, which a
+``--to`` refusal names: :func:`prune_backups`),
 then ``git merge --ff-only`` to exactly the tag's commit when HEAD is on
 the default branch, else ``git checkout --detach``. Never a merge commit,
 a rebase, a forced checkout or a reset, except to put back a switch that
@@ -92,6 +94,10 @@ ANCESTRY_CHECKS = 3   # then one rev-list of the default branch (_pick)
 FAULT_ENV = "PM_UPDATE_FAULT"   # tests: "after_move" fails the switch
 BY_ENV = "PM_UPDATE_BY"   # "auto": the automatic update ran it (the record)
 KEEP_BACKUPS = 5          # pm update's own backups kept in <home>/backups
+# ... and, on top of those, the newest backups taken right before a schema
+# migration (update.json says which): the restore point a --to past that
+# migration names. At most KEEP_BACKUPS + KEEP_MIGRATION_BACKUPS in all.
+KEEP_MIGRATION_BACKUPS = 5
 # Exactly the name backup_db() gives; nothing else is ever pruned.
 BACKUP_RE = re.compile(r"^pm-before-update-.+-to-.+-(\d{8}T\d{6}Z)\.db$")
 
@@ -310,13 +316,45 @@ def _write_record(home_dir, entry):
     os.replace(tmp, path)
 
 
-def backup_for(home_dir, version):
-    """The newest backup pm update took of a database at ``version``
-    (taken before moving away from it), or None."""
-    for e in reversed(_history(home_dir)):
-        if isinstance(e, dict) and e.get("from") == version \
-                and e.get("backup") and os.path.exists(e["backup"]):
+def _entries(home_dir):
+    """The recorded updates that took a backup, newest first."""
+    return [e for e in reversed(_history(home_dir)) if isinstance(e, dict)
+            and isinstance(e.get("backup"), str) and e["backup"]]
+
+
+def _before_migration(entry):
+    """True when ``entry``'s backup was taken right before a schema
+    migration (the database's last state at the old schema)."""
+    m = entry.get("migration")
+    return isinstance(m, dict) and isinstance(m.get("from"), int) and \
+        isinstance(m.get("to"), int) and m["to"] > m["from"]
+
+
+def backup_for(home_dir, version, schema=None):
+    """The backup a ``--to version`` refused past a migration can restore:
+    the newest backup pm update took before leaving ``version``; else,
+    with ``schema`` (the target code's), the newest one taken before a
+    migration away from a schema that code opens (``migration.from <=
+    schema``; prune_backups keeps those). None when neither exists."""
+    entries = _entries(home_dir)
+    for e in entries:
+        if e.get("from") == version and os.path.isfile(e["backup"]):
             return e["backup"]
+    if schema is not None:
+        for e in entries:
+            if _before_migration(e) and e["migration"]["from"] <= schema \
+                    and os.path.isfile(e["backup"]):
+                return e["backup"]
+    return None
+
+
+def backup_gone(home_dir, version):
+    """The path of the newest backup pm update recorded taking before
+    leaving ``version`` when that file is gone (pruned or removed), else
+    None."""
+    for e in _entries(home_dir):
+        if e.get("from") == version:
+            return None if os.path.isfile(e["backup"]) else e["backup"]
     return None
 
 
@@ -344,18 +382,39 @@ def backup_db(db_file, home_dir, old, new):
     return path
 
 
-def prune_backups(home_dir, keep=KEEP_BACKUPS):
+def migration_backups(home_dir, keep=KEEP_MIGRATION_BACKUPS):
+    """The file names (in ``<home>/backups/``) of the newest ``keep``
+    backups update.json says were taken right before a schema migration."""
+    folder = os.path.realpath(os.path.join(home_dir, "backups"))
+    names = []
+    for e in _entries(home_dir):
+        if len(names) >= keep:
+            break
+        path = e["backup"]
+        if _before_migration(e) and os.path.realpath(
+                os.path.dirname(path)) == folder:
+            n = os.path.basename(path)
+            if n not in names:
+                names.append(n)
+    return names
+
+
+def prune_backups(home_dir, keep=KEEP_BACKUPS,
+                  keep_migrations=KEEP_MIGRATION_BACKUPS):
     """Keep the newest ``keep`` backups ``pm update`` made in
     ``<home>/backups/`` (``pm-before-update-<from>-to-<to>-<time>.db``,
-    :data:`BACKUP_RE`, by the time in the name); remove the older ones.
-    Any other file (``pm project rename``'s ``pm-before-rename-*``, a
-    copy you made), link or folder there is left alone. The removed
-    names, oldest first."""
+    :data:`BACKUP_RE`, by the time in the name), and the newest
+    ``keep_migrations`` of them taken right before a schema migration
+    (:func:`migration_backups`: what a ``--to`` past that migration names);
+    remove the other ones. Any other file (``pm project rename``'s
+    ``pm-before-rename-*``, a copy you made), link or folder there is left
+    alone. The removed names, oldest first."""
     folder = os.path.join(home_dir, "backups")
     try:
         names = os.listdir(folder)
     except OSError:
         return []
+    kept = set(migration_backups(home_dir, keep_migrations))
     ours = []
     for n in names:
         m = BACKUP_RE.match(n)
@@ -365,6 +424,8 @@ def prune_backups(home_dir, keep=KEEP_BACKUPS):
     ours.sort(reverse=True)
     gone = []
     for _, n in reversed(ours[max(keep, 1):]):
+        if n in kept:
+            continue
         with contextlib.suppress(OSError):
             os.remove(os.path.join(folder, n))
             gone.append(n)
@@ -726,17 +787,16 @@ def plan(env=None, to=None):
     migration = None
     if have is not None and new_schema is not None:
         if new_schema < have:
-            backup = backup_for(res.home, _vstr(version))
+            backup = backup_for(res.home, _vstr(version), new_schema)
+            gone = None if backup else backup_gone(res.home, _vstr(version))
             raise Refused(
                 "%s's code reads database schema %d, and your database is "
                 "at schema %d: older code cannot open a newer database, so "
                 "pm update does not go back past that migration%s"
-                % (name, new_schema, have,
-                   (" (the backup pm update took before leaving %s is %s; "
-                    "restoring it loses what was written since)"
-                    % (_vstr(version), backup)) if backup else ""),
+                % (name, new_schema, have, _backup_note(
+                    _vstr(version), backup, gone)),
                 schema={"database": have, "target": new_schema},
-                backup=backup)
+                backup=backup, backup_gone=gone)
         if new_schema > have:
             migration = {"from": have, "to": new_schema}
     how = "fast-forward" if (behind and branch and branch == default) \
@@ -749,6 +809,26 @@ def plan(env=None, to=None):
                 migration=migration, links={"changed": changed,
                                             "flags": flags},
                 changelog=_message(checkout, name))
+
+
+def _backup_note(version, backup, gone):
+    """The refusal's words about the backup to restore, if any."""
+    if backup and "-before-update-%s-to-" % version in \
+            os.path.basename(backup):
+        return (" (the backup pm update took before leaving %s is %s; "
+                "restoring it loses what was written since)"
+                % (version, backup))
+    if backup:
+        return (" (%s has no backup of its own left; the newest one pm "
+                "update took at a schema it opens is %s, from before a "
+                "migration; restoring it loses what was written since)"
+                % (version, backup))
+    if gone:
+        return (" (the backup pm update took before leaving %s, %s, is "
+                "gone: pm keeps only its newest %d update backups and the "
+                "newest %d taken before a schema migration)"
+                % (version, gone, KEEP_BACKUPS, KEEP_MIGRATION_BACKUPS))
+    return ""
 
 
 def _blob(repo, rev, path):
@@ -885,8 +965,6 @@ def apply(p, env=None):
     with checkout_lock.busy(p["checkout"], "pm update"):
         backup = backup_db(p["db"], p["home"], old, p["target_version"])
         _switch(p)
-    # Defined in this module: nothing of the new version is imported.
-    pruned = prune_backups(p["home"]) if backup else []
     entry = {"from": old, "to": p["target_version"], "tag": p["target"],
              "from_commit": p["head"], "to_commit": p["commit"],
              "at": _now(), "backup": backup, "how": p["how"],
@@ -894,13 +972,17 @@ def apply(p, env=None):
              "migration": p["migration"],
              "by": "auto" if os.environ.get(BY_ENV) == "auto" else "command"}
     _write_record(p["home"], entry)
+    # After the record, so this update's own backup counts as taken before
+    # a migration. Defined in this module: nothing new is imported.
+    pruned = prune_backups(p["home"]) if backup else []
     links = _relink(p, env)
     board = _board()
     err = _log(p, dict(entry, links=links.get("ran", False),
                        board=board.get("restarted", False)))
     return dict(p, state="updated", backup=backup, links_result=links,
                 board=board, record=entry, event_error=err,
-                backups_pruned=pruned, backups_kept=KEEP_BACKUPS)
+                backups_pruned=pruned, backups_kept=KEEP_BACKUPS,
+                migration_backups_kept=KEEP_MIGRATION_BACKUPS)
 
 
 # ---------------------------------------------------------------- the one call
@@ -1021,12 +1103,13 @@ def text(r):
             "an upgrade" if r["direction"] == "forward" else
             "back to an older release"))
         lines.append("It would back up the database to %s first, and keep "
-                     "the newest %d of its update backups there." % (_tilde(
+                     "the newest %d of its update backups there, and the "
+                     "newest %d taken before a schema migration." % (_tilde(
                          os.path.join(r["home"], "backups",
                                       "pm-before-update-%s-to-%s-<time>.db"
                                       % (r["installed"],
                                          r["target_version"]))),
-                         KEEP_BACKUPS))
+                         KEEP_BACKUPS, KEEP_MIGRATION_BACKUPS))
         lines += _after_lines(r, would=True)
         if r["dry_run"]:
             lines.append("Dry run: nothing was changed.")
@@ -1077,10 +1160,12 @@ def text(r):
 def _pruned_text(pruned, kept):
     """The line about pm update's backups after an update (the folder is
     on the line before it)."""
+    keeps = "pm keeps the newest %d and the newest %d taken before a " \
+        "schema migration" % (kept, KEEP_MIGRATION_BACKUPS)
     if not pruned:
-        return "Update backups: pm keeps the newest %d; none removed." % kept
-    return "Update backups: pm keeps the newest %d; removed %d older: %s." % (
-        kept, len(pruned), ", ".join(pruned))
+        return "Update backups: %s; none removed." % keeps
+    return "Update backups: %s; removed %d older: %s." % (
+        keeps, len(pruned), ", ".join(pruned))
 
 
 def ignored_lines(r):
