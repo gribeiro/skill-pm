@@ -1104,18 +1104,34 @@ class InsightsMilestonesLeftovers(S10Case, ApiMixin):
                                 r"localStorage|sessionStorage")
 
     def test_readme_settings_sections(self):
-        # Seven since Settings gained a section after Sprint 12 (updated by
-        # qa-s15-tidy); nine since Settings > Network (serve-lan-with-
-        # passcode, 6bb0ee6, merged 43032a9) and Settings > Updates
-        # (auto-update-daily, 5807875 / e572975, merged b52be1a); updated
-        # by qa-s19-tidy.
+        # Every Settings section the board registers (settingsSection({id,
+        # title}) in pmtool/static) is named in README's Settings line, and
+        # the number the line says matches. Was the exact sentence ("has
+        # nine sections, ... Data and Plugins"), which broke each time
+        # Settings gained a section (qa-s15-tidy, qa-s19-tidy);
+        # qa-unpin-brittle-tests.
+        static = os.path.join(ROOT, "pmtool", "static")
+        titles = {}
+        for name in sorted(os.listdir(static)):
+            if name.endswith(".js"):
+                for m in re.finditer(r'settingsSection\(\{\s*id:\s*"([^"]+)"'
+                                     r',\s*title:\s*"([^"]+)"',
+                                     read("pmtool", "static", name)):
+                    titles[m.group(1)] = m.group(2)
+        self.assertIn("project", titles)
         readme = read("README.md")
-        self.assertIn("has nine sections, each also at "
-                      "`/settings/<section>`: Project, Milestones, Board, "
-                      "Models, Server, Network, Updates, Data and Plugins",
-                      readme)
-        for old in ("four", "six", "seven", "eight"):
-            self.assertNotIn(old + " sections", readme)
+        line = [ln for ln in readme.splitlines()
+                if "`/settings/<section>`" in ln]
+        self.assertEqual(len(line), 1, "README's Settings line")
+        for sid, title in sorted(titles.items()):
+            self.assertIn(title, line[0], "README's Settings line misses "
+                          "the %s section" % sid)
+        words = ("one two three four five six seven eight nine ten eleven "
+                 "twelve thirteen fourteen fifteen").split()
+        said = re.search(r"has (\w+) sections", line[0])
+        if said:
+            self.assertEqual(said.group(1), words[len(titles) - 1],
+                             "the count README says")
 
 
 # ================================================= tablet-header-leftovers
@@ -1332,8 +1348,9 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
     def test_ensure_status_stop_and_the_token(self):
         st = self.j("serve", "--status")
         self.assertEqual((st["running"], st["answering"]), (False, False))
-        self.assertEqual(self.pm("serve", "--status").strip(),
-                         "pm: board server not running")
+        # The text says not running (was the exact line; it and the running
+        # lines below gained words twice: qa-unpin-brittle-tests).
+        self.assertRegex(self.pm("serve", "--status"), r"\bnot running\b")
         d = self.j("serve", "--ensure", "--port", "0")
         self.assertEqual((d["reused"], d["restarted"]), (False, False))
         self.assertNotEqual(d["port"], 8765)
@@ -1345,13 +1362,17 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
         self.assertEqual((st["running"], st["answering"], st["stale"],
                           st["pid"]), (True, True, False, d["pid"]))
         self.assertTrue(st["build"])
-        # A second line says whether the network listener is on, since
-        # pm serve --lan (serve-lan-with-passcode, e495a0c, merged
-        # 43032a9); this server is loopback only (qa-s19-tidy).
-        self.assertEqual(self.pm("serve", "--status").strip(),
-                         "pm: board server running at %s (pid %d)\n"
-                         "pm: not reachable from your network (loopback only)"
-                         % (d["url"], d["pid"]))
+        # The text says running, the URL and the pid, and (since pm serve
+        # --lan, e495a0c) that this loopback server is not on the network.
+        # Was the exact two lines, which broke when the second line came
+        # (qa-s19-tidy); now the facts, in any wording around them
+        # (qa-unpin-brittle-tests).
+        text = self.pm("serve", "--status")
+        self.assertRegex(text, r"\brunning\b")
+        self.assertNotRegex(text, r"\bnot running\b")
+        self.assertIn(d["url"], text)
+        self.assertIn(str(d["pid"]), text)
+        self.assertRegex(text, r"\bnot reachable\b")
         # The token: in the page only; not in /api/info, serve.json or the
         # log; GETs need none, writes do.
         token = self.page_token()
@@ -1386,8 +1407,7 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
         self.assertEqual((stop["stopped"], stop["pid"]), (True, d["pid"]))
         self.assertFalse(os.path.exists(os.path.join(self.home,
                                                      "serve.json")))
-        self.assertEqual(self.pm("serve", "--stop").strip(),
-                         "pm: no board server running")
+        self.assertRegex(self.pm("serve", "--stop"), r"\bno board server\b")
         self.assertFalse(self.j("serve", "--status")["running"])
         d2 = self.j("serve", "--ensure", "--port", "0")
         self.base_url = d2["url"].rstrip("/")

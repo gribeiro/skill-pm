@@ -302,8 +302,10 @@ class TestAppendOnly(Base):
                          [("failed", None), ("worked", rows[0]["id"])])
         show = self.pm("kb", "show", "e1")
         # cddef65: every outcome says claimed or observed ("failed
-        # (claimed)"); qa-s19-tidy.
-        self.assertIn("**Outcome:** failed (claimed). 0/20", show)
+        # (claimed)"); qa-s19-tidy. The facts on the outcome line, not its
+        # punctuation (qa-unpin-brittle-tests).
+        self.assertRegex(show, r"\*\*Outcome:\*\* failed\b[^\n]*\bclaimed\b"
+                               r"[^\n]*0/20")
         self.assertIn("**Corrected outcome:** worked", show)
         err = self.fails("kb", "outcome", "e1", "1", "failed", "--correct",
                          "--task", "ghost", agent="PM_AGENT")
@@ -336,8 +338,8 @@ class TestAppendOnly(Base):
         e = self.j("kb", "show", "e1")
         self.assertEqual((e["kind"], len(e["attempts"])), ("page", 1))
         # cddef65: the heading says who saw the outcome; qa-s19-tidy.
-        self.assertIn("### 1. failed (claimed): retry",
-                      self.pm("kb", "show", "e1"))
+        self.assertRegex(self.pm("kb", "show", "e1"),
+                         r"### 1\. failed\b[^\n]*\bclaimed\b[^\n]*retry")
 
     def test_static_no_update_or_delete_on_history_tables(self):
         pat = re.compile(r"(?i)\b(UPDATE|DELETE\s+FROM|INSERT\s+OR\s+REPLACE"
@@ -1150,8 +1152,9 @@ class TestImport(Base):
         # imported outcome is what the file says, never observed here
         # (qa-s19-tidy). The heading that drops "the file says" is
         # test_imported_observation_heading_says_the_file_says below.
-        self.assertIn("the file says it was claimed", md)
-        self.assertIn("the file says it was observed by qa", md)
+        # Who says so and what, not the sentence (qa-unpin-brittle-tests).
+        self.assertRegex(md, r"file says[^\n]*\bclaimed\b")
+        self.assertRegex(md, r"file says[^\n]*\bobserved by qa\b")
         self.assertNotIn("checked at review", md)
         e = self.j("kb", "show", "i1", "--history")
         self.assertEqual({a["provenance"]["host"] for a in e["attempts"]},
@@ -1269,7 +1272,7 @@ class TestEndToEnd(Base):
         self.assertIn("remove the lock when its pid is gone", nxt)
         # cddef65: "self-reported" became "claimed" (the worker's own
         # outcome, and the PM's at review in the same task, are claims).
-        self.assertIn("**Outcome:** worked (claimed)", nxt)
+        self.assertRegex(nxt, r"\*\*Outcome:\*\* worked\b[^\n]*\bclaimed\b")
         self.assertNotIn("observed by", nxt.split("How to use it")[0])
         self.assertIn("**Confirmed outcome:** worked", nxt)
 

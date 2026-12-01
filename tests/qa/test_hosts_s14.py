@@ -36,6 +36,7 @@ Report: docs/qa/sprint-14/hosts.md.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -204,10 +205,17 @@ class InstallHelpAndErrors(InstallCase):
                      ("--bogus", "--help"), ("--uninstall", "--bogus")):
             with self.subTest(args=args):
                 out, err = self.install(*args, rc=2)
-                self.assertIn("Unknown option: %s (use --claude, --codex, "
-                              "--antigravity, --uninstall or --force)" % [
-                                  a for a in args if a not in FLAGS +
-                                  ("--uninstall",)][0], err)
+                # The message names the bad option and every option there is,
+                # in any order or wording (was the exact line, which broke
+                # each time install.sh gained an option; qa-unpin-brittle-
+                # tests).
+                bad = [a for a in args
+                       if a not in FLAGS + ("--uninstall",)][0]
+                self.assertIn("Unknown option: %s" % bad, err)
+                for opt in ("--claude", "--codex", "--antigravity",
+                            "--uninstall", "--force"):
+                    self.assertRegex(err, r"\(use [^\n]*%s\b" % re.escape(opt),
+                                     opt)
                 self.assertEqual(out, "")
                 self.assertEqual(self.box.tree(), {"home": ("dir",),
                                                    "cwd": ("dir",)})
