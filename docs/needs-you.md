@@ -1,6 +1,7 @@
 # Needs you: someone asks, you pick, it moves on
 
-Every item in Needs you is a question with choices, answered in place, in
+Every item in Needs you (but `setup`, section 1.1) is a question with
+choices, answered in place, in
 the same form as Ask the PM's questions, the Roadmap dialogue and squad
 threads: who asks, the question, two to four choices with a line each on
 what they do (the recommended one first), your own words where they help.
@@ -37,6 +38,28 @@ is shown. Otherwise pm writes one from the task's state:
 | `ask` | `pm task ask` put a question on it | the PM, or squad NAME's lead | the question asked (1 to 3, each 2 to 4 choices, plus Other) | the asker's choices; answering puts the task back where it was when asked (section 3.1) |
 | `squad` | a squad lead's open round (`pm squad ask`) | squad NAME's lead | its questions | its choices plus Other; the answer is the thread's answer (`pm squad answer`) |
 | `request` | the assistant's questions on one of your requests (`pm request ask`) | the assistant, on your request #N | its questions | its choices plus Other; the request's answer (`POST /api/requests/.../answers`): the assistant goes on |
+| `setup` | a squad whose type waits for your acceptance, or asks for a tool you haven't granted it (section 1.1) | nobody: "Only you, in a terminal" | which squad and why, e.g. "Squad far can't start: its type research asks for web access (WebFetch, WebSearch), which you haven't granted to this squad. Only you can grant it, in a terminal." | none: the command to run (`pm squad grant far web`, `pm squad type accept NAME`) with Copy |
+
+### 1.1 The one item that is not a question: `setup`
+
+A squad whose type waits for your acceptance (a type file of yours, not
+accepted yet or changed since) or asks for a tool you haven't granted the
+squad can't start, and only you can change that, in a terminal
+(docs/squad-types.md). Needs you lists it read-only
+(`pmtool/squad_setup.py`): key `setup:SQUAD`, `read_only: true`,
+`questions: []`, `command` (the one to run), `why` (`accept`, `changed`
+or `grant`), `type`, `squad`; no choices and nothing to send, so the
+board can't accept or grant (`POST .../answer` refuses it with what to
+run). The row opens the squad's thread. It goes away by itself on the
+next read once you accepted or granted (it is worked out from the
+squads' types, never stored), and once the squad is archived. It is not a
+question anyone asked: nothing waits for an answer, the PM is told
+nothing (`needs_pm`), and `pm status` counts it apart from the tasks
+under `needs_you`, as `squad_setup` and the line "Waiting on you in a
+terminal: squad far (type research: grant web): run `pm squad grant far
+web`". The board has no checkout of the project, so a squad whose type
+only the repository has isn't listed there (`pm status` run in the
+repository lists it). A network device sees it like every other read.
 
 A choice that throws work away ("Drop the work") always asks you to confirm
 first: the board shows the consequence and "Keep the work" / "Drop the

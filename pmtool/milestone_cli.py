@@ -32,7 +32,7 @@ Standard library only.
 
 import shlex
 
-from pmtool import cli, db, milestones as ms, ref_fence, text_mask
+from pmtool import cli, milestones as ms, ref_fence, text_mask
 
 N = ref_fence.name  # an agent reads names others wrote quoted
 
@@ -70,8 +70,7 @@ def _fmt_progress_lines(p):
 # ---------------------------------------------------------------- milestone
 
 def cmd_add(ctx, args):
-    if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+    ctx.ensure_project()
     writer = text_mask.cli_writer()
     m = ms.add_milestone(ctx.conn, ctx.project, args.name, goal=args.goal,
                          target=args.target, writer=writer)
