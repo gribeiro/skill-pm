@@ -884,11 +884,39 @@ def give_back(conn, project, name, first, upto):
     return True
 
 
+RECORDING_POLL_S = 0.1
+
+
+def wait_recorded(conn, project, name, poll=None):
+    """Wait while another live pm process holds squad ``name``'s launch
+    claim: the launch, resume or wake that started the run that just
+    ended records it (the run in the state file, the squad's lead pid)
+    and moves the lead's mark only after the lead started, all under the
+    claim. A lead that ends at once (a cap before its first turn) can
+    end before that. Ends when the claim goes or stops counting
+    (:func:`launch_claim.fresh`: its holder died, or :data:`TTL_S`);
+    returns True when it waited."""
+    k = launch_claim.key("squad", name)
+    waited = False
+    while True:
+        try:
+            held = launch_claim._read(conn, project, k)
+        except Exception:  # noqa: BLE001 - judge on what is recorded
+            return waited
+        if held is None or held.get("pid") == os.getpid() or \
+                not launch_claim.fresh(held):
+            return waited
+        waited = True
+        time.sleep(poll or RECORDING_POLL_S)
+
+
 def after_run(ctx, name, exit_file):
     """The lead's wrapper ran this once the lead's process ended (12.4)."""
     sr = _sr()
     sq = sm.get(ctx.conn, ctx.project, name)
     name = sq["name"]
+    if wait_recorded(ctx.conn, ctx.project, name):
+        sq = sm.get(ctx.conn, ctx.project, name)
     st = sr.read_state(ctx.project, name)
     run = next((r for r in st.get("runs") or []
                 if r.get("exit_file") == exit_file), None)

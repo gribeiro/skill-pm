@@ -97,8 +97,10 @@ may have filed are in `pm task list --label from-user`; don't file them
 twice (list any that belong to this request in `tasks`).
 """
 FAILURES = {
-    "missing": "Couldn't start the assistant: the claude command wasn't "
-               "found on the board server's PATH (set PM_CLAUDE_BIN).",
+    "missing": "Couldn't start the assistant: it runs through Claude "
+               "Code's claude command for now, and claude wasn't found on "
+               "the board server's PATH (install Claude Code or set "
+               "PM_CLAUDE_BIN).",
     "start": "Couldn't start the assistant.",
     "crash": "The assistant stopped with an error before finishing.",
     "turns": "The assistant hit its turn limit before finishing.",
@@ -151,6 +153,12 @@ def settings(conn, project):
 
 
 def build_argv(prompt, sid, cfg, name, resume=False):
+    # The prompt is claude's positional argument: one that starts with a
+    # dash would be read as an option. The roadmap's product owner and the
+    # Insights analyst build theirs here too, so a prompt can start with
+    # what you typed (as squad_runtime.build_argv guards a lead's).
+    if prompt.startswith("-"):
+        prompt = "\n" + prompt
     argv = [sr.claude_bin(), "-p", prompt]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     argv += ["--name", name]
@@ -762,6 +770,8 @@ def _reconcile(conn, project, rid, hint, db_path):
         reason = "malformed"
     text = _last_text(run["log"], run.get("offset"))
     if reason == "malformed" and run.get("kind") != "nudge":
+        from pmtool import settle_starts
+        settle_starts.note("assistant_nudge")
         _resume(conn, project, rid, "nudge", nudge_message(project, rid),
                 hint, db_path)
         return

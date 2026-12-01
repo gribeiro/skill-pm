@@ -56,8 +56,9 @@ GRACE_S = 60        # a question with no process recorded this long after
 STATE_KEEP = 100    # questions remembered in the state file
 
 REASONS = {
-    "missing": "the claude command wasn't found on the board server's PATH "
-               "(set PM_CLAUDE_BIN)",
+    "missing": "it runs through Claude Code's claude command for now, "
+               "and claude wasn't found on the board server's PATH "
+               "(install Claude Code or set PM_CLAUDE_BIN)",
     "start": "it could not be started: {detail}",
     "refused": "it was not started: {detail}",
     "never_ran": "it was started but its process never ran (the pm that "
@@ -466,6 +467,8 @@ def _ended(conn, project, q, rec, db_path):
                      failure="resume")
                 cfg = settings(conn, project)
                 repo = rec.get("cwd") if rec.get("cwd") != ir._dir() else None
+                from pmtool import settle_starts
+                settle_starts.note("insights_ask_again")
                 return _spawn(conn, project, q, cfg, repo, db_path,
                               fresh=True)
             return _fail(conn, project, q["id"], "startup", detail=detail)

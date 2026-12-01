@@ -45,8 +45,10 @@ NEED_VISION = "Write the vision first, then ask the product owner."
 OFF = ("The assistant is turned off for this project (assistant.enabled "
        "in Settings), so the product owner can't run.")
 FAILURES = {
-    "missing": "Couldn't start the product owner: the claude command "
-               "wasn't found on the board server's PATH (set PM_CLAUDE_BIN).",
+    "missing": "Couldn't start the product owner: it runs through Claude "
+               "Code's claude command for now, and claude wasn't found on "
+               "the board server's PATH (install Claude Code or set "
+               "PM_CLAUDE_BIN).",
     "start": "Couldn't start the product owner.",
     "crash": "The product owner stopped with an error before finishing.",
     "turns": "The product owner hit its turn limit before finishing.",
@@ -496,6 +498,8 @@ def _reconcile(conn, project, hint, db_path):
         queued = st.get("queued")
         write_state(project, st)
         if queued:
+            from pmtool import settle_starts
+            settle_starts.note("roadmap_settle")
             _try_launch(conn, project, "message", hint, db_path)
         return
     stop = run_["stop"]
@@ -512,6 +516,8 @@ def _reconcile(conn, project, hint, db_path):
         reason = "malformed"
     if reason == "malformed" and run_.get("kind") != "nudge":
         write_state(project, st)
+        from pmtool import settle_starts
+        settle_starts.note("roadmap_settle")
         _try_launch(conn, project, "nudge", hint, db_path)
         return
     lines = [assistant.exit_line(ex)]

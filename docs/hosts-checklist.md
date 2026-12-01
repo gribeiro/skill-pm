@@ -20,8 +20,9 @@ Who does what:
 
 Results are one of: **works**; **works with limits:** and which limits;
 **does not work:** and why; **not tried**; **Claude-only today** (the
-feature needs the `claude` CLI; making it host-neutral is planned for the
-next sprint).
+feature runs through the `claude` program, Claude Code's command-line
+tool, whatever host the PM runs in; making it run on the other hosts is
+planned, in the roadmap goal "No part needs Claude").
 
 ## Before the trial
 

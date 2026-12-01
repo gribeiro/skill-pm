@@ -44,7 +44,7 @@ export function backendText(b) {
 }
 
 export function keyState(m) {
-  if (m.runner === "agent") return "No key needed: runs through Claude Code";
+  if (m.runner === "agent") return "No key needed: runs as the host's sub-agent";
   if (m.provider === "command") return "No key: runs a command";
   var parts = [];
   if (m.api_key_env) parts.push("Uses $" + m.api_key_env);
@@ -240,7 +240,7 @@ function done(m) {
 }
 
 function build(box) {
-  box.append(el("p", "muted settings-intro", "Models the PM can run workers on. opus, sonnet and haiku run through Claude Code; others call their provider with an API key or run a command."));
+  box.append(el("p", "muted settings-intro", "Models the PM can run workers on. opus, sonnet and haiku run as Claude Code's sub-agents; a model with a name for Codex or Antigravity runs as theirs; others call their provider with an API key or run a command."));
   addBtn = button("Add a model", "add", function () { openModelForm(formBox, null, done); }, "primary");
   addBtn.id = "model-add";
   formBox = el("div", "model-form-box");

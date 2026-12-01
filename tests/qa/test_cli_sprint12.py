@@ -33,7 +33,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from tests.qa.test_cli_sprint9 import ROOT, ServerMixin, read
+from tests.qa.test_cli_sprint9 import ROOT, ServerMixin, proc_guard, read
 from tests.qa.test_cli_sprint10 import NODE, PY, S10Case, write_exe
 from tests.qa.test_cli_sprint11 import (FakeAssistantMixin, run_feed,
                                         run_product_tests)
@@ -971,6 +971,13 @@ class CarriedOverReopenedDuplicates(S10Case, ApiMixin):
 # ================================================ flaky-serve-stale-restart
 # (and insights-milestones-leftovers item 8: TestStatusStale)
 
+def under_load(token=None):
+    """The CPU load of FlakyServeStale.test_under_load: 3 burners (never
+    one per CPU), each ending by itself when its parent changes or after
+    300 s, in their own process groups (scripts/qa/proc_guard.py)."""
+    return proc_guard.Burners(3, seconds=300, token=token)
+
+
 class FlakyServeStale(unittest.TestCase):
     """The two flaky test_serve_stale tests, 10 times each in one process,
     once alone and once with every CPU busy."""
@@ -993,14 +1000,13 @@ class FlakyServeStale(unittest.TestCase):
                 self.run10(name)
 
     def test_under_load(self):
-        burners = [subprocess.Popen([PY, "-c", "while True: pass"])
-                   for _ in range(max(2, os.cpu_count() or 2))]
-
-        def stop():
-            for b in burners:
-                b.kill()
-                b.wait()
-        self.addCleanup(stop)
+        # qa-test-under-load-leaves-cpu-burners: this once started one
+        # `while True: pass` per CPU and stopped them only in addCleanup; a
+        # killed run left 10 of them at full CPU for 9.5 hours. Now 3
+        # burners that end by themselves when this process dies or after
+        # 5 minutes (tests/qa/test_no_orphans_s20.py SIGKILLs this load).
+        burners = under_load().start()
+        self.addCleanup(burners.stop)
         for name in self.NAMES:
             with self.subTest(name=name):
                 self.run10(name)
@@ -1098,15 +1104,34 @@ class InsightsMilestonesLeftovers(S10Case, ApiMixin):
                                 r"localStorage|sessionStorage")
 
     def test_readme_settings_sections(self):
-        # Seven since Settings gained a section after Sprint 12 (Project,
-        # Milestones, Board, Models, Server, Data, Plugins; updated by
-        # qa-s15-tidy).
+        # Every Settings section the board registers (settingsSection({id,
+        # title}) in pmtool/static) is named in README's Settings line, and
+        # the number the line says matches. Was the exact sentence ("has
+        # nine sections, ... Data and Plugins"), which broke each time
+        # Settings gained a section (qa-s15-tidy, qa-s19-tidy);
+        # qa-unpin-brittle-tests.
+        static = os.path.join(ROOT, "pmtool", "static")
+        titles = {}
+        for name in sorted(os.listdir(static)):
+            if name.endswith(".js"):
+                for m in re.finditer(r'settingsSection\(\{\s*id:\s*"([^"]+)"'
+                                     r',\s*title:\s*"([^"]+)"',
+                                     read("pmtool", "static", name)):
+                    titles[m.group(1)] = m.group(2)
+        self.assertIn("project", titles)
         readme = read("README.md")
-        self.assertIn("has seven sections, each also at "
-                      "`/settings/<section>`: Project, Milestones, Board, "
-                      "Models, Server, Data and Plugins", readme)
-        self.assertNotIn("four sections", readme)
-        self.assertNotIn("six sections", readme)
+        line = [ln for ln in readme.splitlines()
+                if "`/settings/<section>`" in ln]
+        self.assertEqual(len(line), 1, "README's Settings line")
+        for sid, title in sorted(titles.items()):
+            self.assertIn(title, line[0], "README's Settings line misses "
+                          "the %s section" % sid)
+        words = ("one two three four five six seven eight nine ten eleven "
+                 "twelve thirteen fourteen fifteen").split()
+        said = re.search(r"has (\w+) sections", line[0])
+        if said:
+            self.assertEqual(said.group(1), words[len(titles) - 1],
+                             "the count README says")
 
 
 # ================================================= tablet-header-leftovers
@@ -1287,15 +1312,22 @@ class InboxWordsLikeTheFeed(S10Case, ApiMixin, FakeAssistantMixin):
 # and board-leftovers-6 item 4 (pm serve --status's short check)
 
 HUNG_SERVER = '''#!%s
-import socket, sys
+import os, socket, sys, time
+# Ends by itself when the test is gone or after 5 minutes, even if the
+# test was killed before its cleanup (qa-test-under-load-leaves-cpu-burners).
+ppid, end = os.getppid(), time.time() + 300
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", 0))
 s.listen(16)
+s.settimeout(0.5)
 print(s.getsockname()[1], flush=True)
 held = []
-while True:
-    c, _ = s.accept()
+while os.getppid() == ppid and time.time() < end:
+    try:
+        c, _ = s.accept()
+    except socket.timeout:
+        continue
     held.append(c)  # never answers
 '''
 
@@ -1316,8 +1348,9 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
     def test_ensure_status_stop_and_the_token(self):
         st = self.j("serve", "--status")
         self.assertEqual((st["running"], st["answering"]), (False, False))
-        self.assertEqual(self.pm("serve", "--status").strip(),
-                         "pm: board server not running")
+        # The text says not running (was the exact line; it and the running
+        # lines below gained words twice: qa-unpin-brittle-tests).
+        self.assertRegex(self.pm("serve", "--status"), r"\bnot running\b")
         d = self.j("serve", "--ensure", "--port", "0")
         self.assertEqual((d["reused"], d["restarted"]), (False, False))
         self.assertNotEqual(d["port"], 8765)
@@ -1329,9 +1362,17 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
         self.assertEqual((st["running"], st["answering"], st["stale"],
                           st["pid"]), (True, True, False, d["pid"]))
         self.assertTrue(st["build"])
-        self.assertEqual(self.pm("serve", "--status").strip(),
-                         "pm: board server running at %s (pid %d)"
-                         % (d["url"], d["pid"]))
+        # The text says running, the URL and the pid, and (since pm serve
+        # --lan, e495a0c) that this loopback server is not on the network.
+        # Was the exact two lines, which broke when the second line came
+        # (qa-s19-tidy); now the facts, in any wording around them
+        # (qa-unpin-brittle-tests).
+        text = self.pm("serve", "--status")
+        self.assertRegex(text, r"\brunning\b")
+        self.assertNotRegex(text, r"\bnot running\b")
+        self.assertIn(d["url"], text)
+        self.assertIn(str(d["pid"]), text)
+        self.assertRegex(text, r"\bnot reachable\b")
         # The token: in the page only; not in /api/info, serve.json or the
         # log; GETs need none, writes do.
         token = self.page_token()
@@ -1366,8 +1407,7 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
         self.assertEqual((stop["stopped"], stop["pid"]), (True, d["pid"]))
         self.assertFalse(os.path.exists(os.path.join(self.home,
                                                      "serve.json")))
-        self.assertEqual(self.pm("serve", "--stop").strip(),
-                         "pm: no board server running")
+        self.assertRegex(self.pm("serve", "--stop"), r"\bno board server\b")
         self.assertFalse(self.j("serve", "--status")["running"])
         d2 = self.j("serve", "--ensure", "--port", "0")
         self.base_url = d2["url"].rstrip("/")

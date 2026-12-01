@@ -43,11 +43,12 @@ import threading
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-for p in (str(ROOT), str(ROOT / "scripts")):
+for p in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "scripts" / "qa")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
 import board_shots as bs  # noqa: E402  (the CDP client)
+import proc_guard  # noqa: E402  (Chrome ends with this process, even on SIGKILL)
 
 PROJECT = "shop"
 OTHER_PROJECT = "blog"
@@ -690,6 +691,7 @@ class Board:
         profile.mkdir()
         chrome = bs.Chrome(chrome_bin, profile)
         st.callback(chrome.close)
+        proc_guard.watch(chrome.proc.pid)
         chrome.wait_port()
         ws = bs.WebSocket(chrome.page_ws_url())
         st.callback(ws.close)

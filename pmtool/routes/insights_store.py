@@ -6,7 +6,7 @@ insights-analyst-run, the reaction routes from insights-reactions, ``POST
 .../<insight>/ask`` from insights-dialogue). An unknown project, run or
 insight -> 404, a bad key or limit -> 400."""
 
-from pmtool import db, insights_store as st
+from pmtool import db, insights_store as st, lan_rules
 from pmtool.routes import HTTPError, route
 
 
@@ -40,6 +40,7 @@ def _read(fn, *args, **kw):
        change, trend, actions, receipts, provenance, created, state
        (open, dismissed, wrong), folded, acted, reactions, history}],
        counts}""")
+@lan_rules.settles("insights_ask_again")
 def get_current(req):
     p = _project(req)
     return _read(st.current, req.conn, p)
@@ -50,6 +51,7 @@ def get_current(req):
        reason, activity, sources, model, session, commit, cost_usd,
        turns, dropped, insights, by, started, ended}]}, newest first
        (limit default 20, at most 200)""")
+@lan_rules.settles("insights_ask_again")
 def get_runs(req):
     p = _project(req)
     raw = req.query.get("limit") or "20"
@@ -61,6 +63,7 @@ def get_runs(req):
 
 @route("GET", "insights/<project>/runs/<run>", doc="""``pm insights show
        RUN --json``: the payload of ``current`` for that run""")
+@lan_rules.settles("insights_ask_again")
 def get_run(req):
     p = _project(req)
     return _read(st.show, req.conn, p, run=req.params["run"])
@@ -69,6 +72,7 @@ def get_run(req):
 @route("GET", "insights/<project>/history/<key>", doc="""``pm insights
        history KEY --json``: {project, key, insights: [{run, insight, at,
        rank, headline, state}]}, newest first""")
+@lan_rules.settles("insights_ask_again")
 def get_history(req):
     p = _project(req)
     return _read(st.history, req.conn, p, req.params["key"])
