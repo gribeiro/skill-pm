@@ -43,6 +43,7 @@ def _all(req, project):
        squad's lead, stopped by you, hasn't read it, else null)}], kept:
        [task id], count}; no
        ``project``: every project""")
+@lan_rules.settles("assistant_nudge")
 def get_needs(req):
     p = req.query.get("project", "")
     if p:
