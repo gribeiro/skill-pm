@@ -547,7 +547,8 @@ MIGRATIONS = [
         ON kb_history(entry_id, id);
     """,
     # v13: events by kind (db-batch-task-reads; docs/db-spike.md,
-    # follow-up 4). push_paused, status_history (archive, pm stats), the
+    # follow-up 4). push_paused, status_history (archive, the retro; pm
+    # stats reads its own since stats-without-decoding-every-event), the
     # integration-branch checks and the json_extract lookups by kind read
     # one kind of one project; idx_events_project made them walk every
     # event of the project. Additive only and idempotent.
