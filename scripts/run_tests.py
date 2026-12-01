@@ -17,7 +17,8 @@ PM_HOME and working directory, so tests can't share temp paths, the
 database or cwd. The slowest classes start first (times are remembered in
 the system temp directory). Failures are printed in full with the test id;
 the last line is the summary with the number of tests run. Exits non-zero
-on any failure, error or crashed worker.
+on any failure, error or crashed worker, and when a test process leaves
+a ``pm serve`` naming its temp folder running (tests/serve_procs.py).
 
 With --retry-failed N, a work item that failed in the parallel pass runs
 again on its own, up to N times. If a retry passes, the run still passes,
@@ -34,6 +35,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -52,11 +54,24 @@ UNIT_TIMEOUT = 900
 PER_MODULE_TIMEOUT = 120
 
 
+# A unit that is still running at its timeout is first sent this signal,
+# on which the child prints every thread's traceback (faulthandler), so the
+# report says where it was waiting; then it is killed.
+DUMP_SIGNAL = getattr(signal, "SIGUSR1", None)
+DUMP_WAIT = 5
+
+
 def unit_timeout(names):
-    """Seconds a unit running ``names`` may take: UNIT_TIMEOUT for one
-    module, PER_MODULE_TIMEOUT per module when that is more."""
+    """Seconds a unit running ``names`` may take: UNIT_TIMEOUT (or
+    $PM_TEST_UNIT_TIMEOUT, which scripts/browser_sweep.py sets from its
+    --timeout) for one module, PER_MODULE_TIMEOUT per module when that is
+    more."""
+    try:
+        base = int(os.environ.get("PM_TEST_UNIT_TIMEOUT") or UNIT_TIMEOUT)
+    except ValueError:
+        base = UNIT_TIMEOUT
     modules = {n.split(".")[0] for n in names}
-    return max(UNIT_TIMEOUT, PER_MODULE_TIMEOUT * len(modules))
+    return max(base, PER_MODULE_TIMEOUT * len(modules))
 
 
 def setup_path():
@@ -193,6 +208,12 @@ def iter_tests(suite):
 
 def child_main(out_path, names, verbosity):
     setup_path()
+    if DUMP_SIGNAL is not None:
+        import faulthandler
+        try:
+            faulthandler.register(DUMP_SIGNAL, all_threads=True)
+        except (ValueError, OSError, RuntimeError):
+            pass
     loader = unittest.TestLoader()
     keys = {}
     if names:
@@ -264,23 +285,78 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
                 "errors": [(label, f"worker exited with rc {rc} and no "
                                    f"result\n{output[-8000:]}")]}
     data["wall"] = elapsed
+    left = servers_left(work)
+    if left:
+        data["errors"] = list(data["errors"]) + [(
+            f"{label} (left a board server running)",
+            "pm serve processes naming this test process's temp folder "
+            "were still running after it ended (now stopped); stop each "
+            "server a test starts in a cleanup registered before it "
+            "starts (tests/serve_procs.py):\n" + "\n".join(
+                f"  pid {pid}: {cmd[:300]}" for pid, cmd in left))]
     shutil.rmtree(work, ignore_errors=True)
     return label, data, output
 
 
+def _serve_procs():
+    mod = sys.modules.get("pm_serve_procs")
+    if mod is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "pm_serve_procs", TESTS / "serve_procs.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["pm_serve_procs"] = mod
+    return mod
+
+
+def servers_left(work):
+    """``pm serve`` processes still running whose command line names the
+    unit's folder ``work`` (its TMPDIR, PM_HOME and cwd are in it), after
+    the unit ended; each is stopped. One ``ps`` call when there are none
+    (tests/serve_procs.py). A timed-out unit was killed before its
+    cleanups ran: its servers are found and stopped here too."""
+    try:
+        procs = _serve_procs()
+        left = procs.settle([str(work)])
+        procs.stop([pid for pid, _ in left])
+        return left
+    except Exception as e:   # never fail a run over the check itself
+        print(f"[run_tests] server check skipped: {e}", file=sys.stderr)
+        return []
+
+
 def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):
     """Run the child command ``cmd`` as a new process: (output, rc)."""
+    pipe = None if live else subprocess.PIPE
+    proc = subprocess.Popen(cmd, cwd=str(work), env=env, stdout=pipe,
+                            stderr=None if live else subprocess.STDOUT,
+                            text=True, errors="replace",
+                            stdin=subprocess.DEVNULL)
     try:
-        pipe = None if live else subprocess.PIPE
-        proc = subprocess.run(cmd, cwd=str(work), env=env, timeout=timeout,
-                              stdout=pipe,
-                              stderr=None if live else subprocess.STDOUT,
-                              text=True, errors="replace",
-                              stdin=subprocess.DEVNULL)
-        return proc.stdout or "", proc.returncode
-    except subprocess.TimeoutExpired as e:
-        output = (e.stdout or "") if isinstance(e.stdout, str) else ""
-        return output + f"\n[run_tests] timed out after {timeout}s", -1
+        out, _ = proc.communicate(timeout=timeout)
+        return out or "", proc.returncode
+    except subprocess.TimeoutExpired:
+        pass
+    except BaseException:
+        proc.kill()
+        proc.wait()
+        raise
+    # Still running: ask for its tracebacks (where it waits), then kill it.
+    out = ""
+    if DUMP_SIGNAL is not None:
+        try:
+            proc.send_signal(DUMP_SIGNAL)
+            out, _ = proc.communicate(timeout=DUMP_WAIT)
+        except subprocess.TimeoutExpired:
+            pass
+        except OSError:
+            pass
+    if proc.poll() is None:
+        proc.kill()
+        out, _ = proc.communicate()
+    output = out or ""
+    return output + f"\n[run_tests] timed out after {timeout}s", -1
 
 
 # --- fork server -----------------------------------------------------------

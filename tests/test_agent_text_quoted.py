@@ -7,8 +7,8 @@ marker in every free-text field of every kind of record: task titles,
 details, notes, comments, sprint goals and names, sprint updates,
 milestones, squads and their threads, triage items, knowledge base
 entries and attempts, requests and replies, the roadmap, insights,
-views, prefs, a repository task template, a branch's commit subject,
-body and file name, and the test command's output. Every command of the
+views, prefs, a repository task template and squad types, a branch's
+commit subject, body and file name, and the test command's output. Every command of the
 parser (plugins off) is run against a fresh copy of it, with arguments
 built from the seeded records (:data:`COMMANDS`), as an agent and as the
 user:
@@ -53,6 +53,7 @@ COMMANDS = {
     ("project", "set"): ["project", "set", "--goal", H("MKARGGOAL")],
     ("project", "show"): ["project", "show"],
     ("project", "list"): ["project", "list"],
+    ("project", "init-repo"): ["project", "init-repo", "--dry-run"],
     ("project", "rename"): ["project", "rename", "demo", "demo2",
                             "--dry-run"],
     ("task", "add"): [["task", "add", "t-new", H("MKARGTITLE"), "--detail",
@@ -112,6 +113,9 @@ COMMANDS = {
     ("pm", "claim"): ["pm", "claim"],
     ("pm", "release"): ["pm", "release"],
     ("pm", "set"): ("user", ["pm", "set", "--connected-minutes", "5"]),
+    # The PM's stated hold: its reason is agent text, quoted when shown.
+    ("pm", "hold"): [["pm", "hold", "--reason", H("MKARGHOLD")],
+                     ["pm", "hold"], ["pm", "hold", "--clear"]],
     ("host", "list"): ["host", "list", "--all"],
     ("inbox",): ("user", ["inbox"]),
     ("inbox", "read"): ("user", ["inbox", "read", "--all"]),
@@ -165,7 +169,13 @@ COMMANDS = {
     ("kb", "import"): ["kb", "import", "{world}/kb-export.json",
                        "--dry-run"],
     ("kb", "spike"): ["kb", "spike", "--all", "--dry-run"],
+    ("kb", "setup"): ["kb", "setup"],
     ("kb", "export"): ["kb", "export"],
+    ("lan", "status"): ["lan", "status"],
+    ("lan", "logout-all"): ["lan", "logout-all"],
+    ("lan", "off"): ["lan", "off"],
+    ("lan", "clear"): ["lan", "clear"],
+    ("lan", "passcode"): SKIP,
     ("milestone", "add"): ["milestone", "add", "M2", "--goal",
                            H("MKARGMSGOAL")],
     ("milestone", "list"): ["milestone", "list"],
@@ -258,6 +268,8 @@ COMMANDS = {
                        H("MKARGRUNNOTE")],
     ("run", "finish"): ["run", "finish", "t-ready", "--outcome", "ok",
                         "--verdict", H("MKARGVERDICT", True)],
+    ("run", "alive"): ["run", "alive", "t-ready", "--minutes", "30",
+                       "--note", H("MKARGALIVE")],
     ("run", "attach"): ["run", "attach", "t-ready", "--transcript",
                         "{world}/transcript.jsonl"],
     ("run", "transcript"): ["run", "transcript", "t-ready"],
@@ -266,13 +278,14 @@ COMMANDS = {
     ("serve",): ["serve", "--status"],
     ("squad", "add"): ["squad", "add", "api", "--goal", H("MKARGSQGOAL")],
     ("squad", "list"): ["squad", "list"],
-    ("squad", "show"): ["squad", "show", "web"],
+    ("squad", "show"): [["squad", "show", "web"], ["squad", "show", "ops"]],
     ("squad", "update"): ["squad", "update", "web", "--goal",
                           H("MKARGSQGOAL2")],
     ("squad", "remove"): ["squad", "remove", "web", "--force"],
     ("squad", "assign"): ["squad", "assign", "t-user", "web"],
     ("squad", "which"): ["squad", "which", "web/x.js"],
-    ("squad", "launch"): ["squad", "launch", "web", "--dry-run"],
+    ("squad", "launch"): [["squad", "launch", "web", "--dry-run"],
+                          ["squad", "launch", "ops", "--dry-run"]],
     ("squad", "ps"): ["squad", "ps"],
     ("squad", "stop"): ["squad", "stop", "web"],
     ("squad", "logs"): ["squad", "logs", "web"],
@@ -289,6 +302,21 @@ COMMANDS = {
     ("squad", "read"): ("lead", ["squad", "read", "web"]),
     ("squad", "threads"): ["squad", "threads"],
     ("squad", "wake"): ["squad", "wake", "web"],
+    ("squad", "type", "list"): ["squad", "type", "list"],
+    ("squad", "type", "show"): [["squad", "type", "show", "evil"],
+                                ["squad", "type", "show", "broken"],
+                                ["squad", "type", "show", "writing"]],
+    ("squad", "type", "brief"): ["squad", "type", "brief", "--task",
+                                 "t-ready"],
+    ("squad", "type", "new"): ["squad", "type", "new", "mine", "--from",
+                               "evil"],
+    # Only the user at a terminal: refused to every reader here (the
+    # user's accepted text is tests/test_squad_type_grants.py's).
+    ("squad", "grant"): [["squad", "grant", "web", "web"],
+                         ["squad", "grant", H("MKARGSQGRANT"), "web"]],
+    ("squad", "type", "accept"): [["squad", "type", "accept", "evil"],
+                                  ["squad", "type", "accept", "evil",
+                                   "--withdraw"]],
     ("squad", "archive"): ["squad", "archive", "web", "--yes"],
     ("squad", "restore"): ["squad", "restore", "web"],
     ("stats",): [["stats"], ["stats", "--by", "label"]],
@@ -323,6 +351,8 @@ COMMANDS = {
 
 # Why the commands marked SKIP are not run.
 SKIPPED = {
+    ("lan", "passcode"): "reads a passcode from a terminal or stdin and "
+                         "prints only its own text (tests/test_lan.py)",
     ("model", "set-key"): "stores a key in the macOS Keychain",
     ("model", "clear-key"): "removes a key from the macOS Keychain",
     ("model", "test"): "calls the model provider over the network",

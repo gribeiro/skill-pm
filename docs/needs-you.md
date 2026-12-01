@@ -1,6 +1,7 @@
 # Needs you: someone asks, you pick, it moves on
 
-Every item in Needs you is a question with choices, answered in place, in
+Every item in Needs you (but `setup`, section 1.1) is a question with
+choices, answered in place, in
 the same form as Ask the PM's questions, the Roadmap dialogue and squad
 threads: who asks, the question, two to four choices with a line each on
 what they do (the recommended one first), your own words where they help.
@@ -12,25 +13,53 @@ Code: `pmtool/needs_ask.py` (the rules), `pmtool/needs_ask_cli.py`
 (`pm task ask|answer|answers`), `pmtool/routes/needs_ask.py` (`/api/needs`),
 the board's `needs.js`, `needs-rows.js`, `needs-ask.js`,
 `needs-ask-data.js`, `css/830-needs-ask.css`. Tests:
-`tests/test_needs_ask.py`, `tests/test_needs_ask_board.py`.
+`tests/test_needs_ask.py`, `tests/test_needs_ask_board.py`,
+`tests/test_needs_answer_returns.py` (where an answer leaves the task,
+when "Merge this?" is asked, `pm merge`'s refusals).
 
 ## 1. What lands in Needs you, and the question each asks
 
 A task is in Needs you by the one rule `db.needs_you` (in review, owned by
-`you`, or blocked by someone other than the PM). If the PM or a lead asked
-a question on it with `pm task ask`, that question is shown. Otherwise pm
-writes one from the task's state:
+`you`, or blocked by someone other than the PM), with one exception: a task
+in review that is not owned by `you` asks nothing (`needs_ask.asks_you`):
+in review owned by the PM, a worker or a lead it is theirs to merge, so
+"Merge this?" is asked only once the task is yours. (It keeps its "Review"
+badge on the board, and `pm status` still counts it under `needs_you`.) If
+the PM or a lead asked a question on it with `pm task ask`, that question
+is shown. Otherwise pm writes one from the task's state:
 
 | kind | when | who asks | question | choices (what each does) |
 |---|---|---|---|---|
-| `review` | in review, with a branch | the PM (a launched squad's lead for its squad's task) | Merge this? | **Merge it** (the PM merges the branch and closes the task; owner `pm`, stays in review); **Send it back** (needs your words; back to a worker: `backlog`, owner `pm`); **Look at it first** (opens the task; sends nothing); **Drop the work** (you confirm first; the PM drops the branch and closes the task; owner `pm`); Other (your words; owner `pm`) |
-| `review` | in review, no branch | as above | Is this done? | **Yes, close it** (`done`); **Not yet** (needs your words; `backlog`, owner `pm`); **Look at it first**; Other |
+| `review` | in review owned by `you`, with a branch | the PM (a launched squad's lead for its squad's task) | Merge this? | **Merge it** (the PM merges the branch and closes the task; owner `pm`, stays in review); **Send it back** (needs your words; back to a worker: `backlog`, owner `pm`); **Look at it first** (opens the task; sends nothing); **Drop the work** (you confirm first; the PM drops the branch and closes the task; owner `pm`); Other (your words; owner `pm`) |
+| `review` | in review owned by `you`, no branch | as above | Is this done? | **Yes, close it** (`done`); **Not yet** (needs your words; `backlog`, owner `pm`); **Look at it first**; Other |
 | `blocked` | blocked, owner not `pm` | the PM (or the lead) | the task's note (or "It's blocked and the note doesn't say why. What next?") | **Answer it** (your words; unblocked: `backlog`, owner `pm`); **Hand it back to the PM** (the PM decides; same move) |
 | `escalation` | a supervisor task whose detail starts `From squad NAME:` and that the PM handed to you | the PM, for squad NAME | Squad NAME needs a decision: TITLE (its note or detail under it) | as `blocked` |
 | `yours` | owned by `you`, not blocked or in review | the PM | This is yours: what next? | **Done** (`done`); **Hand it back to the PM** (words optional; `backlog`, owner `pm`); **Keep it** (nothing changes; the task leaves the list until it moves) |
-| `ask` | `pm task ask` put a question on it | the PM, or squad NAME's lead | the question asked (1 to 3, each 2 to 4 choices, plus Other) | the asker's choices; answering sends the task back: owner `pm`, `blocked` becomes `backlog`, `review` stays |
+| `ask` | `pm task ask` put a question on it | the PM, or squad NAME's lead | the question asked (1 to 3, each 2 to 4 choices, plus Other) | the asker's choices; answering puts the task back where it was when asked (section 3.1) |
 | `squad` | a squad lead's open round (`pm squad ask`) | squad NAME's lead | its questions | its choices plus Other; the answer is the thread's answer (`pm squad answer`) |
 | `request` | the assistant's questions on one of your requests (`pm request ask`) | the assistant, on your request #N | its questions | its choices plus Other; the request's answer (`POST /api/requests/.../answers`): the assistant goes on |
+| `setup` | a squad whose type waits for your acceptance, or asks for a tool you haven't granted it (section 1.1) | nobody: "Only you, in a terminal" | which squad and why, e.g. "Squad far can't start: its type research asks for web access (WebFetch, WebSearch), which you haven't granted to this squad. Only you can grant it, in a terminal." | none: the command to run (`pm squad grant far web`, `pm squad type accept NAME`) with Copy |
+
+### 1.1 The one item that is not a question: `setup`
+
+A squad whose type waits for your acceptance (a type file of yours, not
+accepted yet or changed since) or asks for a tool you haven't granted the
+squad can't start, and only you can change that, in a terminal
+(docs/squad-types.md). Needs you lists it read-only
+(`pmtool/squad_setup.py`): key `setup:SQUAD`, `read_only: true`,
+`questions: []`, `command` (the one to run), `why` (`accept`, `changed`
+or `grant`), `type`, `squad`; no choices and nothing to send, so the
+board can't accept or grant (`POST .../answer` refuses it with what to
+run). The row opens the squad's thread. It goes away by itself on the
+next read once you accepted or granted (it is worked out from the
+squads' types, never stored), and once the squad is archived. It is not a
+question anyone asked: nothing waits for an answer, the PM is told
+nothing (`needs_pm`), and `pm status` counts it apart from the tasks
+under `needs_you`, as `squad_setup` and the line "Waiting on you in a
+terminal: squad far (type research: grant web): run `pm squad grant far
+web`". The board has no checkout of the project, so a squad whose type
+only the repository has isn't listed there (`pm status` run in the
+repository lists it). A network device sees it like every other read.
 
 A choice that throws work away ("Drop the work") always asks you to confirm
 first: the board shows the consequence and "Keep the work" / "Drop the
@@ -52,9 +81,10 @@ rule `pm-or-lead`). The same validation as the request questions
 at most 12 characters, no "Other": the board adds it). Without choices it
 is refused with what to give. The task moves to you (owner `you`,
 `blocked` unless it is in `review`) and the question is an event
-(`task_ask`, `{by, squad, questions, prev}`). A later `pm task ask`
-replaces an unanswered question; once someone else moves the task (status
-or owner), the question is closed.
+(`task_ask`, `{by, squad, questions, prev}`; `prev` is the status and
+owner the task had when asked). A later `pm task ask` replaces an
+unanswered question and keeps the first one's `prev`; once someone else
+moves the task (status or owner), the question is closed.
 
 ## 3. Answering
 
@@ -74,11 +104,74 @@ answers: an agent (the PM, a lead, a worker) is refused.
 
 An answer is stored as a `task_answer` event (`{ask, kind, by, squad,
 reader, question, answers, choice, text, words, said, keep, effect, prev,
-message}`), a line in the task's notes ("Your answer to “Merge this?”:
+message, merge, branch, head}`), a line in the task's notes ("Your answer to “Merge this?”:
 Merge it", or "Your answer: <your words>" for a blocked task), and the move
 the answer implies (table above), as one write. A task you answered leaves
 the list until someone moves it, even when `db.needs_you` still holds (a
-task in review): `kept` in `GET /api/needs`.
+task in review): `kept` in `GET /api/needs`. `kept` also holds a task in
+review that is not yours (section 1) and one not asked again (3.2): the
+board's strip leaves out every task in `kept`.
+
+### 3.1 Where the task goes after an answer to `pm task ask`
+
+Back to the status and owner it had when the question was asked (the
+`task_ask` event's `prev`), so the asker acts on the answer where it left
+the work: a finished branch in progress or in review is merged with no
+move, its runs as they were (`needs_ask._effect_for_ask`).
+
+| when asked | while asked | after the answer |
+|---|---|---|
+| `in_progress`, owner `worker` or `pm` (run open or finished) | `blocked`, `you` | `in_progress`, the same owner; the run untouched |
+| `review`, owner `pm`, `worker` | `review`, `you` | `review`, the same owner |
+| `review`, owner `you` | `review`, `you` | `review`, `pm` (the answer is the PM's to act on) |
+| `backlog`, any owner | `blocked`, `you` | `backlog`; owner `you` becomes `pm` |
+| `blocked`, any owner | `blocked`, `you` | `backlog`, `pm` (unblocked) |
+
+The user's move wins: a status or owner change while the question is open
+(the board, `pm task move`, not the ask or an answer) closes the question
+(`needs_ask.replay`), and nothing puts the task back; a note or a title
+change leaves it open. Undo puts the task back as it was while asked and
+reopens the question.
+
+### 3.2 "Merge this?" is not asked again for what you said to merge
+
+An answer that says to merge (`merge: true`: "Merge it" on "Merge this?",
+or a picked choice of a `pm task ask` question whose label says merge and
+not "not", "don't", "wait"... (`needs_ask.says_merge`); your own words never
+count) records the task's branch and its head commit (`branch`, `head`,
+read from the project's repository). While it is the task's latest answer,
+the same task back in review owned by `you` is not asked "Merge this?"
+again (it is in `kept`) when the branch still points at that head and the
+answer is less than 24 hours old (`needs_ask.merge_answered`). A new
+commit, a head pm couldn't read at either time, or an older answer: it is
+asked again.
+
+### 3.3 When `pm merge` refuses, and why
+
+`pm merge` (and each task of a batch) refuses, unless `--force`, with the
+reason (`cli._merge_guard`):
+
+- done: "task X is already done; nothing to merge (move it back to review
+  first, or pass --force)";
+- owner `you`, any status: "task X is owned by you (the user is holding
+  it); set its owner back (e.g. `pm task move X STATUS --owner pm`) or pass
+  --force";
+- blocked: "task X is blocked, waiting on the PM (an escalation)" (or
+  "waiting on a worker"), then "; its note: “...”" (the last line of its
+  notes, quoted), then "; unblock it first (`pm task move X review` once its
+  branch is reviewed) or pass --force";
+- backlog: "task X is in backlog: nothing says its work is finished; once
+  its branch is reviewed, move it to review or in_progress (`pm task move X
+  review`), or pass --force".
+
+Only the owner `you` sentence says the user is holding it.
+
+A task of a squad whose type is reviewed by the user (`review: user`, the
+built-in `design` and `writing`) is also refused, `--force` or not, until
+the user's answer said to merge its branch at the commit it points at now,
+less than 24 hours ago (the rule of 3.2): "task X can't be merged yet:
+squad S's type T is reviewed by the user (review: user), and ..." with
+what to do (docs/squad-types.md, "Your acceptance").
 
 ## 4. How the answer reaches whoever asked
 

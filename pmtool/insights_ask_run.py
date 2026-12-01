@@ -32,7 +32,6 @@ answered: {reason}." Standard library only.
 import contextlib
 import json
 import os
-import shutil
 import sys
 import threading
 import time
@@ -60,6 +59,7 @@ REASONS = {
     "missing": "the claude command wasn't found on the board server's PATH "
                "(set PM_CLAUDE_BIN)",
     "start": "it could not be started: {detail}",
+    "refused": "it was not started: {detail}",
     "never_ran": "it was started but its process never ran (the pm that "
                  "started it stopped first)",
     "startup": "it stopped as it started, before reading anything: {detail}",
@@ -71,7 +71,7 @@ REASONS = {
             "stopped, or the computer restarted)",
 }
 # Failures before the analyst read anything don't count against the cap.
-UNSPENT = ("missing", "start", "never_ran", "startup")
+UNSPENT = ("missing", "start", "refused", "never_ran", "startup")
 MODES = {
     0: "This is a new session: everything you need about the insight is in "
        "the reference data below, and you may read more of the project.",
@@ -378,7 +378,11 @@ def _spawn(conn, project, q, cfg, repo, db_path, fresh=False):
         argv = build_argv(prompt, sid, cfg, project, resume)
     except Exception as e:  # noqa: BLE001 - said under the question
         return _fail(conn, project, q["id"], "start", detail=str(e)) or q
-    exe = shutil.which(argv[0])
+    from pmtool import agent_guard
+    try:
+        exe = agent_guard.which(argv[0], agent_guard.CLAUDE_ENV)
+    except agent_guard.Refused as e:
+        return _fail(conn, project, q["id"], "refused", detail=str(e)) or q
     if exe is None:
         return _fail(conn, project, q["id"], "missing") or q
     wrap = [sys.executable, "-I", wr.WRAP, exit_file, "-", "--",

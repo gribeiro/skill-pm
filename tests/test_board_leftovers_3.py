@@ -216,6 +216,11 @@ class Browser:
                     if err:
                         raise AssertionError("navigating to %s: %s" % (path, err))
                     replied = True
+                    # No loaderId: a same-document navigation (only the
+                    # #hash differs from the page's address), which fires
+                    # no load event; it is done once Chrome replies.
+                    if "loaderId" not in msg.get("result", {}):
+                        break
                 elif replied and msg.get("method") == "Page.loadEventFired":
                     break
         finally:

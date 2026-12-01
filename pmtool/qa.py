@@ -5,6 +5,8 @@ The option lives in project-scoped prefs (no migration; see
 
 ``qa.enabled``  ``true``/``false``: create a QA task at each sprint close
 ``qa.squad``    the QA squad's name (default ``qa``)
+``qa.budget``   the cost cap in USD of each launch and resume of the QA
+                squad's lead (default: none; ``pm project set --qa-budget``)
 
 The squad's scope is the squad's own ``scope`` field. Turning QA on
 (:func:`configure`, ``pm project set --qa``) creates the squad if it is
@@ -15,7 +17,11 @@ works too: the squad is then created at the next sprint close.
 :func:`plan_after_close` (called by ``pm sprint close``) adds the task
 ``qa-<sprint-slug>`` for the QA squad in the next planned sprint (creating
 one if there is none), with a generated brief. It is idempotent and skips a
-sprint that delivered nothing but QA tasks. Standard library only.
+sprint that delivered nothing but QA tasks. Its brief lists the suites to
+run, those not run and why (:mod:`pmtool.qa_suites`). :func:`plan_full`
+(``pm qa plan --full``, a project's release step) adds the full
+regression task ``qa-full-<sprint-slug>``; a sprint close never does.
+Standard library only.
 """
 
 import os
@@ -37,6 +43,9 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "templates", "qa_checklist.md")
 KEY_ENABLED = "qa.enabled"
 KEY_SQUAD = "qa.squad"
+KEY_BUDGET = "qa.budget"
+# The QA squad's squad type (pmtool/templates/squads/qa.md).
+TYPE = "qa"
 LABEL = "qa"
 # Caps that keep a generated brief well under the 16 KiB body limit.
 _MAX_DONE_DEF = 600
@@ -61,6 +70,16 @@ def task_slug(sprint_name):
     return "qa-" + db.slugify(sprint_name)
 
 
+def full_slug(sprint_name):
+    """The full regression task's slug for a release cut at
+    ``sprint_name``'s close."""
+    return "qa-full-" + db.slugify(sprint_name)
+
+
+def full_report_path(sprint_name):
+    return "docs/qa/%s-full.md" % db.slugify(sprint_name)
+
+
 # ---------------------------------------------------------------- setting
 
 def settings(conn, project):
@@ -76,19 +95,84 @@ def settings(conn, project):
             "squad_exists": sq is not None}
 
 
+# ---------------------------------------------------------------- cap
+
+def budget(conn, project):
+    """The project's QA cap in USD (``qa.budget``), or None: no cap."""
+    if db.get_project(conn, project) is None:
+        return None
+    v = prefs.get_pref(conn, KEY_BUDGET, project)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+        return None
+    return float(v)
+
+
+def set_budget(conn, project, usd):
+    """``pm project set --qa-budget USD`` (None clears it). Returns the
+    cap now stored, or None."""
+    if usd is None:
+        prefs.unset_pref(conn, "project", KEY_BUDGET, project)
+        return None
+    usd = float(usd)
+    if not usd > 0 or usd != usd or usd == float("inf"):
+        raise ValueError("--qa-budget must be a positive amount in USD, or "
+                         "- to clear it")
+    prefs.set_pref(conn, "project", KEY_BUDGET, usd, project)
+    return budget(conn, project)
+
+
+def lead_budget(conn, project, squad_name):
+    """The cap for a launch or resume of squad ``squad_name``'s lead when no
+    budget flag is given: the project's QA cap for its QA squad, else
+    None (other squads are never capped by it)."""
+    cap = budget(conn, project)
+    if cap is None or squad_name != settings(conn, project)["squad"]:
+        return None
+    return cap
+
+
+def budget_text(usd):
+    if usd is None:
+        return "none"
+    return "$" + ("%.4f" % usd).rstrip("0").rstrip(".")
+
+
+def fmt_budget(usd):
+    return "qa budget: %s" % (
+        "%s per run of the QA lead" % budget_text(usd) if usd is not None
+        else "none (pm project set --qa-budget USD)")
+
+
+def cap_line(usd):
+    """The brief's sentence on the cap, or None when there is none."""
+    if usd is None:
+        return None
+    return ("Cost cap: %s per run of your lead (the project's QA budget). "
+            "When it is near, start no new suite: write the report with "
+            "what ran and what did not, and finish, rather than be cut off "
+            "mid-test." % budget_text(usd))
+
+
 def ensure_squad(conn, project, name, scope=None):
     """The QA squad ``name``, created (default goal; ``scope`` or the
     default scope) if missing; an existing one is adopted, and its scope
-    replaced only when ``scope`` is given. Returns ``(squad, created)``."""
+    replaced only when ``scope`` is given. Either way it is of the
+    built-in squad type ``qa`` unless it already names a type
+    (pmtool/squad_type_use.py). Returns ``(squad, created)``."""
     sq = squads.get_squad(conn, project, name)
-    if sq is None:
+    created = sq is None
+    if created:
         sq = squads.add_squad(conn, project, name, goal=DEFAULT_GOAL,
                               scope=list(scope or DEFAULT_SCOPE))
-        return sq, True
-    squads.refuse_if_archived(sq)  # QA needs its squad: restore it first
-    if scope is not None and list(sq["scope"]) != list(scope):
-        sq = squads.update_squad(conn, project, sq["name"], scope=list(scope))
-    return sq, False
+    else:
+        squads.refuse_if_archived(sq)  # QA needs its squad: restore it
+        if scope is not None and list(sq["scope"]) != list(scope):
+            sq = squads.update_squad(conn, project, sq["name"],
+                                     scope=list(scope))
+    from pmtool import squad_type_use
+    if sq["name"] not in squad_type_use.stored(conn, project)[0]:
+        squad_type_use.set_type(conn, project, sq["name"], TYPE)
+    return sq, created
 
 
 def configure(conn, project, enabled=None, squad=None, scope=None):
@@ -175,9 +259,31 @@ MASKING_RULE = (
                                                 MASKING_LABEL))
 
 
-def build_brief(sprint, delivered, carried, squad_name, base):
+def _tail(squad_name, report):
+    """The lines every QA brief ends its instructions with: bugs, the
+    project's rule for secrets, the report."""
+    return ["Bugs: one supervisor-level task each (no --squad), labels qa "
+            "+ bug, with steps to reproduce, expected, actual and a "
+            "screenshot or log path; P0 if it breaks a done definition.",
+            MASKING_RULE,
+            "Report: %s (pass/fail table, base sha tested, bugs filed, and "
+            "a \"Not run, and why\" section). Regression scripts for what "
+            "you verified go in squad %s's scope." % (report, squad_name),
+            "QA never edits product code, the real DB or a live server."]
+
+
+def _capped(text):
+    if len(text) > _MAX_BRIEF:
+        text = text[:_MAX_BRIEF - 40].rstrip() + "\n... (brief shortened)"
+    return text
+
+
+def build_brief(sprint, delivered, carried, squad_name, base, suites=None,
+                cap=None):
     """The QA task's detail. ``delivered``: dicts with ``slug``, ``title``,
-    ``done_definition``, ``merge_sha``; ``carried``: slugs."""
+    ``done_definition``, ``merge_sha``; ``carried``: slugs; ``suites``:
+    the lines on what to run and not (:func:`pmtool.qa_suites.for_brief`);
+    ``cap``: the project's QA cap in USD, or None."""
     name = sprint["name"]
     lines = [
         "QA of %s%s." % (name, (": " + sprint["goal"])
@@ -195,23 +301,39 @@ def build_brief(sprint, delivered, carried, squad_name, base):
             d["slug"], d["title"], (d["merge_sha"] or "?")[:12]))
         lines.append("  done definition: %s" % d["done_definition"])
     lines += ["", "Carried over (not to test yet): %s"
-              % (", ".join(carried) or "none"), "",
-              "Bugs: one supervisor-level task each (no --squad), labels qa "
-              "+ bug, with steps to reproduce, expected, actual and a "
-              "screenshot or log path; P0 if it breaks a done definition.",
-              MASKING_RULE,
-              "Report: %s (pass/fail table, base sha tested, bugs filed). "
-              "Regression scripts for what you verified go in squad %s's "
-              "scope." % (report_path(name), squad_name),
-              "QA never edits product code, the real DB or a live server.",
-              "",
+              % (", ".join(carried) or "none"), ""]
+    if suites:
+        lines += list(suites) + [
+            "New tests: for each delivered task, tests of its done "
+            "definition in the squad's scope. This is a targeted run: a "
+            "full regression is its own task (`pm qa plan --full`).", ""]
+    if cap_line(cap):
+        lines += [cap_line(cap), ""]
+    lines += _tail(squad_name, report_path(name))
+    lines += ["",
               "Done when: every delivered task above has a pass/fail row in "
-              "%s, every failure has a qa + bug task, and the report is "
-              "committed on your branch." % report_path(name)]
-    text = "\n".join(lines)
-    if len(text) > _MAX_BRIEF:
-        text = text[:_MAX_BRIEF - 40].rstrip() + "\n... (brief shortened)"
-    return text
+              "%s, every suite not run is listed there with why, every "
+              "failure has a qa + bug task, and the report is committed on "
+              "your branch." % report_path(name)]
+    return _capped("\n".join(lines))
+
+
+def build_full_brief(sprint, squad_name, base, suites, cap=None):
+    """The full regression task's detail (:func:`plan_full`)."""
+    name = sprint["name"]
+    lines = ["Full QA regression for the release cut at %s's close: every "
+             "suite, not only those a sprint's changes touch. Run against "
+             "%s, with the project's test_cmd and %s's steps."
+             % (name, base, CHECKLIST_PATH), ""]
+    lines += list(suites) + [""]
+    if cap_line(cap):
+        lines += [cap_line(cap), ""]
+    lines += _tail(squad_name, full_report_path(name))
+    lines += ["",
+              "Done when: every suite has a pass, fail or not-run row (with "
+              "why) in %s, every failure has a qa + bug task, and the "
+              "report is committed on your branch." % full_report_path(name)]
+    return _capped("\n".join(lines))
 
 
 def kb_section(conn, project, sprint, delivered, detail, task=None):
@@ -280,8 +402,11 @@ def launch_cmd(sq, slug, sprint_name):
     return "pm squad launch %s" % sq["name"]
 
 
-def plan_after_close(conn, project, sprint_name, base=None):
+def plan_after_close(conn, project, sprint_name, base=None, repo=None):
     """The QA task for closed sprint ``sprint_name``, if QA is on.
+
+    ``repo``: the checkout to read the suite table and the merges' changed
+    paths from (None: the brief says there is no table).
 
     Returns None when QA is off, else ``{task, squad, sprint, launch_cmd,
     created, created_sprint, created_squad, delivered, reason}``: ``task``
@@ -345,14 +470,67 @@ def plan_after_close(conn, project, sprint_name, base=None):
         out["created_sprint"] = nxt["name"]
     base = base or (db.get_project(conn, project) or {}).get("base") \
         or "the base branch"
+    from pmtool import qa_suites
+    suites, out["suites"] = qa_suites.for_brief(
+        conn, project, repo, sq["scope"], delivered, sq["max_workers"])
     detail = build_brief(s, delivered,
                          (s.get("retro") or {}).get("carried") or [],
-                         sq["name"], base)
+                         sq["name"], base, suites=suites,
+                         cap=budget(conn, project))
     detail = kb_section(conn, project, s, delivered, detail, task=slug)
     db.add_task(conn, project, slug, "QA of %s" % s["name"], detail=detail,
                 priority="P1", sprint=nxt["name"], squad=sq["name"],
                 labels=[LABEL])
     out.update(task=slug, sprint=nxt["name"], created=True,
+               launch_cmd=launch_cmd(sq, slug, s["name"]))
+    return out
+
+
+def plan_full(conn, project, sprint_name, base=None, repo=None):
+    """``pm qa plan --full``: the full regression task ``qa-full-<sprint>``
+    for the release cut at closed sprint ``sprint_name``, in the next
+    planned sprint, if QA is on (None when off). Never added by a sprint
+    close: a project's release step asks for it. Idempotent; the result
+    has :func:`plan_after_close`'s keys and ``full`` True."""
+    cfg = settings(conn, project)
+    if not cfg["enabled"]:
+        return None
+    s = db.get_sprint(conn, project, sprint_name)
+    if s is None:
+        raise KeyError("no sprint %r in project %r" % (sprint_name, project))
+    if s["status"] != "closed":
+        raise ValueError("sprint %r is not closed" % s["name"])
+    sq, created_squad = ensure_squad(conn, project, cfg["squad"])
+    slug = full_slug(s["name"])
+    out = {"task": slug, "squad": sq["name"], "sprint": None,
+           "launch_cmd": None, "created": False, "created_sprint": None,
+           "created_squad": created_squad, "delivered": [], "reason": None,
+           "full": True}
+    existing = db.get_task(conn, project, slug)
+    if existing is not None:
+        out.update(sprint=existing["sprint"],
+                   squad=existing["squad"] or sq["name"],
+                   launch_cmd=launch_cmd(sq, slug, s["name"]),
+                   reason="QA task %s already exists" % slug)
+        return out
+    nxt = db.next_planned_sprint(conn, project, exclude=s["name"])
+    if nxt is None:
+        nxt = db.add_sprint(conn, project,
+                            _next_sprint_name(conn, project, s["name"]),
+                            goal="QA of %s, then the next increment"
+                            % s["name"])
+        out["created_sprint"] = nxt["name"]
+    base = base or (db.get_project(conn, project) or {}).get("base") \
+        or "the base branch"
+    from pmtool import qa_suites
+    suites, out["suites"] = qa_suites.for_brief(
+        conn, project, repo, sq["scope"], [], sq["max_workers"], full=True)
+    detail = build_full_brief(s, sq["name"], base, suites,
+                              cap=budget(conn, project))
+    db.add_task(conn, project, slug, "Full QA regression after %s"
+                % s["name"], detail=detail, priority="P1",
+                sprint=nxt["name"], squad=sq["name"], labels=[LABEL])
+    out.update(sprint=nxt["name"], created=True,
                launch_cmd=launch_cmd(sq, slug, s["name"]))
     return out
 
@@ -378,8 +556,23 @@ def fmt_plan(q):
         lines.append("qa: %s already exists (in %s)"
                      % (q["task"], ref_fence.name(q["sprint"])
                         or "no sprint"))
+    lines += fmt_suites(q)
     lines.append("qa: start it with: %s" % q["launch_cmd"])
     return lines
+
+
+def fmt_suites(q):
+    """A line on the suites a QA task's brief runs and leaves out."""
+    su = (q or {}).get("suites")
+    if not su:
+        return []
+    if su["table"] is None:
+        return ["qa: no suite table (looked for %s): new tests only"
+                % (", ".join(su["looked"]) or "nothing")]
+    def names(xs):
+        return ", ".join(ref_fence.name(x) for x in xs) or "none"
+    return ["qa: suites to run: %s; not run: %s" % (names(su["run"]),
+                                                    names(su["not_run"]))]
 
 
 def fmt_settings(cfg):

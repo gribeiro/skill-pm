@@ -209,6 +209,180 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(bs.passed_in({}), set())
 
 
+class StubRunner:
+    """A job's runner: answers from ``script`` and records, per call, the
+    class and how many runners were busy at that moment."""
+
+    def __init__(self, script, busy, lock, log):
+        self.script, self.busy, self.lock, self.log = script, busy, lock, log
+        self.counts = {"launch": 1, "load": 4}
+        self.stopped = False
+
+    def __call__(self, name):
+        import time
+        with self.lock:
+            self.busy[0] += 1
+            self.log.append((name, self.busy[0]))
+            answer = self.script[name].pop(0)
+        time.sleep(0.05)
+        with self.lock:
+            self.busy[0] -= 1
+        return answer
+
+    def stop(self):
+        self.stopped = True
+
+
+class ParallelSweepTest(unittest.TestCase):
+    def runners(self, script, n):
+        import threading
+        busy, lock, log = [0], threading.Lock(), []
+        return [StubRunner(script, busy, lock, log) for _ in range(n)], log
+
+    def test_results_in_class_order_retry_alone_and_same_statuses(self):
+        script = {"m.Pass": [(0, out(3))], "m.Flaky": [(1, FAIL_OUT), (0, out(2))],
+                  "m.Fail": [(1, FAIL_OUT), (1, FAIL_OUT)],
+                  "m.Skip": [(0, out(2, extra=" (skipped=2)"))],
+                  "m.Long": [(0, out(1))], "m.Done": []}
+        runners, log = self.runners(script, 3)
+        saved = []
+        names = ["m.Done", "m.Fail", "m.Flaky", "m.Long", "m.Pass", "m.Skip"]
+        res = bs.sweep_parallel(names, runners, state=lambda r: saved.append(len(r)),
+                                skip={"m.Done"}, known={"m.Long": 300.0, "m.Pass": 5.0})
+        self.assertEqual([r["class"] for r in res], names)
+        self.assertEqual({r["class"]: r["status"] for r in res},
+                         {"m.Done": "passed earlier", "m.Fail": "fail", "m.Flaky": "flaky",
+                          "m.Long": "pass", "m.Pass": "pass", "m.Skip": "skipped"})
+        # More than one at once in the first pass; each retry alone, after it.
+        first, retries = log[:5], log[5:]
+        self.assertGreater(max(b for _, b in first), 1)
+        self.assertEqual(sorted(n for n, _ in retries), ["m.Fail", "m.Flaky"])
+        self.assertEqual([b for _, b in retries], [1, 1])
+        # Not known yet first (it may be long), then the longest known.
+        order = [n for n, _ in first]
+        self.assertLess(order.index("m.Long"), order.index("m.Pass"))
+        self.assertNotIn("m.Done", [n for n, _ in log])
+        self.assertEqual(saved[-1], 5)
+        by = {r["class"]: r for r in res}
+        self.assertEqual(by["m.Fail"]["first_failure"],
+                         "test_x.TestHeader.test_header: AssertionError: 2 != 1 : header wraps at 1024")
+        self.assertEqual((by["m.Pass"]["launches"], by["m.Pass"]["loads"]), (1, 4))
+        self.assertEqual(bs.exit_code(res), 1)
+        # The same statuses as the serial sweep gives for the same answers.
+        script2 = {"m.Pass": [(0, out(3))], "m.Flaky": [(1, FAIL_OUT), (0, out(2))],
+                   "m.Fail": [(1, FAIL_OUT), (1, FAIL_OUT)],
+                   "m.Skip": [(0, out(2, extra=" (skipped=2)"))], "m.Long": [(0, out(1))]}
+        serial = bs.sweep(names, lambda n: script2[n].pop(0), skip={"m.Done"})
+        self.assertEqual([(r["class"], r["status"]) for r in serial],
+                         [(r["class"], r["status"]) for r in res])
+
+    def test_a_failed_run_keeps_its_output(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        runner = type("R", (), {"shots_dir": d})()
+        res = {"class": "m.A"}
+        bs.keep_log(res, runner, "first", (1, "the whole output"))
+        self.assertEqual(res["logs"], [os.path.join(d, "m.A.first.log")])
+        self.assertEqual(Path(res["logs"][0]).read_text(), "the whole output")
+        bs.keep_log(res, object(), "retry", (1, "x"))   # no folder: nothing kept
+        self.assertEqual(len(res["logs"]), 1)
+
+    def test_stop_starts_nothing_more(self):
+        import threading
+        stop = threading.Event()
+        stop.set()
+        runners, log = self.runners({"m.A": [(0, out(1))]}, 2)
+        self.assertEqual(bs.sweep_parallel(["m.A"], runners, stop=stop), [])
+        self.assertEqual(log, [])
+
+    def test_schedule(self):
+        self.assertEqual(bs.schedule(["a", "b", "c", "d"], {"a": 1.0, "c": 50.0, "d": 9.0}),
+                         ["b", "c", "d", "a"])
+
+    def test_default_jobs(self):
+        self.assertEqual(bs.default_jobs(10), 3)
+        self.assertEqual(bs.default_jobs(64), bs.DEFAULT_JOBS_CAP)
+        self.assertEqual(bs.default_jobs(4), 1)
+        self.assertEqual(bs.default_jobs(1), 1)
+
+    def test_summary_keeps_its_last_line_and_lists_the_slowest(self):
+        res = [{"class": "m.A", "status": "pass", "seconds": 12.0, "tests": 1,
+                "first_failure": "", "launches": 1, "loads": 30},
+               {"class": "m.B", "status": "fail", "seconds": 80.0, "tests": 1,
+                "first_failure": "x: boom", "retry_failure": "x: boom", "launches": 1,
+                "loads": 2, "shots": ["/tmp/s/m.B/a.png"], "logs": ["/tmp/s/m.B.first.log"],
+                "left_behind": 2}]
+        text = bs.summary(res, 600, jobs=3)
+        lines = text.splitlines()
+        self.assertEqual(lines[-1], "Browser sweep: 2 classes in 10.0 min: 1 pass, 1 fail: FAILED")
+        self.assertIn("    screenshot: /tmp/s/m.B/a.png", lines)
+        self.assertIn("    output: /tmp/s/m.B.first.log", lines)
+        self.assertIn("slowest 2 classes (3 jobs; 2 Chrome launches, 32 page loads in all):", lines)
+        self.assertLess(lines.index("     80.0s  m.B  (2 loads)"), lines.index("     12.0s  m.A  (30 loads)"))
+        self.assertIn("LEFT BEHIND: m.B left 2 process(es) running after it ended (stopped)", lines)
+
+
+HUNG = """Thread 0x0000000170e2f000 (most recent call first):
+  File "/usr/lib/python3/threading.py", line 359 in wait
+  File "/usr/lib/python3/socketserver.py", line 235 in serve_forever
+
+Current thread 0x00000001f1c0c240 (most recent call first):
+  File "%(root)s/scripts/board_shots.py", line 404 in recv_text
+  File "%(root)s/scripts/board_shots.py", line 438 in call
+  File "%(root)s/tests/test_board_leftovers_3.py", line 229 in js
+  File "%(root)s/tests/test_board_leftovers_3.py", line 234 in wait
+  File "%(root)s/tests/test_header_tablet_widths.py", line 175 in test_the_disclosure_holds_the_pickers
+  File "/usr/lib/python3/unittest/case.py", line 606 in _callTestMethod
+
+[run_tests] timed out after 900s
+"""
+
+
+class TimeoutTest(unittest.TestCase):
+    def test_where_a_hung_class_waited(self):
+        text = HUNG % {"root": str(ROOT)}
+        status, run, first = bs.parse(-1, text)
+        self.assertEqual(status, "fail")
+        src = (ROOT / "tests" / "test_header_tablet_widths.py").read_text().splitlines()[174].strip()
+        self.assertEqual(first, ("timed out after 900s, waiting in tests/test_header_tablet_widths.py:175"
+                                 " in test_the_disclosure_holds_the_pickers: " + src
+                                 + " (innermost: board_shots.py:404 in recv_text)")[:300])
+
+    def test_timeout_without_tracebacks(self):
+        self.assertEqual(bs.parse(-1, "noise\n[browser_sweep] timed out after 960s\n")[2],
+                         "timed out after 960s")
+
+    def test_run_tests_dumps_tracebacks_before_killing(self):
+        # A unit still running at its timeout prints where it waits.
+        rt = bs.run_tests_mod()
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        script = Path(d, "hang.py")
+        script.write_text("import faulthandler, signal, time\n"
+                          "faulthandler.register(signal.SIGUSR1, all_threads=True)\n"
+                          "def waiting_here():\n    time.sleep(60)\n"
+                          "print('started', flush=True)\nwaiting_here()\n")
+        output, rc = rt._spawn_unit([sys.executable, str(script)], Path(d), dict(os.environ),
+                                    False, timeout=2)
+        self.assertEqual(rc, -1)
+        self.assertIn("in waiting_here", output)
+        self.assertIn("[run_tests] timed out after 2s", output)
+
+
+class LeftoverTest(unittest.TestCase):
+    def test_matches_by_the_jobs_folder_only(self):
+        top = "/var/x/pm-sweep.abc"
+        env = {"PM_CHROME_ROOT": top + "/chrome"}
+        procs = [(10, "python3 " + top + "/tmp/co/bin/pm serve --detached"),
+                 (11, "python3 bin/pm serve"),
+                 (12, "Google Chrome --user-data-dir=/var/x/pm-sweep.abcd/chrome/p"),
+                 (13, "Google Chrome Helper"),
+                 (os.getpid(), "python3 " + top + "/me")]
+        cwds = {11: top + "/tmp/unit-1", 13: "/Users/me"}
+        self.assertEqual([p for p, _ in bs.leftovers(env, procs, cwds)], [10, 11])
+        self.assertEqual(bs.leftovers({}, procs, cwds), [])
+
+
 class EnvTest(unittest.TestCase):
     def setUp(self):
         self.dir = os.path.realpath(tempfile.mkdtemp())

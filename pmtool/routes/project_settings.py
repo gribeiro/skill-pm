@@ -81,6 +81,13 @@ def set_project(req):
         out = _out(db.upsert_project(conn, name, source=SOURCE,
                                      writer=text_mask.USER,
                                      **{k: fields[k] for k in changed}))
+        # The knowledge base's setup page follows the brief's facts
+        # (pmtool/kb_setup.py); never fails the settings write.
+        from pmtool import kb_setup
+        page = kb_setup.after_project_write(conn, name, changed=changed,
+                                            host="board")
+        if page:
+            out["kb_setup"] = page
     if fields.get("auto_push"):
         paused = db.push_paused(conn, name)
         if paused is not None:

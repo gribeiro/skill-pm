@@ -542,6 +542,8 @@ def _plan(conn, s):
               "Safari and NVDA on Firefox: every field is read with its "
               "label, and errors are read out when they appear.",
               author="worker")
+    # Reviewed; auto_merge is off, so it waits on you: "Merge this?".
+    do(-2, 7, db.update_task, conn, P, "screen-reader-booking", owner="you")
     _insights(conn, s)
     _triage(conn, s)
     do(-1, 7, sprint_updates.add_sprint_update, conn, P, S2, "at-risk",

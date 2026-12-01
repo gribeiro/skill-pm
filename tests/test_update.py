@@ -482,12 +482,27 @@ class RefusalTest(UpdateWorld):
         p = self.update("--check")
         self.assertIn("newest release (v70.3.0)", p.stdout)
 
-    def test_tag_off_the_default_branch(self):
+    def test_to_a_tag_off_the_default_branch(self):
+        """--to naming a tag off the default branch is still refused, with
+        the same sentence (a stray tag is only ignored when choosing)."""
         self.git(self.src, "checkout", "-q", "-b", "side")
         self.release("70.5.0", push=False)
         self.git(self.src, "push", "-q", "origin", "side", "v70.5.0")
         self.refused("v70.5.0 on origin is not on the history of origin's "
-                     "default branch (main)")
+                     "default branch (main), so it is not a release pm "
+                     "update installs", "--to", "v70.5.0")
+
+    def test_every_tag_off_the_default_branch(self):
+        self.git(self.bare, "tag", "-d", "v70.3.0")
+        self.git(self.src, "checkout", "-q", "-b", "side")
+        self.release("70.5.0", push=False)
+        self.git(self.src, "push", "-q", "origin", "v70.5.0")
+        p = self.refused("has no release on its default branch (main): its "
+                         "release tags (v70.5.0) are not on that branch's "
+                         "history")
+        js = json.loads(self.update("--json", "--check").stdout)
+        self.assertEqual([i["tag"] for i in js["ignored"]], ["v70.5.0"])
+        self.assertNotIn("Ignored", p.stdout)
 
     def test_not_a_link(self):
         os.unlink(self.app)
@@ -550,6 +565,145 @@ class RefusalTest(UpdateWorld):
         self.assertEqual(self.version(), "pm 70.3.0")
         self.assertEqual(self.events(), [])
         self.assertIsNone(update.last_update(self.pmhome))
+
+
+class StrayTagTest(UpdateWorld):
+    """A higher annotated release tag that is not on origin's default
+    branch (pushed from a side branch, alone or with it) is ignored, not a
+    reason to refuse: the highest tag on the branch is the newest release,
+    and --check says which tag was ignored and why."""
+
+    WHY = ("Ignored v70.5.0 on origin: it is not on the history of origin's "
+           "default branch (main), so it is not a release pm update "
+           "installs.")
+
+    def stray(self, with_branch=False):
+        """v70.5.0 on a side branch of the source repository, pushed (the
+        tag alone, or with its branch); the source goes back to main."""
+        self.git(self.src, "checkout", "-q", "-b", "side")
+        commit = self.release("70.5.0", push=False)
+        self.git(self.src, "push", "-q", "origin", "v70.5.0",
+                 *(["side"] if with_branch else []))
+        self.git(self.src, "checkout", "-q", "main")
+        set_version(self.src, "70.3.0")
+        return commit
+
+    def tags(self):
+        return self.out(self.co, "for-each-ref", "--format=%(refname)",
+                        "refs/tags", "refs/heads", "refs/remotes")
+
+    def test_check_names_it_and_the_update_takes_the_newest_on_main(self):
+        stray = self.stray()
+        good = self.release("70.4.0")
+        self.seed_db()
+        refs = self.tags()
+        before = self.snapshot()
+        c = self.update("--check")
+        self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
+        self.assertIn("Installed: 70.3.0. Newest release: v70.4.0.", c.stdout)
+        self.assertIn(self.WHY, c.stdout)
+        j = json.loads(self.update("--json", "--check").stdout)
+        self.assertEqual((j["state"], j["newest"], j["target"]),
+                         ("update", "v70.4.0", "v70.4.0"))
+        self.assertEqual(j["ignored"], [{
+            "tag": "v70.5.0", "version": "70.5.0",
+            "why": "it is not on the history of origin's default branch "
+                   "(main), so it is not a release pm update installs"}])
+        self.assertUnchanged(before)
+        # Nothing of the stray tag was fetched: not its commit, not a ref.
+        self.assertFalse(self.git(self.co, "cat-file", "-e", stray,
+                                  check=False).returncode == 0)
+        self.assertEqual(self.tags(), refs)
+        ns = self.out(self.co, "for-each-ref", "--format=%(refname)",
+                      update.NS)
+        self.assertNotIn("v70.5.0", ns)
+        p = self.update()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("Updated SkillPM from 70.3.0 to 70.4.0 (v70.4.0).",
+                      p.stdout)
+        self.assertIn(self.WHY, p.stdout)
+        self.assertEqual((self.head(), self.branch()), (good, "main"))
+        c = self.update("--check")
+        self.assertIn("SkillPM 70.4.0 is the newest release (v70.4.0); "
+                      "nothing to update.", c.stdout)
+        self.assertIn(self.WHY, c.stdout)
+
+    def test_with_its_branch_pushed_too(self):
+        """The side branch on origin as well (its commits reachable from
+        origin, and fetched by a plain git fetch into the clone): still
+        not on the default branch, so still ignored."""
+        self.stray(with_branch=True)
+        self.git(self.co, "fetch", "-q", "origin")
+        good = self.release("70.4.0")
+        p = self.update("--json")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        r = json.loads(p.stdout)
+        self.assertEqual((r["state"], r["target"]), ("updated", "v70.4.0"))
+        self.assertEqual([i["tag"] for i in r["ignored"]], ["v70.5.0"])
+        self.assertEqual(self.head(), good)
+
+    def test_already_newest_on_main(self):
+        self.stray()
+        p = self.update("--check")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("SkillPM 70.3.0 is the newest release (v70.3.0)",
+                      p.stdout)
+        self.assertIn(self.WHY, p.stdout)
+
+    def test_a_lower_stray_tag_is_not_named(self):
+        self.git(self.src, "checkout", "-q", "-b", "side")
+        self.release("70.3.1", push=False)
+        self.git(self.src, "push", "-q", "origin", "v70.3.1")
+        self.git(self.src, "checkout", "-q", "main")
+        set_version(self.src, "70.3.0")
+        self.release("70.4.0")
+        j = json.loads(self.update("--json", "--check").stdout)
+        self.assertEqual((j["newest"], j["ignored"]), ("v70.4.0", []))
+
+    def test_three_hundred_tags_cost_a_fixed_number_of_git_calls(self):
+        """Hundreds of release tags (old ones on main, and stray ones above
+        the newest) don't make --check slow: git runs a fixed number of
+        times whatever the count (one batch for which commits are here,
+        then one ancestry check), never once per tag."""
+        script = ("set -e; c=$(git rev-parse HEAD); i=0; while [ $i -lt 290 ]; "
+                  "do git tag -a v1.$i.0 -m r $c; i=$((i+1)); done")
+        sh(self.src, "sh", "-c", script, env=self.env)
+        self.git(self.src, "push", "-q", "origin", "--tags")
+        self.git(self.src, "checkout", "-q", "-b", "side")
+        for v in range(1, 11):
+            self.git(self.src, "commit", "-q", "--allow-empty", "-m", str(v))
+            self.git(self.src, "tag", "-a", "v80.%d.0" % v, "-m", "stray")
+        self.git(self.src, "push", "-q", "origin", "--tags")
+        stub_dir = os.path.join(self.tmp, "stub-bin")
+        os.makedirs(stub_dir)
+        log = os.path.join(self.tmp, "git-calls.log")
+        with open(os.path.join(stub_dir, "git"), "w") as f:
+            f.write('#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n'
+                    % (log, shutil.which("git")))
+        os.chmod(os.path.join(stub_dir, "git"), 0o755)
+        env = {"PATH": stub_dir + os.pathsep + self.env.get("PATH", "")}
+        # The stray commits not in the clone, then in it (the side branch
+        # fetched): either way a fixed number of git calls.
+        for side_fetched in (False, True):
+            if side_fetched:
+                self.git(self.src, "push", "-q", "origin", "side")
+                self.git(self.co, "fetch", "-q", "origin")
+            with self.subTest(side_fetched=side_fetched):
+                open(log, "w").close()
+                p = self.update("--json", "--check", env=env)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                r = json.loads(p.stdout)
+                self.assertEqual((r["state"], r["newest"]),
+                                 ("current", "v70.3.0"))
+                self.assertEqual(len(r["ignored"]), 10)
+                with open(log) as f:
+                    calls = f.read().splitlines()
+                self.assertLessEqual(
+                    len([c for c in calls if "merge-base" in c]),
+                    update.ANCESTRY_CHECKS + 1, calls)
+                self.assertLessEqual(
+                    len([c for c in calls if " fetch " in " " + c]), 2, calls)
+                self.assertLess(len(calls), 40, calls)
 
 
 class CheckAndDryRunTest(UpdateWorld):
@@ -677,8 +831,12 @@ class BoardRestartTest(UpdateWorld):
     def test_board_moves_to_the_new_code(self):
         from tests.test_serve_ensure import free_port
         from pmtool import server
-        env = {"PM_SERVE_RECHECK_S": "70.2", "PM_SERVE_SETTLE_S": "70.4"}
+        from tests import serve_procs
+        env = {"PM_SERVE_RECHECK_S": "0.2", "PM_SERVE_SETTLE_S": "0.4"}
         self.seed_db()
+        # Before the start: a server whose start was cut short is stopped
+        # too (by its command line, which names this test's folder).
+        self.addCleanup(serve_procs.stop_under, self.tmp)
         p = self.pm("--json", "serve", "--ensure", "--port", str(free_port()),
                     env=env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -713,7 +871,7 @@ class BoardRestartTest(UpdateWorld):
             info = server._info("127.0.0.1", port)
             if info and info.get("build") == want:
                 break
-            time.sleep(70.1)
+            time.sleep(0.1)
         self.assertEqual(info.get("build"), want)
         self.assertNotEqual(info.get("pid"), before.get("pid"))
         pids.add(info.get("pid"))

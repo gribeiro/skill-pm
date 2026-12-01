@@ -135,8 +135,7 @@ def _prov(ctx, args, writer):
 
 
 def _ensure_project(ctx):
-    if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+    ctx.ensure_project()
 
 
 # ---------------------------------------------------------------- text
@@ -270,7 +269,7 @@ def _claimed_rows(rows):
     lines = []
     for r in rows:
         bits = ["%s #%d" % (r["entry"], r["attempt"]), r["status"],
-                "claimed by %s" % r["author"], r["created"]]
+                kb.claimer_words(r), r["created"]]
         task = r["attempt_task"] or r["task"]
         if task:
             bits.append("task %s%s" % (task, " run %d" % r["run"]
@@ -483,6 +482,9 @@ def _source(ctx, path):
 
 def cmd_import(ctx, args):
     _require_on(ctx)
+    # --author names who runs the import: pm, lead and qa only for who the
+    # caller is, as for every other kb write (pmtool/kb_review.py).
+    kb_review.check(ctx.conn, ctx.project, args.author)
     path = os.path.abspath(os.path.expanduser(args.file))
     parsed = kb_import.parse(kb_import.load(path))
     if parsed["project"] and parsed["project"] != ctx.project:
@@ -511,7 +513,7 @@ def cmd_import(ctx, args):
 def _prov_opts(p, author=True):
     g = p.add_argument_group("provenance (recorded with the write)")
     if author:
-        g.add_argument("--author", choices=kb.AUTHORS,
+        g.add_argument("--author", choices=kb.CLI_AUTHORS,
                        help="who is writing (default: you at a terminal, "
                             "worker in a worker run, else agent); pm, lead "
                             "and qa only for the session in that role")
@@ -700,11 +702,12 @@ def register(subparsers):
                     help="the import file (format: docs/kb/guide.md)")
     im.add_argument("--dry-run", action="store_true",
                     help="print what would be added and write nothing")
-    im.add_argument("--author", choices=kb.AUTHORS,
+    im.add_argument("--author", choices=kb.CLI_AUTHORS,
                     help="who is running the import (recorded in the "
                          "events; the rows carry the file's claims)")
-    from pmtool import kb_spike
+    from pmtool import kb_spike, kb_setup
     kb_spike.register(sub)
+    kb_setup.register(sub)
 
     x = cli.add_command(sub, "export", cmd_export,
                         "entries as Markdown (all live entries if none "

@@ -8,7 +8,9 @@
 // and credit. The cards are an ARIA radio group: the theme in use is
 // checked; arrow keys (Home, End) move, Enter or Space picks, a click
 // picks. Picking applies the theme at once and saves it (chooseTheme():
-// this device, and the default for a new browser, like the mode).
+// this device, and the default for a new browser, like the mode), or, with
+// "This project" chosen above the cards (theme-scope.js), as the project's
+// own theme; the checked card is the theme the chosen scope has.
 // Try before you pick: resting on a card (the mouse for a moment, or
 // keyboard focus) puts that theme on the whole page (theme-preview.js,
 // never saved); moving off the gallery or Esc goes back. The System /
@@ -17,8 +19,9 @@
 import { el, errorText, feature } from "/core.js";
 import { fitWords } from "/word-fit.js";
 import { announce } from "/keys.js";
-import { chooseTheme, listThemes, onThemeChange, themeName } from "/theme-name.js";
+import { boardTheme, chooseTheme, listThemes, onThemeChange, projectTheme, themeName } from "/theme-name.js";
 import { endPreview, onPreview, previewTheme, previewed, themeInUse } from "/theme-preview.js";
+import { onScope, scopeField, scopeProject, syncScope } from "/theme-scope.js";
 
 var HOVER_MS = 450, FOCUS_MS = 300;   // how long a card is rested on before its preview
 var grid = null, status = null, cards = [], timer = null, hovered = null;
@@ -158,16 +161,24 @@ function clampSoon(again) {
 
 function cardOf(node) { return node && node.closest ? node.closest(".tg-card") : null; }
 
+// The theme the chosen scope has: the project's own (else the board's,
+// which it shows), or the board's.
+function scopeTheme() {
+  var p = scopeProject();
+  return (p && projectTheme(p)) || boardTheme();
+}
+
 // Checked, tag and tab stop: after a pick, a preview, a load.
 function mark() {
   if (!grid) return;
-  var use = themeInUse(), pv = previewed();
+  syncScope();
+  var use = themeInUse(), pv = previewed(), pick = scopeTheme();
   var focus = cardOf(document.activeElement);
   if (focus && !grid.contains(focus)) focus = null;
   cards.forEach(function (c) {
-    var id = c.dataset.themeId, on = id === use;
+    var id = c.dataset.themeId, on = id === pick;
     if (c.getAttribute("aria-checked") !== String(on)) c.setAttribute("aria-checked", String(on));
-    var t = on ? "In use" : id === pv ? "Trying" : "";
+    var t = on ? (id === use ? "In use" : "All projects") : id === pv ? "Trying" : "";
     var tag = c.querySelector(".tg-tag");
     if (tag.textContent !== t) tag.textContent = t;
     c.toggleAttribute("data-trying", id === pv);
@@ -181,12 +192,16 @@ function mark() {
 
 function pick(c) {
   if (!c) return;
-  var id = c.dataset.themeId;
+  var id = c.dataset.themeId, p = scopeProject();
   clearTimeout(timer);
   endPreview();
-  if (id !== themeInUse()) {
+  if (p && id !== projectTheme(p)) {
+    chooseTheme(id, p);
+    announce("Using the " + themeName(id) + " theme for project " + p);
+  } else if (!p && id !== boardTheme()) {
     chooseTheme(id);
-    announce("Using the " + themeName(id) + " theme");
+    var own = projectTheme();
+    announce("Using the " + themeName(id) + " theme" + (own ? " for all projects; this project keeps " + themeName(own) : ""));
   }
   mark();
 }
@@ -265,6 +280,7 @@ function wire() {
   });
   onThemeChange(function () { mark(); clampSoon(true); });
   onPreview(function () { mark(); clampSoon(true); });
+  onScope(mark);
   if (window.ResizeObserver) new ResizeObserver(function () { clampSoon(false); }).observe(grid);
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", function () { clampSoon(true); });
 }
@@ -298,7 +314,7 @@ export function themeGallery(modeField) {
   grid.append(el("p", "muted small", "Loading themes…"));
   field.append(label, help);
   if (modeField) field.append(modeField);
-  field.append(grid, status);
+  field.append(scopeField(), grid, status);
   wire();
   listThemes().then(fill, function (err) {
     grid.setAttribute("aria-busy", "false");

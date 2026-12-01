@@ -257,15 +257,56 @@ def lead_check(pid, exit_file=None):
     """
     if not pid:
         return False
+    pre = _lead_precheck(pid, exit_file)
+    if pre is not None:
+        return pre
+    return _lead_judge(ps_command(pid), exit_file)
+
+
+def _lead_precheck(pid, exit_file):
+    """False when lead ``pid`` is known dead without ``ps`` (its exit
+    record exists, or the pid is gone); None when ``ps`` must tell."""
     if exit_file and os.path.exists(exit_file):
         pid_exists(pid)                 # reap the wrapper if it is ours
         return False
     if not pid_exists(pid):
         return False
-    state, cmd = ps_command(pid)
+    return None
+
+
+def _lead_judge(answer, exit_file):
+    """:func:`lead_check`'s answer from a ``(state, cmd)`` of ``ps``."""
+    state, cmd = answer
     if state == "unknown":
         return None
     return state == "ok" and is_lead_cmd(cmd, bool(exit_file))
+
+
+def ps_commands(pids):
+    """``{pid: (state, cmd)}`` as :func:`ps_command` gives it, for every
+    pid in ``pids`` from ONE ``ps`` call (the board checks every lead on
+    each poll). When ``ps`` fails or times out, every pid is
+    ``("unknown", None)``: never taken as gone."""
+    pids = sorted({int(p) for p in pids})
+    if not pids:
+        return {}
+    unknown = {p: ("unknown", None) for p in pids}
+    try:
+        r = subprocess.run(["ps", "-o", "pid=,command=", "-p",
+                            ",".join(str(p) for p in pids)],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           text=True, timeout=PS_TIMEOUT)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return unknown
+    listed = {}
+    for line in (r.stdout or "").splitlines():
+        bits = line.strip().split(None, 1)
+        if bits and bits[0].isdigit():
+            listed[int(bits[0])] = bits[1] if len(bits) > 1 else ""
+    if not listed and r.returncode != 1:
+        return unknown                  # a crash or a signal: no answer
+    return {p: ("ok", listed[p]) if listed.get(p) else ("gone", None)
+            for p in pids}
 
 
 def lead_alive(pid, exit_file=None, unknown=True):
@@ -524,38 +565,77 @@ def session_totals(path):
     should it ever drop (a counter that restarted), the earlier value is
     carried forward instead of lost.
     """
-    turns = segments = denials = 0
-    denied, seen_ids = [], set()
-    base = prev = None
-    last = None
-    for ev in _events(_all_lines(path) if path else ()):
-        if ev.get("type") != "result":
-            continue
-        segments += 1
-        last = ev
-        turns += _num(ev.get("num_turns")) or 0
+    acc = SessionTotals()
+    for line in (_all_lines(path) if path else ()):
+        acc.feed(line)
+    return acc.totals()
+
+
+class SessionTotals:
+    """:func:`session_totals`, fed one log line at a time, so a reader
+    can keep it and feed only the lines a growing log added
+    (:mod:`pmtool.squad_spend`). ``marks``: ``(offset, cost)`` after each
+    ``result`` line, when :meth:`feed` is given the line's end offset."""
+
+    def __init__(self):
+        self.turns = self.segments = self.denials = 0
+        self.denied, self.seen_ids = [], set()
+        self.base = self.prev = None
+        self.last = None
+        self.marks = []
+
+    def cost(self):
+        if self.prev is None:
+            return None
+        return self.prev if self.base is None else \
+            round(self.base + self.prev, 6)
+
+    def feed(self, line, end=None):
+        if '"result"' not in line:      # cheap: most lines are not results
+            return
+        for ev in _events((line,)):
+            if ev.get("type") == "result":
+                self._result(ev)
+                if end is not None:
+                    self.marks.append((end, self.cost()))
+
+    def _result(self, ev):
+        self.segments += 1
+        self.last = ev
+        self.turns += _num(ev.get("num_turns")) or 0
         for d in _denials(ev):
             tid = d.get("tool_use_id")
-            if tid and tid in seen_ids:
+            if tid and tid in self.seen_ids:
                 continue
             if tid:
-                seen_ids.add(tid)
-            denials += 1
+                self.seen_ids.add(tid)
+            self.denials += 1
             label = _denied_label(d)
-            if label not in denied:
-                denied.append(label)
+            if label not in self.denied:
+                self.denied.append(label)
         cost = _num(ev.get("total_cost_usd"))
         if cost is not None:
-            if prev is not None and cost < prev:
-                base = (base or 0) + prev
-            prev = cost
-    cost = prev if base is None else round(base + prev, 6)
-    last = _result_summary(last) if last is not None else None
-    return {"turns": turns, "denials": denials,
-            "denied": denied[:DENIED_CAP],
-            "denied_distinct": len(denied),
-            "cost_usd": cost, "segments": segments,
-            "last": last, "stop_reason": stop_reason(last)}
+            if self.prev is not None and cost < self.prev:
+                self.base = (self.base or 0) + self.prev
+            self.prev = cost
+
+    def cost_before(self, offset):
+        """The session's cost when the log was ``offset`` bytes long (0
+        before its first result)."""
+        out = 0
+        for end, cost in self.marks:
+            if end > offset:
+                break
+            out = cost if cost is not None else out
+        return out
+
+    def totals(self):
+        last = _result_summary(self.last) if self.last is not None else None
+        return {"turns": self.turns, "denials": self.denials,
+                "denied": self.denied[:DENIED_CAP],
+                "denied_distinct": len(self.denied),
+                "cost_usd": self.cost(), "segments": self.segments,
+                "last": last, "stop_reason": stop_reason(last)}
 
 
 def _snip(text, n=160):
@@ -646,7 +726,16 @@ def cut_off_message(name, slugs):
 
 
 def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
-               resume=False, rules=None):
+               resume=False, rules=None, tools=()):
+    """The lead's ``claude`` command line. ``tools``: the tools a granted
+    need of the squad's type adds (``pmtool.squad_grants.TOOLS``), after
+    :data:`LEAD_TOOLS` in ``--tools`` and after ``allowed`` in
+    ``--allowedTools``; none, and the line is what it always was."""
+    tools = [t for t in tools or () if t not in LEAD_TOOLS]
+    # The prompt is claude's positional argument: one that starts with a
+    # dash would be read as an option (pm squad resume --message=-x).
+    if prompt.startswith("-"):
+        prompt = "\n" + prompt
     argv = [claude_bin(), "-p", prompt]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     argv += ["--name", name, "--model", model,
@@ -658,8 +747,9 @@ def build_argv(prompt, sid, name, model, max_turns, budget, allowed,
         argv += ["--append-system-prompt", rules]
     argv += ["--output-format", "stream-json", "--verbose",
              "--permission-mode", "dontAsk", "--strict-mcp-config",
-             "--tools", ",".join(LEAD_TOOLS),
-             "--allowedTools"] + list(allowed)
+             "--tools", ",".join(list(LEAD_TOOLS) + tools),
+             "--allowedTools"] + list(allowed) + [
+                 t for t in tools if t not in allowed]
     for a in argv:
         if any(f in a for f in FORBIDDEN_FLAGS):
             raise ValueError("refusing to pass %r to claude" % a)
@@ -769,6 +859,13 @@ def lead_env(base=None):
 
 
 def _spawn(argv, cwd, log, err, env):
+    """Start an agent process (detached, its own session); the one place
+    pm does. ``argv`` must hold a binary ``agent_guard.which`` approved."""
+    from pmtool import agent_guard
+    if not agent_guard.approved(argv):
+        raise cli.PMError("refusing to start %r: its agent binary did not go "
+                          "through pm's agent guard (pmtool/agent_guard.py)"
+                          % os.path.basename(str(argv[-1] if argv else "")))
     exe = argv[0]
     resolved = shutil.which(exe)
     if resolved is None:
@@ -799,11 +896,14 @@ def budget_text(budget):
 
 
 def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
-         run_extra=None):
+         run_extra=None, typed=None):
     cwd = ctx.repo_root()
     log, err = log_paths(ctx.project, sq["name"], sid)
     info = {"squad": sq["name"], "session": sid, "argv": argv, "cwd": cwd,
             "log": log, "err": err, "budget": opts["budget"]}
+    if typed is not None:
+        info["type"] = typed["summary"]
+        info["type_chars"] = len(typed["block"])
     if notes:
         info["budget_note"] = " ".join(notes)
     tail = ["budget: %s%s" % (budget_text(opts["budget"]),
@@ -823,13 +923,16 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
         if dropped:
             lines.append("env dropped: " + ", ".join(dropped))
         lines += tail
+        if typed is not None:
+            lines.append(_type_line(typed))
         if kind == "launch":
             info["note"] = ("dry run: --session-id (and the log name) is "
                             "made up for this preview; the real launch "
                             "generates a new one")
             lines.append("note: " + info["note"])
         return info, "\n".join(lines)
-    resolved = shutil.which(argv[0])
+    from pmtool import agent_guard
+    resolved = agent_guard.which(argv[0], agent_guard.CLAUDE_ENV)
     if resolved is None:
         raise cli.PMError("claude executable %r not found (set PM_CLAUDE_BIN)"
                           % argv[0])
@@ -875,13 +978,34 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
         log, tail[0])
 
 
-def _budget(args, base):
+def _type_line(typed):
+    """The dry run's line on the squad's type and what it adds."""
+    from pmtool import squad_type_use
+    t = typed["res"]["type"]
+    tools = ("; tools you granted it add %s" % ", ".join(typed["tools"])
+             if typed.get("tools") else "")
+    if not typed["block"]:
+        return "type: %s (adds nothing to the lead's system prompt)%s" \
+            % (t["name"], tools)
+    return "type: %s; its block in the lead's system prompt: %d " \
+        "characters%s" % (squad_type_use.describe(t), len(typed["block"]),
+                          tools)
+
+
+QA_CAP_NOTE = "the project's QA cap, pm project set --qa-budget"
+
+
+def _budget(args, base, qa_cap=None):
     """``(budget, notes)``: the cap for this run (None = uncapped) and
     messages about it. ``--no-budget`` or ``--budget 0`` clears it; no
-    flag keeps the stored one (the launch's, or the last resume's)."""
+    flag gives the QA squad the project's QA cap (``qa_cap``,
+    ``pmtool.qa.lead_budget``) on every launch and resume, and any other
+    squad the stored one (the launch's, or the last resume's)."""
     if getattr(args, "no_budget", False):
         return None, ["no cost cap"]
     if args.budget is None:
+        if qa_cap is not None:
+            return qa_cap, [QA_CAP_NOTE]
         return base.get("budget"), []
     if args.budget < 0:
         raise ValueError("--budget must be a positive amount in USD, or 0 "
@@ -901,7 +1025,12 @@ def _opts(ctx, sq, args, base=None):
         base.get("max_turns", DEFAULT_MAX_TURNS)
     if max_turns < 1:
         raise ValueError("--max-turns must be at least 1")
-    budget, notes = _budget(args, base)
+    from pmtool import qa
+    budget, notes = _budget(args, base, qa.lead_budget(ctx.conn, ctx.project,
+                                                       sq["name"]))
+    # A type's check gets no Bash entry: pm test, pm review and pm merge
+    # run it (pmtool/squad_checks.py), and the lead's workers run it with
+    # `pm test <worktree>` (squad_type_use.for_launch says why).
     allowed = allow_list(trust, proj.get("test_cmd"), allow)
     return {"trust": trust, "allow": allow, "model": model,
             "max_turns": max_turns, "budget": budget}, allowed, notes
@@ -914,11 +1043,22 @@ def cmd_launch(ctx, args):
     goal = (args.goal or sq.get("goal") or "").strip()
     if not goal:
         raise ValueError("no goal: pass --goal TEXT (the squad has none)")
+    args.typed = _typed(ctx, sq, args)
     if args.dry_run:
         return _launch(ctx, sq, args, goal)
     _refuse_if_running(ctx, sq)
     with _claim(ctx, sq):
         return _launch(ctx, sq, args, goal)
+
+
+def _typed(ctx, sq, args):
+    """The squad's type for this launch or resume, checked before the
+    running check and any claim: refused when pm can't use it or it asks
+    for a tool the user didn't grant the squad
+    (``pmtool.squad_type_use.for_launch``)."""
+    from pmtool import squad_type_use
+    args.typed = squad_type_use.for_launch(ctx, sq, args.dry_run)
+    return args.typed
 
 
 def _claim(ctx, sq):
@@ -953,9 +1093,13 @@ def _claim(ctx, sq):
 
 
 def _launch(ctx, sq, args, goal):
-    from pmtool import squad_messages, squad_reach
+    from pmtool import squad_messages, squad_reach, squad_type_use
+    # The squad's type, checked by cmd_launch before anything is claimed
+    # or started (pmtool/squad_type_use.py, pmtool/squad_grants.py).
+    typed = getattr(args, "typed", None) or _typed(ctx, sq, args)
     opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
+    opts["type"] = squad_type_use.record(typed)
     sid = str(uuid.uuid4())
     prompt = "/pm squad-lead %s: %s" % (sq["name"], goal)
     # What the user and the PM wrote before the launch goes in the first
@@ -980,9 +1124,11 @@ def _launch(ctx, sq, args, goal):
                           session_name(ctx.project, sq["name"]),
                           opts["model"], opts["max_turns"], opts["budget"],
                           allowed,
-                          rules=lead_rules(ctx, sq, goal, args.dry_run))
+                          rules=lead_rules(ctx, sq, goal, args.dry_run,
+                                           typed["block"]),
+                          tools=typed["tools"])
         out = _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes,
-                   run_extra=extra)
+                   run_extra=extra, typed=typed)
     except BaseException:
         if extra and not args.dry_run:
             squad_claim.release(p, ctx.conn)
@@ -998,6 +1144,7 @@ def cmd_resume(ctx, args):
     if not sid:
         raise cli.PMError("squad %r has no lead session to resume; use "
                           "`pm squad launch`" % sq["name"])
+    args.typed = _typed(ctx, sq, args)
     if args.dry_run:
         return _resume(ctx, sq, args, sid)
     _refuse_if_running(ctx, sq)
@@ -1006,17 +1153,30 @@ def cmd_resume(ctx, args):
 
 
 def _resume(ctx, sq, args, sid):
+    from pmtool import squad_type_use
+    # Checked by cmd_resume before any claim; a wake (pmtool.squad_reach)
+    # calls this directly, so it is checked here then.
+    typed = getattr(args, "typed", None) or _typed(ctx, sq, args)
     st = read_state(ctx.project, sq["name"])
     opts, allowed, notes = _opts(ctx, sq, args, base=st)
+    now = opts["type"] = squad_type_use.record(typed)
     msg = ((args.message or "").strip()
            or DEFAULT_RESUME_MESSAGE.format(name=sq["name"]))
+    # The resume passes the system prompt again, with the type's text as
+    # it is now; when that is not what the last run started with (a pm
+    # update changed a built-in, or the squad's type changed), the lead
+    # is told so first, since its session still holds the earlier text.
+    changed = squad_type_use.changed_line(st.get("type"), now)
+    if changed:
+        msg = changed + "\n\n" + msg
     argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
                       opts["model"], opts["max_turns"], opts["budget"],
                       allowed, resume=True,
                       rules=lead_rules(ctx, sq, sq.get("goal") or "",
-                                       args.dry_run))
+                                       args.dry_run, typed["block"]),
+                      tools=typed["tools"])
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes,
-                run_extra=getattr(args, "run_extra", None))
+                run_extra=getattr(args, "run_extra", None), typed=typed)
 
 
 def routing_rules(ctx, tasks):
@@ -1039,12 +1199,15 @@ def routing_rules(ctx, tasks):
             % ("; ".join(picks), tasks[0].get("squad") or "NAME"))
 
 
-def lead_rules(ctx, sq, goal, dry_run=False):
+def lead_rules(ctx, sq, goal, dry_run=False, type_block=""):
     """The lead's system-prompt rules: :data:`LEAD_RULES`, the routed
     model of each open task of the squad (:func:`routing_rules`), plus the
     knowledge base's brief for the squad's open tasks and goal when the
     knowledge base is on and has entries (``pmtool.kb_brief``; a dry run
-    logs no ``kb_brief``)."""
+    logs no ``kb_brief``), then ``type_block``, the squad type's framed
+    text (``pmtool.squad_type_use.lead_block``; none for ``build``). It
+    comes last, so nothing in a type's text can pose as the knowledge
+    base's heading and keep the brief out."""
     from pmtool import kb_brief
     rules = LEAD_RULES.format(name=sq["name"], messages=MESSAGE_RULES
                               .format(name=sq["name"]))
@@ -1060,7 +1223,9 @@ def lead_rules(ctx, sq, goal, dry_run=False):
         ctx.conn, ctx.project, "lead", ctx=kctx,
         no_plugins=bool(getattr(ctx.args, "no_plugins", False)),
         log=not dry_run)
-    return kb_brief.inject(rules, knowledge)
+    from pmtool import squad_type_use
+    return squad_type_use.append(kb_brief.inject(rules, knowledge),
+                                 type_block)
 
 
 def _squad_row(ctx, sq):
@@ -1071,7 +1236,8 @@ def _squad_row(ctx, sq):
     # exit record marks the lead stopped.
     alive, known = squads.lead_check(sq, st=st)
     log = lead_log(ctx.project, sq, st)
-    totals = session_totals(log)
+    from pmtool import squad_spend  # kept: the spend read below reuses it
+    totals = squad_spend.totals(log) or session_totals(None)
     status = sq["status"]
     exited = False
     if status == "running" and not alive:
@@ -1114,6 +1280,15 @@ def fmt_row(r):
     if r.get("archived"):
         bits.insert(0, "archived")
     line = "%s  (%s)" % (r["name"], "; ".join(bits))
+    if r.get("state_word"):
+        line += "\n  state: " + r["state_word"]
+    t = r.get("type")
+    if t:  # a stored name that isn't a slug is quoted for an agent
+        from pmtool import ref_fence
+        line += "\n  type: %s%s" % (
+            ref_fence.name(t["name"]) if t["name"] else "(none)",
+            "" if t["usable"] else " (can't be used: pm squad show %s)"
+            % r["name"])
     if r["session"]:
         line += "\n  budget: " + budget_text(r.get("budget"))
     if r.get("exit"):
@@ -1163,6 +1338,23 @@ def cmd_ps(ctx, args):
         x = roll[r["name"]]
         r.update({k: x[k] for k in ("stop_reason", "needs_resume",
                                     "resume_reason", "resume_cmd")})
+    # The lead's state as the board has it (pmtool/squad_state.py).
+    from pmtool import squad_state
+    info = squad_state.lead_rows(
+        ctx.conn, ctx.project, [sq for sq in every if sq["name"] in roll
+                                and (shown or not sq["archived"])],
+        {r["name"]: (r["alive"], r["liveness"] != "unknown") for r in rows},
+        roll, squad_state.questions(ctx.conn, ctx.project))
+    for r in rows:
+        i = info[r["name"]]
+        r.update(lead=i["lead"], state_word=i["word"],
+                 last_active=i["last_active"], spend=i["spend"])
+    # Each squad's type (pmtool/squad_type_use.py), read once for all.
+    from pmtool import squad_type_use
+    types = squad_type_use.for_squads(ctx.conn, ctx.project,
+                                      [r["name"] for r in rows], ctx.repo)
+    for r in rows:
+        r["type"] = types[r["name"]]
     from pmtool import squad_archive
     text = "\n".join(fmt_row(r) for r in rows) or "no squads"
     text = squad_archive.with_count(text, hidden, shown)

@@ -23,10 +23,52 @@ def fmt_squad(sq):
     return line
 
 
+def fmt_type(t):
+    """A squad's type for its text output: the name (quoted for an agent
+    when it isn't a plain slug), what it delivers and how it is reviewed,
+    then the problem, if any, on its own line."""
+    if not t:
+        return []
+    name = ref_fence.name(t["name"]) if t["name"] else "(none)"
+    bits = []
+    if t.get("default"):
+        bits.append("the default")
+    if t.get("delivers"):
+        bits.append("%s; delivers %s; reviewed by %s" % (
+            "built in" if t["built_in"] else "not built in", t["delivers"],
+            ", ".join(t["review"])))
+    acc = t.get("acceptance") or {}
+    if acc.get("state") in ("accepted", "not accepted", "changed"):
+        bits.append(acc["state"])
+    out = ["  type: %s%s" % (name, " (%s)" % "; ".join(bits) if bits
+                             else "")]
+    out += fmt_grants(t)
+    if t.get("problem"):
+        out.append("    %s: %s" % ("can't be used" if not t["usable"]
+                                   else "note", t["problem"]))
+    return out
+
+
+def fmt_grants(t):
+    """The squad's tools line: what its type asks for, what you granted,
+    what is missing (nothing when neither asks nor grants)."""
+    g = (t or {}).get("grants") or {}
+    if not g.get("needed") and not g.get("granted"):
+        return []
+    line = "    tools: needs %s; granted %s; missing %s" % (
+        ", ".join(g["needed"]) or "nothing",
+        ", ".join(g["granted"]) or "nothing",
+        ", ".join(g["missing"]) or "nothing")
+    if g.get("adds"):
+        line += " (the launch adds %s)" % ", ".join(g["adds"])
+    return [line]
+
+
 def fmt_squad_full(sq):
     lines = ["squad: %s" % sq["name"],
              "  status: %s  max_workers: %s  worker_model: %s"
              % (sq["status"], sq["max_workers"], sq["worker_model"])]
+    lines += fmt_type(sq.get("type"))
     if sq.get("archived"):
         lines.append("  archived: %s (pm squad restore %s brings it back)"
                      % (sq["archived_at"], sq["name"]))
@@ -63,6 +105,8 @@ def fmt_rollup_row(r):
         if r.get("stop_reason") in ("max_turns", "budget", "error",
                                     "ended_early"):
             line += " (%s)" % squad_runtime.STOP_TEXT[r["stop_reason"]]
+    if r.get("state_word"):
+        line += "; lead: " + r["state_word"]
     return line
 
 
@@ -80,9 +124,38 @@ def lead_state(r):
 
 # ---------------------------------------------------------------- commands
 
+def _with_type(ctx, rows):
+    """``rows`` (squad dicts) each with its ``type``
+    (:mod:`pmtool.squad_type_use`): one statement and one load of the
+    types for all of them."""
+    from pmtool import squad_type_use
+    types = squad_type_use.for_squads(ctx.conn, ctx.project,
+                                      [r["name"] for r in rows], ctx.repo)
+    return [dict(r, type=types[r["name"]]) for r in rows]
+
+
+def _set_type(ctx, name, type_name):
+    """Check and store ``--type``; the squad's row with its ``type``."""
+    from pmtool import squad_type_use
+    squad_type_use.set_type(ctx.conn, ctx.project, name, type_name)
+    return _with_type(ctx, [squads.get_squad(ctx.conn, ctx.project,
+                                             name)])[0]
+
+
+def _type_note(sq):
+    t = sq.get("type") or {}
+    text = "; type %s" % t.get("name") if t.get("name") else ""
+    if t.get("problem"):
+        text += "\n  note: %s" % t["problem"]
+    return text
+
+
 def cmd_squad_add(ctx, args):
-    if db.get_project(ctx.conn, ctx.project) is None:
-        db.upsert_project(ctx.conn, ctx.project)
+    ctx.ensure_project()
+    if args.type is not None:  # refused before the squad is added
+        from pmtool import squad_type_use
+        squad_type_use.check_settable(args.type, ctx.repo, ctx.conn,
+                                              ctx.project)
     kw = {"goal": args.goal or "", "scope": args.scope or []}
     if args.max_workers is not None:
         kw["max_workers"] = args.max_workers
@@ -92,7 +165,11 @@ def cmd_squad_add(ctx, args):
     sq = squads.add_squad(ctx.conn, ctx.project, args.name, writer=writer,
                           **kw)
     text_mask.cli_warn(writer, args.goal)
-    return sq, "added squad " + fmt_squad(sq)
+    if args.type is not None:
+        sq = _set_type(ctx, sq["name"], args.type)
+    else:
+        sq = _with_type(ctx, [sq])[0]
+    return sq, "added squad " + fmt_squad(sq) + _type_note(sq)
 
 
 def cmd_squad_list(ctx, args):
@@ -101,7 +178,7 @@ def cmd_squad_list(ctx, args):
     every = squads.list_squads(ctx.conn, ctx.project)
     shown = getattr(args, "archived", False)
     hidden = sum(1 for s in every if s["archived"])
-    rows = [s for s in every if shown or not s["archived"]]
+    rows = _with_type(ctx, [s for s in every if shown or not s["archived"]])
     text = "\n".join(fmt_squad(s) for s in rows) or "no squads"
     text = squad_archive.with_count(text, hidden, shown)
     return {"project": ctx.project, "squads": rows,
@@ -120,13 +197,12 @@ def cmd_squad_show(ctx, args):
     sq = _require_squad(ctx, args.name)
     tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
              if t.get("squad") == sq["name"]]
-    row = next(r for r in squads.rollup(ctx.conn, ctx.project,
-                                        archived=True)
+    row = next(r for r in _rollup_with_lead(ctx, archived=True)
                if not r["supervisor"] and r["name"] == sq["name"])
-    out = dict(sq)
+    out = _with_type(ctx, [sq])[0]
     out["tasks"] = tasks
     out["rollup"] = row
-    text = fmt_squad_full(sq) + "\n  " + fmt_rollup_row(row)
+    text = fmt_squad_full(out) + "\n  " + fmt_rollup_row(row)
     if tasks:
         text += "\n  tasks:\n" + "\n".join(
             "    " + cli.fmt_task(t, status=True) for t in tasks)
@@ -146,19 +222,34 @@ def cmd_squad_update(ctx, args):
     if args.clear_lead:
         fields["lead_session"] = None
         fields["lead_pid"] = None
-    if not fields:
+    if not fields and args.type is None:
         raise ValueError("nothing to update; pass at least one field option")
+    if args.type is not None:  # refused before anything changes
+        from pmtool import squad_type_use
+        squad_type_use.check_settable(args.type, ctx.repo, ctx.conn,
+                                              ctx.project)
+        squads._require(ctx.conn, ctx.project, args.name)
     writer = text_mask.cli_writer()
-    sq = squads.update_squad(ctx.conn, ctx.project, args.name, writer=writer,
-                             **fields)
-    text_mask.cli_warn(writer, fields.get("goal"))
-    return sq, "updated squad " + fmt_squad(sq)
+    sq = squads.get_squad(ctx.conn, ctx.project, args.name)
+    if fields:
+        sq = squads.update_squad(ctx.conn, ctx.project, args.name,
+                                 writer=writer, **fields)
+        text_mask.cli_warn(writer, fields.get("goal"))
+    if args.type is not None:
+        sq = _set_type(ctx, sq["name"], args.type)
+    else:
+        sq = _with_type(ctx, [sq])[0]
+    return sq, "updated squad " + fmt_squad(sq) + _type_note(sq)
 
 
 def cmd_squad_remove(ctx, args):
     ctx.require_project()
     r = squads.remove_squad(ctx.conn, ctx.project, args.name,
                             force=args.force)
+    from pmtool import squad_type_use  # a new squad of that name has none
+    squad_type_use.forget(ctx.conn, ctx.project, r["squad"]["name"])
+    from pmtool import squad_grants  # nor its grants
+    squad_grants.forget(ctx.conn, ctx.project, r["squad"]["name"])
     text = "removed squad %s" % r["squad"]["name"]
     if r["unassigned"]:
         text += "; unassigned %s" % ", ".join(r["unassigned"])
@@ -190,6 +281,47 @@ def cmd_squad_which(ctx, args):
              "squad": name}, name or squads.SUPERVISOR)
 
 
+def _rollup_with_lead(ctx, sprint=None, archived=False):
+    """:func:`squads.rollup` rows with the board's ``liveness``, ``lead``
+    and ``last_active`` (pmtool/squad_state.py) and the text's
+    ``state_word``: every lead checked once (ttl 0, as every CLI
+    command), the lead's state the active sprint's whatever ``sprint``
+    the counts are for."""
+    from pmtool import squad_state
+    conn, project = ctx.conn, ctx.project
+    ctx.require_project()
+    with db.read_tx(conn):
+        sqs = [dict(s, project=project) for s in
+               squads.list_squads(conn, project)
+               if archived or not s["archived"]]
+        tasks = db.list_tasks(conn, project)
+        checks = squads.lead_checks(sqs)
+        alive = {n: c[0] for n, c in checks.items()}
+        stops = squad_state.stop_reasons(project, sqs, checks, tasks)
+        rows = squads.rollup(conn, project, sprint=sprint, alive=alive,
+                             stops=stops, tasks=tasks, archived=archived)
+        same = db.sprint_scope(conn, project, sprint) == \
+            db.sprint_scope(conn, project, None)
+        act = rows if same else squads.rollup(
+            conn, project, alive=alive, stops=stops, tasks=tasks,
+            archived=archived)
+        _attach(conn, project, rows, sqs, checks, act)
+    return rows
+
+
+def _attach(conn, project, rows, sqs, checks, act):
+    from pmtool import squad_state
+    info = squad_state.lead_rows(conn, project, sqs, checks,
+                                 {r["name"]: r for r in act},
+                                 squad_state.questions(conn, project),
+                                 spend=False)
+    for r in rows:
+        i = info.get(r["name"])
+        if i is not None:
+            r.update(liveness=i["liveness"], lead=i["lead"],
+                     last_active=i["last_active"], state_word=i["word"])
+
+
 def status_squads(ctx, args):
     """``pm status --squads``: one line per squad, needs-you first.
     Blocked tasks with owner ``pm`` count as escalations (to the
@@ -200,9 +332,8 @@ def status_squads(ctx, args):
     from pmtool import squad_archive
     name, sprint = cli._scope(ctx, args)
     shown = bool(getattr(args, "archived", False))
-    rows = squads.rollup(ctx.conn, ctx.project,
-                         sprint=name if name is not None else "*",
-                         archived=shown)
+    rows = _rollup_with_lead(ctx, sprint=name if name is not None else "*",
+                             archived=shown)
     hidden = len(squads.list_squads(ctx.conn, ctx.project, archived="only"))
     rows.sort(key=lambda r: (-r["needs_you"], r["supervisor"], r["name"]))
     head = "%s squads (%d)" % (ctx.project, len(rows) - 1)
@@ -234,6 +365,10 @@ def register(sub):
                                      "(default 3)")
     a.add_argument("--worker-model", dest="worker_model", metavar="NAME",
                    help="model for the squad's workers (default opus)")
+    a.add_argument("--type", metavar="TYPE",
+                   help="the squad's type: one of pm's built-in types or "
+                        "one you accepted (default build; pm squad type "
+                        "list)")
 
     li = cli.add_command(ssub, "list", cmd_squad_list, "list squads")
     li.add_argument("--archived", action="store_true",
@@ -252,6 +387,9 @@ def register(sub):
     u.add_argument("--max-workers", dest="max_workers", type=int,
                    metavar="N")
     u.add_argument("--worker-model", dest="worker_model", metavar="NAME")
+    u.add_argument("--type", metavar="TYPE",
+                   help="the squad's type: one of pm's built-in types or "
+                        "one you accepted (pm squad type list)")
     u.add_argument("--lead-session", dest="lead_session", metavar="ID")
     u.add_argument("--lead-pid", dest="lead_pid", type=int, metavar="PID")
     u.add_argument("--clear-lead", dest="clear_lead", action="store_true",

@@ -17,6 +17,12 @@ the form Ask the PM, the Roadmap and squad threads already use
   (:func:`pmtool.squad_messages.needs_you`).
 * ``request``: the request assistant's questions on one of your requests.
 
+One kind is not a question: ``setup`` (:mod:`pmtool.squad_setup`), a
+squad whose type waits for your acceptance or a tool you haven't granted.
+Only you fix it, in a terminal: it is read-only (``read_only``, no
+choices, the ``command`` to run), can't be answered (:func:`answer`
+refuses it) and goes away once you accepted or granted.
+
 No new table: an answer is events on the task (:data:`ASK`,
 :data:`ANSWER`, :data:`UNDO`, :data:`READ`) plus a line in its notes, and
 the state change the answer implies (:func:`answer`). The answer goes back
@@ -41,6 +47,9 @@ TASK_KINDS = ("ask", "review", "blocked", "escalation", "yours")
 CONTEXT_MAX = 600
 QUESTION_MAX = 300
 RECENT_MINUTES = 15   # a read answer still shows as read for this long
+# An answer that said to merge stands for its branch head this long: the
+# same head back in review owned by you isn't asked "Merge this?" again.
+MERGE_ANSWER_MINUTES = 24 * 60
 ASK_HELP = ('pm task ask needs a question with 2 to 4 choices: --data '
             '\'{"questions": [{"header": "Layout", "question": "Which '
             'layout?", "options": [{"label": "Cards", "description": '
@@ -291,13 +300,24 @@ def _asked(e, task):
     return out
 
 
-def _effect_for_ask(task):
-    """What answering a structured ask does: back to the asker, unblocked
-    (a task in review stays in review)."""
-    eff = {"owner": PM}
-    if task["status"] == "blocked":
-        eff["status"] = "backlog"
-    return eff
+def _effect_for_ask(task, asked):
+    """What answering a structured ask does: the task goes back to the
+    status and owner it had when asked (the :data:`ASK` event's ``prev``),
+    so the asker acts on the answer where it left the work: a finished
+    branch in progress or in review merges with no move. Two exceptions:
+    a task that was blocked comes back unblocked (``backlog``), owner
+    ``pm``; and one that was yours goes to ``pm`` (the answer is for the
+    asker to act on, not a new question to you). The question is open
+    only while nobody else moved the task (:func:`replay`), so the user's
+    own move on the board always wins over this."""
+    prev = (asked or {}).get("data", {}).get("prev") or {}
+    status = prev.get("status") or task["status"]
+    owner = prev.get("owner") or PM
+    if status in ("blocked", "done"):
+        status, owner = "backlog", PM
+    if owner == "you":
+        owner = PM
+    return {"status": status, "owner": owner}
 
 
 # ---------------------------------------------------------------- the list
@@ -364,13 +384,41 @@ def _minutes(ts, now):
     return request_waiting.minutes_since(ts, now)
 
 
-def task_items(conn, project):
+def asks_you(t, st):
+    """Whether a task that :func:`pmtool.db.needs_you` counts is a question
+    to you: always when someone asked one on it (``st["ask"]``); a task
+    in ``review`` only when it is owned by you ("Merge this?" and "Is this
+    done?" are yours to answer then; in review owned by the PM, a worker
+    or a lead, it is theirs to merge)."""
+    if st["ask"] is not None:
+        return True
+    return t["status"] != "review" or t["owner"] == "you"
+
+
+def _held(conn, project, d, ans, marks):
+    """The line for an answer its squad's lead hasn't read because you
+    stopped the lead (:data:`pmtool.squad_reach.HELD_NOTE`), else None.
+    One statement per squad, only for such unread answers."""
+    if ans["read"] or d.get("reader") != LEAD or not d.get("squad"):
+        return None
+    from pmtool import squad_reach
+    k = ("held", d["squad"])
+    if k not in marks:
+        marks[k] = squad_reach.stopped_on_purpose(conn, project, d["squad"])
+    return squad_reach.HELD_NOTE if marks[k] else None
+
+
+def task_items(conn, project, hint=None):
     """``(items, answered, kept)`` for ``project``'s tasks: the questions
     waiting on you, the answers you sent that their reader hasn't read
     (or read in the last :data:`RECENT_MINUTES`), and the ids of tasks you
     answered or kept ("Keep it") that nobody moved since: they wait on
     whoever asked, not on you (a task in ``review`` still counts in
-    :func:`pmtool.db.needs_you`, so the list leaves them out here)."""
+    :func:`pmtool.db.needs_you`, so the list leaves them out here). A task
+    in review that isn't yours asks nothing (:func:`asks_you`), and one
+    whose latest answer already said to merge its branch as it is now is
+    not asked "Merge this?" again (:func:`merge_answered`); both are in
+    ``kept`` too, which the board's strip leaves out (needs.js)."""
     tasks = db.list_tasks(conn, project)
     evs = _task_events(conn, project)
     base = (db.get_project(conn, project) or {}).get("base") or "main"
@@ -391,8 +439,16 @@ def task_items(conn, project):
                 if not ans["read"] or _minutes(ans["ts"], now) <= \
                         RECENT_MINUTES:
                     answered.append(_receipt(project, t, ans, now))
-        if t["status"] == "done" or not db.needs_you(t) or \
-                t["id"] in kept:
+                    answered[-1]["held"] = _held(conn, project, d, ans,
+                                                 marks)
+        if t["status"] == "done" or not db.needs_you(t) or t["id"] in kept:
+            continue
+        if not asks_you(t, st):
+            kept.append(t["id"])  # the board's strip leaves it out too
+            continue
+        if st["ask"] is None and t["status"] == "review" and \
+                merge_answered(conn, project, t, ans, now, hint):
+            kept.append(t["id"])
             continue
         items.append(_task_item(conn, project, t, st, base))
     return items, answered, kept
@@ -454,11 +510,16 @@ def request_items(conn, project, hint=None, db_path=None):
 def items(conn, project, hint=None, db_path=None):
     """Everything waiting on you in ``project``, as questions: ``{project,
     items, answered, kept, count}`` (``count`` = len(items))."""
-    tasks, answered, kept = task_items(conn, project)
+    tasks, answered, kept = task_items(conn, project, hint)
     rest = squad_items(conn, project)
     try:
         rest += request_items(conn, project, hint, db_path)
     except Exception:  # noqa: BLE001 - the tasks' questions still show
+        pass
+    try:
+        from pmtool import squad_setup
+        rest += squad_setup.needs_items(conn, project)
+    except Exception:  # noqa: BLE001 - the questions still show
         pass
     out = tasks + rest
     return {"project": project, "items": out, "answered": answered,
@@ -500,7 +561,12 @@ def ask(conn, project, slug, data, by=PM, squad=None):
         q = assistant.clean_questions(data)
     except ValueError as e:
         raise ValueError("%s. %s" % (e, ASK_HELP)) from None
-    prev = {"status": t["status"], "owner": t["owner"]}
+    # Where the task goes back to once answered (:func:`_effect_for_ask`):
+    # where it was before this question, or before the open one this
+    # replaces (that one already moved it to you).
+    open_ask = state_of(conn, project, t)["ask"]
+    prev = (open_ask["data"].get("prev") if open_ask is not None else None) \
+        or {"status": t["status"], "owner": t["owner"]}
     fields = {"owner": "you"}
     if t["status"] != "review":
         fields["status"] = "blocked"
@@ -582,15 +648,80 @@ def _lead_message(t, item, clean):
             % (t["slug"], t["title"], item["question"], _words(clean)))
 
 
+_MERGE_WORD = re.compile(r"\bmerge\b", re.I)
+_NOT_WORD = re.compile(r"\b(not|no|never|don'?t|do not|won'?t|without|"
+                       r"hold|wait)\b", re.I)
+
+
+def says_merge(label):
+    """True when a choice's label says to merge (``Merge it``, ``Accept
+    and merge``, ``Merge the fix, keep the text``) and doesn't say not to
+    (``Don't merge yet``, ``Not yet``)."""
+    label = label or ""
+    return bool(_MERGE_WORD.search(label)) and not _NOT_WORD.search(label)
+
+
+def _answer_says_merge(item, clean, opt):
+    """Whether the user's answer is an instruction to merge: "Merge it" on
+    "Merge this?", or a picked choice of a question asked with ``pm task
+    ask`` whose label says to merge. Your own words ("Other") never
+    count: the asker reads them."""
+    if item["kind"] == "review":
+        return opt is not None and opt["label"] == "Merge it"
+    if item["kind"] != "ask":
+        return False
+    picked = [s for a in clean for s in a["selected"]]
+    return any(says_merge(s) for s in picked) and \
+        not any(_NOT_WORD.search(s) for s in picked)
+
+
+def branch_head(conn, project, branch, hint=None):
+    """The commit ``branch`` points at in ``project``'s repository, or
+    None (no repository found, no such branch, git failed)."""
+    try:
+        from pmtool import gitlinks, gitops
+        root = gitlinks.repo_for(conn, project, hint)
+        if not root:
+            return None
+        p = gitops._git(root, ["rev-parse", "--verify", "--quiet",
+                               "refs/heads/%s^{commit}" % branch],
+                        check=False, timeout=10)
+        sha = (p.stdout or "").strip()
+        return sha if p.returncode == 0 and sha else None
+    except Exception:  # noqa: BLE001 - unknown: asked again
+        return None
+
+
+def merge_answered(conn, project, t, ans, now, hint=None):
+    """True when ``ans`` (the task's latest answer, :func:`replay`) already
+    told whoever asked to merge this very branch state, so "Merge this?"
+    isn't asked again: it said to merge, it was given less than
+    :data:`MERGE_ANSWER_MINUTES` ago, the branch head was known then and
+    is the same now. New commits (or a head that can't be read) and the
+    question is asked again."""
+    if ans is None:
+        return False
+    d = ans["data"] or {}
+    if not d.get("merge") or not d.get("head"):
+        return False
+    branch = t.get("branch") or "pm/" + t["slug"]
+    if d.get("branch") != branch:
+        return False
+    if _minutes(ans["ts"], now) > MERGE_ANSWER_MINUTES:
+        return False
+    return branch_head(conn, project, branch, hint) == d["head"]
+
+
 @db.atomic
-def _answer_task(conn, project, item, clean, writer, confirm):
+def _answer_task(conn, project, item, clean, writer, confirm, hint=None):
     t = db.get_task(conn, project, item["task"]["slug"])
     if t is None or t["updated"] != item["task"]["updated"]:
         raise Stale("task %s changed while you answered: look at it "
                          "again" % item["task"]["slug"])
     by, squad = item["asker"]["who"], item["asker"]["squad"]
     if item["kind"] == "ask":
-        eff, said = _effect_for_ask(t), item["other_said"]
+        eff, said = _effect_for_ask(t, state_of(conn, project, t)["ask"]), \
+            item["other_said"]
         choice, text, opt = _words(clean), "", None
         keep = False
     else:
@@ -622,6 +753,12 @@ def _answer_task(conn, project, item, clean, writer, confirm):
                         log_extra={"via": ANSWER}, **fields) \
         if fields else t
     reader = None if keep else (LEAD if by == LEAD else PM)
+    # An answer that says to merge is tied to the branch head it was
+    # given for (:func:`merge_answered`): a later branch state is asked
+    # about again.
+    merge = _answer_says_merge(item, clean, opt)
+    branch = t.get("branch") or "pm/" + t["slug"]
+    head = branch_head(conn, project, branch, hint) if merge else None
     msg = None
     if reader == LEAD:
         from pmtool import squad_messages as sm
@@ -632,7 +769,8 @@ def _answer_task(conn, project, item, clean, writer, confirm):
         "squad": squad, "reader": reader, "question": item["question"],
         "answers": clean, "choice": choice, "text": text, "words": words,
         "said": said,
-        "keep": keep, "effect": eff, "prev": prev, "message": msg})
+        "keep": keep, "effect": eff, "prev": prev, "message": msg,
+        "merge": merge, "branch": branch if merge else None, "head": head})
     return {"task": t2, "answer": eid, "said": said, "reader": reader,
             "squad": squad, "message": msg, "choice": words}
 
@@ -645,6 +783,9 @@ def answer(conn, project, key, answers, writer=text_mask.USER,
     KeyError (nothing waits as ``key``), ValueError (a bad answer) or
     :class:`NeedsConfirm`."""
     item = find(conn, project, key, hint, db_path)
+    if item.get("read_only"):
+        from pmtool import squad_setup
+        raise ValueError(squad_setup.refusal(item))
     if seen and item["kind"] in TASK_KINDS and (
             seen.get("ask_id") != item.get("ask_id") or
             seen.get("updated", item["task"]["updated"]) !=
@@ -665,7 +806,7 @@ def answer(conn, project, key, answers, writer=text_mask.USER,
                          hint, db_path)
         return {"key": key, "kind": "request", "said": item["other_said"],
                 "reader": "assistant", "choice": _words(clean)}
-    out = _answer_task(conn, project, item, clean, writer, confirm)
+    out = _answer_task(conn, project, item, clean, writer, confirm, hint)
     out.update(key=key, kind=item["kind"])
     return out
 

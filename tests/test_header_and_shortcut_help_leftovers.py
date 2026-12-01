@@ -339,7 +339,8 @@ class TestSquadsSummaryHeight(unittest.TestCase):
                         self.assertEqual(got["h"], h)
                         self.assertTrue(got["inHead"])
                         self.assertFalse(got["inBar"])
-                        self.assertRegex(got["text"], r"^\d+ squads?, \d+ open, \d+ done, ")
+                        self.assertRegex(got["text"], r"^(Nothing needs you\. \d+ squads?[:.]|.+ (is|are) waiting "
+                                                      r"for you|.+ needs? a resume|.+ can't be woken)")
                         if w == 1024 and simple and not touch:
                             b.shot("squads-simple-1024")
         b.click(4, 880)

@@ -491,6 +491,11 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
     out = {"project": project, "task": task, "run": run, "role": role,
            "mode": "empty", "total": 0, "max_chars": max_chars, "chars": 0,
            "entries": [], "left_out": [], "unmatched": 0, "text": ""}
+    if log:
+        # pm's own page notes a new pm version where the knowledge base is
+        # read anyway, never in a cheap command (pmtool/kb_setup.py).
+        from pmtool import kb_setup
+        kb_setup.notice(conn, project)
     ranked = rank(conn, project, ctx)
     if not ranked:
         # No entries yet: still say how to record, or nobody writes the
@@ -867,8 +872,8 @@ def claims_section(conn, project, tasks, author="qa"):
                    "it" if nobody == 1 else "those"), ""]
     for r in rows[:_CLAIMS_SHOWN]:
         task = r["attempt_task"] or r["task"]
-        out.append("- `%s` attempt %d: %s, claimed by %s on %s%s%s; %s" % (
-            r["entry"], r["attempt"], r["status"], r["author"],
+        out.append("- `%s` attempt %d: %s, %s on %s%s%s; %s" % (
+            r["entry"], r["attempt"], r["status"], kb.claimer_words(r),
             r["created"][:10], " for task %s" % task if task else "",
             " (merged %s)" % r["merge_sha"][:12] if r["merge_sha"] else "",
             "observer named (`pm kb show %s`)" % r["entry"]

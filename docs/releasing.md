@@ -15,6 +15,14 @@ scripts/release.py 0.4.0 --dry-run    # every check, then what would change
 scripts/release.py 0.4.0              # for real
 ```
 
+QA (with `pm project set --qa`): `pm sprint close` files only the
+sprint's targeted QA task (the suites that cover what the sprint changed).
+For a release that is to get QA's full regression of every suite, run
+`pm qa plan --full` right after `pm sprint close`: it files
+`qa-full-<sprint-slug>` for the QA squad in the next sprint. Releases are
+cut at every sprint close here, so which of them get the full run is the
+user's call, not every one by default.
+
 `--minor`, `--patch` or `--major` can stand in for the number. The commit's
 trailer lines (co-author, session) come from `--trailer LINE` (repeatable)
 or `$RELEASE_TRAILERS` (one per line); nothing is hard-coded.
@@ -101,17 +109,33 @@ pm update             # for real
 pm update --to v0.4.0 # a named release instead of the newest
 ```
 
-**What it does.** It asks `origin` for its tags (`git ls-remote`, then a
-fetch of the chosen tag and origin's default branch into
-`refs/skillpm-update/`, so local tags and branches are never overwritten).
-Only annotated `vX.Y.Z` tags count, compared as numbers (`v0.10.0` is
-newer than `v0.9.0`); lightweight tags, pre-releases (`v1.0.0-rc1`) and
-other forms are ignored. When HEAD is behind the newest release:
+**What it does.** It asks `origin` for its tags (`git ls-remote`), then
+fetches origin's default branch into `refs/skillpm-update/`, so local tags
+and branches are never overwritten. Only annotated `vX.Y.Z` tags count,
+compared as numbers (`v0.10.0` is newer than `v0.9.0`); lightweight tags,
+pre-releases (`v1.0.0-rc1`) and other forms are ignored. The newest
+release is the highest of those tags whose commit is on the default
+branch's history. A higher tag that is not (one pushed from a side branch,
+by mistake or not) is ignored, not a reason to refuse: `pm update --check`
+says so on its own line ("Ignored vX.Y.Z on origin: it is not on the
+history of origin's default branch (main), so it is not a release pm
+update installs."), `--json` lists it under `ignored`, and the automatic
+update's line on Settings names it, so one stray tag never stops anyone's
+updates. Deciding this fetches nothing more: the default branch's history
+is already fetched, a tag whose commit isn't in it is not on it, and git
+runs a fixed number of times however many tags origin has (300 tags cost
+about as much as one). Then the chosen tag is fetched into the same place
+and checked: an annotated tag object of that name, pointing where
+`ls-remote` said, on the default branch. When HEAD is behind the newest
+release:
 
 1. it backs up the database with SQLite's backup API to
    `<home>/backups/pm-before-update-<from>-to-<to>-<time>.db` (always: a
    new version may migrate the database, and older code cannot open a
-   migrated one);
+   migrated one). It keeps the newest 5 of its own backups there and
+   removes older ones of exactly that name, and says how many it removed;
+   any other file in `backups/` (`pm project rename`'s, a copy you made)
+   is never touched;
 2. on the default branch (`main`) it fast-forwards to exactly the tag's
    commit (`git merge --ff-only`); on any other branch, or a detached HEAD,
    it checks the tag out detached and says how to go back (`git -C
@@ -150,9 +174,10 @@ is running; origin can't be reached or the fetch takes more than 120
 seconds (`PM_UPDATE_FETCH_TIMEOUT_S`; git's own last line is quoted;
 `GIT_TERMINAL_PROMPT=0` and ssh's `BatchMode` keep it from waiting for a
 password, so check your credentials with `git fetch origin` in the
-checkout); origin has no release tag; the tag is not on origin, is not
-an annotated tag object of that name, or is not on the history of
-origin's default branch; `--to` goes back past a database migration (the
+checkout); origin has no release tag, or none on the history of its
+default branch (it names the tags it ignored); the tag is not on origin
+or is not an annotated tag object of that name; `--to` names a tag that
+is not on the history of origin's default branch; `--to` goes back past a database migration (the
 older code cannot open the newer database: it names the backup `pm update`
 took before that migration). `--to` may go back only from a released
 commit, and always detaches.
@@ -170,8 +195,55 @@ someone with a stolen token) can make your next `pm update` run their code;
 the checks above only stop a stray tag (lightweight, renamed, or on a side
 branch), not an attacker with push access. Keep push access to the
 repository as tight as access to your machine, use `pm update --check` and
-read the changelog it prints before updating, and run it yourself rather
-than on a schedule if that matters to you.
+read the changelog it prints before updating, and turn the automatic
+update off (below) and run it yourself if that matters to you.
+
+**The automatic update.** The board server that `pm serve --ensure`
+starts (the one that restarts itself on new code) runs `pm update` for
+you, about once a day, when nothing is running. It runs whatever is tagged
+on the repository's default branch, exactly as `pm update` would. Turning
+it off stops every check: no fetch, no git command, nothing.
+
+- **The switch:** Settings > Updates, "Update automatically", or the
+  global pref `update.auto` (`pm prefs set update.auto false --global`;
+  `true` or unset is on, the default). It is one setting for the install,
+  never per project.
+- **When:** the first check comes 10 to 60 minutes after the board server
+  first sees the switch on; after that, every 24 hours plus up to an hour
+  of jitter, so installs don't all fetch at the same minute. The time is
+  kept in `<home>/auto-update.json`, so restarting the board never checks
+  again at once.
+- **Busy:** while a worker, squad lead, merge or request assistant runs
+  (`pm update`'s own refusal, with no way round it), git is half done in
+  the checkout, or another `pm update` holds its lock, nothing is updated
+  and the next try is about an hour later, until pm is idle.
+- **Every other refusal is a quiet skip** until the next daily check: local
+  changes, local commits, a development checkout ahead of the release (the
+  maintainer's checkout: never moved), no origin, no release tag, an
+  untracked file in the way, or a failed fetch (offline, or a private
+  repository git can't read without asking for a password: it never
+  prompts). Settings > Updates shows the reason in plain words; nothing
+  else on the board does, and nothing is retried before the next day.
+- **Never here:** a board that runs from a checkout that is not the
+  installed app (a worktree, another clone), a board started in a
+  terminal (`pm serve`: Check now still works there), a test or a
+  temporary `HOME` or data folder, or `PM_AUTO_UPDATE=0` in the server's
+  environment. Settings says which.
+- **The update** is `pm update --json` in a new process (the server still
+  runs the old code), so it is exactly the manual one: a database backup,
+  the switch, the record, one `app_update` event (with `"by": "auto"`;
+  Activity shows "Updated SkillPM from 1.2.0 to 1.3.0 automatically"), and
+  the board moved to the new code. Open pages show their new-version
+  reload notice. Two board servers on one home, or a board and a `pm
+  update` you run, never both update: each check holds
+  `<home>/auto-update.lock`, and `pm update` holds its own lock.
+- **Backups:** as after any `pm update`, pm keeps the newest 5
+  `pm-before-update-<from>-to-<to>-<time>.db` files in `<home>/backups/`
+  and removes older ones of that name. Nothing else in that folder is ever
+  removed.
+- **Check now** (Settings > Updates) checks at once; with the switch on
+  and nothing running it also updates. With the switch off it only
+  checks.
 
 **For code that updates by itself** (the automatic update): call
 `pmtool.update.check()` for the data `pm update --check --json` prints (it

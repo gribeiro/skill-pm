@@ -44,6 +44,8 @@ for _p in (ROOT, os.path.join(ROOT, "scripts", "qa")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import proc_guard  # noqa: E402  (helpers end with the test, even on SIGKILL)
+
 PM = os.path.join(ROOT, "bin", "pm")
 INSTALL = os.path.join(ROOT, "install.sh")
 KILLER = os.path.join(ROOT, "scripts", "qa", "s15_migrate_kill.py")
@@ -249,7 +251,9 @@ class Box:
               stdout=subprocess.PIPE, stderr=subprocess.PIPE):
         e = self.env(mode, extra)
         cmd = [sys.executable, script or PM] + [str(a) for a in argv]
-        p = subprocess.Popen(cmd, cwd=cwd or self.tmp, env=e, text=True,
+        # Watched (its own session): a pm serve started here ends with the
+        # test process even if that is SIGKILLed before cleanup.
+        p = proc_guard.popen(cmd, cwd=cwd or self.tmp, env=e, text=True,
                              stdout=stdout, stderr=stderr,
                              stdin=subprocess.DEVNULL)
         self.procs.append(p)

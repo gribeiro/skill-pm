@@ -1,0 +1,17 @@
+/* Has the PM seen the run order you changed? (roadmap-pm-order.js;
+   docs/roadmap.md, section 16). A short block in the Planned group, above
+   its list, where you drag: the same mark as an approved goal's "Seen by
+   the PM" line (css/800-roadmap.css .rm-pm: a filled dot when seen, a ring
+   when not, in the alert's colour while no PM session runs), then the
+   request wait lines while it waits. Structural, on the board's tokens. */
+/* contrast: fg on bg text: "The PM hasn't seen the new order yet", "The PM saw the new order" */
+/* contrast: muted on bg text: how long ago, the wait lines */
+/* contrast: accent on bg ui: the mark when the PM saw it */
+/* contrast: muted on bg ui: the ring while it hasn't */
+/* contrast: warn on bg ui: the ring while no PM session runs */
+/* contrast: warn on bg text: "No PM session is running" */
+
+.rm-pm-order { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.rm-pm-order .rm-pm-order-line { margin: 0; }
+.rm-pm-order .rm-wait { padding-left: calc(10px + var(--space-2)); font-size: var(--text-sm); gap: var(--space-0); }
+.rm-pm-order:has(.rm-wait.is-alert) .rm-pm[data-seen="no"] .rm-pm-mark { border-color: var(--warn); }

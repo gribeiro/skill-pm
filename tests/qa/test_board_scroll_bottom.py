@@ -101,6 +101,14 @@ def setUpModule():
     prof.mkdir()
     chrome = shots.Chrome(shots.find_chrome(), prof)
     H["chrome"] = chrome
+    # Chrome ends with this process even if it is SIGKILLed before
+    # tearDownModule (qa-test-under-load-leaves-cpu-burners).
+    spec = importlib.util.spec_from_file_location(
+        "proc_guard", ROOT / "scripts" / "qa" / "proc_guard.py")
+    proc_guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proc_guard)
+    H["guard"] = proc_guard   # kept: its atexit and group list live here
+    proc_guard.watch(chrome.proc.pid)
     chrome.wait_port()
     H["ws"] = shots.WebSocket(chrome.page_ws_url())
     H["cdp"] = shots.CDP(H["ws"])

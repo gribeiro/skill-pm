@@ -66,7 +66,13 @@ print(json.dumps({"rc": rc, "out": out.getvalue(), "compiled": compiled,
 EVERY = ("pmtool.server", "pmtool.routes", "http.server", "http.client",
          "socketserver", "ssl", "urllib.request", "concurrent.futures",
          "logging", "pmtool.worker_runtime", "pmtool.model_registry",
-         "pmtool.plugins.kernel", "pmtool.plugins.hooks", "_colorize")
+         "pmtool.plugins.kernel", "pmtool.plugins.hooks", "_colorize",
+         # pm's setup page compares versions only where the knowledge base
+         # is read or written anyway (pmtool/kb_setup.py).
+         "pmtool.kb_setup",
+         # Squad types are read only by the commands that use them.
+         "pmtool.squad_types", "pmtool.squad_types_cli",
+         "pmtool.squad_type_use")
 
 # pm --version answers in bin/pm, before the CLI loads.
 VERSION = EVERY + MASKER + ("pmtool.cli", "pmtool.db", "argparse", "sqlite3",
@@ -165,6 +171,13 @@ class StartupImportsTest(unittest.TestCase):
 
     def test_task_list(self):
         self.check(["-p", "demo", "task", "list"], READ, compiles=True)
+
+    def test_orient_in_a_plain_folder(self):
+        # The cwd is no repository: git is null, nothing heavy is loaded
+        # (pmtool/no_repo.py).
+        got = self.check(["-p", "demo", "--json", "orient"], READ,
+                         compiles=True)
+        self.assertIsNone(json.loads(got["out"])["git"])
 
     def test_request_wait_once(self):
         # 1: nothing waits on the PM (pmtool/request_wait.py)

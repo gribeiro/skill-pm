@@ -12,6 +12,12 @@
 // the mode: data-theme-name="<id>" on <html> (none for the default), this
 // device's pick in "pm-theme-name", the shared default the pref
 // "board.theme-name" (theme-name.js saves picks and lists the themes).
+// A project can have its own theme: "board.theme-name" in that project's
+// prefs layer. It wins while the board shows that project, so the order
+// is the project's pick, this device's pick, the shared default. Before
+// the first paint it is read from prefs.js's copy, for the project the
+// board opens on (?project=, else "board.last-project"; none under All
+// projects); theme-name.js follows project switches with project().
 // From that copy it also sets the hidden Activity rail's class and Simple
 // view's data-simple before the first paint (activity-rail.js and
 // simple-view.js keep them in step after that).
@@ -84,6 +90,8 @@
   var NAME_KEY = "pm-theme-name", NAME_PREF = "board.theme-name";
   var NAME_RE = /^[a-z][a-z0-9-]{1,31}$/;
   var nameMemory = null, nameShared = null;
+  var proj = "", projName = null;   // the project shown, and its own pick
+  var knownIds = null;              // the listed themes, once known
 
   function validName(v) { return typeof v === "string" && NAME_RE.test(v) ? v : null; }
 
@@ -96,19 +104,45 @@
     return g ? validName(g[NAME_PREF]) : null;
   }
 
-  function loadName() { return ownName() || nameShared || cachedName() || "default"; }
+  // The board's theme: what every project without its own pick shows.
+  function boardName() { return ownName() || nameShared || cachedName() || "default"; }
+
+  // A project's pick counts while its theme exists: a removed or unknown id
+  // falls back to the board's theme (the list: the theme links in <head>,
+  // or theme-name.js's GET /api/themes; before either, any valid id).
+  function listed(v) { return v === "default" || !knownIds || knownIds.indexOf(v) >= 0; }
+  function projectPick() { var v = validName(projName); return v && listed(v) ? v : null; }
+
+  function loadName() { return projectPick() || boardName(); }
 
   function applyName(v) {
-    if (!validName(v) || v === "default") root.removeAttribute("data-theme-name");
-    else root.setAttribute("data-theme-name", v);
+    var now = root.getAttribute("data-theme-name");
+    if (!validName(v) || v === "default") { if (now !== null) root.removeAttribute("data-theme-name"); }
+    else if (now !== v) root.setAttribute("data-theme-name", v);
   }
 
   function chooseName(v) {
     v = validName(v) || "default";
     nameMemory = v;
     try { window.localStorage.setItem(NAME_KEY, v); } catch (e) { /* blocked storage: this page only */ }
-    applyName(v);
+    applyName(loadName());
     document.dispatchEvent(new CustomEvent("pm-theme-name-choice", { detail: v }));
+  }
+
+  // The project shown ("" for none) and its own pick (null: none).
+  function project(p, v) {
+    proj = typeof p === "string" ? p : "";
+    projName = proj ? validName(v) : null;
+    applyName(loadName());
+  }
+
+  function knownFromLinks() {
+    var links = document.querySelectorAll('link[rel="stylesheet"][href^="/themes/"]'), ids = [];
+    for (var i = 0; i < links.length; i++) {
+      var m = /^\/themes\/([a-z][a-z0-9-]{1,31})\.css$/.exec(links[i].getAttribute("href"));
+      if (m) ids.push(m[1]);
+    }
+    return ids.length ? ids : null;
   }
 
   // For theme-pref.js and theme-name.js: this device's own picks, the
@@ -121,11 +155,18 @@
     currentName: loadName,
     sharedName: function (v) { nameShared = validName(v); applyName(loadName()); },
     chooseName: chooseName,
-    applyName: applyName
+    applyName: applyName,
+    boardName: boardName,
+    project: project,
+    projectId: function () { return proj; },
+    projectName: projectPick,
+    known: function (ids) { knownIds = ids && ids.length ? ids.slice() : null; applyName(loadName()); }
   };
 
   function wire() {
     apply(load());
+    if (!knownIds) knownIds = knownFromLinks();
+    applyName(loadName());
     document.addEventListener("click", function (e) {
       var b = e.target.closest ? e.target.closest("[data-theme-choice]") : null;
       if (b) choose(b.getAttribute("data-theme-choice"));
@@ -136,6 +177,17 @@
       if (e.key === NAME_KEY || e.key === PREFS_KEY || e.key === null) applyName(loadName());
     });
   }
+
+  // The project the board opens on (?project=, else "board.last-project";
+  // "" is All projects) and its own theme, from prefs.js's copy.
+  (function firstProject() {
+    var g = cachedGlobal(), layers = cachedLayers(), p = null;
+    try { p = new URLSearchParams(window.location.search).get("project"); } catch (e) { /* no URLSearchParams */ }
+    if (p === null) p = g && typeof g["board.last-project"] === "string" ? g["board.last-project"] : "";
+    proj = p || "";
+    var own = proj && layers && layers[proj] && typeof layers[proj] === "object" ? layers[proj][NAME_PREF] : null;
+    projName = validName(own);
+  })();
 
   apply(load());
   applyName(loadName());

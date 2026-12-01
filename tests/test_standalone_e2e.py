@@ -33,7 +33,7 @@ import unittest
 import uuid
 
 from pmtool import pm_gate
-from tests import repo_template
+from tests import install_flags, repo_template
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -91,6 +91,9 @@ PM_ONLY_ARGV = {
     "pmtool.roadmap_cli.cmd_planned": [("roadmap", "planned", "1",
                                         "--sprint", "Sprint 2")],
     "pmtool.roadmap_cli.cmd_ack": [("roadmap", "ack", "1")],
+    "pmtool.slots_hold_cli.cmd_hold": [("pm", "hold", "--reason", "x")],
+    "pmtool.update_cli.cmd_update": [("update",)],
+    "pmtool.stale_run_cli.cmd_alive": [("run", "alive", "t-ui")],
 }
 
 # What a session that isn't the PM still does as a worker or observer
@@ -189,7 +192,8 @@ class StandaloneCase(unittest.TestCase):
 
     def install(self, *flags, home=None):
         proc = subprocess.run(
-            ["bash", os.path.join(ROOT, "install.sh")] + list(flags),
+            ["bash", os.path.join(ROOT, "install.sh")] + list(flags)
+            + list(install_flags.FORCE),
             env={"HOME": home or self.home, "PATH": self.path}, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stderr)

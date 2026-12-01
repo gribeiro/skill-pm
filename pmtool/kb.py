@@ -46,8 +46,13 @@ STATUSES = ("worked", "failed", "mixed", "unknown")
 ACTIONS = ("add", "edit", "remove", "restore", "link", "unlink")
 # Who wrote it: "you" is the user at a terminal (or the board); the rest
 # are agent roles. "agent" is an agent that didn't say which.
-AUTHORS = ("you", "pm", "worker", "lead", "assistant", "qa", "agent")
-AGENT_AUTHORS = AUTHORS[1:]
+AGENT_AUTHORS = ("pm", "worker", "lead", "assistant", "qa", "agent")
+# pm itself, from its stored settings: the page pm keeps about how it is set
+# up on a project (pmtool/kb_setup.py). Not an agent and not the user, and
+# not an author anyone can name (`--author`, an import file): CLI_AUTHORS.
+FACTS_AUTHOR = "pm-facts"
+AUTHORS = ("you",) + AGENT_AUTHORS + (FACTS_AUTHOR,)
+CLI_AUTHORS = ("you",) + AGENT_AUTHORS
 # The host the writing process ran in (from the environment; "board" for
 # the user's edits on the board, plugins/builtin/kb; "import" for rows
 # `pm kb import` copied from a file, whose author, task, commit and date
@@ -378,10 +383,31 @@ def _run_words(task, run):
     return "task %s%s" % (task, " run %d" % run if run else "")
 
 
+def imported(o):
+    """Was row ``o`` (an attempt or an outcome) added by ``pm kb import``
+    (host ``import``)? Its author, task and date are its file's claims."""
+    return (o.get("provenance") or {}).get("host") == IMPORT_HOST
+
+
 def outcome_basis(a, i):
     """``(basis, observer)`` of outcome ``i`` of attempt ``a`` (an attempt
     as :func:`get_entry` gives it: ``provenance``, ``created`` and
-    ``outcomes`` oldest first). The rule, in order:
+    ``outcomes`` oldest first). An imported outcome (host ``import``) is
+    a claim: its author is what its file says, and anyone can write a
+    file, so pm can't know that QA, the user or another task saw it; what
+    the file says is :func:`stated_basis`, shown as the file's statement
+    (:func:`check_label`). It is observed only when someone observes it
+    here (a later, native outcome). Every other outcome follows
+    :func:`stated_basis`."""
+    if imported(a["outcomes"][i]):
+        return "claimed", None
+    return stated_basis(a, i)
+
+
+def stated_basis(a, i):
+    """``(basis, observer)`` that the columns of outcome ``i`` of attempt
+    ``a`` say, as :func:`outcome_basis` reads a native outcome; for an
+    imported one, what its file says. The rule, in order:
 
     0. written with its attempt in one command (the first outcome, with
        the attempt's timestamp, author, writer and host): claimed;
@@ -436,6 +462,12 @@ def basis_label(o):
     return "claimed"
 
 
+# The key of what an imported outcome's file says about who saw it
+# (``observed by qa``, ``claimed``: :func:`stated_basis` in words), on
+# imported outcomes only.
+STATED_KEY = "file_says"
+
+
 def _attempts(conn, entry_id):
     attempts = []
     by_id = {}
@@ -467,16 +499,21 @@ def _attempts(conn, entry_id):
 def _label(a):
     """The wording every reader shows for attempt ``a`` (pm kb show, the
     briefs, export and the board's Knowledge page read these fields; none
-    words it again): ``a["status_label"]`` (:func:`status_word`), and per
+    words it again): ``a["status_label"]`` (:func:`status_word`),
+    ``a["basis_label"]`` (:func:`basis_words`), and per
     outcome ``label`` (:func:`outcome_label`) and ``check``
     (:func:`check_label`)."""
     for i, o in enumerate(a["outcomes"]):
         o["basis"], o["observer"] = outcome_basis(a, i)
+        if imported(o):
+            b, who = stated_basis(a, i)
+            o[STATED_KEY] = basis_label({"basis": b, "observer": who})
         o["label"] = outcome_label(a, i)
         o["check"] = check_label(o)
     cur = a.get("outcome")
     a["basis"] = cur["basis"] if cur else None
     a["awaiting"] = awaiting(a)
+    a["basis_label"] = basis_words(a)
     a["status_label"] = status_word(a)
     return a
 
@@ -632,6 +669,15 @@ def count_claimed(conn, project):
         (project,))]
     return sum(1 for att in light_attempts(conn, ids, expected=False)
                .values() for a in att if a["awaiting"])
+
+
+def claimer_words(row):
+    """Who made a claim, for :func:`claimed_outcomes`' rows: ``claimed by
+    worker``, or for an imported one ``imported claim, the file says by
+    qa`` (its author is the file's statement)."""
+    if row.get("host") == IMPORT_HOST:
+        return "imported claim, the file says by %s" % row["author"]
+    return "claimed by %s" % row["author"]
 
 
 def claimed_outcomes(conn, project, tasks=None):
@@ -1337,6 +1383,8 @@ def _who(prov):
     if not prov:
         return "unknown"
     s = prov["author"]
+    if s == FACTS_AUTHOR:
+        s = "pm itself, from stored facts"
     # An imported row: the author, task and commit are the file's claims.
     bits = ["imported" if prov["host"] == IMPORT_HOST else prov["host"]]
     if prov.get("task"):
@@ -1364,13 +1412,40 @@ CHECKED_BY = ("pm", "lead", "qa", "you")
 def check_label(outcome):
     """Who saw an outcome, in words (:func:`basis_label`): ``claimed`` or
     ``observed by qa``; for an imported one, what its file says (``the
-    file says qa observed it``; the provenance already says
-    "imported")."""
-    p = outcome.get("provenance") or {}
-    words = basis_label(outcome)
-    if p.get("host") == IMPORT_HOST:
-        return "the file says it was %s" % words
-    return words
+    file says it was observed by qa``, :data:`STATED_KEY`), which is the
+    file's statement, not pm's knowledge: the outcome itself is a claim
+    (:func:`outcome_basis`; the provenance already says "imported")."""
+    if imported(outcome):
+        return "the file says it was %s" % (outcome.get(STATED_KEY) or
+                                            "claimed")
+    return basis_label(outcome)
+
+
+def basis_words(a):
+    """Who saw attempt ``a``'s current outcome, in words: ``claimed, not
+    yet observed`` (a claim that waits, :func:`awaiting`), ``claimed``,
+    ``observed by qa``; an imported outcome (always a claim) says so and
+    what its file says, as the file's statement: ``imported, the file
+    says observed by qa`` (when the file says it was claimed, ``imported
+    claim, not yet observed`` or ``imported claim``). None without an
+    outcome."""
+    o = a.get("outcome")
+    if not o:
+        return None
+    if o.get("basis") == "observed":
+        return basis_label(o)
+    if said_observed(o):
+        return "imported, the file says " + o[STATED_KEY]
+    words = "imported claim" if imported(o) else "claimed"
+    return words + (", not yet observed" if awaiting(a) else "")
+
+
+def said_observed(o):
+    """Does imported outcome ``o``'s file say someone other than its
+    author saw it (``observed by qa``)? pm can't know that it did, so the
+    outcome is a claim that names who the file says saw it (no "no
+    observer named")."""
+    return imported(o) and (o.get(STATED_KEY) or "claimed") != "claimed"
 
 
 def status_word(a):
@@ -1379,7 +1454,10 @@ def status_word(a):
     :func:`awaiting`); ``failed (claimed)``; ``worked (observed by qa)``;
     after a later outcome ``failed (confirmed, observed by qa)`` (it
     repeats the one before) or ``worked (corrected, claimed, not yet
-    observed)`` (it changed it). A claimed status never reads plain."""
+    observed)`` (it changed it); imported, ``worked (imported, the file
+    says observed by qa)`` or ``worked (imported claim, not yet
+    observed)`` (:func:`basis_words`). A claimed status never reads
+    plain, and what an import file says never reads as pm's own words."""
     o = a.get("outcome")
     if not o:
         return "no outcome yet"
@@ -1387,11 +1465,7 @@ def status_word(a):
     if len(a["outcomes"]) > 1:
         same = a["outcomes"][-2]["status"] == o["status"]
         flags.append("confirmed" if same else "corrected")
-    if o.get("basis") == "observed":
-        flags.append(basis_label(o))
-    else:
-        flags.append("claimed, not yet observed" if awaiting(a)
-                     else "claimed")
+    flags.append(basis_words(a))
     return "%s (%s)" % (o["status"], ", ".join(flags))
 
 
@@ -1530,7 +1604,8 @@ def entry_markdown(entry, history=False, brief=False):
             if o.get("basis") != "observed":
                 if o.get(EXPECT_KEY):
                     words += "; to be observed by: " + o[EXPECT_KEY]
-                elif i == len(a["outcomes"]) - 1 and a.get("awaiting"):
+                elif i == len(a["outcomes"]) - 1 and a.get("awaiting") \
+                        and not said_observed(o):
                     words += "; no observer named"
             line = "- **%s:** %s (%s)" % (outcome_label(a, i), o["status"],
                                           words)

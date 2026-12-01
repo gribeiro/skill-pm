@@ -140,7 +140,10 @@ class StatusAllTest(CLITestCase):
     def test_non_repo_cwd_without_project(self):
         # setUp chdirs to a plain, non-git directory.
         self.assertEqual(os.getcwd(), self.plain)
-        self.pm_fail("status")  # plain status still needs a project
+        # A plain folder gives its name as the project; the home folder
+        # gives none, so plain status there still needs one.
+        with mock.patch.dict(os.environ, {"HOME": self.plain}):
+            self.pm_fail("status")
         self.ok("-p", "alpha", "task", "add", "a1", "Alpha one")
         d = self.j("status", "--all")
         self.assertEqual([p["name"] for p in d["projects"]], ["alpha"])

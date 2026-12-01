@@ -12,8 +12,8 @@
 //     place; writing in the box below also answers it;
 //   - a box to write to the squad (Ctrl/Cmd+Enter sends), its draft kept
 //     per squad across polls, squads and reloads.
-// The thread is marked read for you while the sheet is open and scrolled
-// to its end. It refetches on the squad's squad_message events and every
+// The thread is marked read for you while the sheet is open, the tab
+// visible and the thread scrolled to its end. It refetches on the squad's squad_message events and every
 // 10 s while open (read marks log no event); a new lead message is
 // announced politely.
 import { ago, el, errorText, feature, state, when } from "/core.js";
@@ -28,6 +28,8 @@ var cur = null;              // {project, name}
 var data = null;             // {thread, delivery}
 var sig = "", qSig = "", seen = null, timer = null, loading = 0, opener = null;
 var listeners = [];
+var held = {};               // "project/name#id" -> the write's `held` line
+function heldKey(at, id) { return [at.project, at.name].join("/") + "#" + id; }
 
 function key(p, n) { return "pm-squad-say:" + p + "/" + n; }
 function readDraft(p, n) { try { return sessionStorage.getItem(key(p, n)) || ""; } catch (e) { return ""; } }
@@ -261,11 +263,26 @@ function paintList() {
   return near || first;
 }
 
+// Under each message the lead hasn't read while you keep it stopped, the
+// line "Stored. The lead was stopped by you ..." (the thread's `held`, so
+// it is there after a reload too); under one you just sent to it, the
+// POST's own line, kept for this page's life (docs/squad-messages.md 12.9).
+function heldLine(m, t) {
+  var mine = cur && held[heldKey(cur, m.id)];
+  if (mine) return mine;
+  var mark = (t.reads && t.reads.lead) || 0;
+  return t.held && m.author !== "lead" && m.id > mark ? t.held : "";
+}
+
 function paintReceipts() {
   var t = data.thread;
   list.querySelectorAll(".sq-msg[data-id]").forEach(function (li) {
     var m = t.messages.filter(function (x) { return String(x.id) === li.dataset.id; })[0];
     var r = m && receipt(m, t), p = li.querySelector(".sq-receipt");
+    var h = m ? heldLine(m, t) : "", hn = li.querySelector(".sq-held");
+    if (!h && hn) hn.remove();
+    else if (h && !hn) li.insertBefore(el("p", "sq-msg-body sq-held", h), p);
+    else if (h && hn.textContent !== h) hn.textContent = h;
     if (!r || !p) return;
     if (p.textContent !== r.text) p.textContent = r.text;
     p.dataset.read = r.read ? "yes" : "no";
@@ -298,12 +315,18 @@ function maybeRead() {
 // After a write: the thread from the response, and what the write did for
 // the lead (the POST's `lead`: kick() in pmtool/squad_reach.py).
 function afterWrite(at, r) {
+  if (r && r.held && r.message) {
+    var line = r.held;
+    held[heldKey(at, r.message.id)] = line;
+    if (at === cur) sig = "";  // a poll may have drawn the message already
+  }
   noteWrite(at.project, at.name, r && r.lead, r && r.thread);
   if (at === cur && r && r.thread) paint({ thread: r.thread, delivery: data && data.delivery });
   var st = r && r.lead;
   return st === "waking" ? ": its lead had stopped and is being woken up to read it"
     : st === "running" ? ": its lead reads it between tasks"
     : st === "none" ? ": its lead reads it when the squad is launched"
+    : st === "held" ? ": stored; the lead was stopped by you and stays stopped"
     : st === "unreachable" ? ", but its lead can't be reached: pm squad wake " + at.name + " tries again" : "";
 }
 
@@ -342,6 +365,12 @@ function onEvents(events) {
   });
   if (mine) refresh();
 }
+
+// Back to a hidden tab with the thread open: fetch it now (the poll was
+// paused), so a reply that came meanwhile is read once you can see it.
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden && dlg && dlg.open && cur) refresh();
+});
 
 // The lead's line follows the squad rows (its liveness) between fetches.
 function render() { if (data && dlg.open) paintLead(); }

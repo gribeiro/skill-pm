@@ -56,13 +56,36 @@ def cmd_prefs_get(ctx, args):
                   "global" if key in view["global"] else None)
         data = {"project": view["project"], "key": key,
                 "value": value, "source": source}
-        return data, ("%s (unset)" % key if source is None
-                      else "%s = %s  (%s)" % (key, _fmt(value), source))
+        text = ("%s (unset)" % key if source is None
+                else "%s = %s  (%s)" % (key, _fmt(value), source))
+        gone = _theme_gone(key, value, source)
+        if gone:
+            data["shown"] = gone[0]
+            text += "\n" + gone[1]
+        return data, text
     lines = []
     for k in sorted(view["prefs"]):
         src = "project" if k in view["overrides"] else "global"
         lines.append("%s = %s  (%s)" % (k, _fmt(view["prefs"][k]), src))
     return view, "\n".join(lines) or "no prefs set"
+
+
+def _theme_gone(key, value, source):
+    """For a ``board.theme-name`` that is no longer a listed theme: what
+    the board shows instead (a project's pick gives way to the board's
+    theme, the board's to the default) and a line saying so; else None."""
+    if key != THEME_NAME_PREF or source is None:
+        return None
+    try:
+        themes.check_choice(value)
+        return None
+    except ValueError:
+        pass
+    if source == "project":
+        return ("board", "not a theme any more: the board shows this project "
+                "in the board's theme (pm prefs unset %s clears it)" % key)
+    return ("default", "not a theme any more: the board shows the default "
+            "theme")
 
 
 # Prefs that decide who is the PM (pmtool.hosts) and pm's own launch

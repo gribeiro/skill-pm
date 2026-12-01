@@ -378,11 +378,32 @@ rewritten. In order:
 
 | # | The outcome | Basis |
 |---|---|---|
+| imp | imported (host `import`, whatever its file says): its author and task are the file's statement, shown as such ("the file says it was observed by qa", `kb.stated_basis`: rows 0 to 4 on its columns) | claimed |
 | 0 | written with its attempt in one command: the attempt's first outcome with the attempt's timestamp (a full one), author, writer and host (`pm kb attempt --outcome`, the board's Add attempt with an outcome, an import of both at one time) | claimed |
 | 1 | author `qa` or `you` (QA's tests; the user at a terminal or on the board) | observed by them |
 | 2 | names a task other than the attempt's, when the attempt names one (`--observed-by TASK[#RUN]`, or a run of another task recording it) | observed by that task (run) |
 | 3 | a correction (not the first outcome) by an author who is neither the attempt's nor any earlier outcome's, naming no task or one that isn't the change's own (when the attempt names no task, any task counts as its own) | observed by that author |
 | 4 | anything else: the run's own worker, the PM or a lead at review or merge in the change's task, an author correcting itself | claimed |
+
+Imports first (qa-bug-kb-import-heading-says-observed): an import file
+is text anyone can write, and every imported row is written as an
+agent's, so a file saying `checked_by: qa` had made an agent's own claim
+read "worked (observed by qa)" in the heading a reader skims, and left
+`pm kb list --claimed` and `knowledge.claimed`. An imported outcome is a
+claim; rows 0 to 4 read on its columns say what the file says, kept on
+the outcome as `file_says` and shown as the file's words: the heading
+"worked (imported, the file says observed by qa)" (or "worked (imported
+claim, not yet observed)" when the file says claimed), the outcome line
+"the file says it was observed by qa". It waits to be observed like any
+claim, and a native outcome after it (QA's `pm kb confirm`, the user's
+Confirm) observes it. What the stored rows lack to do better: who
+actually saw the outcome is only the file's word (the event's `import.by`
+says who ran the import, not who saw it), so outcomes imported before
+this rule read the same way, as claims. A round trip (`pm kb export
+--format import`, then an import into another project) brings every
+outcome in as a claim, and the import notes each observation it
+downgrades; imported back into the project it came from, it adds
+nothing.
 
 The user's stated rule for existing outcomes was "claimed unless authored
 by qa or the user, or a `--correct` by a different author than the
@@ -473,11 +494,14 @@ it says who wrote it, where and for which task.
 The board shows the same words: each outcome in `pm kb show --json` and
 the board's API carries `basis` (`claimed`, `observed`), `observer`,
 `expected_observer`, `check` (`kb.check_label`: "claimed", "observed by
-qa", or for an import "the file says it was claimed") and `label`
+qa", or for an import "the file says it was claimed"), for an import
+`file_says` ("observed by qa", "claimed") and `label`
 ("Outcome", "Confirmed outcome", "Corrected outcome"), and each attempt
-`basis`, `awaiting` and `status_label` (`failed (confirmed, observed by
-qa)`); the Knowledge page shows them as written, capitalised, and words
-none of its own.
+`basis`, `awaiting`, `basis_label` (the words in brackets after
+"confirmed" or "corrected": "claimed, not yet observed", "imported, the
+file says observed by qa") and `status_label` (`failed (confirmed,
+observed by qa)`); the Knowledge page shows them as written, capitalised
+(the tag beside the status is `basis_label`), and words none of its own.
 
 ### Selection, and the thresholds
 
@@ -991,4 +1015,57 @@ task. A spike task's sheet starts its Knowledge section with "Spike
 result": the page as a link and its decision line, or what will make one.
 `pm kb list --tag spike` lists them; the Activity feed shows the page's
 `kb_add`.
+
+## 13. pm's own page
+
+(kb-starter-entry-on-setup.) The user, after a project on another
+machine kept an empty knowledge base: "installing pm should generate a kb
+item". The knowledge base is per project and `./install.sh` is global, so
+the item is made when pm is first used on a project
+(`pmtool/kb_setup.py`): one page of facts pm has stored or can see, so the
+first worker's brief has something true in it and shows what an entry
+looks like.
+
+- **Facts only.** Each line of the page comes from one field
+  (`kb_setup.lines()` returns `(source, text)` pairs, and the tests check
+  that the block is exactly those lines). Values someone typed (the
+  conventions, a test command or path with a backtick or a line break) are
+  quoted line by line, `  > ...`, so no line of theirs can be a heading, a
+  fence, a list item or one of the page's markers. The goal is not on the
+  page (it changes with every plan and the brief carries it).
+- **Ownership is data.** The author is `pm-facts` (shown "pm itself, from
+  stored facts"), which `--author` and import files cannot name, and every
+  write pm makes to the page carries `setup: {block, version, versions,
+  root, host}` in its event, as a spike's saves carry `spike`
+  (section 12). `block` is a hash of the facts block pm last wrote.
+- **A marked block, not a note.** Two choices were open for a page someone
+  edited: leave it and add a note that the facts changed, or keep the
+  facts in a marked block and rewrite only that. A project's people will
+  add to this page (how to run the app, who to ask), and notes piling up
+  under an outdated block would make it less true over time, so pm keeps
+  its facts in the block and never touches the rest. When the block
+  itself was edited (its hash differs) or its markers are gone, pm can't
+  tell what the person meant, so it leaves the page and says so; `pm kb
+  setup --force` rewrites the block (a page without markers gets it on
+  top, the old text kept below). Either way nothing hand-written is lost,
+  and the history keeps every version.
+- **When.** At creation; at a `pm project set` or a board Settings change
+  of the base branch, test command or conventions; at `pm project set` of
+  any field while the knowledge base is empty; on demand (`pm kb setup`).
+  Turning the knowledge base on has no hook of its own: the next `pm
+  project set` adds the page.
+- **Versions, cheaply.** `install.sh` cannot write to a project, so the
+  block records pm's version, and `kb_setup.notice()` compares it where a
+  brief is built and logged (one indexed read of the page; nothing in `pm
+  status`, `pm next` or `pm --version`, pinned by
+  `tests/test_startup_imports.py`). A change adds "OLD to NEW, seen DATE"
+  (the last three kept). `pm update` does not write it: after the
+  checkout moves, the updating process may import nothing of the new
+  version and exits right after its report (`pmtool/update.py`), and a
+  write there with the old code's idea of the version is what that rule
+  is for. So the line is written by the first brief after the update (a
+  worker launch, `pm kb brief`), in a process running the new code.
+  `kb_setup.record_version(conn, project)` stays for a caller that runs
+  the new code (the automatic update's follow-up process, if it wants
+  the line at once).
 

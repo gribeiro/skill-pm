@@ -168,6 +168,49 @@ Two things follow for writers:
 The PM pastes the same brief into workers it starts with its own agent
 tool (`skills/pm/SKILL.md`), the empty knowledge base's too.
 
+## pm's own page: how pm is set up here
+
+A new project's knowledge base is not empty: when a project is created
+with the knowledge base on (`pm project set`, or `pm task add` / `pm
+sprint add` on a project pm doesn't know yet), pm adds one page, `setup`
+(`pm-setup` if that slug is taken), "How pm is set up on this project",
+tagged `setup`. It is in the first worker's brief like any entry.
+
+- **What it says**, and only that: the repository, the base branch, the
+  test command and the conventions as the project's settings hold them
+  (quoted line by line), how workers work here (each task in its own
+  worktree under `~/projects/.pm-worktrees/<project>/` on its own `pm/<slug>`
+  branch, never in the main checkout), where pm runs from (the installed
+  app or a checkout), where it keeps its data, the host that set the
+  project up, the board, one line on what is worth recording, and pm's
+  version. A fact that is not set says so, with the command that sets it.
+  Nothing is invented and no model writes it.
+- **Who wrote it**: "pm itself, from stored facts", everywhere an author
+  is shown. It is not a lesson learned and nobody else can write as that
+  author.
+- **It stays true.** pm keeps its facts between two marker lines
+  (`<!-- pm facts: start ... -->` and `<!-- pm facts: end ... -->`) and
+  rewrites only what is between them, when the base branch, test command
+  or conventions change (`pm project set`, the board's Settings) or pm's
+  version changes; the old text stays in `pm kb show setup --history`.
+- **Your part is yours.** Write your own notes below the end marker (or
+  above the start one): pm never changes them. If you edit inside the
+  block, or remove its markers, pm leaves the page as it is from then on
+  and says so; `pm kb setup --force` rewrites only the block.
+- **pm on this machine.** The block's last line names pm's version and
+  when the page was first written; each version change pm sees adds a
+  line ("1.2.0 to 1.3.0, seen DATE"; the last three are kept). pm checks
+  where it reads the knowledge base anyway (a brief), not in `pm status`; after `pm update` the first brief on the new version writes the line.
+- **Existing projects.** A project whose knowledge base is empty gets the
+  page on its next `pm project set`; any project gets it with `pm kb
+  setup` (run it again: "is up to date"). A project with entries gets it
+  only that way. A page you removed stays removed.
+- **Off.** With the knowledge base off nothing is written; after you turn
+  it on, the next `pm project set` (or `pm kb setup`) adds it.
+- **Not at install.** `./install.sh` is global and knows no project, so it
+  writes no page: the page is made per project, when pm is first used on
+  it.
+
 ## Spike pages in review
 
 A spike's write-up becomes its page when the spike is merged or moved to
@@ -213,7 +256,11 @@ way for old outcomes (the full rule is in `design.md`, section 7,
 "Claimed and observed"): with its attempt in one command, by the change's
 own worker, or by the PM or a lead in the change's task, it is claimed;
 by QA or you, from another task (`--observed-by`), or a later correction
-by someone new, it is observed.
+by someone new, it is observed. An **imported** outcome is always a
+claim: an import file is text anyone can write, so what it says about
+who saw an outcome is shown as the file's statement ("worked (imported,
+the file says observed by qa)"), and it counts as observed only once QA,
+you or a later task observes it here (`pm kb confirm`).
 
 **Workers** record their own outcome as before; it is a claim. Say who
 will observe it when you know:
@@ -359,19 +406,32 @@ the import.
   Y), DATE".
 - A task the project doesn't have is kept as the claim, and the import
   says so. A `run` is kept only when the project has that run.
-- An outcome's `author` (or `checked_by`, the older name) says who
-  recorded it; whether it was claimed or observed follows the same rule
-  as here, so it reads "the file says it was observed by qa" or "the file
-  says it was claimed". Without an author it is an agent's claim.
+- An outcome's `author` (or `checked_by`, the older name) says who the
+  file says recorded it. What that means (claimed, or observed by whom)
+  is read with the same rule as here and shown as the file's statement:
+  "the file says it was observed by qa" or "the file says it was
+  claimed"; the attempt's heading reads "worked (imported, the file says
+  observed by qa)" or "worked (imported claim, not yet observed)".
+  Without an author it is an agent's claim.
+- **Every imported outcome is a claim here**, whatever the file says:
+  pm can't know that QA, you or another task saw it. `pm kb list
+  --claimed`, `pm status` (`knowledge.claimed`), the counts ("1 worked
+  (claimed)") and QA's sprint task list it, and the Knowledge page offers
+  Confirm and Refute. It becomes observed when someone observes it here:
+  `pm kb confirm ENTRY N --observed "..." --author qa`, or your Confirm on
+  the board.
 - An attempt may carry `outcomes` (a list, oldest first: the claim and
   the observations after it) instead of one `outcome`. Each may give
   `basis` (`claimed` or `observed`) and `expected_observer`; the basis is
   checked, not stored, and the import says when it reads otherwise here
-  (a file can't speak for you, so your observations come in as an
-  agent's).
+  (an `observed` always does: it comes in as a claim; and a file can't
+  speak for you, so your observations come in as an agent's).
 - `pm kb export --format import` writes this format, every outcome with
-  its author, task, date and basis, so another machine imports the same
-  claims and observations.
+  its author, task, date and basis as read here. Imported elsewhere, each
+  outcome is a claim with the file's words on it, and each observation
+  made here is noted at import as coming in as a claim: a round trip
+  never turns a claim into an observation. Imported back where it came
+  from, it adds nothing, and the observations made there stay.
 - Who ran the import, the file's name and each attempt's key are in the
   events' `import` data.
 

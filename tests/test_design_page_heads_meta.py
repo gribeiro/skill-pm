@@ -191,7 +191,11 @@ class TestPagesInChrome(unittest.TestCase):
         got = b.js("""(() => ({ sub: document.getElementById('squads-summary').textContent,
           inHeader: !!document.querySelector('header.top .summary'),
           labelled: document.getElementById('squads-view').getAttribute('aria-labelledby') }))()""")
-        self.assertRegex(got["sub"], r"^\d+ squads?, \d+ open, \d+ done, \d+ needs? you")
+        # One sentence: who needs you, else "Nothing needs you. N squads: ..."
+        # (squads-list-rows, docs/design/squads.md section 14).
+        self.assertRegex(got["sub"], r"^(Nothing needs you\. \d+ squads?[:.]|.+ (is|are) waiting for you|"
+                                     r".+ needs? a resume|.+ can't be woken)")
+        self.assertNotIn(" · ", got["sub"])
         self.assertFalse(got["inHeader"])
         self.assertEqual(got["labelled"], "squads-title")
 

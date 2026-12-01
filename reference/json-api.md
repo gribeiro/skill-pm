@@ -140,7 +140,7 @@
 
 700 | `GET /api/needs?project=` | Needs you as questions ([docs/needs-you.md](docs/needs-you.md), section 5): `{project, items, answered, kept, count}`; each item has `key` (`task:SLUG`, `squad:NAME`, `request:ID`), `kind`, `asker`, `question` and `questions` with their choices; no `project`: every project |
 
-710 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread; both return `needs` |
+710 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread (also `squad`, `lead`); both return `needs` |
 
 720 | `GET /api/inbox?project=&unread=&limit=&before=&snoozed=` | the Inbox, as `pm inbox --json`: `sections` (`id`, `title`, `count`, `items`), `summary` (`counts`, `text`), `waiting` (the badge), `items` (each with `key`, `section`, `title`, `unread`, a roll-up's `members`...), `more`; `before`: the last item's `event_id` |
 
@@ -178,7 +178,7 @@
 
 890 | `POST /api/models` / `POST /api/models/<name>` / `DELETE /api/models/<name>` | add (`{name, provider?, preset?, model_id, base_url?, api_key_env?, runner?, options?, enabled?}`, 201) / edit / remove a model (and its key); a taken name or a model in use: 409 |
 
-900 | `GET /api/roadmap/<project>` | `pm roadmap show --json`: `{project, vision, vision_updated, messages, questions, items: [{id, position, title, goal, rationale, proposed_by, state, sprint, tasks, task_count, pm_ack, pm_waiting, ...}], counts, pm_order, updated}` (every field: [docs/roadmap.md](docs/roadmap.md)) |
+900 | `GET /api/roadmap/<project>` | `pm roadmap show --json`: `{project, vision, vision_updated, messages, questions, items: [{id, position, title, goal, rationale, proposed_by, state, sprint, tasks, task_count, progress, ...}], counts, pm_order, shared_sprints, updated}` (every field: [docs/roadmap.md](docs/roadmap.md)) |
 
 910 | `PUT /api/roadmap/<project>/vision` | `{vision}`: set the vision as you (`""` clears it); the roadmap |
 
@@ -208,4 +208,4 @@
 
 1040 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 
-1050 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404, a `plugins.*` or internal `launch.*` key: 403 |
+1050 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404, a `plugins.*`, `squads.*` or internal `launch.*` key: 403 |
