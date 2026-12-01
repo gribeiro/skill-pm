@@ -11,6 +11,9 @@ project's and other workers' test servers are never touched.
   in ``setUp`` so it also runs when ``setUp`` fails.
 * :func:`left_under` lists them: scripts/run_tests.py calls it once per
   test process after it ended, stops what it finds and fails the run.
+  With ``any_command`` it lists every process naming the folder (a fake
+  agent copied into it, its wrapper), not only servers; the watchdogs of
+  scripts/proc_watch.py are told apart by :func:`is_watch_cmd`.
 
 Standard library only, no pmtool import: scripts/run_tests.py loads this
 file by path (importing the ``tests`` package would change its own
@@ -33,6 +36,31 @@ def is_serve_cmd(command):
                 or (w == "pmtool" and i and words[i - 1] == "-m")):
             return "serve" in words[i + 1:]
     return False
+
+
+WATCH_TAG = "--pm-proc-watch"   # scripts/proc_watch.py's TAG
+
+
+def proc_watch():
+    """scripts/proc_watch.py, loaded by path once per process: for a test
+    to start a helper that ends when the test process is gone
+    (``proc_watch().popen(argv)``)."""
+    import importlib.util
+    import sys
+    mod = sys.modules.get("pm_proc_watch")
+    if mod is None:
+        path = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "scripts", "proc_watch.py")
+        spec = importlib.util.spec_from_file_location("pm_proc_watch", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod = sys.modules.setdefault("pm_proc_watch", mod)
+    return mod
+
+
+def is_watch_cmd(command):
+    """``command`` is a watchdog of scripts/proc_watch.py."""
+    return WATCH_TAG in command.split()
 
 
 def _spellings(folders):
@@ -77,15 +105,26 @@ def _ps():
     return rows
 
 
-def left_under(*folders, rows=None):
-    """``[(pid, command)]`` of the ``pm serve`` processes whose command line
-    names one of ``folders``. One ``ps`` call."""
+def left_under(*folders, rows=None, any_command=False):
+    """``[(pid, command)]`` of the ``pm serve`` processes (with
+    ``any_command``: of all processes but the watchdogs) whose command
+    line names one of ``folders``. One ``ps`` call."""
     spellings = _spellings(folders)
     if not spellings:
         return []
     me = os.getpid()
     return [(pid, cmd) for pid, cmd in (_ps() if rows is None else rows)
-            if pid != me and is_serve_cmd(cmd) and _names(cmd, spellings)]
+            if pid != me and _names(cmd, spellings)
+            and ((any_command and not is_watch_cmd(cmd))
+                 or is_serve_cmd(cmd))]
+
+
+def watchers_under(*folders, rows=None):
+    """``[(pid, command)]`` of the scripts/proc_watch.py watchdogs whose
+    command line names one of ``folders`` (their report file)."""
+    spellings = _spellings(folders)
+    return [(pid, cmd) for pid, cmd in (_ps() if rows is None else rows)
+            if is_watch_cmd(cmd) and _names(cmd, spellings)]
 
 
 def _alive(pid):
@@ -132,12 +171,29 @@ def stop_under(*folders):
     return found
 
 
-def settle(folders, wait=3.0):
+def settle(folders, wait=3.0, any_command=False):
     """:func:`left_under`, giving servers asked to stop just before (a
     cleanup that sent SIGTERM without waiting) ``wait`` seconds to go."""
     deadline = time.monotonic() + wait
-    found = left_under(*folders)
+    found = left_under(*folders, any_command=any_command)
     while found and time.monotonic() < deadline:
         time.sleep(0.1)
-        found = left_under(*folders)
+        found = left_under(*folders, any_command=any_command)
+    return found
+
+
+def wait_watchers(folders, wait=10.0):
+    """Give the watchdogs naming ``folders`` ``wait`` seconds to end (each
+    ends once its helper is gone, stopping it first when its owner is
+    gone); SIGKILL those still there and return them."""
+    deadline = time.monotonic() + wait
+    found = watchers_under(*folders)
+    while found and time.monotonic() < deadline:
+        time.sleep(0.1)
+        found = watchers_under(*folders)
+    for pid, _ in found:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
     return found

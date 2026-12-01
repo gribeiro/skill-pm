@@ -109,16 +109,20 @@ def _write(db, conn, wid, i, rnd):
 def writer(wid, path, writes, barrier, out, busy_ms=None):
     """``writes`` writes, each on its own connection as a ``pm`` command
     makes it. ``busy_ms``: override the busy timeout (0: the test of the
-    test). Writes ``{"lat": [ms], "ok": [ops], "errors": [text]}``."""
+    test). Writes ``{"lat": [ms], "ok": [ops], "errors": [text]}``. Stops
+    early once the test process that started it is gone."""
     import random
     import time
     os.environ["PM_DB"] = path
     from pmtool import db
     rnd = random.Random(wid)
     res = {"lat": [], "ok": [], "errors": []}
+    parent = os.getppid()
     try:
         barrier.wait(BARRIER_TIMEOUT)
         for i in range(writes):
+            if os.getppid() != parent:
+                break   # the test process is gone (SIGKILL: no cleanup)
             t0 = time.perf_counter()
             try:
                 conn = db.connect(path)
@@ -138,17 +142,26 @@ def writer(wid, path, writes, barrier, out, busy_ms=None):
             json.dump(res, f)
 
 
+POLLER_MAX_S = 600   # the poller's own deadline (a run takes seconds)
+
+
 def poller(path, barrier, stop, out):
     """The board's poll, until ``stop`` is set: events since the last one
-    seen, then every task, on a fresh connection each time."""
+    seen, then every task, on a fresh connection each time. It also ends
+    once the test process that started it is gone (its parent pid
+    changes: a SIGKILLed test never sets ``stop``) or after
+    ``POLLER_MAX_S`` seconds."""
     import time
+    parent = os.getppid()
+    end = time.monotonic() + POLLER_MAX_S
     os.environ["PM_DB"] = path
     from pmtool import db
     res = {"polls": 0, "lat": [], "errors": []}
     since = 0
     try:
         barrier.wait(BARRIER_TIMEOUT)
-        while not stop.is_set():
+        while (not stop.is_set() and os.getppid() == parent
+               and time.monotonic() < end):
             t0 = time.perf_counter()
             try:
                 conn = db.connect(path)

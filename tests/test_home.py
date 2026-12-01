@@ -29,8 +29,9 @@ def clean_env(user_home, **extra):
     env = {"HOME": user_home, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
            "PM_SECRETS": "file", "PM_NO_PLUGINS": "1",
            "TMPDIR": os.environ.get("TMPDIR", "/tmp")}
-    if os.environ.get("PM_SERVE_MAX_S"):  # a test's server ends by itself
-        env["PM_SERVE_MAX_S"] = os.environ["PM_SERVE_MAX_S"]
+    for k in ("PM_SERVE_MAX_S", "PM_TEST_PID"):  # a test's server ends
+        if os.environ.get(k):                     # by itself (and with it)
+            env[k] = os.environ[k]
     env.update(extra)
     return env
 
