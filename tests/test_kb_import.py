@@ -315,6 +315,24 @@ class TestImport(ImportCase):
         self.assertIn("knowledge base is off",
                       self.pm_err("kb", "import", self.write(self.BASE)))
 
+    def test_apply_never_creates_the_project(self):
+        # kb-import-apply-uses-ensure-project: the caller creates it with
+        # Context.ensure_project, which keeps the plain-folder rule; apply
+        # called for a project with no row writes nothing.
+        planned = kb_import.plan(self.conn, "nosuch",
+                                 kb_import.parse(self.BASE))
+        before = self.counts()
+        with self.assertRaisesRegex(ValueError, "unknown project 'nosuch'"):
+            kb_import.apply(self.conn, "nosuch", planned, "f",
+                            {"writer": "agent", "author": "pm",
+                             "host": "script"})
+        self.assertIsNone(db.get_project(self.conn, "nosuch"))
+        self.assertEqual(self.counts(), before)
+        # Through the CLI, -p still creates it (ensure_project), as before.
+        d = self.j("-p", "fresh", "kb", "import", self.write(self.BASE))
+        self.assertEqual(d["entries"][0]["action"], "add")
+        self.assertIsNotNone(db.get_project(self.conn, "fresh"))
+
     def test_append_only_and_registered(self):
         src = inspect.getsource(kb_import)
         self.assertNotRegex(src, r"\b(UPDATE \w+ SET|DELETE FROM|INSERT INTO)\b")

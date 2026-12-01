@@ -223,9 +223,9 @@ def _field_args(p, add):
                    help="env var holding the key (wins over a stored key "
                         "when set)")
     p.add_argument("--runner", metavar="KIND",
-                   help="how workers run it: agent (Claude Code's Agent "
-                        "tool), claude, codex or command (pm worker "
-                        "launch; empty = by provider)")
+                   help="how workers run it: agent (the host's own "
+                        "sub-agent tool), claude, codex or command (pm "
+                        "worker launch; empty = by provider)")
     p.add_argument("--option", action="append", metavar="KEY=VALUE",
                    help="extra setting (VALUE is JSON, else a string); "
                         "repeatable; never put a key here")

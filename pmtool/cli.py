@@ -2814,4 +2814,11 @@ def _main(argv, plugins=True, deferred=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Run as `python3 -m pmtool.cli`, `python3 pmtool/cli.py` or through
+    # runpy, this file is the module __main__, a second copy of pmtool.cli:
+    # its handlers would be named __main__.cmd_* and miss every table keyed
+    # on pmtool.cli.* (the PM-only gate first), and its PMError would not be
+    # the one other modules raise. Hand over to the real module, as bin/pm
+    # and `python3 -m pmtool` do (tests/test_gate_entry_points.py).
+    from pmtool.cli import main as _main_of_pmtool_cli
+    sys.exit(_main_of_pmtool_cli())

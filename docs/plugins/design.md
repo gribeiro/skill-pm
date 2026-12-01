@@ -302,7 +302,7 @@ them) but applies to user plugins too. Built-ins are not hashed.
    `pm worker` runs, the request assistant: all three build their env
    with it), and their children inherit it. It exists because those
    environments drop the host markers (so the child isn't mistaken for the
-   parent Claude session), which left "no terminal" as the only signal.
+   parent host session), which left "no terminal" as the only signal.
 3. Otherwise stdin **and** stdout must both be terminals.
    `PM_PLUGIN_TRUST=1` skips this step only when pm is not using the real
    database: `PM_DB` is set and names another file (compared with
@@ -1445,7 +1445,7 @@ are against `2f00c57`.
    README: the supervisor at merge, or may the squad touch those lines?
 
 9. **Agents and trust**: OK that `pm plugin add|enable` refuse when stdin
-   is not a TTY or `CLAUDECODE` is set? It means the PM (Claude) can never
+   is not a TTY or `CLAUDECODE` is set? It means the PM (an agent session) can never
    enable a plugin on the user's behalf; the user runs it with `!`. Is a
    `--i-trust-this` escape hatch wanted, or is that the point?
 

@@ -1,0 +1,5 @@
+/* Settings > Project's Repository line (settings-kb-setup.js): the value
+   reads as a value, not part of the label; "Not known yet" is muted. */
+/* contrast: muted on card text: Settings, the Repository line's "Not known yet" */
+.settings-kb-setup .settings-kb-root { font-weight: var(--weight-regular); overflow-wrap: anywhere; }
+.settings-kb-setup .settings-kb-root.is-unknown { color: var(--muted); }
