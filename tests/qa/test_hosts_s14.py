@@ -36,6 +36,7 @@ Report: docs/qa/sprint-14/hosts.md.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -193,7 +194,9 @@ class InstallHelpAndErrors(InstallCase):
 
     def test_unknown_options_write_nothing(self):
         # --uninstall is an option since standalone-home (b068eda), so it
-        # left this list; the message names it (updated by qa-s15-tidy).
+        # left this list; the message names it (updated by qa-s15-tidy),
+        # and --force since install-from-worktree-moves-install (0dcb760;
+        # updated by qa-s19-land-what-is-done).
         for args in (("--bogus",), ("--remove",), ("--UNINSTALL",),
                      ("uninstall",), ("--CLAUDE",), ("-c",), ("",),
                      ("--claude=1",), ("--codex,--claude",), ("claude",),
@@ -202,10 +205,17 @@ class InstallHelpAndErrors(InstallCase):
                      ("--bogus", "--help"), ("--uninstall", "--bogus")):
             with self.subTest(args=args):
                 out, err = self.install(*args, rc=2)
-                self.assertIn("Unknown option: %s (use --claude, --codex, "
-                              "--antigravity or --uninstall)" % [
-                                  a for a in args if a not in FLAGS +
-                                  ("--uninstall",)][0], err)
+                # The message names the bad option and every option there is,
+                # in any order or wording (was the exact line, which broke
+                # each time install.sh gained an option; qa-unpin-brittle-
+                # tests).
+                bad = [a for a in args
+                       if a not in FLAGS + ("--uninstall",)][0]
+                self.assertIn("Unknown option: %s" % bad, err)
+                for opt in ("--claude", "--codex", "--antigravity",
+                            "--uninstall", "--force"):
+                    self.assertRegex(err, r"\(use [^\n]*%s\b" % re.escape(opt),
+                                     opt)
                 self.assertEqual(out, "")
                 self.assertEqual(self.box.tree(), {"home": ("dir",),
                                                    "cwd": ("dir",)})
@@ -330,7 +340,9 @@ class InstalledContent(InstallCase):
         pm = self.box.target("cli")
         env = {"HOME": self.box.home, "PATH": lib.SYSTEM_PATH,
                "PM_DB": os.path.join(self.box.tmp, "t.db"),
-               "PM_HOME": os.path.join(self.box.tmp, "pmh")}
+               "PM_HOME": os.path.join(self.box.tmp, "pmh"),
+               # an env built from nothing: no Insights analyst (qa-s19-tidy)
+               "PM_INSIGHTS_AUTO": "0", "PM_SECRETS": "file"}
         p = subprocess.run([pm, "--version"], env=env, cwd=self.box.cwd,
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)

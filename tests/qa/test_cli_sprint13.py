@@ -657,26 +657,36 @@ class DuplicateCounts(Base):
         return d["total"], d["counts"]["done"], d
 
     def test_pm_status_lane_counts(self):
-        # pm status lists every task in its lane (the board's lanes show
-        # the done duplicates in Done too); since board-fixes-s13 its head
-        # line notes how many of the done are closed as duplicates
-        # (cli._fmt_counts), and --json has "duplicates". Pinned by
-        # qa-s14-tidy.
+        # pm status still lists every task in its lane (the board's Done
+        # lane shows the done duplicates too), but since
+        # status-duplicate-count-and-repeats (e3a54f5c, merge e89c378a) it
+        # counts by db.count_tasks like every other count: a done duplicate
+        # is in neither total nor done, and the head line says how many
+        # were left out, in pm sprint show's words. Before: total 8, done 4,
+        # "4 done (3 closed as duplicates)". Updated by
+        # qa-tests-pin-old-status-and-review-rules.
         total, done, d = self.status_counts("S1")
-        self.assertEqual((total, done), (8, 4))
         self.assertEqual(d["duplicates"], 3)
         self.assertEqual(sorted(t["slug"] for t in d["columns"]["done"]),
                          ["a", "b", "d", "g"])
-        self.assertEqual(d["milestone"]["tasks"], {"done": 1, "total": 5,
-                                                   "duplicates": 3})
+        ms = d["milestone"]["tasks"]
+        self.assertEqual(ms, {"done": 1, "total": 5, "duplicates": 3})
+        # One rule: pm status agrees with its own milestone line and with
+        # pm sprint show.
+        self.assertEqual((total, done), (ms["total"], ms["done"]))
+        sp = self.j("sprint", "show", "S1")
+        self.assertEqual((total, done), (sum(sp["counts"].values()),
+                                         sp["counts"]["done"]))
+        self.assertEqual(total, sum(len(v) for v in d["columns"].values())
+                         - d["duplicates"])
         lines = self.pm("status").splitlines()
         self.assertEqual(lines[0], "S1 (active)")
         self.assertTrue(lines[1].startswith(
             "Milestone M1 (open): 0 of 1 sprint closed, 1 of 5 tasks done "
             "(20%)"), lines[1])
-        self.assertEqual(lines[2], "demo: 0 blocked, 1 review, 1 in "
-                                   "progress, 2 backlog, 4 done (3 closed "
-                                   "as duplicates)")
+        self.assertRegex(lines[2], r"^demo: .*\b1 done\b")
+        self.assertRegex(lines[2], r"\b3 duplicates left out")
+        self.assertNotIn("4 done", lines[2])
 
     # Found by qa-s13-cli: pm status counted a done duplicate as done ("4
     # done" for S1) right under its own milestone line "1 of 5 tasks done",

@@ -945,9 +945,16 @@ class SerialPlanRetest(unittest.TestCase):
     def setUpClass(cls):
         tmp = os.path.realpath(tempfile.mkdtemp(prefix="qa-s11-plan-"))
         cls.addClassCleanup(shutil.rmtree, tmp, True)
+        # The plans without Chrome, as run_product_tests: with
+        # PM_BROWSER_TESTS=1 (run_modules.py --browser) the product module
+        # tests/test_board_scroll_bottom.py takes QA's Chrome class in on
+        # purpose (afdbeb1), so the serial suite would hold tests.qa ids
+        # (qa-s19-tidy).
+        env = child_env(tmp)
+        env.pop("PM_BROWSER_TESTS", None)
         p = subprocess.run([PY, "-c", PLAN_CODE,
                             os.path.join(ROOT, "scripts", "run_tests.py")],
-                           cwd=ROOT, env=child_env(tmp), capture_output=True,
+                           cwd=ROOT, env=env, capture_output=True,
                            text=True, timeout=600)
         if p.returncode:
             raise AssertionError(p.stderr[-3000:])

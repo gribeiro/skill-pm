@@ -252,7 +252,7 @@ class World(s14.World14):
 
     # ---- our own board server (the user's pm serve), never port 8765
     def serve(self):
-        self.server = subprocess.Popen(
+        self.server = s11.proc_guard.popen(
             [sys.executable, PM, "serve", "--port", "0"], cwd=self.repo,
             env=dict(self.env), stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True)
