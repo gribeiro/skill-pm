@@ -193,7 +193,9 @@ class InstallHelpAndErrors(InstallCase):
 
     def test_unknown_options_write_nothing(self):
         # --uninstall is an option since standalone-home (b068eda), so it
-        # left this list; the message names it (updated by qa-s15-tidy).
+        # left this list; the message names it (updated by qa-s15-tidy),
+        # and --force since install-from-worktree-moves-install (0dcb760;
+        # updated by qa-s19-land-what-is-done).
         for args in (("--bogus",), ("--remove",), ("--UNINSTALL",),
                      ("uninstall",), ("--CLAUDE",), ("-c",), ("",),
                      ("--claude=1",), ("--codex,--claude",), ("claude",),
@@ -203,7 +205,7 @@ class InstallHelpAndErrors(InstallCase):
             with self.subTest(args=args):
                 out, err = self.install(*args, rc=2)
                 self.assertIn("Unknown option: %s (use --claude, --codex, "
-                              "--antigravity or --uninstall)" % [
+                              "--antigravity, --uninstall or --force)" % [
                                   a for a in args if a not in FLAGS +
                                   ("--uninstall",)][0], err)
                 self.assertEqual(out, "")

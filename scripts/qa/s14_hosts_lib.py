@@ -41,6 +41,7 @@ for _p in (ROOT, os.path.join(ROOT, "scripts", "qa")):
         sys.path.insert(0, _p)
 
 import s11_secrets_lib as s11  # noqa: E402
+from s15_standalone_lib import FORCE  # noqa: E402  (install.sh --force in a worktree)
 
 PM = os.path.join(ROOT, "bin", "pm")
 INSTALL = os.path.join(ROOT, "install.sh")
@@ -294,8 +295,9 @@ class InstallBox:
         if env.get("HOME") and os.path.realpath(env["HOME"]) == \
                 os.path.realpath(real_home()):
             raise RuntimeError("refusing to install into the real HOME")
-        p = subprocess.run(["/bin/bash", script or INSTALL] + list(flags),
-                           cwd=self.cwd, env=env, text=True,
+        force = list(FORCE) if script in (None, INSTALL) else []
+        p = subprocess.run(["/bin/bash", script or INSTALL] + list(flags) +
+                           force, cwd=self.cwd, env=env, text=True,
                            capture_output=True, timeout=60)
         return p.returncode, p.stdout, p.stderr
 
