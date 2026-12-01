@@ -101,6 +101,8 @@ def _branch_item(conn, project, name, repo):
     """The unmerged-work item for ``squad/NAME``, or None."""
     from pmtool import gitops
     branch = "squad/" + name
+    if repo is False:  # the project's folder has no repository: no branch
+        return None
     if not repo:
         return {"kind": "branch_unchecked", "branch": branch,
                 "text": "%s couldn't be checked against the base: pm "
@@ -132,7 +134,9 @@ def open_items(conn, project, sq, reader="you", repo=None):
     ``unmerged`` (``branch``, ``base``, ``commits``), ``branch_unchecked``
     (``branch``), ``unread`` (``messages``, ``first``, ``last``: the
     lead's messages ``reader`` hasn't read), ``question`` (``round``,
-    ``message``). ``repo``: a checkout of the project, for the branch."""
+    ``message``). ``repo``: a checkout of the project, for the branch;
+    False when the project's own folder is a plain folder (no repository,
+    so no squad branch to check: ``squads_archive_cli``)."""
     from pmtool import squad_messages as sm
     name = sq["name"]
     out = []

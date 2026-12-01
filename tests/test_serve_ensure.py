@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 from pmtool import db, server
+from tests import serve_procs
 from tests.test_cli import CLITestCase
 
 
@@ -69,6 +70,9 @@ class EnsureTestCase(CLITestCase):
             pass
         for pid in list(server._CHILDREN):
             server._terminate(pid)
+        # And any other pm serve naming this test's folder (a successor, a
+        # server whose start was cut short): by its command line.
+        serve_procs.stop_under(self.tmp)
 
     def ensure(self, *extra, port=None):
         port = free_port() if port is None else port

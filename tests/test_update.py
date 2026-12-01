@@ -831,8 +831,12 @@ class BoardRestartTest(UpdateWorld):
     def test_board_moves_to_the_new_code(self):
         from tests.test_serve_ensure import free_port
         from pmtool import server
+        from tests import serve_procs
         env = {"PM_SERVE_RECHECK_S": "0.2", "PM_SERVE_SETTLE_S": "0.4"}
         self.seed_db()
+        # Before the start: a server whose start was cut short is stopped
+        # too (by its command line, which names this test's folder).
+        self.addCleanup(serve_procs.stop_under, self.tmp)
         p = self.pm("--json", "serve", "--ensure", "--port", str(free_port()),
                     env=env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

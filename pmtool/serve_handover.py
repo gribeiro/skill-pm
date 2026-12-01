@@ -37,6 +37,9 @@ the checkout checks): ``pm merge`` sends it after a merge is final
 (:func:`ask`, used by ``pm serve --ensure`` and :mod:`pmtool.board_refresh`).
 A foreground ``pm serve`` has no watcher and never restarts itself.
 
+The same tick ends a detached server whose home folder is gone or whose
+test deadline has passed (:mod:`pmtool.serve_lifeline`).
+
 Timings can be set with ``PM_SERVE_RECHECK_S`` and ``PM_SERVE_SETTLE_S``
 (tests).
 """
@@ -51,7 +54,7 @@ import sys
 import threading
 import time
 
-from pmtool import checkout_lock
+from pmtool import checkout_lock, serve_lifeline
 
 
 def _env_s(name, default):
@@ -123,6 +126,7 @@ class Watcher:
         self.error = None
         self.failed_build = None
         self.attempts = 0       # hand-overs tried
+        self.lifeline = serve_lifeline.Lifeline(server.state_dir())
 
     def status(self, disk=None):
         """The watcher's state for ``/api/build``. ``disk`` is the build the
@@ -153,11 +157,27 @@ class Watcher:
             self.wake.wait(RECHECK_S)
             self.wake.clear()
             urgent, self.urgent = self.urgent, False
+            why = self.lifeline.why_end()
+            if why:
+                self.end(why)
+                return
             try:
                 if self.tick(urgent):
                     return
             except Exception as e:  # never take the server down
                 _say("self-restart check failed: %r" % (e,))
+
+    def end(self, why):
+        """Stop serving for good (:mod:`pmtool.serve_lifeline`)."""
+        from pmtool import server
+        _say("stopping: %s" % why)
+        state = server.read_state()
+        if state and state.get("pid") == os.getpid():
+            try:
+                server._remove_state()
+            except OSError:
+                pass
+        self.srv.shutdown()
 
     def _set(self, **kw):
         with self.lock:
@@ -212,7 +232,8 @@ class Watcher:
                 + (["--repo", srv.repo_hint] if srv.repo_hint else [])
                 + ["serve", "--json", "--detached", "--handover",
                    "--port", str(srv.port), "--host", srv.addr])
-        env = dict(os.environ, PM_DB=os.path.abspath(srv.db_path))
+        env = self.lifeline.env_for_successor(
+            dict(os.environ, PM_DB=os.path.abspath(srv.db_path)))
         try:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
                                     pass_fds=(fd, w) + _lan_fds(srv),
