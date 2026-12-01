@@ -99,8 +99,12 @@ def _archive_line(a):
 
 def cmd_run_attach(ctx, args):
     t = cli._get_task(ctx, args.slug)
-    out = transcripts.record(ctx.conn, ctx.project, t["slug"],
-                             args.transcript, run=args.run)
+    path = args.transcript
+    if getattr(args, "codex_thread", None):
+        from pmtool import transcript_codex
+        path = transcript_codex.find(args.codex_thread)
+    out = transcripts.record(ctx.conn, ctx.project, t["slug"], path,
+                             run=args.run)
     text = "transcript of run #%d on %s: %s" % (out["run"], t["slug"],
                                                  out["transcript"])
     if not out["exists"]:
@@ -244,7 +248,11 @@ def register(subparsers):
     a = cli.add_command(rsub, "attach", cmd_run_attach,
                         "record where a run's agent transcript is")
     a.add_argument("slug")
-    a.add_argument("--transcript", metavar="PATH", required=True)
+    where = a.add_mutually_exclusive_group(required=True)
+    where.add_argument("--transcript", metavar="PATH")
+    where.add_argument("--codex-thread", metavar="ID",
+                       help="a Codex thread id: its session file under "
+                            "~/.codex/sessions ($CODEX_HOME/sessions)")
     a.add_argument("--run", type=int,
                    help="run number (default: the open run, else the latest)")
 

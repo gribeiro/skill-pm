@@ -304,10 +304,10 @@ function load() {
   });
 }
 
-// core.js hook (via app.js): the events of one poll.
+// core.js hook (via app.js): the events of one poll; "" is global (routes/core.py GLOBAL_KINDS).
 export function onEvents(events) {
   var mine = events.filter(function (ev) {
-    return state.project === ALL || ev.project === state.project;
+    return state.project === ALL || ev.project === state.project || ev.project === "";
   });
   if (!mine.length || loadedFor !== state.project) return;
   merge(mine);

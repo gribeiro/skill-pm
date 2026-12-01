@@ -712,8 +712,9 @@ def claim(conn, project, actor, implicit=False, force=False):
     allows it, atomically: the facts are read and the role written in one
     ``db.write_tx``, the write is conditional on the holder read, and the
     events (``pm_claim``, and ``pm_demote`` for a holder it replaced) are
-    logged only on a win. Returns ``{won, how, pm, replaced, reason}``.
-    ValueError for a session with no id, KeyError for an unknown project.
+    logged only on a win (a refusal logs ``role_refused``,
+    :mod:`pmtool.claim_refusals`). Returns ``{won, how, pm, replaced,
+    reason}``. ValueError for a session with no id, KeyError for an unknown project.
     """
     from pmtool import text_mask
     if actor.get("role") != "host":
@@ -747,6 +748,9 @@ def claim(conn, project, actor, implicit=False, force=False):
                                     "pid": pid}, pref, pref_conn,
                              cfg["pm_stale_minutes"] * 60, t, force)
         if how is None:
+            from pmtool import claim_refusals
+            claim_refusals.log(conn, project, host, sid, role, reason,
+                               implicit)
             return {"won": False, "how": None, "pm": role, "replaced": None,
                     "reason": reason}
         if how == "held":

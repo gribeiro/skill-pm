@@ -40,7 +40,7 @@
 
 200 | `pm run archive-transcript SLUG [--run N]` | keep a compacted copy of a run's transcript next to the DB (what `pm run finish` does) |
 
-210 | `pm run attach SLUG --transcript PATH [--run N]` | record where a run's agent transcript is (default: the open run, else the latest) |
+210 | `pm run attach SLUG --transcript PATH\|--codex-thread ID [--run N]` | record where a run's agent transcript is (default: the open run, else the latest); `--codex-thread`: that Codex thread's session file under `~/.codex/sessions` (docs/hosts.md) |
 
 220 | `pm run transcript SLUG [--run N] [--tail N]` | print a run's agent transcript, one line per item (`--json`: the items) |
 

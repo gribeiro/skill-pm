@@ -420,6 +420,19 @@ Tests: \`$test_cmd\`.
 EOF
 done
 
+# The fence for a host that gets no environment from the trial
+# (Antigravity): pm refuses any other database inside this project and
+# its worktrees (pmtool/trial_guard.py). Committed, so worktrees have it.
+TRIAL_MARK_PMDB="$pmhome/pm.db" TRIAL_MARK_DIR="$T" python3 - "$P/.pm-trial.json" <<'EOF'
+import json, os, sys
+with open(sys.argv[1], "w") as f:
+    json.dump({"trial": os.environ["TRIAL_MARK_DIR"],
+               "pm_db": os.environ["TRIAL_MARK_PMDB"],
+               "pm": os.path.join(os.environ["TRIAL_MARK_DIR"], "bin", "pm")},
+              f, indent=2)
+    f.write("\n")
+EOF
+
 (
   cd "$P"
   git init -q

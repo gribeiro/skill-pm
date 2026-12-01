@@ -176,12 +176,12 @@ A walkthrough is in `docs/squad-skill-dry-run.md`; the CLI side is under [Squads
 
 ### The SkillPM home
 
-<!-- generated: the-skillpm-home.commands from reference/ by scripts/reference.py, 680fc74a -->
+<!-- generated: the-skillpm-home.commands from reference/ by scripts/reference.py, 7dcb72bb -->
 | command | does |
 |---|---|
 | `pm home migrate [--dry-run] [--to PATH] [--no-backups] [--rollback]` | move the data from `~/.servicepm` (or `~/.claude/pm`) to `~/.skillpm` (or `PATH`), checking first; `--dry-run` prints the plan (copied, linked, rewritten, left, how to undo) and every check (exit 1 if one fails); run again to resume; `--rollback` undoes it |
 | `pm home status [--json]` | where the data is (`home`, `db`) and why (`source`), `state` (`old`: a move is available; `migrating`; `migrated`; `home`; `fresh`; `override`), `history` of moves, `homes`, the install link (`install.hosts_via_old_app`), warnings (see below) |
-| `pm update [--check] [--dry-run] [--to vX.Y.Z] [--json]` | move the install (`~/.skillpm/app`'s checkout) to the newest annotated `vX.Y.Z` tag on `origin`'s default branch (or `--to`'s), after a database backup; a development checkout ahead of it is left alone (exit 0); refusals exit 1, changing nothing (see below). Only when the user asks |
+| `pm update [--check] [--dry-run] [--to vX.Y.Z] [--json]` | move the install (`~/.skillpm/app`'s checkout) to the newest annotated `vX.Y.Z` tag on `origin`'s default branch (or `--to`'s), after a database backup (the newest 5 are kept); refusals exit 1, changing nothing. PM-only (not `--check`), and only when the user asks |
 
 `pm home migrate` refuses, writing nothing, while `pm serve` (also one started in a terminal: each board server holds a locked record in `serve-running/` in its home; the refusal names its pid and address), a squad lead, a `pm worker` run or a request assistant is alive or a merge is in progress, or when the destination isn't empty (a `migration.json.tmp-<pid>` left by a killed run doesn't count), is on a network drive or in a synced folder, or lacks space. It copies the database with SQLite's backup API and verifies it (integrity, schema version, rows and a hash per table), copies the other files (`secrets.json` keeps its mode; `--no-backups` leaves `backups/` behind; `serve.json` and an earlier migration's `migrated.json` are not copied), makes `~/.skillpm/app` point where the old home's `app` link does (when it has none), rewrites the paths into the old home stored in the copy (database and `.json` state files), and leaves the old home as it was plus `moved.json`, its database refusing writes. While it is unfinished the new database refuses `PM_DB` too. `--rollback` undoes an interrupted migration, or a finished one while the new database has nothing new: no new event and no table changed since the migration (row count and hash per table, so writes that log no event count too), except host session heartbeats (`host_sessions`), which are liveness only: the rollback drops them and says so. [`docs/storage.md`](docs/storage.md), "Moving to the SkillPM home".
 
@@ -203,7 +203,7 @@ Several AI hosts (Claude Code, Codex, Antigravity) can work on one project; one 
 | `pm pm set [--preferred any\|claude-code\|codex\|antigravity] [--connected-minutes N] [--stale-minutes N]` | the user's settings for the project (refused for agents); no option shows them |
 | `pm pm status` | who is the PM (since, last seen, stale), the preferred host, the windows, this session's place and the connected sessions (a session that isn't the PM sees other sessions' ids cut to 8 characters and no pid, `ids: "short"`); `pm status` and `pm orient` carry it as `pm_role` and a "PM:" line |
 
-PM-only commands refuse a host session that isn't the PM: `pm merge` (a squad lead: only `--into squad/<its squad>`), `pm squad integrate`, `pm sprint start|close`, `pm squad launch|resume|stop`, `pm request reply|ack|close`, `pm roadmap ack|planned`, `pm route rule add|update|remove|move`, and, also open to squad leads, `pm run start|finish`, `pm worker launch|stop`, `pm recover --apply`. With nobody holding the role, the session's first PM-only command claims it, so a single host needs no setup. `--force-pm` on such a command runs it anyway for a host session the user allowed (a `pm_force` event); it does nothing for pm's own agents. Events: `pm_claim`, `pm_demote`, `pm_release`, `pm_force` (in the Activity feed).
+PM-only commands refuse a host session that isn't the PM: `pm merge` (a squad lead: only `--into squad/<its squad>`), `pm squad integrate`, `pm sprint start|close`, `pm squad launch|resume|stop`, `pm request reply|ack|close`, `pm roadmap ack|planned`, `pm route rule add|update|remove|move`, and, also open to squad leads, `pm run start|finish`, `pm worker launch|stop`, `pm recover --apply`. With nobody holding the role, the session's first PM-only command claims it, so a single host needs no setup. `--force-pm` on such a command runs it anyway for a host session the user allowed (a `pm_force` event); it does nothing for pm's own agents. Events: `pm_claim`, `pm_demote`, `pm_release`, `pm_force`, and `role_refused` for a session refused the role (once per session per 10 minutes; in the Activity feed). Every event also records the host session that wrote it (`host_session`, ids cut to 8 characters; docs/hosts.md).
 
 What a session that isn't the PM does: everything that isn't PM-only (read state, `pm task move|update`, `pm comment add`, `pm triage add`, `pm kb ...`, `pm route SLUG`, `pm review`, `pm test`), so it can work as a worker on a task the user names or as an observer; the skill's orient step offers both. The preferred PM and the windows are project prefs (`hosts.preferred_pm`, `hosts.connected_minutes`, `hosts.pm_stale_minutes`) that only the user changes: `pm pm set` and `pm prefs set|unset` refuse an agent (any host marker or `PM_AGENT`) for `hosts.*`, pointing at `pm pm set`.
 
@@ -388,7 +388,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Runs and stats
 
-<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, b332d5e9 -->
+<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, ce2b6fa3 -->
 | command | does |
 |---|---|
 | `pm insights [--window sprint\|N\|all] [--all]` | findings to act on, one sentence each: what keeps going wrong, where the work gets stuck, what it cost (default: the last 3 sprints; at most 5 per question, `--all`: every one; `--json`: as `GET /api/insights/findings`) |
@@ -412,7 +412,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm run alive SLUG [--minutes N] [--note TEXT]` | the PM (or a lead, or you): the task's run, open for hours, is alive; for N minutes (default 60, at most 240) `pm request wait` doesn't wake the PM for it as a stale run, and `pm status --json` shows `seen_alive_until` on it. `pm run finish` ends the mark. Logged as `run_alive` |
 | `pm run list SLUG` | a task's runs and their summary |
 | `pm run archive-transcript SLUG [--run N]` | keep a compacted copy of a run's transcript next to the DB (what `pm run finish` does) |
-| `pm run attach SLUG --transcript PATH [--run N]` | record where a run's agent transcript is (default: the open run, else the latest) |
+| `pm run attach SLUG --transcript PATH\|--codex-thread ID [--run N]` | record where a run's agent transcript is (default: the open run, else the latest); `--codex-thread`: that Codex thread's session file under `~/.codex/sessions` (docs/hosts.md) |
 | `pm run transcript SLUG [--run N] [--tail N]` | print a run's agent transcript, one line per item (`--json`: the items) |
 | `pm stats [--sprint NAME\|all]` | read-only delivery stats per sprint |
 | `pm stats --burnup [--sprint NAME]` | a sprint's burn-up series: scope, started and completed over time |
@@ -525,11 +525,11 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm prefs unset KEY [--global]` | delete a pref |
 | `pm -p NAME prefs unset board.theme-name` | project NAME follows the board's theme again |
 
-<!-- generated: preferences.notes from reference/ by scripts/reference.py, 1cabe78d -->
+<!-- generated: preferences.notes from reference/ by scripts/reference.py, d8f5edd8 -->
 - Agents can't write two families of keys: `hosts.*` (who is the PM: the user's choice, `pm pm set`) and `launch.*` (pm's own launch claims, written while a squad lead or worker starts; a stuck one is cleared by the user with `pm prefs unset KEY`). `plugins.*` is refused for everyone ([Plugins](#plugins)).
 - Keys under `squads.` (the squad types you accepted, `squads.accepted.<type>`, and the tools granted to a squad, `squads.grants.<squad>`) are refused to `pm prefs set|unset` and `PUT /api/prefs` for everyone: only `pm squad type accept` and `pm squad grant` write them.
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
-- `update.auto` (global only, `true`/`false`; `pm prefs set update.auto false --global`): the automatic update, on unless `false`. On, the board server `pm serve --ensure` started checks about once a day (with jitter; the time is kept in `<home>/auto-update.json`, so a restart does not check again) and, when a newer release exists and no worker, squad lead, merge or request assistant runs, does what `pm update` does; busy, it tries again about every hour. Every refusal of `pm update` (local changes, a development checkout ahead of the release, no origin, no tags, a failed fetch) is a quiet skip until the next day, shown on Settings > Updates. It keeps the last 5 `pm-before-update-*` backups. Off: no check and no fetch at all. A project value is refused. It installs whatever is tagged on the repository's default branch (docs/releasing.md, "What it trusts").
+- `update.auto` (global only, `true`/`false`; `pm prefs set update.auto false --global`): the automatic update, on unless `false`. On, the board server `pm serve --ensure` started checks about once a day (with jitter; the time is kept in `<home>/auto-update.json`, so a restart does not check again) and, when a newer release exists and no worker, squad lead, merge or request assistant runs, does what `pm update` does; busy, it tries again about every hour. Every refusal of `pm update` (local changes, a development checkout ahead of the release, no origin, no tags, a failed fetch) is a quiet skip until the next day, shown on Settings > Updates. `pm update` keeps the last 5 `pm-before-update-*` backups. Off: no check and no fetch at all. A project value is refused. It installs whatever is tagged on the repository's default branch (docs/releasing.md, "What it trusts").
 
 ### Inbox
 

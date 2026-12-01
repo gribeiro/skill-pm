@@ -68,7 +68,12 @@ next sprint).
    `PM_HOSTS=1` and `<trial>/bin` first on `PATH`. Antigravity opens the
    folder; it gets no environment from the trial, so it relies on the
    prompt's rule and the project's `AGENTS.md`/`GEMINI.md` (both say: `pm`
-   here means `<trial>/bin/pm`). Allow access outside the workspace for the
+   here means `<trial>/bin/pm`). As a fence, the script commits
+   `.pm-trial.json` at the project's root: inside the project and its
+   worktrees, pm opens only the trial's database and refuses any other
+   ("this folder is a SkillPM host trial ... Run <trial>/bin/pm";
+   `pmtool/trial_guard.py`). A bare `pm` run from a folder outside the
+   project (say `cd ~`) is not fenced: only the rule covers it. Allow access outside the workspace for the
    trial folder when Antigravity asks (the database is in `pmhome/`, and
    workers' worktrees are under `~/projects/.pm-worktrees/`).
 4. Paste the prompt. It starts with `$pm <goal>` (Codex) or `/pm <goal>`;
@@ -191,9 +196,12 @@ the trial. The host itself uses `<trial>/bin/pm`.
 
 - **Do:** nothing: Claude Code attaches the Agent tool's `output_file`,
   Antigravity the sub-agent's `transcript.jsonl`, `pm worker launch` its
-  own log. The skill names no transcript for Codex sub-agents, and their
-  session files (`~/.codex/sessions`) are outside the folders pm reads
-  transcripts from (`pmtool/transcripts.py`, `allowed_roots`).
+  own log. A Codex sub-agent attaches its own session file, as its brief
+  says: `pm run attach <slug> --codex-thread "$CODEX_THREAD_ID"`, which
+  finds `~/.codex/sessions/YYYY/MM/DD/rollout-*-<id>.jsonl` (docs/hosts.md,
+  "Transcripts of host sub-agents"). The Codex format reader was built
+  from Codex's published format and fixtures only: check that the sheet
+  shows messages and tool calls, not raw JSON lines.
 - **See:** the task sheet on the board shows the live transcript.
 - **Check from outside:** `PM run list <slug> --json`, `transcript`;
   `PM run transcript <slug> --tail 20`.
@@ -265,7 +273,7 @@ the trial. The host itself uses `<trial>/bin/pm`.
   touch the sprint.
 - **Check from outside:** `PM host list` shows two sessions of the host;
   `PM pm status --json` still names the first one; `PM log --json` has no
-  `pm_demote`.
+  `pm_demote` and has a `role_refused` event naming the second session.
 
 ### 18. The board shows the right host, role and runs
 
@@ -329,7 +337,7 @@ by their trials.
 | 7 | Start workers as the host's sub-agents | works (this project's daily use: the Agent tool on opus, sonnet, haiku) | not tried | not tried | seeded models have no Codex or Antigravity alias: those hosts fall back to inherit (docs/routing.md) |
 | 8 | Sub-agents name their PM (PM_PARENT_SESSION) | works with limits: Agent-tool sub-agents share the PM's id and have the same environment, so pm sees each as the PM, PM-only commands included (docs/hosts.md, Not covered) | not tried | not tried | knowledge base hosts-subagent-identity: tested with simulated hosts only |
 | 9 | A worker on another model (pm worker launch) | not tried: runners were only run with fake runner scripts (README_AGENTS.md, Workers on other models) | not tried | not tried | the codex runner's flags follow the Codex CLI docs; never run for real |
-| 10 | Transcripts attached to the runs | works (from tests, not a fresh real run): the Agent tool's output_file; test_transcripts, test_server_transcripts | not tried | not tried | Codex: no transcript path in the skill, and ~/.codex/sessions is outside the folders pm reads |
+| 10 | Transcripts attached to the runs | works (from tests, not a fresh real run): the Agent tool's output_file; test_transcripts, test_server_transcripts | not tried | not tried | Codex: the sub-agent attaches its own session file (pm run attach --codex-thread); the Codex reader is untested on a real session |
 | 11 | The cost of the runs | works with limits (from the code, to confirm live): a cost only in claude -p stream-json logs (the claude runner, squad leads); whether an Agent-tool transcript has one is unchecked | not tried | not tried | |
 | 12 | pm request wait wakes the session | works (from tests and the request-wait-causes spike, not a fresh real run): Bash run_in_background wakes the session on exit; test_request_wait | not tried | not tried | Codex and Antigravity: background wake or the 2-minute rounds fallback, never tried |
 | 13 | A board request answered | works (this project's daily use: the request-wait-causes spike measured 18 replies) | not tried | not tried | |
@@ -403,5 +411,9 @@ by the tests, `tests/test_standalone_e2e.py`), never in a real session:
   installed Codex CLI (step 9);
 - whether Antigravity's terminal sandbox lets `pm serve` bind its port and
   pm reach the trial's database outside the workspace (steps 5 and 7);
-- where Codex keeps a sub-agent's transcript, and whether pm should read it
-  (step 10).
+- whether a Codex sub-agent's session file is
+  `~/.codex/sessions/YYYY/MM/DD/rollout-*-<its CODEX_THREAD_ID>.jsonl`
+  and has the line shapes `pmtool/transcript_codex.py` reads (step 10);
+- whether Antigravity's agents run a bare `pm` from inside the trial
+  project (where `.pm-trial.json` refuses the real database) or from
+  elsewhere (where nothing does) when they forget the rule (step 3).
