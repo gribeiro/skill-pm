@@ -648,9 +648,12 @@ def settle(conn, project, sq, now=None):
             return False
         cur = squads.get_squad(conn, project, sq["name"]) or sq
         sr = _sr()
-        if cur.get("status") == "running" and sr.lead_check(
-                cur.get("lead_pid"), sr.lead_exit_file(
-                    cur, sr.read_state(project, cur["name"]))) is True:
+        lead = sr.lead_check(cur.get("lead_pid"), sr.lead_exit_file(
+            cur, sr.read_state(project, cur["name"]))) \
+            if cur.get("status") == "running" else False
+        if lead is None:
+            return False    # ps gave no answer: the next reader asks again
+        if lead:
             with db.write_tx(conn):  # started some other way: no failure
                 _drop(conn, project, sq["name"], rec["token"])
             return False

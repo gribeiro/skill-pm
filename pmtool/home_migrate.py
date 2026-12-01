@@ -577,10 +577,11 @@ def running_work(old, old_db):
                               sq["name"], sq["project"]))
     for p in _json_files(os.path.join(old, "workers")):
         st = squad_runtime.read_json(p)
-        if st.get("status") == "running" and st.get("pid") \
-                and worker_runtime.wrapper_alive(st["pid"]):
-            out.append("pm worker %s is running (pid %s)"
-                       % (os.path.basename(p)[:-5], st["pid"]))
+        if st.get("status") == "running" and st.get("pid"):
+            text = worker_runtime.running_text(
+                os.path.basename(p)[:-5], st["pid"])
+            if text:
+                out.append(text)
     for p in _json_files(os.path.join(old, "requests")):
         st = squad_runtime.read_json(p)
         try:

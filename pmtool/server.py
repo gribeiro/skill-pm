@@ -703,15 +703,31 @@ def _pid_alive(pid):
     return True
 
 
-def _is_serve_process(pid):
-    """True if ``pid``'s command line is a ``pm serve`` (see
-    :func:`_is_serve_cmd`)."""
-    try:
-        out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
-                             capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return out.returncode == 0 and _is_serve_cmd(out.stdout)
+def _serve_check(pid):
+    """Whether ``pid``'s command line is a ``pm serve`` (see
+    :func:`_is_serve_cmd`): True, False, or None when ``ps`` gave no
+    answer (it failed, timed out, or printed only ``(Python)`` on a busy
+    machine: :func:`squad_runtime.ps_command`). None is "check again",
+    never "not a server": read as not one, ``--stop`` forgot a live
+    board's record and ``pm lan off`` skipped a board still open to the
+    network."""
+    from pmtool import squad_runtime
+    state, cmd = squad_runtime.ps_command(pid)
+    if state == "unknown":
+        return None
+    return state == "ok" and _is_serve_cmd(cmd)
+
+
+def _is_serve_process(pid, unknown=False):
+    """:func:`_serve_check` as a bool; ``unknown`` when ``ps`` gave no
+    answer (default False: not confirmed, so not trusted)."""
+    check = _serve_check(pid)
+    return unknown if check is None else check
+
+
+BUSY_PS_TEXT = ("couldn't check that pid %s is a pm serve process: ps failed "
+                "or timed out (the machine may be busy); nothing was %s, try "
+                "again")
 
 
 def _is_serve_cmd(command):
@@ -839,7 +855,7 @@ def running_server():
             and (_healthy(host, port) or (
                 # Busy, not gone: forgetting it would start a second server
                 # on another port (pm serve --ensure fell back to 8765+).
-                _is_serve_process(pid)
+                _is_serve_process(pid, unknown=True)
                 and _healthy(host, port, BUSY_PROBE_TIMEOUT)))):
         return state
     _remove_state()
@@ -861,7 +877,7 @@ def recorded_server():
     if isinstance(port, int) and isinstance(host, str) and _pid_alive(pid):
         if _healthy(host, port):
             return state, True
-        if _is_serve_process(pid):
+        if _is_serve_process(pid, unknown=True):
             return state, False
     _remove_state()
     return None, False
@@ -881,8 +897,10 @@ def _adopt(addr, port, dbfile):
     if info is None:
         return None
     pid = info.get("pid")
+    # /api/info on this port named the pid itself: a ps with no answer
+    # does not undo that.
     if not (_same_db(info.get("db"), dbfile) and _pid_alive(pid)
-            and _is_serve_process(pid)):
+            and _is_serve_process(pid, unknown=True)):
         return None
     return _state_for(pid, addr, port, dbfile)
 
@@ -895,9 +913,11 @@ def _identified(state, info, dbfile):
     ``/api/info`` falls back to what ``--stop`` trusts: the recorded pid.
     """
     pid = state.get("pid")
-    if not (_same_db(state.get("db"), dbfile) and _pid_alive(pid)
-            and _is_serve_process(pid)):
+    if not (_same_db(state.get("db"), dbfile) and _pid_alive(pid)):
         return False
+    check = _serve_check(pid)
+    if check is False or (check is None and info is None):
+        return False        # no ps answer and no /api/info: not confirmed
     if info is None:
         return True
     return info.get("pid") == pid and _same_db(info.get("db"), dbfile)
@@ -1107,7 +1127,12 @@ def stop_server():
     pid = state.get("pid")
     stopped = False
     if _pid_alive(pid):
-        if not _is_serve_process(pid):
+        check = _serve_check(pid)
+        if check is None:
+            # Keep the record: forgetting a live board would let
+            # --ensure start a second one.
+            raise cli.PMError(BUSY_PS_TEXT % (pid, "stopped"))
+        if not check:
             _remove_state()
             return {"stopped": False, "pid": pid,
                     "note": "pid %s is not a pm serve process; "

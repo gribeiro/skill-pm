@@ -307,12 +307,43 @@ def build(ctx, m, kind, slug, worktree, brief_file, brief, max_turns,
 
 # ---------------------------------------------------------------- liveness
 
-def wrapper_alive(pid):
-    """The pid exists and is a worker_wrap process (guards pid reuse)."""
-    if not sr.pid_exists(pid):
+def wrapper_check(pid):
+    """Whether ``pid`` is a running worker_wrap process (guards pid reuse):
+    True, False, or None when ``ps`` gave no answer (it failed, timed out,
+    or printed only ``(Python)``: :func:`squad_runtime.ps_command`). None
+    means "check again", never "dead": read as dead, a busy machine
+    failed a running worker's run as lost."""
+    if not pid or not sr.pid_exists(pid):
         return False
-    cmd = sr.cmdline(pid)
-    return bool(cmd) and "worker_wrap" in cmd and "<defunct>" not in cmd
+    state, cmd = sr.ps_command(pid)
+    if state == "unknown":
+        return None
+    return state == "ok" and "worker_wrap" in cmd and "<defunct>" not in cmd
+
+
+def wrapper_alive(pid, unknown=True):
+    """:func:`wrapper_check` as a bool: when it can't be checked, returns
+    ``unknown`` (default True: a busy machine must not make a live worker
+    look dead; pass False before signalling a process you must be sure
+    of)."""
+    alive = wrapper_check(pid)
+    return unknown if alive is None else alive
+
+
+BUSY_TEXT = ("couldn't check whether worker %s (pid %s) is still running: "
+             "ps failed or timed out (the machine may be busy); nothing was "
+             "signalled, try again")
+
+
+def running_text(slug, pid):
+    """What a refusal says about worker ``slug`` (wrapper ``pid``): it is
+    running, it may be (``ps`` gave no answer: refuse, never assume it
+    ended), or None when it has ended."""
+    alive = wrapper_check(pid)
+    if alive is None:
+        return ("pm worker %s may be running (pid %s; ps gave no answer, "
+                "try again)" % (slug, pid))
+    return "pm worker %s is running (pid %s)" % (slug, pid) if alive else None
 
 
 def _exit_info(st):
@@ -349,9 +380,13 @@ def refresh(ctx, slug, st=None):
     st = read_state(ctx.project, slug) if st is None else st
     if not st:
         return {}
-    alive = bool(st.get("pid")) and st.get("status") == "running" and \
-        wrapper_alive(st["pid"])
+    check = wrapper_check(st["pid"]) if st.get("pid") and \
+        st.get("status") == "running" else False
+    # None: ps gave no answer; the run stays running, checked next time.
+    alive = check is not False
     st["alive"] = alive
+    if check is None:
+        st["liveness"] = "unknown"
     if alive or st.get("status") != "running":
         return st
     ex = _exit_info(st)
@@ -381,7 +416,7 @@ def _close_run(ctx, slug, st, outcome):
 
 def _save(ctx, slug, st):
     write_state(ctx.project, slug, {k: v for k, v in st.items()
-                                    if k != "alive"})
+                                    if k not in ("alive", "liveness")})
 
 
 def exit_text(st):
@@ -669,6 +704,7 @@ def _row(ctx, slug):
     st = refresh(ctx, slug)
     row = {k: st.get(k) for k in ROW_KEYS}
     row["alive"] = bool(st.get("alive"))
+    row["liveness"] = st.get("liveness") or "checked"
     totals = _totals(st)
     row["turns"] = totals["turns"] if totals else None
     row["cost_usd"] = totals["cost_usd"] if totals else None
@@ -677,7 +713,10 @@ def _row(ctx, slug):
 
 def fmt_row(r):
     bits = [r["status"], "run #%s" % r["run"], r["model"], r["runner"]]
-    if r["pid"]:
+    if r["pid"] and r.get("liveness") == "unknown":
+        bits.append("pid %s unknown (ps failed; kept as running, checked "
+                    "again next time)" % r["pid"])
+    elif r["pid"]:
         bits.append("pid %s %s" % (r["pid"], "alive" if r["alive"]
                                    else "dead"))
     if r["exit_code"] is not None:
@@ -725,6 +764,9 @@ def cmd_stop(ctx, args):
         out.update(was_running=False, status=st.get("status"),
                    stop_reason=st.get("stop_reason"))
         return out, "worker %s was not running (%s)" % (slug, st["status"])
+    if st.get("liveness") == "unknown":
+        # Never signal a process group whose command line wasn't read.
+        raise cli.PMError(BUSY_TEXT % (slug, pid))
     st["stopped"] = True
     _save(ctx, slug, st)
     gone, out["signals"] = sr.terminate(pid, kill=os.killpg)
