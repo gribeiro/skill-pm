@@ -159,6 +159,23 @@ class WatchdogStopsHelpers(unittest.TestCase):
         self.assertEqual(w.returncode, 0)
         self.assertEqual(self.read_report(), "")
 
+    def test_stopped_then_its_starter_ends_at_once_no_report(self):
+        # The starter stops and reaps its helper and exits within the same
+        # tick of the watchdog: that is not a helper left behind.
+        code = ("import importlib.util, sys, time\n"
+                "spec = importlib.util.spec_from_file_location('pw', %r)\n"
+                "pw = importlib.util.module_from_spec(spec)\n"
+                "spec.loader.exec_module(pw)\n"
+                "hs = [pw.popen(['sleep', '30']) for _ in range(3)]\n"
+                "time.sleep(1)\n"   # each watchdog is in its loop
+                "for h in hs:\n"
+                "    h.kill(); h.wait()\n" % PW.__file__)
+        env = dict(os.environ, PM_TEST_LEFTOVERS=self.report)
+        subprocess.run([sys.executable, "-c", code], env=env, timeout=60,
+                       stdin=subprocess.DEVNULL, check=True)
+        time.sleep(1.5)   # the watchdogs' ticks
+        self.assertEqual(self.read_report(), "")
+
     def test_released_it_stops_what_is_left_without_a_report(self):
         # Its starter stopped the helper itself (Chrome.close()); members
         # of the group not yet gone are not reported as left behind.

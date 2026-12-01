@@ -205,6 +205,9 @@ def watchdog(pid, group, deadline, label, report, chrome_profile):
                 break
     else:
         return 0
+    if not _exists(pid, group):
+        return 0   # it ended while we waited (its starter stopped it, then
+        #            ended within the same tick): nothing was left behind
     _stop(pid, group)
     if chrome_profile:
         try:
