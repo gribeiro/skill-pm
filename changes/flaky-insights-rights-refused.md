@@ -1,2 +1,0 @@
-section: Fixed
-- A running Insights run, request assistant or squad lead is no longer taken for ended when `ps` prints only the process name in parentheses (`(Python)`): macOS does that now and then on a loaded machine when it can't read a live process's arguments, and a check reading it as "not the wrapper" failed the run as lost ("its process ended without finishing"). Such an answer now counts as "couldn't check", as a `ps` that timed out does (`pmtool/squad_runtime.py`).

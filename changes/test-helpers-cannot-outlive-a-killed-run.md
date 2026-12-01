@@ -1,2 +1,0 @@
-section: Fixed
-- A helper process a test starts no longer outlives a test process that is killed: headless Chrome (`board_shots.Chrome`) and the tests' stand-in processes get a watchdog that stops them as soon as their test process is gone (`scripts/proc_watch.py`); board servers and the fake agents' `hang` modes end once the test process in `$PM_TEST_PID` is gone; the contention test's processes stop with their parent. `scripts/run_tests.py` fails a test process that leaves any helper running (not only a board server) and stops it.

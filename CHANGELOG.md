@@ -9,6 +9,606 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 In progress; nothing here is promised for a particular release.
 
+## [0.4.0] - 2026-12-01
+
+113 changes: 55 added, 1 changed, 39 fixed, 10 security, 8 docs.
+
+### Added
+
+- The board keeps pm on the newest release by itself: about once a day,
+  when no worker, squad lead, merge or request assistant is running, the
+  board server started by `pm serve --ensure` does what `pm update` does
+  and moves to the new code; busy, it tries again about every hour. The
+  switch is **Update automatically** in the new Settings > Updates section
+  (the global pref `update.auto`, on by default; `pm prefs set update.auto
+  false --global` turns it off, and then nothing is checked or fetched).
+  Settings shows the installed version, the newest release, the last check
+  and why it did not update, in plain words, with a Check now button. A
+  refusal (local changes, a development checkout, no network) is a quiet
+  skip until the next day. Automatic updates keep the last 5 database
+  backups `pm update` made, and each update shows in Activity.
+- `scripts/browser_sweep.py --jobs N` runs the Chrome test classes N at a time (default: a third of the cores, at most 3), each job with its own temp `HOME`, `PM_HOME`, `PM_DB`, `TMPDIR` and Chrome profile folder, the longest classes first. A failed class is retried once, alone, after the others (flaky if it then passes) and its retry's screenshots are kept and listed; the summary also lists the slowest classes with their Chrome launches and page loads, and its last line and the exit code are unchanged. `--jobs 1` is the one-at-a-time sweep as before.
+- `scripts/browser_sweep.py --timeout S` (default 900): a class still running then is stopped with its Chrome and fails with the test line it was waiting in (`scripts/run_tests.py` now has a unit that reaches its timeout print every thread's traceback before it is killed). Anything a class leaves running in its job's folder, and everything on Ctrl-C or SIGTERM, is stopped.
+- The widest width sweeps load the page once per band between the board's JavaScript width queries and resize it in between (`tests/width_bands.py`, which reads the queries from `pmtool/static/*.js`): the tablet header, Simple view's header row, the phone header's plugin link, the Hello link, the desktop header row and words, and the two search-row sweeps, with the same checks.
+- `scripts/check.sh` prints the test runner's totals line under `ok  tests`
+  on a green run (for example "Ran 4568 tests in 1347.5s (...): OK
+  (skipped=404)", with any FLAKY count), so a passing run can be reported
+  with exact counts without printing the whole log.
+- Codex transcripts: `pm run attach SLUG --codex-thread ID` finds a Codex
+  thread's session file under `~/.codex/sessions` (`$CODEX_HOME/sessions`),
+  now one of the folders pm reads transcripts from, and the board and `pm
+  run transcript` show its messages, reasoning and tool calls
+  (`pmtool/transcript_codex.py`; built from Codex's published format, not
+  yet checked on a real session). The skill has each Codex sub-agent attach
+  its own.
+- Events record the host session that wrote them: `events.host_session`
+  (schema migration 20), `<host>:<id>` with ids cut to 8 characters, NULL
+  for the user, the board and pm's own agents (`pmtool/event_host.py`). The
+  hosts checklist report names the host that started each run.
+- A refused PM claim is logged: `role_refused` (once per session per 10
+  minutes), with an Activity sentence, so "a second session was refused"
+  is in the data (`pmtool/claim_refusals.py`).
+- Host trials: `scripts/host_trial.sh` commits `.pm-trial.json` in the
+  trial project, and pm refuses any database but the trial's inside it
+  and its worktrees, so a bare `pm` in an Antigravity trial no longer
+  reaches the real data from there (`pmtool/trial_guard.py`).
+- A plain folder: `pm orient` answers with `git: null` and says plainly what is missing (no repository, so no worker copies, branches or merges) and the one command that fixes it; the project is named after the folder, and every command that needs a repository refuses with the same sentence. `pm project init-repo` (the user's command; an agent asks first and passes the user's words with `--user-said`) shows what it will do, then makes the repository and a first commit without changing any of your files, leaving out very large files and files that look like they hold a secret. `pm orient` and `init-repo` warn when iCloud Drive, Dropbox, OneDrive or Google Drive syncs the folder (`pmtool/no_repo.py`, `pmtool/init_repo.py`; docs/plain-folders.md).
+- Knowledge base: setting pm up on a project gives it a first page. When a
+  project is created (`pm project set`, or `pm task add` / `pm sprint add`
+  on a new project) with the knowledge base on, pm adds the page `setup`,
+  "How pm is set up on this project", tagged `setup`, written only from
+  what pm has stored or sees: the repository, base branch, test command and
+  conventions (quoted), how workers work (own worktree and `pm/<slug>`
+  branch, never the main checkout), where pm runs from and keeps its data,
+  the board, and pm's version, with what is not set yet and the command
+  that sets it. Its author is "pm itself, from stored facts", which nobody
+  else can write as. pm keeps the facts between two marker lines and
+  rewrites only that block when the base branch, test command or
+  conventions change (also from the board's Settings) or pm's version
+  changes ("0.3.0 to 0.4.0, seen DATE", the last three); notes written
+  around it are never touched, and an edit inside it is left alone until
+  `pm kb setup --force`. A project whose knowledge base is empty gets it on
+  its next `pm project set`; any project with `pm kb setup` (idempotent).
+  `./install.sh` is global and makes no page: the page is made per project
+  (`pmtool/kb_setup.py`; kb-starter-entry-on-setup).
+- PM skill: its first lines say which pm version the text was written for,
+  and a release bumps that line with the others (`scripts/release.py`), so
+  an agent whose `pm --version` is newer knows to re-read the skill from
+  the install.
+- Knowledge base, an empty one: `pm kb brief` (worker, lead, pm, qa) and the
+  briefs pm injects now say how to record even with no entries ("This
+  project has no knowledge base entries yet (nothing to brief): ..." and a
+  few lines: what is worth an entry, `pm kb add`, `pm kb attempt` with a
+  prediction, `pm kb outcome`, an outcome is a claim), so a new project gets
+  its first entries; empty only when the knowledge base is off. When no
+  entry matches the task the brief says so instead of an empty fence
+  (`pmtool/kb_brief.py`; kb-empty-brief-tells-how-to-record).
+- `pm run finish` and `pm merge` ask in one line when a run recorded nothing
+  in the knowledge base ("Did it find a cause that will come back? If so: pm
+  kb add ..."; `kb_reminder.nothing_recorded` and `question` in `--json`).
+  Never blocks; not for spikes; asked once per run.
+- `pm kb spike SLUG` saves a spike's page while the spike is in review, read
+  from its branch and marked "In review, not merged yet"; with auto-merge
+  off, moving a spike to review does it. The merge replaces the page and
+  drops the mark; a dropped spike's page stays, marked "From a spike that
+  was not merged". A task's brief carries the spike pages of the tasks it
+  depends on (`pmtool/kb_spike.py`; kb-spike-page-while-in-review).
+- PM skill: the review checklist asks "Did this run find a cause that will
+  come back?", the knowledge base step is a numbered procedure, and a task
+  that ends in findings and no branch records them with `pm kb add`
+  (`skills/pm/SKILL.md`; kb-skill-review-step-records-knowledge).
+- Network access (`pm serve --lan`): one rule for what a logged-in device
+  may do, in `pmtool/lan_rules.py`. It may start, resume and stop agents
+  (squad leads from the Squads page, a message that wakes a stopped lead,
+  the roadmap's product owner, the PM assistant, the Insights analyst),
+  which spend money and run commands on the computer that runs the board;
+  model keys, plugins, the preferred host, QA on or off and updates stay
+  on that computer. A device that has not logged in gets nothing. Each
+  agent a device starts or stops is a `lan_action` event naming the
+  device, shown in the Activity feed, the Inbox ("Done from a device on
+  your network") and `pm lan status`. docs/lan.md, the login page,
+  Settings > Network and `pm serve --lan` say so.
+- `pm squad resume --message=-x`: a message that starts with a dash now
+  reaches the lead as a message instead of being read as an option.
+- The Inbox words a squad lead started, stopped or resumed from the board
+  (`squad_board`) as the Activity feed does.
+- Squads page: Start and Resume know the squad's type before you click. A squad whose type isn't
+  accepted, changed since you accepted it, can't be used, or asks for a tool the squad wasn't granted
+  still shows its Start or Resume in its place, but disabled (`aria-disabled`), described by the
+  type's own line under the actions (the command to run in a terminal, with Copy): a click posts
+  nothing and says that line. Messages and Stop work as before, and the routes still refuse such a
+  start themselves. A message to such a stopped lead can't wake it either: the row's "Can't be
+  woken" sentence names the missing grant. The squads read's `lead_controls` gains `type_refusal`
+  `{reason, why, missing}` from the row's own `type`, no new statement
+  (`pmtool/squad_actions.py`, `static/squad-type.js`, `static/squad-lead-actions.js`).
+- A plain folder no longer starts a stray project: its name is still the project for reads (`pm orient` says "not in the DB" and how to start it), but a first write that would create it there (`pm task add`, `pm sprint add`, `pm milestone add`, `pm request add`, `pm squad add`, `pm kb add|import`) is refused with one sentence naming the folder and the two ways forward: `pm project set --goal "..."` to start it on purpose, or `-p NAME` / the right folder. A project that exists, `pm project set` and `--project` work as before; inside a repository nothing changes (`pmtool/no_repo.py`, `cli.Context.ensure_project`; docs/plain-folders.md).
+- `pm squad archive` in a plain folder that is the project's own archives without `--yes` (there is no repository, so no squad branch to check); `pm kb spike` there says there is no repository to read the deliverable from and to pass it with `--from`.
+- `pm project init-repo` runs no git hook while it makes the repository (a global `core.hooksPath` post-commit or prepare-commit-msg hook used to run at the first commit: `--no-verify` skips only pre-commit and commit-msg), refuses when git would only guess the user's name and email from the login and the computer's name, and reads each file's size from the file, so a decomposed (NFD) file name no longer skips the 50 MB limit.
+- pm pushes back when worker slots sit idle while work is ready: `pm
+  status`, `pm next`, `pm run finish` and the other commands that lead with
+  `needs_pm` say "5 of 6 worker slots free, 4 tasks ready (in the active
+  sprint: ...; in planned sprints: ...)" (`needs_pm.idle_slots` in
+  `--json`), counted from open runs against `max_workers` (a squad's lead
+  sees its own squad's), and `pm request wait` wakes a waiting PM for it
+  after 10 minutes, once per situation. The board shows the same line under
+  the sprint goal. A deliberate hold is stated with `pm pm hold --reason
+  TEXT [--minutes N]` (at most an hour, it lapses by itself; `--clear` ends
+  it): shown with its reason on the board and in `pm status`, and the wait
+  stays quiet meanwhile. The skill says a PM's own housekeeping is never a
+  reason to keep slots free.
+- `pm update` brings an install to the newest release: it moves the checkout
+  `~/.skillpm/app` links to onto the newest annotated `vX.Y.Z` tag on
+  `origin` (fast-forward on `main`, else detached), after a database backup,
+  then re-runs `./install.sh` when it changed and moves the board to the new
+  code. It refuses, changing nothing, on local changes, local commits,
+  running work or a failed fetch, and a development checkout ahead of the
+  release is left alone. `--check`, `--dry-run`, `--json` and `--to vX.Y.Z`
+  (docs/releasing.md, "Updating an install"). `pm home status` shows the
+  last update.
+- Knowledge base, imports: an import file is text anyone can write, so
+  an imported outcome is now always a claim, and what its file says
+  about who saw it is shown as the file's statement everywhere. An
+  attempt whose file says `checked_by: qa` read "### 1. worked (observed
+  by qa)" in `pm kb show` and every brief, counted as observed, and was
+  missing from `pm kb list --claimed` and `knowledge.claimed`. Now it
+  reads "worked (imported, the file says observed by qa)" (or "worked
+  (imported claim, not yet observed)" when the file says claimed), the
+  counts say "1 worked (claimed)", it waits in `pm kb list --claimed`
+  ("imported claim, the file says by qa"), `pm status` and QA's sprint
+  task, and the Knowledge page shows the same words with Confirm and
+  Refute. QA's `pm kb confirm` or your Confirm observes it. Outcomes
+  imported earlier read the same way. `pm kb import` says "the file says
+  recorded by qa" and that imported outcomes are claims here; a file's
+  `basis: observed` is noted as coming in as a claim, so an export
+  imported into another project never turns a claim into an observation.
+  The seed's outcomes from QA reports (`docs/kb/seed/servicepm.json`) now
+  wait to be confirmed.
+- QA runs targeted each sprint and in full once per release. The QA
+  squad keeps a suite table (`suites.md` in its scope: Suite, Run with,
+  Covers); each sprint's QA brief maps what the sprint's merges changed to
+  the suites that cover it and lists the others as not run, with why (no
+  table: new tests for the sprint's deliveries only). `pm qa plan --full`
+  adds the release's full regression task; a sprint close never does.
+- A cost cap for the QA squad only: `pm project set --qa-budget USD`
+  (`-` clears it) caps every launch and resume of the QA lead, the
+  board's and a wake's too, unless `--budget` or `--no-budget` is given
+  by hand; `pm project show`, `pm qa status` and the dry run show it. The
+  QA lead's rules say to run what the brief lists, run suites in
+  parallel up to the squad's worker limit, stop and report when the cap
+  is near; the report and checklist gain "Not run, and why".
+- Roadmap: a sprint holds one roadmap goal. `pm roadmap planned` refuses a sprint that already holds another goal, naming the sprint, the goal it holds and what to do (plan it into its own sprint). Sprints that held two goals before are left as they are and listed, read only, in `shared_sprints` and by `pm roadmap show` (`pmtool/roadmap_one_goal.py`, docs/roadmap.md section 17).
+- Roadmap: a planned goal shows its real task count, "1/3 tasks done": its sprint's tasks and the ones filed for it, each once (`progress` on every item); a goal sharing an old sprint counts only its own tasks and says so. The Done list adds the count of a closed sprint's goal.
+- Board: "The PM checked in the last minute" instead of "just now" while the PM's last check is under a minute old (it is written at most once a minute), and a check written within the minute before a request or goal started waiting no longer reads as "No PM session has checked since".
+- Board: run chips in sentence case ("Running, run 1, under a minute", "Last run failed", "Rework 1"); on a narrow card the time moves under "Running, run 1," whole instead of breaking inside a phrase.
+- Roadmap: after you move a planned goal, the Planned group says whether the
+  PM has seen the new run order: "The PM hasn't seen the new order yet (since
+  21:31)", with how long it has waited, when the PM last checked and whether a
+  PM session is running, then "The PM saw the new order at 21:40: <its
+  note>" once the PM runs `pm roadmap ack --order`, without a reload; a later
+  move makes it wait again. The Activity feed says "The PM saw the roadmap's
+  new order" for that acknowledgement (`static/roadmap-pm-order.js`).
+- `pm sprint start` refuses a sprint that is not next in the run order only
+  when a roadmap goal's order is at stake (the sprint, or one that runs
+  before it, was planned from a goal). Sprints no goal was planned into,
+  such as every sprint of a project with no roadmap, start in any order
+  without `--out-of-order`, as before the run order rule.
+- `pm serve --lan` (and `pm serve --ensure --lan`) opens the board to your local network, so a phone or another computer can use it, behind a passcode login. Set the passcode with `pm lan passcode` (hidden prompt or `--stdin`; `--generate` makes one); only a salted scrypt hash is stored. Without a session a device gets a login page and nothing else; after login a 30-day cookie, and writes still need the page token. Wrong passcodes are slowed and limited. The board on this computer keeps working with no login. It is plain HTTP: use it only on a network you trust (docs/lan.md). Agents can't turn it on. `pm serve --status` says when the board is reachable from the network; Settings > Network shows it, with Log out every device and Stop network access; `pm lan status`, `pm lan logout-all`, `pm lan off` and `pm lan clear` manage it.
+- `pm squad say NAME TEXT --no-wake` leaves a note in a squad's thread
+  without waking its lead; the lead reads it when it is next resumed.
+- A squad lead stopped on purpose (`pm squad stop` or Stop on the board)
+  is no longer woken by a message in its thread, from you, the PM or a
+  device on your network: the message is stored, the command says "the
+  lead was stopped on purpose and stays stopped until it is resumed", and
+  the thread on the board shows "Stored. The lead was stopped by you and
+  stays stopped. Resume it to have it read this." under your message. A
+  lead that ended by itself is still woken by a message.
+- A squad's own page (`/squad/<name>`) shows its lead: the state badge beside the squad's name
+  ("Has work again", "Running", "Waiting for you", ...), the same action group as its row on the
+  Squads page at the head's right (Answer, Resume, Start or See why, then Messages, Stop while the
+  lead runs, Archive), and a lead panel under the goal: "Lead" and since when ("stopped 2 days ago",
+  "running for 25 min", "never run"), the state's sentence with its task links or the lead's
+  question, and the facts line ("Last active 2 days ago", "$251.40 so far over 14 runs", turns,
+  "budget $30 a run" or "this run $4.10 of its $20.00 budget", refused commands). The Stop and
+  Archive confirms, the cap note and what came of an action open inside the panel; the board below
+  is unchanged and an archived squad keeps its banner (`static/squad-page-head.js`,
+  `css/877-squad-page-head.css`). The crumb's Messages button no longer carries "Question for you":
+  the question is the head's state.
+- What checks a squad's work, by its type: a type's `check` command runs instead of the project's test command in `pm test`, `pm review`, `pm merge` (`--into squad/NAME` too) and `pm squad integrate`, and joins the lead's allow list, only for a built-in type or one you accepted at its current digest; a squad whose type pm can't use is refused at the test step, never falling back. The output names the check, its type, origin and digest (`check` in `--json`); a type with nothing to run says "nothing was run" and what reviews the work instead. `pm review` prints the type's Done-when checklist for the lead to answer (`checklist` in `--json`). A squad whose type is reviewed by the user (`review: user`) has its tasks merged only after your "Merge this?" answer for the branch as it is; `--force` doesn't skip it (`pmtool/squad_checks.py`; docs/squad-types.md).
+- Squad types ask, you grant: a type's `needs: web` is applied only when you allow it for that squad with `pm squad grant SQUAD web` (`--revoke` takes it back); the lead's launch and resume then add WebFetch and WebSearch, and without the grant they refuse with a sentence naming the command. A type that isn't built in is used once you accept that exact file with `pm squad type accept NAME` (it prints the whole file, its origin, path and digest); a changed file is refused until you accept it again, `--withdraw` takes it back. Agents are refused both, as for `pm plugin enable`, and `pm prefs` and the board can't set them. `pm squad show`, `pm squad type list|show` and the squads rows say what is needed, granted, missing and accepted; each acceptance, grant, revoke and refused launch is in `pm log` (`pmtool/squad_grants.py`; docs/squad-types.md).
+- Squads have a type: `pm squad add|update --type TYPE` (one of pm's built-in types until you can accept your own; default `build`, the project's QA squad `qa`), shown by `pm squad show`, `list`, `ps` and in `GET /api/squads` rows. A squad's lead gets its type's lead text and done checklist in its system prompt, framed, and every worker its worker text (`pm squad type brief --task SLUG`; `pm worker launch` adds it); `build` adds nothing, so existing squads launch as before. A resumed lead is told when its type's text changed (`pmtool/squad_type_use.py`; docs/squad-types.md).
+- Squad types as files: a type says what kind of work a squad does (lead and worker text, a done checklist, what it delivers, how it is reviewed). Five built-ins (`build`, `qa`, `design`, `research`, `writing`) in `pmtool/templates/squads/`; your own in your pm home or the repository's `.pm/templates/squads/`, the later winning by name. A strict parser refuses a malformed file with one sentence naming its line, and each type carries its origin and a digest of its bytes (`pmtool/squad_types.py`).
+- `pm squad type list`, `pm squad type show NAME` and `pm squad type new NAME [--from TYPE] [--in-repo]` (`pmtool/squad_types_cli.py`; docs/squad-types.md). Squads don't use types yet.
+- The skill's squad text is generic now that squads have types. A squad
+  lead reads one paragraph about its squad's type: the type's text is in
+  its system prompt, every worker gets `pm squad type brief`, it answers
+  the checklist `pm review` prints, never reports "nothing was run" as
+  tests passing, waits for your "Merge it" when the type is reviewed by
+  you, and escalates a type or tool pm refuses instead of working around
+  it. The QA lead's rules are no longer in the skill: they are the `qa`
+  type's, which the QA lead reads on every launch and resume. The
+  supervisor gives a squad a type when its work isn't code checked by
+  tests, and asks you to accept a type or grant a tool; the skill's
+  command table has the type commands, and README_AGENTS.md a "Squad
+  types" section.
+- Squads page as rows: one row per squad, by name, with the lead's state in a word and since when
+  ("Waiting for you", "Has work again", "Ended early", "Running", "Can't check now", ...), one
+  sentence of what the lead does or needs, the active sprint's progress ("2 of 5 done", no bar when
+  the squad has no task in it), a quiet "Last active 2 h ago, $38 so far", and the page head's
+  sentence naming the squads that need you (docs/design/squads.md; `static/squad-state.js`,
+  `static/squads.js`, `css/876-squads-list.css`).
+- Start, Resume and Stop a squad's lead from its row: Start and Resume in one click ("Starting…",
+  then the row follows the lead until it runs), Stop with a confirm in place; what came of it, or a
+  refusal with the command that fixes it, shows under the actions, and a lead stopped at its budget
+  or turn cap shows the command that raises it, with Copy (`static/squad-lead-actions.js`,
+  `static/squad-stop-confirm.js`). The lead's question is the row's state, with Answer; unread stays
+  on Messages. With no squads the page says "No squads yet", with Ask the PM about squads.
+- Board API: start, stop and resume a squad's lead as you
+  (`POST /api/squads/<project>/<name>/start|stop|resume`). Each runs the
+  CLI's own `pm squad launch|stop|resume` with the stored flags, answers at
+  once with "starting", and the squad's row then says what happened
+  (`lead_action`: running with its pid, stopped, or failed with a sentence
+  and the command to run) and what applies now (`lead_controls`). One start
+  at a time per squad (double clicks, other tabs, a message's wake or the
+  PM's own resume get "already under way"); loopback clients only; each
+  action logs a `squad_board` event (source `local-board`) in the Activity
+  feed (`pmtool/squad_actions.py`, `routes/squad_actions.py`,
+  `static/squad-actions-feed.js`).
+- Squads data for the redesigned Squads page: each `/api/squads` row now
+  has the lead's `liveness` (alive, dead, or unknown when `ps` fails: never
+  dead), its state `lead: {state, since, was}` decided by one function in
+  the design's fixed order (`pmtool/squad_state.py`), the active sprint's
+  counts (`sprint`), the first ready task titles, `last_active` and the
+  lead's lifetime `spend` summed over its sessions. `pm squad ps`, `pm
+  status --squads` and `pm squad show` give the same state and print its
+  word. A poll checks every lead with one `ps` call and never reads an
+  unchanged lead log again: logs are read incrementally and cached by size
+  and modification time (`pmtool/squad_spend.py`).
+- Squads page: a squad's type. Each row shows its type's name in a quiet tag beside the squad's
+  name (none for `build`, the type of every squad that names none), and a squad's own page shows
+  "Type NAME" in the lead panel: a button that opens the type as you would accept it (where it
+  comes from, its digest, what it delivers, how it is reviewed, what it asks for, and its Lead,
+  Worker and Done when text, shown as plain text). A type that isn't accepted, one that changed
+  since you accepted it, and a web grant the squad's type asks for but doesn't have each get a line
+  where the board shows refusals, with the command to run in a terminal (`pm squad type accept
+  NAME`, `pm squad grant SQUAD web`) and Copy; the board still can't accept or grant. The text comes
+  from a new read, `GET /api/squad-types/<name>`, only when you open it (`static/squad-type.js`,
+  `static/squad-type-words.js`, `css/878-squad-type.css`, `pmtool/routes/squad_type_text.py`).
+- The Squads page and a squad's own page on a phone (640 px and under): a row's state action
+  (Answer, Resume, Start, See why) grows to the row's free width beside Messages, Stop and Archive,
+  as in the design's phone mock, and on a squad's page the actions sit on their own line under the
+  title with the state's action growing the same way. "Ask the PM about squads" in the no-squads
+  state is 44 px tall on phones and touch screens. On a squad's page, "2 commands refused" in the
+  lead panel's facts line is now a button: a tap (or Enter) shows the refused commands' names on a
+  line under the facts ("Refused: ..."), which were only in a tooltip, out of reach of a finger;
+  above 640 px it looks as before. Nothing else moves above 640 px (`css/876-squads-list.css`,
+  `css/877-squad-page-head.css`, `static/squad-page-head.js`).
+- Squads page: three sentences say what they used to word around. "Can't be woken" names why
+  the last wake failed ("Your messages are waiting, but the lead could not be woken: squad far's
+  type research asks for web access ..., which you haven't granted to this squad. See why opens
+  the thread at the notice that says what to do."); "Hit its turn limit" names the stored cap
+  ("The lead stopped at its limit of 400 turns with 3 tasks left. Resume gives it another 400."),
+  and its cap note says "(400 turns)" with a command Copy can run as it is (`pm squad resume NAME
+  --max-turns 800`); "Stopped" says when the squad finished its tasks ("Finished its tasks of
+  Sprint 21 2 days ago."). Without the fact, the old words. The squads read gains `wake_failed`
+  `{at, why, cause}`, `lead_controls.max_turns` and `sprint.finished`, all from what it already
+  reads: no new statement (`pmtool/squad_state.py`, `pmtool/squad_actions.py`,
+  `static/squad-state.js`).
+- Theme per project: a project can have its own theme, so the board shows
+  at a glance which project is open. Settings > Board's theme gallery has
+  "A pick applies to: This project (NAME) / All projects" and "Use the
+  board's theme"; the command menu has "Theme for this project: ..." rows;
+  `pm -p NAME prefs set board.theme-name nord` sets it and `pm -p NAME
+  prefs unset board.theme-name` clears it. It is the project pref
+  `board.theme-name`, shared by every browser, applied before the first
+  paint and at once on a project switch (announced). The mode (System,
+  Light, Dark) stays one choice; a project without its own theme looks
+  exactly as before.
+- Squads: a lead you stopped is said to stay stopped everywhere. Its thread's top line says "The
+  lead was stopped by you and stays stopped: your messages are stored; resume it to have it read
+  them." (it said "your next message wakes it up"), and "Stored. The lead was stopped by you and
+  stays stopped. Resume it to have it read this." shows under every message it hasn't read, after
+  a reload too. Its row's Stopped sentence says "You stopped the lead, so a message is stored and
+  doesn't wake it." In Needs you, an answer that goes to such a lead is announced as stored, and
+  its receipt under the list says the same line instead of "Not read yet". The thread view, the
+  squads rows, the Needs you answers and the answer POST gain `held` (`pmtool/squad_reach.py`,
+  `pmtool/squad_state.py`, `pmtool/needs_ask.py`, `static/squad-thread*.js`,
+  `static/needs-rows.js`).
+- `pm worker launch` for a task of a squad you granted web gives the worker exactly `WebFetch` and `WebSearch`, after its own tools in `--tools` and at the end of `--allowedTools`, as the squad's lead gets them; without the grant it gets none, as before. The dry run says which (and `tools_added` in `--json`); a `codex` or `options.command` runner has no tool flags and the dry run says the grant isn't applied there (`pmtool/worker_runtime.py`).
+- Needs you lists a squad that can't start until you act in a terminal: its type waits for your acceptance, or asks for a tool you haven't granted. The row says which squad and why, with the command (`pm squad grant SQUAD web`, `pm squad type accept TYPE`) and Copy; it has no choices, the board still can't accept or grant, and it goes away by itself once you have. `pm status` says it on a line of its own (`squad_setup` in `--json`). It isn't a question the PM asked (`pmtool/squad_setup.py`, `static/needs-setup.js`; docs/needs-you.md, section 1.1).
+
+### Changed
+
+- The `/pm` skill no longer tells every project to run this repository's browser sweep and release script before closing a sprint. A project's own end-of-sprint steps (a release and a tag, a test sweep, a deploy) come from its brief's conventions and its knowledge base pages tagged `convention`; with none, the PM tags, releases and pushes nothing on its own. The skill's worker-brief advice about a contributing guide no longer names this repository's files.
+
+### Fixed
+
+- An answered question is no longer asked again. Answering a question the
+  PM or a lead asked with `pm task ask` puts the task back where it was
+  when asked (its status and owner; blocked comes back as backlog, and a
+  task that was yours goes to the PM), so a finished branch in progress or
+  in review merges with no move; before, it always landed in backlog and
+  `pm merge` refused it. "Merge this?" is asked only for a task in review
+  owned by you (in review owned by the PM, a worker or a lead it is theirs
+  to merge), and not again for a branch head you already said to merge
+  within the last day (new commits and it is asked again). `pm merge`'s
+  refusal now says the real reason: held by you only when you own it, and
+  otherwise blocked (on whom, with its note), in backlog, or already done
+  (docs/needs-you.md, sections 3.1 to 3.3).
+- A squad lead woken by a message that stops before its first turn (at
+  its budget or turn cap) is said in the thread again, and its messages
+  stay unread, also when it ends before the wake has recorded it. Its
+  after-run wake could run while the wake that started it was still
+  writing the run and moving the lead's read mark (much more likely on a
+  busy machine): it then found no run, or a mark not yet moved, and said
+  nothing, so the thread stayed silent and the lead's messages counted as
+  read though it never saw them. The after-run wake now waits while
+  another live pm process holds the squad's launch claim
+  (`pmtool/squad_reach.py`, docs/squad-messages.md 12.4). This was the
+  flaky `test_squad_lead_delivery` failure ("timed out waiting for the
+  after-run notice").
+- A request sent in the same second as the PM session's last check no
+  longer counts as seen by it: the board dropped the "A PM session is
+  running ... and reads this at its next check" line for it, as if the PM
+  had read it, though both times are whole seconds and the check may have
+  come first. Only a check in a later second counts now
+  (`static/request-wait.js`). This was the flaky `test_pm_presence`
+  failure ("'' != 'A PM session is running ...'").
+- A running Insights run, request assistant or squad lead is no longer taken for ended when `ps` prints only the process name in parentheses (`(Python)`): macOS does that now and then on a loaded machine when it can't read a live process's arguments, and a check reading it as "not the wrapper" failed the run as lost ("its process ended without finishing"). Such an answer now counts as "couldn't check", as a `ps` that timed out does (`pmtool/squad_runtime.py`).
+- A board opened to the network (`pm serve --lan`) no longer answers with
+  its old code after it restarts on new code. The old server kept taking
+  connections on the network listener's shared socket until its loopback
+  loop had ended (half a second, much longer on a busy machine), so a page
+  on another device could get the old build id, and the old code, after
+  the new server was already serving. Now the old server stops accepting
+  on every listener at once as soon as the new one says it is ready
+  (`pmtool/serve_handover.py`). This was the cause of the flaky
+  `test_lan_restart` failure ("'<old build>' != '<new build>'").
+- `./install.sh` no longer makes a git worktree's unmerged code the
+  installed app: run from a linked worktree it refuses and changes
+  nothing, saying to run it in the main clone (or `--force` if you mean
+  it). When an agent runs it, it refuses to install from a worktree, to
+  move an install that points at another clone, or to uninstall, whatever
+  the flags; a first install, or running it again in the installed clone,
+  still works. Moving the install between full clones says so first.
+- `./install.sh --uninstall` removes only the links that point at the
+  clone it runs from, as its help always said; run from another checkout
+  it leaves `~/.skillpm/app` and the host links and says which and why.
+- A `--json` command no longer leaves its "render as data" setting on after it ends: a later text command in the same process (a handler called directly, as tests do) rendered others' words unquoted for an agent. It made `test_status_line_fence` fail whenever it shared a process with `test_status_all`.
+- `pm kb export --format import` leaves pm's own setup page out (even
+  when named), so imported into another project it no longer arrives as
+  an ordinary page holding the first project's repository, test command
+  and home; it says so ("left out pm's own setup page (setup): ...", on
+  stderr, after "wrote FILE", and `left_out` in `--json`). `pm kb import`
+  skips a page holding pm's facts block with a note, so a file written
+  before this can't bring one in either; the other project gets its own
+  page from `pm kb setup`. The Markdown export still has it
+  (`kb_setup.is_setup_page`).
+- The knowledge base import no longer creates a project by itself: `pm kb import` creates it as every other write does (in a plain folder, only after `pm project set`, as before), and the import's writer refuses a project that doesn't exist, so no future caller can bring back a stray project (`pmtool/kb_import.py`).
+- A project set up from the board alone: its knowledge base setup page
+  said "Repository: not known yet" until `pm project set` ran inside the
+  repository. Now the first `pm kb brief` run inside the repository (every
+  worker reads one) records it too, and Settings > Project has a
+  read-only Repository line under the conventions: the repository the
+  page names, or "Not known yet" with the commands that record it
+  (`pmtool/static/settings-kb-setup.js`, `GET /api/projects/<name>/kb-setup`,
+  `kb_setup.record_root`).
+- Board: the run chips' details come from one request per 200 tasks
+  (`GET /api/runs/<project>?slugs=`, `pmtool/routes/task_runs.py`) instead
+  of one `GET /api/tasks/<project>/<slug>` per task with an open or a
+  failed run after each stats refresh (71 requests on first load of a
+  300-task board with 40 such runs, 1,363 on a 5,000-task board). The
+  chips are the same. `runs.list_runs` and `runs.runs_by_task` no longer
+  crash on run data that is JSON but not an object.
+- A sprint is one line of `pm sprint list`, `pm sprint show`, `pm status`
+  and the retro whatever its stored goal and name hold: line breaks become
+  spaces and control characters (ESC) and bidi controls are not printed
+  (`pmtool/sprint_text.py`). A multi-line goal no longer splits a sprint
+  over several lines, which put "No milestone:" inside a goal and the
+  milestone line inside `pm sprint show`'s head. No migration: stored
+  values are only shown this way.
+- `pm sprint add` refuses a name holding a control character or a bidi
+  control ("a sprint name can't hold control characters (such as ESC) or
+  bidi controls: type it again without them"), and puts a goal on one line,
+  saying so in one sentence.
+- One rule for what needs you: a task in review needs you only when it is
+  owned by you, as the Needs you list already asked "Merge this?" only
+  then. `db.needs_you` (and the board's `needsYou()`) now say so, so
+  `pm status`'s `needs_you` (also `--all` and `--squads`), the card's
+  Review badge, the Needs me view, `/api/squads` and the Squads page's
+  counts no longer count a task in review owned by the PM, a worker or a
+  lead (theirs to merge). The list's own second check (`asks_you`) is gone.
+  A squad lead that wants the user to accept a merge moves the task to
+  review with `--owner you`, as the skill says. QA: tests/qa tests that
+  move a task to review without `--owner you` and expect it under
+  `needs_you` or with a Review badge need the owner.
+- `pm update` run by hand now prunes its database backups too: it keeps the
+  newest 5 `pm-before-update-*.db` files in `<home>/backups/`, says how many it
+  removed, and never touches any other file there (only the automatic update
+  pruned before, so manual updates kept every backup for ever).
+- Activity: an update of SkillPM (`pm update`, by hand or automatic) now shows in
+  every project's feed as it happens, not only after a reload; the feed kept only
+  the open project's events and dropped the update, which is logged under no
+  project (`static/feed.js`).
+- `pm update` is a PM-only command (`pm_gate.PM_ONLY`): the user at a terminal
+  and the PM session run it; another host session, a squad lead, a worker, the
+  request assistant or a sub-agent is refused before anything runs. `--check`
+  and `--dry-run` stay open to everyone. The automatic update runs without the
+  agent markers the board server inherited, so it is never refused nor counted
+  as a PM claim.
+- `pm update` no longer refuses every update because one higher `vX.Y.Z`
+  tag was pushed from a side branch: it takes the highest release tag on
+  the history of origin's default branch and ignores the others. `pm
+  update --check` says which tag it ignored and why (`ignored` in
+  `--json`), and the automatic update's line on Settings names it, so the
+  daily update keeps working. `--to` naming a tag off the default branch
+  is still refused. Deciding this fetches nothing more than before, and
+  costs the same with hundreds of tags.
+- Settings > Data (`GET /api/home`) on a board started with `pm serve
+  --ensure` no longer says "Set by PM_DB or PM_HOME in the server's
+  environment." when the user set neither: the launcher gives its server
+  `PM_DB` and now also records what the user's environment held
+  (`PM_SERVE_LAUNCH_ENV`), and the page describes that, so data still in
+  `~/.servicepm` is offered the move and data in `~/.skillpm` says "In the
+  SkillPM home." A `PM_DB` or `PM_HOME` the user did set is still reported,
+  by the board and by `pm home status`.
+- `pm kb confirm` run twice with the same observation (same author,
+  status and observed text) no longer records it twice: the second run
+  adds nothing, says "already recorded, nothing added" and exits 0
+  (`already_recorded` in `--json`).
+- `scripts/release.py`: two release checks recording a pass at once (two
+  `--dry-run`s, or a dry run and the real run) no longer crash with
+  FileNotFoundError after the check passed. Each write of
+  `release-checks.json` goes through a temp file of its own in the same
+  folder and a rename (`pmtool.state_file`), and the read-modify-write
+  holds a lock (`release-checks.json.lock`), so neither drops the other
+  project's pass.
+- Squads page: a lead's reply you read in the open thread no longer stays "1 new" on the squad's card until a reload. The card counts fetched on the reply's event could come back after the thread had marked the reply read and put the old count back; the page now keeps the read marks it saved, takes the read's answer as the card's counts and fetches them again once the mark is saved (`static/squad-thread-data.js`). A reply counts as read when the thread is open, the tab visible and the thread scrolled to its end; another tab's card catches up when it is shown or focused. Your read mark stays apart from the PM's: reading on the board never clears what waits on the PM.
+- `tests/test_release.py`: the full-tree release test no longer fails on the commit right after a real release, when nothing is pending: its copy of the tree gets one entry.
+- Board: the running chip on a card fits one line at 1024 px and wider.
+  It reads "Run 1, just started", then "Run 1, 12m" (it read "Running,
+  run 1, under a minute" on two lines); the pulsing dot and the chip's
+  title ("Run 1 is running; it started ...") say it is running, and the
+  card's description for screen readers keeps the whole sentence
+  (`static/runs.js`, docs/design/pass-2.md "Run chip wording").
+- On a phone (390 px), the open Filters disclosure lists the page links in
+  three lines again: since Roadmap moved before Insights, Command menu took a
+  fourth line of its own and pushed the pickers 48 px down. The links keep
+  their order; their side padding is a little smaller.
+- Squads page: a lead you stopped after a wake failed is "Stopped", as its thread says, not
+  "Can't be woken"; a lead you stopped with nothing ready offers Resume (not the primary
+  button: "Resume has it read your messages"), as the thread's top line says to resume it;
+  the budget cap note gives a command Copy can run as it is, twice the stored cap
+  (`pm squad resume NAME --budget 40` for a $20 cap), as the turn cap does; a squad that never
+  ran and whose type stops a start says so ("Its type stops it from starting: the line under
+  the actions says what to run in a terminal.") instead of "Start it when you want the squad
+  to work" (`pmtool/squad_state.py`, `pmtool/squad_actions.py`, `static/squad-state.js`).
+- Tests: the standalone end-to-end tests run pm with PM_INSIGHTS_AUTO=0, so a sprint close
+  there no longer starts the Insights analyst, whose files made the temp folder's removal fail
+  ("Directory not empty").
+- `pm request wait` no longer wakes the PM again and again for a run open for hours while every worker slot is used: it returns once when the run first crosses 4 hours, saying why ("run X has been open 5 hours: check its processes, then `pm run alive X --minutes 120`, or `pm run finish X --outcome abandoned`"), again after an hour if nothing was done, and never because another run started or finished. New `pm run alive SLUG [--minutes N] [--note TEXT]` (at most 240 minutes) says the run is alive: no wake for it until the mark lapses, `seen_alive_until` on it in `pm status --json`, logged as `run_alive`, ended by `pm run finish`. Free slots with ready work wake the PM as before.
+- `pm status` (also `--all` and `--squads`) counts by the same rule as every
+  other count: a task done as a duplicate is in neither the total nor done
+  (`db.count_tasks()`), and the head line says how many were left out in
+  `pm sprint show`'s words ("3 done, 1 duplicate left out"; before, "4 done
+  (1 closed as duplicate)"). Done still lists the duplicate's slug, as the
+  board's Done lane shows its card; `duplicates` in `--json` is unchanged,
+  `counts.done` and `total` no longer hold it. QA: tests/qa
+  test_cli_sprint13 (`test_pm_status_lane_counts`) and test_cli_sprint14
+  (`RetestDuplicateCounts`) pin the old head line and counts.
+- A done duplicate's card says "Duplicate of <task>" once: pm's own note
+  "Duplicate of <slug>" is hidden when the relation line shows it.
+- On a phone, the open Filters disclosure lists Roadmap in the header's page
+  order (after Triage, before Insights), and Tab reaches it there; before,
+  it came last, after Command menu.
+- A Needs you row with no task (a squad's question, a request, a squad
+  waiting in a terminal) is named as a task row is: its title (the squad's
+  name), its badge, then the question.
+- The closed-sprints browser test no longer expects Show closed in the
+  Board's header at 1440 px, where the header hides it (while off) to make
+  room for the view links and the Inbox, Triage and Requests words. It
+  reads the header's own answer (`data-room`): Show closed shows where the
+  header kept it and not where it took its "closed" step, at 1440 and
+  2400 px, and the Squads page shows neither the Sprint picker nor Show
+  closed. A new check ticks "Show closed sprints" in Settings > Board and
+  sees Show closed shown, ticked, in the header at 1440 px.
+- A helper process a test starts no longer outlives a test process that is killed: headless Chrome (`board_shots.Chrome`) and the tests' stand-in processes get a watchdog that stops them as soon as their test process is gone (`scripts/proc_watch.py`); board servers and the fake agents' `hang` modes end once the test process in `$PM_TEST_PID` is gone; the contention test's processes stop with their parent. `scripts/run_tests.py` fails a test process that leaves any helper running (not only a board server) and stops it.
+- A board server a test starts can no longer outlive the test: a detached `pm serve` (the one `pm serve --ensure` starts) stops by itself once its home folder is gone, or at a deadline the tests set (`PM_SERVE_MAX_S`, passed on to the server it hands over to); a foreground one started by a test does the same. The user's board, whose home exists and which has no deadline, is unchanged (`pmtool/serve_lifeline.py`).
+- `scripts/run_tests.py` fails a test process that leaves a `pm serve` naming its temp folder running, and stops it (`tests/serve_procs.py`); the tests that start servers stop them by their command line in a cleanup registered before the start (three servers from `tests/test_real_home_guard.py` had run for 29 hours).
+- `pm update` keeps each backup taken right before a schema migration:
+  on top of its newest 5 backups it keeps the newest 5 that
+  `update.json` says came before a migration (`KEEP_MIGRATION_BACKUPS`),
+  so a `--to` refused past that migration still names a file that
+  exists. When the release's own backup is gone the refusal names the
+  newest pre-migration backup at a schema that release opens, and when
+  none is left it says the backup was removed instead of saying nothing
+  (`backup_gone` in `--json`). Only pm update's own backup names are ever
+  removed, as before.
+- A running `pm worker` run is no longer failed as lost ("killed") when `ps` can't answer: a `ps` that timed out, or printed only `(Python)` for the live wrapper on a loaded machine, was read as "the wrapper is gone" by `pm worker ps`, `pm recover` and the next launch, which then also allowed a second worker on the same task. Such an answer now means "check again": the run stays running (`liveness: unknown` in `pm worker ps`), `pm worker stop` refuses without signalling, and `pm project rename` and the home move refuse with "may be running". The same rule now holds for the board server's check: `pm serve --stop` no longer forgets a live board's record (which let `--ensure` start a second board), and `pm lan off` no longer says no board is reachable while one it could not check still listens on the network. `tests/test_ps_callers.py` lists every place pm reads `ps` or a pid's liveness, with what "no answer" means there.
+
+### Security
+
+- The PM-only commands are refused to agents however pm is started. Run as `python3 -m pmtool.cli`, `python3 pmtool/cli.py` or through `runpy`, the commands defined in cli.py (`pm merge`, `pm sprint start`, `pm recover --apply`) skipped the PM-only check, so a worker, a squad lead or another session could run them that way; `bin/pm` and `python3 -m pmtool` were not affected. cli.py now hands over to the real module when run directly, and the check names a command by the pm file that defines it, whatever name that file was loaded under (`pmtool/pm_gate.py`, `pmtool/cli.py`).
+- Network devices: a read that settles a run that ended and starts its
+  agent again (a request, the roadmap, an Insights question, Needs you)
+  now goes through the same rule as the routes that start one,
+  and each agent it starts for a device is a `lan_action` event
+  (`pmtool/settle_starts.py`). A test walks pmtool's call graph from every
+  route to where an agent is launched, so a new route that can start one
+  without the rule fails it. The PM assistant, the roadmap's product owner
+  and the Insights analyst no longer read a prompt that starts with a dash
+  as an option.
+- Masking: a UUID after a secret's name (`api_key: <uuid>`) is masked
+  also when its first group is hex letters only (about 1 in 2,500 UUIDs):
+  that group made it read as a lower-case slug, which a value after a
+  name may be and stay. A UUID is now judged by its context, whatever its
+  groups hold (`mask_rules._slug`, `plain`). The contract test that failed
+  in 40 of 2,000 seeds on this now has a case of that shape on every
+  seed, and prints each kept case whole.
+- Masking: a URL password is masked when Markdown emphasis closes right
+  after the host (`**postgres://app:[masked]@localhost**`, `~~...~~`,
+  `*...*`): one to three `*` or one or two `~`, then a blank, a quote or
+  the end, now end an authority as prose punctuation does. Before, only
+  the standing judge could catch such a password, and it kept one under
+  16 characters, one holding symbols, or one after a user named like an
+  id. The contract's P6 says so and its Gaps section is empty; the keep
+  side gains a generated test of e-mail addresses, mentions, packages and
+  URLs with no password in emphasis, stored as written.
+- pm no longer starts a real agent binary outside the user's real setup: from a temporary home (`HOME`, `PM_HOME` or `PM_DB` in a temp folder) or a git worktree's code, a `claude` or `codex` found on `PATH` is refused (squad leads, `pm worker launch`, the request assistant, the product owner, the Insights analyst and its questions) with one sentence saying why; `pm sprint close` still closes. A binary named with `PM_CLAUDE_BIN`/`PM_CODEX_BIN` or a model's own command is started; `PM_ALLOW_REAL_AGENT=1` at your own terminal allows it (`pmtool/agent_guard.py`, `docs/agent-guard.md`).
+- `pm update` run by an agent where pm finds no project (a folder that is no project, or `-p` naming none) is no longer let through: a host session may run it there only if it is the PM of some project on this computer, any other is refused (`--force-pm` runs it and logs it under no project), and a sub-agent is refused whatever session it names. The user at a terminal runs it anywhere, as before (`pmtool/pm_gate.py`; docs/hosts.md, "Who may run what").
+- `pm kb import --author pm|lead|qa` is checked like every other kb write.
+  A spike page saved by an agent that may not write as the PM defaults to
+  author `lead` (a squad lead) or `agent`, not `pm`. `pm hooks remove` is
+  the user's, like `pm plugin disable`.
+- `hosts.SUBAGENT_MARKERS`: a table, per host, of a variable that marks a
+  sub-agent sharing its parent's session id, so pm can treat it as a
+  sub-agent of that session. It is empty: Claude Code's Agent-tool
+  sub-agents have the same environment as the main session, so they still
+  count as the PM (docs/hosts.md, "Sub-agents that share their parent's
+  id").
+- The squad lead's and a `pm worker launch` worker's allow list no longer hold `Bash(<test_cmd>*)`: its trailing `*` matched any text after the command, so `make test` also allowed `make test-other` or `make test FOO=x`. Agents run the project's tests with `pm test <worktree>` (allowed by `Bash(pm *)`), as they already did for a squad type's check; the skill, README_AGENTS.md and `docs/squad-types.md` say so, and `--dry-run` of `pm squad launch` and `pm worker launch` shows the shorter list.
+- Squad type checks: the lead no longer gets a `Bash(<check>*)` entry for its type's check (the trailing `*` also allowed `make test-other` for `make test`); the lead and its workers run the check with `pm test <worktree>`, and `pm test`, `pm review` and `pm merge` run it themselves. `pm merge --prepare` takes a squad task's command from the same plan as the other paths (a type with nothing to run says so), and `pm test PATH --task SLUG` finds the squad from the task when PATH's checkout doesn't say (`docs/squad-types.md`).
+
+### Docs
+
+- The skill, command help, error messages, the board and the docs say
+  "host" (or name Claude Code, Codex and Antigravity) where they meant
+  any host, and say plainly what still runs only through Claude Code's
+  `claude` program: squad leads, Ask the PM, the Roadmap's product owner,
+  the Insights analyst and the `claude` worker runner. A test keeps the
+  places still allowed to say Claude, each with its reason
+  (`tests/test_host_neutral_wording.py`).
+- README.md's images retaken from the demo story with
+  `scripts/board_shots.py --readme`: the Roadmap shows a planned goal that
+  has not started with its grip and Move, the running sprint's lock and
+  the column resize handle, and the Board shows the idle worker slots
+  line.
+- docs/qa/sprint-19/squad-msg-real-run.md: the real squad-message run of
+  2026-11-29 (task squad-msg-real-run), written up from the record, with
+  what was seen, what was not and what was not recorded (the cost);
+  linked from docs/qa/sprint-19.md.
+- `docs/storage.md`'s one-paragraph rule on which code may open the real
+  database names `~/.skillpm` as the real home (`~/.servicepm` and
+  `~/.claude/pm` as older homes kept until migrated) and `~/.skillpm/app`
+  as the installed app's link (else the old `~/.servicepm/app`). Settings
+  > Data's reference line says the move is offered from either older home,
+  and the database spike's "Reproducing" names all three real stores.
+- README: a Background section links the draft design note `docs/paper/harness-within-a-harness.md` (a design and a project record written and checked by agents, not a peer-reviewed paper).
+- Spike `docs/spikes/squad-types.md`: what a squad type defines (lead and
+  worker text, a done checklist, what it delivers, how it is reviewed, the
+  tools it asks for), the five built-in types (build, QA, design, research,
+  writing), how a user defines one, the 36 places squads and workers assume
+  a git repository, branches, tests or merges, how a project with no
+  repository could run a squad, and the follow-up tasks.
+- Squads page design: `docs/design/squads.md` designs the revamped Squads list (one row per squad, the lead's state in
+  words with one action per state, progress in the active sprint, cost as a quiet figure) and a squad's page, with a
+  build plan; the static mock is `docs/design/mocks/squads/`, screenshots in `docs/design/shots/squads/`.
+- CONTRIBUTING.md, Styles: stylesheet numbers are three digits from 200 to 998 (a four-digit
+  number would sort before a three-digit one), and 999 is kept for
+  `tests/test_parallel_features.py`, whose demo features now use it to sort last (they used 900,
+  so any real stylesheet numbered 900 or more broke the test). Numbers may repeat, so they never
+  run out. `tests/test_stylesheet_numbers.py` checks every stylesheet's number with a message
+  that says what to do.
+
 ## [0.3.0] - 2026-11-29
 
 580 changes: 512 added, 2 removed, 66 fixed.
