@@ -88,7 +88,10 @@ def fmt_rollup_row(r):
     head = r["name"] if r["supervisor"] else "%s [%s]" % (
         r["name"], ("archived, " if r.get("archived") else "")
         + lead_state(r))
-    counts = cli._fmt_counts(c, r.get("duplicates", 0))
+    # The row's counts are lanes (board_rows subtracts); pm status's text
+    # leaves the done duplicates out of done, as every other count.
+    dups = r.get("duplicates", 0)
+    counts = cli._fmt_counts(dict(c, done=c.get("done", 0) - dups), dups)
     line = "%s: %s; %d ready" % (head, counts, len(r["ready"]))
     if r["needs_you"]:
         line += "; needs you %d (%s)" % (r["needs_you"],

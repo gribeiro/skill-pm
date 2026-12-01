@@ -7,7 +7,8 @@ from pmtool import worker_runtime as wr
 
 def register(sub):
     p = cli.add_command(sub, "worker", None,
-                        "run task workers on non-Claude models")
+                        "run task workers on models the host's sub-agent "
+                        "tool can't run")
     wsub = p.add_subparsers(dest="worker_cmd", metavar="COMMAND",
                             required=True)
 

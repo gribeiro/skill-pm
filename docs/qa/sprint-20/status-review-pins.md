@@ -1,0 +1,8 @@
+# Status and review pins (qa-tests-pin-old-status-and-review-rules)
+
+- Duplicate count (e3a54f5c, merge e89c378a): `pm status` leaves a done duplicate out of total and done ("1 done, 3 duplicates left out"). Updated test_cli_sprint13 `DuplicateCounts.test_pm_status_lane_counts` (now asserts status agrees with its milestone line and `pm sprint show`) and test_cli_sprint14 `RetestDuplicateCounts` (singular wording; the rule's sentence is checked in reference/project-and-tasks.md).
+- Review owner rule (d684d313): a review task waits on you only when owned by you. test_cli_sprint10 `InboxImportantOnly` seeds r1 with `--owner you` and its badge test now checks the rule both ways (worker-owned: off the badge; you: back). `FeedNoise2.test_task_sheet_skips_inbox_kinds` seeds x with `--owner you`.
+- `SettingsGaps.test_qa_route_matches_pm_project_set_qa`: the extra `pref_set` is intended. Since squad types (5ffe3721), creating the QA squad stores its type. The test expects `squad` + two `pref_set` and checks that CLI and web store the same type.
+- `ReadmeSplit.test_readme_for_people`: already passes on squad/qa (budget 200, qa-s19-tidy), so no bug.
+- Ran (no Chrome): sprint13 DuplicateCounts, sprint14 RetestDuplicateCounts and ReadmeSplit, sprint10 InboxImportantOnly, FeedNoise2 and SettingsGaps. All pass.
+- These board tests may pin the same rules and need a Chrome run: test_board_s12 `RequestsCount.test_header_count_matches_the_inbox` and `CarriedOverDuplicate`; test_board_s13 `DuplicateCounts`; test_board_s14 `SimpleViewBugs.test_needs_you_edge_stays_in_simple_view` (its comment still says needsYou covers anything "in Review") and `SimpleViewWidths.test_move_menu_and_sheet_work`.

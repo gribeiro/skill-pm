@@ -87,12 +87,12 @@ class PruneRule(unittest.TestCase):
         self.assertEqual(auto_update.KEEP_BACKUPS, update.KEEP_BACKUPS)
 
     def test_the_line_says_how_many(self):
-        self.assertEqual(update._pruned_text([], 5),
-                         "Update backups: pm keeps the newest 5; none "
-                         "removed.")
+        keeps = ("Update backups: pm keeps the newest 5 and the newest %d "
+                 "taken before a schema migration; "
+                 % update.KEEP_MIGRATION_BACKUPS)
+        self.assertEqual(update._pruned_text([], 5), keeps + "none removed.")
         self.assertEqual(update._pruned_text(["a.db", "b.db"], 5),
-                         "Update backups: pm keeps the newest 5; removed 2 "
-                         "older: a.db, b.db.")
+                         keeps + "removed 2 older: a.db, b.db.")
 
 
 class UpdatePrunesTest(UpdateWorld):
@@ -104,8 +104,10 @@ class UpdatePrunesTest(UpdateWorld):
         self.release("70.4.0")
         d = self.update("--dry-run")
         self.assertEqual(d.returncode, 0, d.stdout + d.stderr)
-        self.assertIn("and keep the newest %d of its update backups there."
-                      % update.KEEP_BACKUPS, d.stdout)
+        self.assertIn("and keep the newest %d of its update backups there, "
+                      "and the newest %d taken before a schema migration."
+                      % (update.KEEP_BACKUPS, update.KEEP_MIGRATION_BACKUPS),
+                      d.stdout)
         self.assertEqual(sorted(os.listdir(folder)),
                          sorted(olds + list(OTHERS)))
         p = self.update()
@@ -118,8 +120,10 @@ class UpdatePrunesTest(UpdateWorld):
         self.assertEqual(len(ours), update.KEEP_BACKUPS, ours)
         self.assertTrue(any("-70.3.0-to-70.4.0-" in n for n in ours), ours)
         self.assertEqual(sorted(set(olds) - left), olds[:3])
-        self.assertIn("Update backups: pm keeps the newest 5; removed 3 "
-                      "older: %s." % ", ".join(olds[:3]), p.stdout)
+        self.assertIn("Update backups: pm keeps the newest 5 and the newest "
+                      "%d taken before a schema migration; removed 3 older: "
+                      "%s." % (update.KEEP_MIGRATION_BACKUPS,
+                               ", ".join(olds[:3])), p.stdout)
 
     def test_json_names_what_it_removed(self):
         self.seed_db()

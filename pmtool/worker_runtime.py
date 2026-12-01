@@ -153,9 +153,10 @@ def runner_kind(m, override=None):
                          % (m["name"], kind, ", ".join(KINDS), m["name"]))
     if kind == "agent":
         raise cli.PMError(
-            "model %r runs through Claude Code's Agent tool (runner agent); "
-            "start its worker with the Agent tool, or pass --runner claude "
-            "to run it headless" % m["name"])
+            "model %r runs through the host's sub-agent tool (runner "
+            "agent; in Claude Code, the Agent tool): start its worker with "
+            "that tool, or pass --runner claude to run it headless through "
+            "the claude program" % m["name"])
     return kind
 
 

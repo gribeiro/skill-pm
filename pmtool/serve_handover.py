@@ -25,8 +25,9 @@ stdin, never on the command line), so the URL and the token open pages
 hold stay valid and the port never stops accepting: connections queue in
 the shared socket. The successor imports the new code, builds the app,
 records itself in ``serve-running/`` (:mod:`pmtool.serve_presence`) and
-only then says "ready" on a pipe. The old server then records the
-successor in ``serve.json``, stops accepting, finishes the requests it has
+only then says "ready" on a pipe. The old server then stops accepting on
+all its listeners at once (the network listener of `pm serve --lan` too),
+records the successor in ``serve.json``, finishes the requests it has
 (each response closes its connection) and exits. If the successor fails or
 says nothing within :data:`READY_S` seconds it is killed, the old server
 keeps serving, and ``/api/build`` reports ``restart_error`` (the banner
@@ -260,6 +261,14 @@ class Watcher:
                 why = "exited with status %d" % proc.returncode
             tail = _log_since(log, log_at)
             return self._failed(disk, why + (": " + tail if tail else ""))
+        # The successor serves now: stop accepting on every listener at
+        # once, first. The network listener used to stop only after the
+        # loopback loop had ended (a poll later, much more under load), so
+        # for that long both processes took connections from its shared
+        # socket and the old code answered some, old build id included,
+        # after the new build was already serving.
+        srv.handing_over = True
+        _stop_accepting(srv)
         state = server.read_state()
         if state is None or state.get("pid") == os.getpid():
             new = server._state_for(ready["pid"], srv.addr, srv.port,
@@ -272,8 +281,6 @@ class Watcher:
                 _say("could not record the new server in serve.json: %s" % e)
         _say("handed over to pid %d (build %s, was %s)"
              % (ready["pid"], ready.get("build"), srv.build))
-        srv.handing_over = True
-        threading.Thread(target=srv.shutdown, daemon=True).start()
         return True
 
     def _failed(self, disk, why):
@@ -283,6 +290,16 @@ class Watcher:
         self._set(error=msg, failed_build=disk, restarting=False,
                   candidate=None)
         return False
+
+
+def _stop_accepting(srv):
+    """Ask the loopback server and its network listener (if any) to stop
+    accepting, both now. ``shutdown()`` waits for its loop, so each runs
+    in its own thread. The sockets stay open (the successor shares them)
+    until ``cmd_serve`` drains and closes them."""
+    for s in (srv, getattr(srv, "lan_listener", None)):
+        if s is not None:
+            threading.Thread(target=s.shutdown, daemon=True).start()
 
 
 def _lan_fds(srv):

@@ -49,7 +49,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
 - **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: recurring problems with every attempt, why it was tried, what it should do and what it did (failures too), plus plain wiki pages you can read and edit.
 - **Plugins:** local Python packages that add commands, react to events or refuse a merge.
 - **Secret masking:** API keys, tokens and passwords that agents write are masked before they are stored.
-- **Antigravity support:** the same skill and board work in Antigravity as in Claude Code.
+- **Antigravity support:** the same skill and board work in Antigravity as in Claude Code and Codex.
 - **One PM when several AI hosts are connected:** you pick which host (Claude Code, Codex, Antigravity) is a project's PM in Settings > Project; another host takes over only while it isn't connected, and the others work as workers or observers.
 
 ## Install
@@ -64,7 +64,7 @@ This installs SkillPM once, as `~/.skillpm/app` (a link to your clone, so a `git
 
 `pm update` brings an install to the newest release. With **Update automatically** on (Settings > Updates; on by default) the board does it for you about once a day when nothing is running; it installs whatever is tagged on the repository's default branch, and turning it off stops every check.
 
-You need Python 3.9 or newer (macOS's own `python3` is fine) and nothing else: no packages, no build step. Squads and Ask the PM also need the `claude` CLI on your `PATH`.
+You need Python 3.9 or newer (macOS's own `python3` is fine) and nothing else: no packages, no build step. The skill, the board and workers work in whichever host you use. Four things pm starts by itself still run only through the `claude` program (Claude Code's command-line tool), so they need it on your `PATH` even when you work in Codex or Antigravity: squad leads, the Ask the PM assistant, the Roadmap's product owner and the Insights analyst.
 
 ## Quick start
 

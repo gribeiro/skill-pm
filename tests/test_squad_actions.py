@@ -117,6 +117,16 @@ class BoardActionCase(Base):
     def board_events(self):
         return [e["data"] for e in reversed(self.events(sa.KIND))]
 
+    def leads_started(self):
+        """The fake leads' records, once every run in the squad's state
+        file has written its own. The board says a start worked once the
+        lead's wrapper was spawned and did not exit within EARLY_S; the
+        fake lead writes its record when its own process gets going,
+        which on a loaded machine can be later than that."""
+        self.wait_for(lambda: len(self.records()) >= len(self.wrappers()),
+                      60, "every started lead to record itself")
+        return self.records()
+
     def start_running(self):
         """A lead started from the board that waits for flag 'go'."""
         self.plan([[{"wait_file": self.flag("go")}]])
@@ -124,6 +134,7 @@ class BoardActionCase(Base):
         self.assertIn(status, (200, 202), out)
         a = self.outcome()
         self.assertEqual(a["state"], "running", a)
+        self.leads_started()
         return a
 
     def finish_lead(self):
@@ -150,7 +161,7 @@ class BoardStartStopResumeTest(BoardActionCase):
         pid = self.wrappers()[0]
         self.assertEqual(a["pid"], pid)
         self.assertEqual(a["text"], "The lead is running (pid %d)." % pid)
-        self.assertEqual(len(self.records()), 1)
+        self.assertEqual(len(self.leads_started()), 1)
         row = self.row()
         self.assertEqual(row["lead_controls"]["liveness"], "alive")
         self.assertTrue(row["lead_controls"]["can_stop"])
@@ -432,7 +443,7 @@ class BoardRaceTest(BoardActionCase):
                                                   "lead was already under "
                                                   "way"))
         self.assertEqual(self.outcome()["state"], "running")
-        self.assertEqual(len(self.records()), 1)
+        self.assertEqual(len(self.leads_started()), 1)
         self.assertEqual(len(self.events("squad_launch")), 1)
         self.assertEqual(len(self.board_events()), 1)
         conn = self.conn()
@@ -480,7 +491,7 @@ class BoardRaceTest(BoardActionCase):
             wout, werr = wake.communicate(timeout=60)
             if status == 202:
                 self.outcome()
-            self.assertEqual(len(self.records()), before + 1,
+            self.assertEqual(len(self.leads_started()), before + 1,
                              (status, out, wout, werr))
             if status == 409:
                 self.assertIn(out["reason"], ("busy", "running"), out)

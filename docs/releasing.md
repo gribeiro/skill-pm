@@ -132,7 +132,9 @@ release:
 1. it backs up the database with SQLite's backup API to
    `<home>/backups/pm-before-update-<from>-to-<to>-<time>.db` (always: a
    new version may migrate the database, and older code cannot open a
-   migrated one). It keeps the newest 5 of its own backups there and
+   migrated one). It keeps the newest 5 of its own backups there, and
+   the newest 5 that `update.json` says were taken right before a schema
+   migration (the restore point a `--to` past that migration names), and
    removes older ones of exactly that name, and says how many it removed;
    any other file in `backups/` (`pm project rename`'s, a copy you made)
    is never touched;
@@ -179,7 +181,9 @@ default branch (it names the tags it ignored); the tag is not on origin
 or is not an annotated tag object of that name; `--to` names a tag that
 is not on the history of origin's default branch; `--to` goes back past a database migration (the
 older code cannot open the newer database: it names the backup `pm update`
-took before that migration). `--to` may go back only from a released
+took before leaving that release, or, when that one is gone, the newest
+one taken before a migration at a schema that release opens; when neither
+is left it says the backup was removed). `--to` may go back only from a released
 commit, and always detaches.
 
 Exit codes: 0 updated, nothing to update, or (`--check`, `--dry-run`) it
@@ -238,8 +242,9 @@ it off stops every check: no fetch, no git command, nothing.
   update` you run, never both update: each check holds
   `<home>/auto-update.lock`, and `pm update` holds its own lock.
 - **Backups:** as after any `pm update`, pm keeps the newest 5
-  `pm-before-update-<from>-to-<to>-<time>.db` files in `<home>/backups/`
-  and removes older ones of that name. Nothing else in that folder is ever
+  `pm-before-update-<from>-to-<to>-<time>.db` files in `<home>/backups/`,
+  and the newest 5 taken before a schema migration, and removes older
+  ones of that name. Nothing else in that folder is ever
   removed.
 - **Check now** (Settings > Updates) checks at once; with the switch on
   and nothing running it also updates. With the switch off it only

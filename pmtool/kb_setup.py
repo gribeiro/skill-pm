@@ -27,6 +27,13 @@ last wrote it, or removed the markers, pm leaves the page as it is and
 says so; ``pm kb setup --force`` rewrites the block anyway (a page without
 markers gets the block on top, the rest kept below).
 
+**The repository.** pm knows it only from a command run inside it. A
+project set up from the board alone has a page that says "not known
+yet"; the first ``pm kb brief`` run inside the repository records it
+(:func:`record_root`), as ``pm project set`` and ``pm kb setup`` there
+do, and Settings > Project says which one the page names or that it is
+not known yet (:func:`root_info`, ``GET /api/projects/<name>/kb-setup``).
+
 **Existing projects.** ``pm project set`` adds the page to a project whose
 knowledge base has no live entries; ``pm kb setup`` adds or refreshes it
 for any project (idempotent). A page the user removed is left removed; one
@@ -314,6 +321,23 @@ def own_state(conn, project):
     return d.get("entry"), st if isinstance(st, dict) else {}
 
 
+def is_setup_page(conn, project, entry):
+    """Is ``entry`` (:func:`kb.get_entry`) pm's own setup page: the page
+    pm's own writes name, a page pm itself created (author
+    :data:`kb.FACTS_AUTHOR`), or any page holding pm's facts block? Its
+    facts are this project's and this machine's, so ``pm kb export
+    --format import`` leaves it out and ``pm kb import`` skips one."""
+    own, _ = own_state(conn, project)
+    creator = (entry.get("created_by") or {}).get("author")
+    return entry.get("slug") == own or creator == kb.FACTS_AUTHOR or \
+        holds_block(entry.get("body"))
+
+
+def holds_block(body):
+    """Does ``body`` hold pm's facts block (both markers, in order)?"""
+    return split(body) is not None
+
+
 def _live_count(conn, project):
     return conn.execute("SELECT COUNT(*) FROM kb_entries WHERE project = ?"
                         " AND removed IS NULL", (project,)).fetchone()[0]
@@ -506,6 +530,53 @@ def notice(conn, project):
         return record_version(conn, project)
     except Exception:  # noqa: BLE001 - a brief never fails for this
         return None
+
+
+def record_root(conn, project, repo):
+    """Where the knowledge base is read anyway from a folder (``pm kb
+    brief``): when pm's page doesn't know the repository yet (a project
+    set up from the board alone) and ``repo`` is inside this project's,
+    record it now. One indexed read when there is nothing to do. Returns
+    the :func:`ensure` result when the page was rewritten, else None.
+    Never raises."""
+    try:
+        slug, st = own_state(conn, project)
+        if not slug or (st or {}).get("root") or \
+                not _main_root(repo, project):
+            return None
+        res = ensure(conn, project, repo=repo)
+        return res if res["action"] == "update" else None
+    except Exception:  # noqa: BLE001 - a brief never fails for this
+        return None
+
+
+def root_info(conn, project):
+    """What the board's Settings say about the repository pm's page names:
+    ``{project, page, state, root, shown}``. ``state``: ``known`` (pm
+    recorded ``root``), ``unknown`` (the page says "not known yet": the
+    project was set up where pm could not see its repository), ``none``
+    (no page), ``removed`` or ``off`` (the knowledge base is off).
+    ``shown``: ``root`` with the home folder as ``~``."""
+    out = {"project": project, "page": None, "state": "none", "root": None,
+           "shown": None}
+    if kb.off_reason(conn, project):
+        out["state"] = "off"
+        return out
+    slug, st = own_state(conn, project)
+    if not slug:
+        return out
+    try:
+        entry = kb.get_entry(conn, project, slug)
+    except KeyError:
+        return out  # purged
+    out["page"] = slug
+    if entry["removed"]:
+        out["state"] = "removed"
+        return out
+    root = (st or {}).get("root")
+    out.update(state="known" if root else "unknown", root=root or None,
+               shown=_tilde(root) if root else None)
+    return out
 
 
 def record_version(conn, project):

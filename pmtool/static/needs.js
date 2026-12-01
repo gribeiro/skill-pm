@@ -273,8 +273,15 @@ function label(b, t, item) {
   var age = t.updated ? ago(t.updated) : "";
   var what = item ? ", " + askLine(item) : "";
   var name = t.id ? (t.priority ? t.priority + " " : "") + (t.title || "Untitled task") + ", " +
-             needsReason(t) + what + (age ? ", updated " + age : "") : (item ? askLine(item) : "");
+             needsReason(t) + what + (age ? ", updated " + age : "") : (item ? itemName(item) : "");
   if (b.getAttribute("aria-label") !== name) b.setAttribute("aria-label", name);
+}
+
+// A row with no task (a squad's question, a request, a setup) is named as a
+// task row is: its title (the squad's name), its badge, then the question.
+function itemName(item) {
+  var badge = badgeFor(item, null);
+  return [titleOf(item), badge ? badge.textContent : "", askLine(item)].filter(Boolean).join(", ");
 }
 
 function titleOf(item) {

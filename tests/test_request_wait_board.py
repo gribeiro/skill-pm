@@ -278,6 +278,7 @@ var out = {
   off: waitTexts(r({ pm_session: null }), now),
   checked: waitTexts(r({ pm_checked: at(2), pm_session: running }), now),
   row: waitTexts({ pm_heard: "waiting", waiting_since: at(4), pm_checked: at(0.2), pm_session: running }, now),
+  same_second: waitTexts(r({ pm_checked: at(4), pm_session: running }), now),
   not_yet: waitTexts(r({ pm_checked: at(30), pm_session: running }), now),
   quiet: waitTexts(r({ pm_checked: null, pm_session: quiet }), now),
   waiting: waitTexts(r({ pm_checked: at(30), pm_session: { state: "waiting", last_seen: at(40) } }), now),
@@ -334,6 +335,14 @@ class Wordings(unittest.TestCase):
             "alert": False})
         # Under the once-a-minute write limit (roadmap-goal-per-sprint-and-leftovers).
         self.assertEqual(o["row"]["check"], "The PM checked in the last minute")
+        # A check stamped in the request's own second (both are whole
+        # seconds) may have come just before it: not taken as seen, so the
+        # note still says a PM reads it at its next check.
+        self.assertEqual(o["same_second"]["check"],
+                         "The PM last checked 4 min ago")
+        self.assertEqual(o["same_second"]["note"],
+                         "A PM session is running (it last ran a pm command 3 "
+                         "min ago) and reads this at its next check")
         self.assertEqual(o["not_yet"], {
             "wait": "Waiting for the PM for 4 min",
             "check": "No PM session has checked since you sent this",

@@ -216,10 +216,10 @@ class TestOneCountOnTheDemo(CLITestCase):
         self.assertEqual((totals["total"], totals["done"]), (17, 6))
         burn = self.pj("stats", "--burnup", "--sprint", "Reminders")["totals"]
         self.assertEqual((burn["scope"], burn["completed"]), (17, 6))
-        # pm status counts lanes (README_AGENTS: Done keeps the done
-        # duplicates) and says how many it keeps.
+        # pm status counts by the same rule (status-duplicate-count-and-
+        # repeats) and says how many it left out.
         st = self.pj("status", "--sprint", "Reminders")
-        self.assertEqual((st["total"] - st["duplicates"], st["counts"]["done"] - st["duplicates"]), (17, 6))
+        self.assertEqual((st["total"], st["counts"]["done"], st["duplicates"]), (17, 6, 1))
 
     def test_a_goals_task_count_leaves_a_done_duplicate_out(self):
         item = [i for i in self.pj("roadmap", "show")["items"] if i["sprint"] == "Front desk calendar"][0]

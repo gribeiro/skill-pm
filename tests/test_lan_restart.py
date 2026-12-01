@@ -11,6 +11,7 @@ import http.client
 import json
 import os
 import re
+import time
 import urllib.parse
 from unittest import mock
 
@@ -84,6 +85,17 @@ class TestLanAcrossRestarts(CopyCase):
         self.assertNotEqual(new["pid"], out["pid"])
         wait_for(lambda: self.lan_request("GET", "/api/build", cookie=cookie)
                  [0].status == 200, "the network listener after the restart")
+        # Once the new build serves, the old process takes no more network
+        # connections: it used to keep accepting on the shared socket until
+        # its loopback loop ended, answering with the old build.
+        old = []
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            i = json.loads(self.lan_request("GET", "/api/info",
+                                            cookie=cookie)[1])
+            if i["pid"] != new["pid"]:
+                old.append((i["pid"], i["build"]))
+        self.assertEqual(old, [])
         resp, data = self.lan_request("GET", "/api/build", cookie=cookie)
         self.assertEqual(json.loads(data)["build"], new_build)
         self.assertEqual(self.lan_token(cookie), token)

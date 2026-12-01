@@ -45,8 +45,10 @@ NEED_VISION = "Write the vision first, then ask the product owner."
 OFF = ("The assistant is turned off for this project (assistant.enabled "
        "in Settings), so the product owner can't run.")
 FAILURES = {
-    "missing": "Couldn't start the product owner: the claude command "
-               "wasn't found on the board server's PATH (set PM_CLAUDE_BIN).",
+    "missing": "Couldn't start the product owner: it runs through Claude "
+               "Code's claude command for now, and claude wasn't found on "
+               "the board server's PATH (install Claude Code or set "
+               "PM_CLAUDE_BIN).",
     "start": "Couldn't start the product owner.",
     "crash": "The product owner stopped with an error before finishing.",
     "turns": "The product owner hit its turn limit before finishing.",
