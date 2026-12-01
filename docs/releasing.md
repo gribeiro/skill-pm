@@ -132,7 +132,10 @@ release:
 1. it backs up the database with SQLite's backup API to
    `<home>/backups/pm-before-update-<from>-to-<to>-<time>.db` (always: a
    new version may migrate the database, and older code cannot open a
-   migrated one);
+   migrated one). It keeps the newest 5 of its own backups there and
+   removes older ones of exactly that name, and says how many it removed;
+   any other file in `backups/` (`pm project rename`'s, a copy you made)
+   is never touched;
 2. on the default branch (`main`) it fast-forwards to exactly the tag's
    commit (`git merge --ff-only`); on any other branch, or a detached HEAD,
    it checks the tag out detached and says how to go back (`git -C
@@ -234,10 +237,10 @@ it off stops every check: no fetch, no git command, nothing.
   reload notice. Two board servers on one home, or a board and a `pm
   update` you run, never both update: each check holds
   `<home>/auto-update.lock`, and `pm update` holds its own lock.
-- **Backups:** after an automatic update, pm keeps the newest 5
+- **Backups:** as after any `pm update`, pm keeps the newest 5
   `pm-before-update-<from>-to-<to>-<time>.db` files in `<home>/backups/`
   and removes older ones of that name. Nothing else in that folder is ever
-  removed. A `pm update` you run removes nothing.
+  removed.
 - **Check now** (Settings > Updates) checks at once; with the switch on
   and nothing running it also updates. With the switch off it only
   checks.
