@@ -1,0 +1,13 @@
+/* The pickers in the phone's open Filters disclosure are 44 px tall on a
+   touch screen (phone-filters-pickers-44-on-touch). Project, Squad and
+   Sprint are comboboxes (project-picker.js, sprint-picker.js) that
+   450-sprint-combobox.css gives min-height: 40px, the phone control
+   height; a native select there (Label) has the same 40 px from
+   090-phone.css. With a coarse pointer --control-h is already
+   --control-h-touch (44 px, 001-controls.css), so the pickers follow it.
+   A phone-width window with a mouse keeps 40 px; the tablet fold (641 to
+   1023 px) is not touched. */
+@media (max-width: 640px) and (pointer: coarse) {
+  .filters-open label.filter select,
+  .filters-open label.filter .combo-input { min-height: var(--control-h-touch); }
+}
