@@ -263,7 +263,7 @@ else under the fake user home; install.sh not run when unchanged.
 
 ## D. scripts/release.py (dry runs only)
 
-A temp clone of main (`v0.3.0`, six fragments pending) whose origin is a
+A temp clone of main (the release current on 2026-11-30, six fragments pending) whose origin is a
 temp bare repository. "unchanged" compares HEAD, branch, porcelain status
 (untracked too), every local branch and tag, the bare origin's refs, and
 the hashes of `pmtool/__init__.py`, `plugin.json`, `CHANGELOG.md`,
@@ -275,9 +275,9 @@ the hashes of `pmtool/__init__.py`, `plugin.json`, `CHANGELOG.md`,
 | D1 | temp clone | scripts/release.py 0.4.0 --dry-run | rc 0: running true on this commit (it can take a while)... | state unchanged |
 | D1 | temp clone | scripts/release.py --minor --dry-run | rc 0: Release v0.4.0 of demo (dry run: nothing was changed) | state unchanged |
 | D1 | temp clone | scripts/release.py --patch --no-push --dry-run | rc 0: Release v0.3.1 of demo (dry run: nothing was changed) | state unchanged |
-| D1 | temp clone | scripts/release.py --suggest | rc 0 | 0.4.0 / minor: 7 added, 1 changed, 2 fixed, 1 docs since 0.3.0 |
+| D1 | temp clone | scripts/release.py --suggest | rc 0 | 0.4.0 / minor: 7 added, 1 changed, 2 fixed, 1 docs since the current release |
 | D2 | temp clone | release.py --dry-run: version 0.4 | rc 1 | release: '0.4' is not a version of the form X.Y.Z. |
-| D2 | temp clone | release.py --dry-run: version 0.2.9 | rc 1 | release: 0.2.9 is not higher than the current version 0.3.0. |
+| D2 | temp clone | release.py --dry-run: version 0.2.9 | rc 1 | release: 0.2.9 is not higher than the current version. |
 | D2 | temp clone | release.py --dry-run: v0.4.0 exists locally | rc 1 | release: The tag v0.4.0 already exists here. |
 | D2 | temp clone | release.py --dry-run: v0.4.0 exists on origin | rc 1 | release: The tag v0.4.0 already exists on origin. |
 | D2 | temp clone | release.py --dry-run: a tracked file changed | rc 1 | release: The checkout has uncommitted or untracked files; commit or remove them first. |
@@ -285,7 +285,7 @@ the hashes of `pmtool/__init__.py`, `plugin.json`, `CHANGELOG.md`,
 | D2 | temp clone | release.py --dry-run: a pm merge holds the lock | rc 1 | release: A `pm merge` into main is running (lock file <tmp>/pmhome/merge-demo-main.lock); |
 | D2 | temp clone | release.py --dry-run: the check command fails | rc 1 | release: false failed on this commit (exit 1); fix it before releasing. |
 | D2 | temp clone | release.py --dry-run: on another branch | rc 1 | release: The checkout is on qa-side, not on the base branch main. |
-| D2 | temp clone | release.py --dry-run: plugin.json 0.3.1, __init__ 0.3.0 | rc 1 | release: plugin.json says 0.3.1 but pmtool/__init__.py says 0.3.0; make them agree first. |
+| D2 | temp clone | release.py --dry-run: plugin.json one patch ahead of __init__ | rc 1 | release: plugin.json and pmtool/__init__.py name different versions; make them agree first. |
 | D2 | temp clone | release.py --dry-run: main behind origin/main | rc 1 | release: main is 1 commit(s) behind origin/main; pull first. |
 | D2 | temp clone | release.py --dry-run: main diverged from origin/main | rc 1 | release: main has diverged from origin/main (1 and 1 commits apart); sync it first. |
 | D2 | temp clone | release.py --dry-run: no origin remote | rc 1 | release: There is no origin remote to push the release to. |

@@ -58,6 +58,12 @@ import s15_standalone_lib as s15  # noqa: E402
 import s18_guard_lib as g  # noqa: E402
 import s19_home_lib as lib  # noqa: E402
 from pmtool import db as pmdb  # noqa: E402
+import pmtool  # noqa: E402
+
+# The current version, read and never written here: test_release forbids
+# naming it outside the files scripts/release.py bumps.
+NOW = pmtool.__version__
+BUMPED = ".".join(NOW.split(".")[:2] + [str(int(NOW.split(".")[2]) + 1)])
 
 P = lib.PROJECT
 N = len(pmdb.MIGRATIONS)
@@ -1301,7 +1307,7 @@ class ReleaseDryRun(ReleaseCase):
                                               before else "CHANGED"))
                 self.assertEqual(rc, 0, out + err)
                 self.assertIn("(dry run: nothing was changed)", out)
-                self.assertIn("version: 0.3.0 -> ", out)
+                self.assertIn("version: %s -> " % pmtool.__version__, out)
                 self.assertIn("pmtool/__init__.py", out)
                 self.assertIn("plugin.json", out)
                 self.assertIn("git tag -a v", out)
@@ -1376,11 +1382,11 @@ class ReleaseRefusals(ReleaseCase):
             with open(p) as f:
                 text = f.read()
             with open(p, "w") as f:
-                f.write(text.replace('"version": "0.3.0"',
-                                     '"version": "0.3.1"', 1))
+                f.write(text.replace('"version": "%s"' % NOW,
+                                     '"version": "%s"' % BUMPED, 1))
             r.git("commit", "-qam", "qa: versions disagree")
             r.git("fetch", "-q", r.co, "+main:main", cwd=r.bare)
-            self.refused("plugin.json 0.3.1, __init__ 0.3.0",
+            self.refused("plugin.json bumped, __init__ not",
                          "make them agree first")
             r.git("reset", "-q", "--hard", "HEAD~1")
             r.git("fetch", "-q", "--force", r.co, "+main:main", cwd=r.bare)
