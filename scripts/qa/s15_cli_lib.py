@@ -43,6 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import proc_guard  # noqa: E402
 import s11_secrets_lib as s11  # noqa: E402
 import s14_hosts_lib as s14  # noqa: E402
 
@@ -214,39 +215,15 @@ def dead_pid():
     return p.pid
 
 
-class CpuLoad:
-    """``with CpuLoad(n, seconds):`` ``n`` busy Python processes; each
-    stops by itself after ``seconds`` and all are killed when the block
-    ends. Never more than ``n`` and never longer than ``seconds``."""
+class CpuLoad(proc_guard.Burners):
+    """``with CpuLoad(n, seconds):`` ``n`` busy Python processes (2 to 4,
+    default 3: it used to be one per CPU); each stops by itself when its
+    parent changes or after ``seconds``, and all are killed when the block
+    ends (scripts/qa/proc_guard.py; qa-test-under-load-leaves-cpu-burners).
+    """
 
     def __init__(self, n=None, seconds=60):
-        self.n = n or max(2, (os.cpu_count() or 4))
-        self.seconds = seconds
-        self.procs = []
-
-    def __enter__(self):
-        code = ("import time\nend=time.time()+%f\nx=0\n"
-                "while time.time()<end:\n x+=1\n" % self.seconds)
-        self.procs = [subprocess.Popen([sys.executable, "-c", code],
-                                       stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL)
-                      for _ in range(self.n)]
-        return self
-
-    def __exit__(self, *exc):
-        for p in self.procs:
-            try:
-                p.kill()
-            except OSError:
-                pass
-        for p in self.procs:
-            try:
-                p.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-        self.procs = []
-        return False
+        super().__init__(n or 3, seconds=seconds)
 
 
 # ------------------------------------------------------------ old builds

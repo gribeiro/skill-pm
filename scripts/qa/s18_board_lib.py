@@ -860,6 +860,7 @@ class OldBoard:
                                      cwd=str(base), env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      text=True, start_new_session=True)
         atexit.register(self.stop)
+        qa.proc_guard.watch(self.proc.pid)   # atexit does not run on SIGKILL
         line = self.proc.stdout.readline()
         if not line.startswith("READY "):
             self.stop()

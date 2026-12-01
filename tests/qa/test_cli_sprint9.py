@@ -34,6 +34,10 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 PM = os.path.join(ROOT, "bin", "pm")
+if os.path.join(ROOT, "scripts", "qa") not in sys.path:
+    sys.path.insert(0, os.path.join(ROOT, "scripts", "qa"))
+import proc_guard  # noqa: E402  (helpers that cannot outlive the test)
+
 REAL_DB = tuple(os.path.realpath(os.path.expanduser(p)) for p in (
     "~/.skillpm/pm.db", "~/.servicepm/pm.db",
     "~/.claude/pm/pm.db"))  # the real DB: the home since skillpm-home, older homes
@@ -171,7 +175,8 @@ class ServerMixin:
 
     def serve(self, *extra):
         e = dict(self.env)
-        proc = subprocess.Popen([sys.executable, PM, "serve", "--port", "0"]
+        # Watched: ends with this test process even if it is SIGKILLed.
+        proc = proc_guard.popen([sys.executable, PM, "serve", "--port", "0"]
                                 + list(extra), cwd=self.repo, env=e,
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True)
