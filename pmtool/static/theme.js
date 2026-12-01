@@ -21,6 +21,29 @@
 // From that copy it also sets the hidden Activity rail's class and Simple
 // view's data-simple before the first paint (activity-rail.js and
 // simple-view.js keep them in step after that).
+// Also, first of all: on Back/Forward the browser may run its stored copies
+// of the board's files unasked while the page itself is new
+// (pmtool/static_cache.py). The page's <meta name="pm-static"> changes with
+// the files; a Back/Forward load whose mark is not the one this tab loaded
+// last stops the page before any module runs and reloads it (a reload asks
+// the server for every file), so old modules never run beside a new page.
+(function () {
+  "use strict";
+  var MARK_KEY = "pm-static-mark";
+  var meta = document.querySelector('meta[name="pm-static"]');
+  if (!meta) return;
+  var mark = meta.getAttribute("content"), last = null;
+  try {
+    last = window.sessionStorage.getItem(MARK_KEY);
+    window.sessionStorage.setItem(MARK_KEY, mark);
+  } catch (e) { last = null; } // storage blocked: reload on every Back
+  var nav = window.performance && performance.getEntriesByType &&
+    performance.getEntriesByType("navigation")[0];
+  if (nav && nav.type === "back_forward" && last !== mark) {
+    window.stop();
+    window.location.reload();
+  }
+})();
 (function () {
   "use strict";
   var KEY = "pm-theme";

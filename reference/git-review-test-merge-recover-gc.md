@@ -2,7 +2,7 @@
 
 10 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
 
-20 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail |
+20 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail; `--timeout` wins over the project's test time limit for this run |
 
 30 | `pm merge SLUG [--no-tests] [--no-push] [--no-serve] [--no-triage] [--force] [--into squad/NAME] [--wait [SECONDS]]` | merge a reviewed branch into the base (or a squad branch) and mark the task done; `--wait`: wait (default 600 s) for another merge into the same branch instead of failing |
 

@@ -4,15 +4,81 @@
 #   CHECK_JOBS=N for N test processes, CHECK_SERIAL=1 for one process,
 #   CHECK_QA=1 to also run the QA squad's slow tests/qa suites,
 #   CHECK_RETRY=N to rerun a failed test class on its own up to N times,
-#   default 1, 0 for none: one that then passes is reported as FLAKY)
+#   default 1, 0 for none: one that then passes is reported as FLAKY,
+#   CHECK_MAX_S=N to stop the whole check after N seconds)
+#
+# Stopping it: TERM, INT or HUP (and so `timeout N scripts/check.sh`, no
+# extra option needed) stops the running step and everything it started
+# within seconds, keeps the log and prints its path; the exit code is 128 +
+# the signal number. With CHECK_MAX_S it stops itself the same way when the
+# deadline passes, exit code 124. If check.sh itself is SIGKILLed, the test
+# runner notices that its parent is gone and stops its tests
+# (scripts/run_tests.py).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+MAX_S="${CHECK_MAX_S:-}"
+if [[ -n "$MAX_S" && ! "$MAX_S" =~ ^[0-9]+$ ]]; then
+  echo "check.sh: CHECK_MAX_S must be a whole number of seconds, not '$MAX_S'" >&2
+  exit 2
+fi
+
 TMPDIR_CHECK="$(mktemp -d "${TMPDIR:-/tmp}/pm-check.XXXXXX")"
-trap 'rm -rf "$TMPDIR_CHECK"' EXIT
 LOG="$TMPDIR_CHECK/out.log"
+KEEP_LOG=""
+STEP_PID=""
+STEP_NAME=""
+
+on_exit() {
+  if [[ -n "$KEEP_LOG" ]]; then
+    echo "check.sh: the log is kept: $LOG"
+  else
+    rm -rf "$TMPDIR_CHECK"
+  fi
+}
+trap on_exit EXIT
+
+# The pids whose parent is $1 (processes this script started, one level).
+children_of() {
+  ps -A -o pid= -o ppid= 2>/dev/null | awk -v p="$1" '$2 == p { print $1 }'
+}
+
+# Stop the running step: TERM to it and its children (the test runner then
+# stops every test process it started), KILL to what is left after 8 s.
+stop_step() {
+  local pid="$STEP_PID" i=0
+  [[ -n "$pid" ]] || return 0
+  kill -TERM $(children_of "$pid") "$pid" 2>/dev/null || true
+  while kill -0 "$pid" 2>/dev/null && [[ $i -lt 40 ]]; do
+    sleep 0.2
+    i=$((i + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -KILL $(children_of "$pid") "$pid" 2>/dev/null || true
+  fi
+  wait "$pid" 2>/dev/null || true
+  STEP_PID=""
+}
+
+# Stop the run, keep the log and say why (the last lines of the log are
+# the runner's own account: what was still running).
+stop_run() {
+  local rc="$1" why="$2"
+  trap '' TERM INT HUP   # one stop at a time
+  KEEP_LOG=1
+  echo "check.sh: stopped during the ${STEP_NAME:-setup} step: $why."
+  stop_step
+  if [[ -s "$LOG" ]]; then
+    echo "check.sh: the last lines of the log:"
+    tail -n 15 "$LOG"
+  fi
+  exit "$rc"
+}
+trap 'stop_run 143 "it received SIGTERM"' TERM
+trap 'stop_run 130 "it received SIGINT"' INT
+trap 'stop_run 129 "it received SIGHUP"' HUP
 
 # Never touch the real DB, even in steps that shouldn't use it.
 export PM_DB="$TMPDIR_CHECK/default.db"
@@ -22,11 +88,24 @@ export PM_CHECK_RUNNING=1
 run_step() {
   local name="$1"; shift
   local rc=0
-  # Subshell outside an `if` so errexit stays active inside the step.
+  # Subshell outside an `if` so errexit stays active inside the step; in
+  # the background, so a signal's trap runs at once, not when it ends.
+  ( set -e; "$@" ) >"$LOG" 2>&1 &
+  STEP_PID=$!
+  STEP_NAME="$name"
+  if [[ -n "$MAX_S" ]]; then
+    while kill -0 "$STEP_PID" 2>/dev/null; do
+      if [[ $SECONDS -ge $MAX_S ]]; then
+        stop_run 124 "it ran for ${SECONDS} s, past CHECK_MAX_S=$MAX_S"
+      fi
+      sleep 0.5
+    done
+  fi
   set +e
-  ( set -e; "$@" ) >"$LOG" 2>&1
+  wait "$STEP_PID"
   rc=$?
   set -e
+  STEP_PID=""
   if [[ $rc -eq 0 ]]; then
     echo "ok  $name"
     # Tests that only passed on a retry: the banner, so it can't be missed.
@@ -69,7 +148,8 @@ step_tests() {
   if [[ "${CHECK_QA:-0}" == "1" ]]; then args+=(--qa); fi
   if [[ -n "${CHECK_JOBS:-}" ]]; then args+=(--jobs "$CHECK_JOBS"); fi
   args+=(--retry-failed "${CHECK_RETRY:-1}")
-  python3 scripts/run_tests.py ${args[@]+"${args[@]}"}
+  # exec: the runner's parent is check.sh itself, so it sees check.sh go.
+  exec python3 scripts/run_tests.py ${args[@]+"${args[@]}"}
 }
 
 step_smoke() {

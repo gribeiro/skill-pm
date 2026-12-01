@@ -32,7 +32,7 @@ import time
 import unittest
 import uuid
 
-from pmtool import pm_gate
+from pmtool import hosts, pm_gate
 from tests import install_flags, repo_template
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -530,6 +530,13 @@ class CodexPmWithSubagentsTest(StandaloneCase):
         self.assertEqual(self.sql("SELECT COUNT(*) FROM events")[0][0],
                          events)
         # One Codex row, the PM's, with its two sub-agents under it.
+        # Connected means seen in the last 10 minutes of wall-clock time,
+        # and codex-sub2 was last seen before the refusals above: a machine
+        # that sleeps (15 minutes on 2026-12-01) or crawls through them
+        # left only codex-sub1, which they kept fresh. The window is wide
+        # for this listing, and back to its default for the claims below.
+        self.run_pm("user", "pm", "set", "--connected-minutes",
+                    str(hosts.MINUTES_RANGE[1]))
         st = self.j("user", "pm", "status")
         codex = [s for s in st["connected"] if s["host"] == "codex"]
         self.assertEqual([(s["session"], s["is_pm"]) for s in codex],
@@ -540,6 +547,8 @@ class CodexPmWithSubagentsTest(StandaloneCase):
         out = self.run_pm("user", "host", "list").stdout
         self.assertIn("Codex session %s  (PM)" % self.codex_id[:8], out)
         self.assertEqual(out.count("  sub-agent codex-su"), 2)
+        self.run_pm("user", "pm", "set", "--connected-minutes",
+                    str(hosts.CONNECTED_MINUTES))
 
         # The PM waits 90 minutes on them; a sub-agent's command keeps
         # its role fresh, so Claude Code's claim is refused.

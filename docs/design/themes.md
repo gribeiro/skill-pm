@@ -206,9 +206,10 @@ To bundle a font:
 Size limits (the check enforces them): **100 KB per file, 250 KB per
 theme**. Prefer one variable file, or at most two static weights (regular
 and semibold); the board's weights are 400, 500, 600 and 700. Why the
-limit: the server sends every file with `Cache-Control: no-store`, so a
-font is fetched on every page load while its theme is in use (a font
-declared by a theme that is not in use is never fetched). `font-display:
+limit: a font is fetched on the first page load while its theme is in
+use (a font declared by a theme that is not in use is never fetched), and
+again after it changes (the server answers later loads with 304 Not
+Modified; `pmtool/static_cache.py`). `font-display:
 swap` shows the fallback for the few milliseconds a local fetch takes;
 pick a fallback with similar width so nothing reflows visibly.
 

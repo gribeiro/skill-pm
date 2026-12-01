@@ -50,6 +50,12 @@ __all__ = [
 ]
 
 OUTPUT_LIMIT = 20000
+# Seconds a test command may run before it is killed, unless the caller
+# passes its own (the project setting, pmtool/test_timeout.py).
+DEFAULT_TEST_TIMEOUT = 900
+TIMEOUT_RAISE_COMMAND = "pm project set --test-timeout SECONDS"
+# The sentence after "[pm] test command timed out ...": how to allow more.
+TIMEOUT_HINT = "To allow longer, run: %s" % TIMEOUT_RAISE_COMMAND
 
 
 class GitError(Exception):
@@ -440,7 +446,7 @@ def _kill_group(proc):
             pass
 
 
-def run_tests_in_worktree(repo, branch, cmd, timeout=900):
+def run_tests_in_worktree(repo, branch, cmd, timeout=DEFAULT_TEST_TIMEOUT):
     """Run shell ``cmd`` in a temporary detached worktree of ``branch``.
 
     Returns ``{returncode, output, seconds}``; ``output`` is combined
@@ -473,7 +479,7 @@ def run_tests_in_worktree(repo, branch, cmd, timeout=900):
             except subprocess.TimeoutExpired:
                 out = b""
             returncode = -1
-            note = "\n[pm] test command timed out after %s seconds and was killed\n" % timeout
+            note = _timeout_note(timeout, TIMEOUT_HINT)
         except BaseException:
             _kill_group(proc)
             proc.wait()
@@ -491,7 +497,8 @@ def run_tests_in_worktree(repo, branch, cmd, timeout=900):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def run_tests_on_merge(repo, base, branch, cmd, timeout=900):
+def run_tests_on_merge(repo, base, branch, cmd,
+                       timeout=DEFAULT_TEST_TIMEOUT):
     """Run shell ``cmd`` on the result of merging ``branch`` into ``base``.
 
     Creates a temporary detached worktree at ``base``, merges ``branch``
@@ -738,7 +745,7 @@ def _sync_merges(repo, branch, refs, excl):
 
 
 def review(repo, base, branch, test_cmd=None, test_target="merge",
-           upstream=None):
+           upstream=None, timeout=DEFAULT_TEST_TIMEOUT):
     """Everything the PM needs to review ``branch`` against ``base``.
 
     ``base`` is the merge target; ``upstream`` is the project's base
@@ -755,15 +762,16 @@ def review(repo, base, branch, test_cmd=None, test_target="merge",
 
     With ``test_cmd``, tests run on ``branch`` merged into ``base``
     (:func:`run_tests_on_merge`, falling back to the branch alone on
-    conflicts); ``test_target="branch"`` tests the branch alone.
+    conflicts); ``test_target="branch"`` tests the branch alone, each
+    killed after ``timeout`` seconds.
     """
     if test_target not in ("merge", "branch"):
         raise ValueError("test_target must be 'merge' or 'branch'")
     tests = None
     if test_cmd and test_target == "merge":
-        tests = run_tests_on_merge(repo, base, branch, test_cmd)
+        tests = run_tests_on_merge(repo, base, branch, test_cmd, timeout)
     elif test_cmd:
-        tests = run_tests_in_worktree(repo, branch, test_cmd)
+        tests = run_tests_in_worktree(repo, branch, test_cmd, timeout)
         tests["target"] = "branch"
     merge = merge_check(repo, base, branch)
     refs = [base] if upstream in (None, base) else [base, upstream]
@@ -823,8 +831,20 @@ class MergeError(GitError):
         self.info = info
 
 
-def _run_cmd(cwd, cmd, timeout=900, start=None):
-    """Run shell ``cmd`` in ``cwd``; ``{returncode, output, seconds}``."""
+def _timeout_note(timeout, hint):
+    """The line a killed test command's output ends with; ``hint`` says
+    how to allow more time (None: nothing)."""
+    n = "%g" % timeout if isinstance(timeout, float) else str(timeout)
+    note = "\n[pm] test command timed out after %s second%s and was killed" % (
+        n, "" if n == "1" else "s")
+    return note + (". %s\n" % hint if hint else "\n")
+
+
+def _run_cmd(cwd, cmd, timeout=DEFAULT_TEST_TIMEOUT, start=None,
+             hint=TIMEOUT_HINT):
+    """Run shell ``cmd`` in ``cwd``; ``{returncode, output, seconds}``.
+    On timeout the output ends with :func:`_timeout_note` (``hint``: how
+    to allow longer)."""
     if start is None:
         start = time.monotonic()
     popen_kw = {}
@@ -845,7 +865,7 @@ def _run_cmd(cwd, cmd, timeout=900, start=None):
         except subprocess.TimeoutExpired:
             out = b""
         returncode = -1
-        note = "\n[pm] test command timed out after %s seconds and was killed\n" % timeout
+        note = _timeout_note(timeout, hint)
     except BaseException:
         _kill_group(proc)
         proc.wait()
@@ -1036,7 +1056,7 @@ def regenerate(where, cmd, sha, timeout=REGENERATE_TIMEOUT):
     failure). ``sha`` is the merge commit (HEAD)."""
     if not cmd:
         return sha, None
-    res = _run_cmd(where, cmd, timeout)
+    res = _run_cmd(where, cmd, timeout, hint=None)
     info = {"cmd": cmd, "returncode": res["returncode"], "files": []}
     if res["returncode"] != 0:
         _git(where, ["reset", "-q", "--hard", sha], check=False)
@@ -1109,7 +1129,7 @@ def _merge_tested_aside(root, where, target, label, branch, head, msg,
 
 
 def merge_branch(repo, base, branch, test_cmd=None, message=None,
-                 timeout=900, into=None, keep_branch=False,
+                 timeout=DEFAULT_TEST_TIMEOUT, into=None, keep_branch=False,
                  test_in_checkout=False, regenerate_cmd=None):
     """Merge ``branch`` into ``base`` (or ``into``) with ``--no-ff``.
 
