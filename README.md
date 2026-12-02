@@ -27,6 +27,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
 - **The `pm` CLI:** a standard-library Python tool that holds every project, sprint, task and run in one local database and does the git work (review, test, merge, recover, clean up).
 - **The board** (`pm serve`): a local kanban page over the same data. Move a card, change a priority or set the owner to `you`, and the PM treats it as an instruction.
   - **Needs you:** what waits on you, at the top of the board, each as a question with its choices ("Merge this?", then Merge it, Send it back or Drop the work); you answer in place and the PM, or the squad lead that asked, is told.
+  - **Screenshots in Needs you:** paste, drop or choose up to 6 images on your answer, and see the ones the PM or a lead attached to its question; they stay in pm's data folder on this computer and aren't checked for secrets ([docs/needs-you.md](docs/needs-you.md), section 6).
   - **Ask the PM:** write a request in your own words; an assistant files it as tasks or asks you a few multiple-choice questions first.
   - **Planner mode:** a request too big for one task is handed to the PM to plan as a sprint of its own.
   - **Roadmap:** write the vision, plan future sprints in a dialogue with an AI product owner, then edit, reorder and approve its sprint goals; the PM plans only what you approve (`G` then `R`).

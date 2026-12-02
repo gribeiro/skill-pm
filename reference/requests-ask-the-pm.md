@@ -6,7 +6,7 @@
 
 30 | `pm request list [--open \| --waiting \| --status S] [--limit N]` | every request, newest first, with what the assistant made of them (`--limit N`: the newest N, and `more` / a closing line says how many it left out); `--open` (or `--waiting`): every request waiting on the PM, whatever its status, oldest first, with why (`waiting_reason`, `waiting_since`) |
 
-40 | `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost; for an agent caller the text is inside a reference-data fence (`--json` unchanged) |
+40 | `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost; for an agent caller the text is inside a reference-data fence (`--json` unchanged); a message with images lists each as `image: PATH (...)` (`--json`: the message's `images`) |
 
 50 | `pm request wait [--timeout SECONDS] [--interval SECONDS] [--parent-pid PID]` | block until something waits on the PM (run in the background): exit 0 with `needs_pm`; 1 after `--timeout` (default 1800 s, max 3600); 3 session gone; 4 pm was updated and it could not follow (it follows merges itself). `--timeout 0` checks once. See "When the PM reads a request" |
 

@@ -240,7 +240,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm status [--sprint NAME\|all] [--all] [--squads] [--archived]` | standup summary by column (archived done tasks left out and counted unless `--archived`) |
 | `pm log [--task SLUG] [--limit N]` | recent events (every write is logged; default 20) |
 
-<!-- generated: project-and-tasks.notes from reference/ by scripts/reference.py, 1183be0b -->
+<!-- generated: project-and-tasks.notes from reference/ by scripts/reference.py, 1202c914 -->
 - `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--archive-after DAYS`, `--test-timeout SECONDS` (`-` goes back to 900), `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...`, `--qa-budget USD` (`-` clears it; the user's only: refused to agents and without a terminal) (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
 - A plain folder (no git repository): `pm orient` exits 0 with `git: null`, `no_repository: {folder, message, command}` and the project named after the folder (never the home folder or `/`); the task store, `pm kb` and the board work; commands that need a repository (`pm review`, `pm merge`, `pm test`, `pm gc`, `pm recover` with work in progress, `pm squad launch|integrate`, `pm worker launch`) refuse with one sentence naming `pm project init-repo`. `synced` (null, or `{service, root, warning}`) warns when iCloud Drive, Dropbox, OneDrive or Google Drive syncs the folder; it never blocks (docs/plain-folders.md).
 - In a plain folder the folder's name is the project for reads only: a first write that would create it (`pm task add`, `pm sprint add`, `pm milestone add`, `pm request add`, `pm squad add`, `pm kb add`, `pm kb import`) is refused with one sentence; `pm project set` starts it on purpose, `-p NAME` names another. A repository still creates its project on a first write (docs/plain-folders.md).
@@ -256,6 +256,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 - Labels: `pm task add --label NAME` (repeatable, or `a,b`); `pm task update --labels a,b` replaces them (`""` clears), `--add-label NAME` and `--remove-label NAME` (repeatable) change one. `pm task list --label NAME` and `pm next --label NAME` keep tasks that have every label given. A label is trimmed and lowercased, 1–32 characters of a-z, 0-9, space, `-` and `_`, starting with a letter or digit; a task has at most 8, stored sorted. An invalid label exits 2. Every task in `--json` output has a `labels` list, and label changes are logged like other field changes. The PM labels follow-ups a worker found (`found-by-worker`, `bug`, `ux`).
 - Images on questions: `pm task ask`, `pm squad ask` and `pm request ask` take `--image PATH` (repeatable, up to 6; PNG, JPEG, WebP or GIF by content, 8 MB each). The files are copied into the store with the question in one step: any refusal and nothing is asked or kept. The text says "with 2 images"; `--json` gains `images: [{id, path, type, width, height, bytes, missing, removed}]`.
     Which files: the real path (links followed) of a regular file. Never one under a pm home (`~/.skillpm`, `~/.servicepm`, `~/.claude/pm`, `PM_HOME`), for anyone. An agent only from the project's repository, one of its worktrees or the temp folder; the user at a terminal any other file. Folders, FIFOs and devices are refused without being opened ("--image PATH isn't a file."), and a file is read up to 8 MB + 1 byte, never more. Code: `pmtool/question_images.py`; design: docs/spikes/needs-you-images.md, section 6.
+- Images on your answers ([docs/needs-you.md](docs/needs-you.md), section 6): on the board paste, drop or "Add image" in an open Needs-you question (any kind but `setup`); each file is a draft on the server (`POST /api/images/<project>?key=KEY`) until Send, which waits for uploads; at a terminal `pm task answer` and `pm squad answer` take `--image PATH`. Undo on a task answer turns its images back into drafts; squad and request answers have no Undo. Files live in `<pm home>/images/`, never the repository; images are not masked or scanned by `pm doctor secrets`. `pm image list` / `pm image prune` (the user's) and `pm gc` manage them.
 
 ### Task templates
 
@@ -436,7 +437,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Git: review, test, merge, recover, gc
 
-<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, ce7371b8 -->
+<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, bbeb3e33 -->
 | command | does |
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
@@ -445,7 +446,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm merge SLUG SLUG... \| --ready [--max-test-runs N]` | merge several reviewed branches as one batch, tested once (bisected on failure) |
 | `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
-| `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone |
+| `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone; also image files nothing uses and image drafts over 24 hours old (an `images:` line; `--json`: `images`), never an attached image |
 | `pm image list` | the project's images on Needs-you questions and answers, newest first: where each is, size, type, date and path; `--json`: `{project, images, bytes, limit}` (a project holds at most 512 MB) |
 | `pm image prune --older-than DAYS [--apply]` | delete the files of attached images created more than DAYS days ago and mark their rows removed; without `--apply` it lists them. The user's only: an agent is refused |
 | a squad's work in `pm test`, `pm review`, `pm merge` (`--into` too) and `pm squad integrate` | its type's `check` runs instead of `test_cmd`, saying which (`check` in `--json`), only for a built-in or accepted type; a type pm can't use is refused. `pm review` prints the type's checklist ([squad types](docs/squad-types.md)) |
@@ -567,13 +568,13 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 
 ### Requests (Ask the PM)
 
-<!-- generated: requests-ask-the-pm.commands from reference/ by scripts/reference.py, ba4b8ebb -->
+<!-- generated: requests-ask-the-pm.commands from reference/ by scripts/reference.py, 17df63a9 -->
 | command | does |
 |---|---|
 | `pm request ack ID [TEXT]` | acknowledge a request: a short reply (default "The PM has seen this and is on it."), so it stops waiting on the PM |
 | `pm request add TEXT [--no-assistant] [--insight ID]` | file a request to the PM in your own words and start the PM assistant on it (`--no-assistant`: just store it; `--insight ID`: it asks about Insights finding ID, recorded on its `request_add` event, so the finding's `followup` shows it and the PM's reply) |
 | `pm request list [--open \| --waiting \| --status S] [--limit N]` | every request, newest first, with what the assistant made of them (`--limit N`: the newest N, and `more` / a closing line says how many it left out); `--open` (or `--waiting`): every request waiting on the PM, whatever its status, oldest first, with why (`waiting_reason`, `waiting_since`) |
-| `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost; for an agent caller the text is inside a reference-data fence (`--json` unchanged) |
+| `pm request show ID` | one request: its text, questions and answers, result, filed tasks, failure, cost; for an agent caller the text is inside a reference-data fence (`--json` unchanged); a message with images lists each as `image: PATH (...)` (`--json`: the message's `images`) |
 | `pm request wait [--timeout SECONDS] [--interval SECONDS] [--parent-pid PID]` | block until something waits on the PM (run in the background): exit 0 with `needs_pm`; 1 after `--timeout` (default 1800 s, max 3600); 3 session gone; 4 pm was updated and it could not follow (it follows merges itself). `--timeout 0` checks once. See "When the PM reads a request" |
 | `pm request reply ID TEXT` | the PM's reply, shown on the board |
 | `pm request close ID --status planned\|declined\|answered [--task SLUG ...] [--sprint NAME]` | close a request (`--task`: a task it became; `--sprint NAME` with `--status planned`: the sprint a goal request was planned into, with its tasks: the `--task` ones, else the sprint's tasks tied to it, filed by its assistant or with `pm task add ... --request N`; refused when none) |
@@ -722,7 +723,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 4e85a99f -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 3bd8d5f7 -->
 | command | does |
 |---|---|
 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) or one you accepted (default `build`) |
@@ -734,7 +735,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad assign SLUG NAME\|-` | put a task in a squad (`-`: supervisor-level) |
 | `pm squad which PATH` | which squad owns a path |
 | `pm squad grant SQUAD web [--revoke]` | only you, at a terminal (agents refused as for `pm plugin enable`): allow a squad the tool its type asks for (`needs: web`); its launch and resume then add WebFetch and WebSearch; without it they refuse. A tool the type doesn't ask for adds nothing |
-| `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents) |
+| `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents); a message's images as `image: PATH (...)` lines, then a sentence that they are the user's data (`--json`: `images`) |
 | `pm squad say NAME TEXT\|-` | a message in the squad's thread (you, the PM, the squad's own lead) |
 | `pm squad say NAME TEXT --no-wake` | store the message without waking a stopped lead: it reads it at its next resume. A lead stopped on purpose (`pm squad stop`, the board's Stop) is never woken by a message: it is stored until `pm squad resume NAME` ([docs/squad-messages.md](docs/squad-messages.md), 12.9) |
 | `pm squad say` when the lead's `ps` gives no answer | asked again a few times; then no wake starts: the reply says `unknown`, the thread says the lead's state could not be read (not a failed wake), and the next message asks again |
@@ -909,7 +910,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 8727cec2 -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 3c7ebe80 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1018,9 +1019,11 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/needs` / `POST /api/needs/<project>/answer`: `held` | on each answer in `answered` its squad's lead hasn't read because you stopped it, and on an answer that went to such a lead: the thread's line (stored, not woken); else null or left out |
 | `GET /api/needs`: kind `setup` | read-only item for a squad that can't start until you act in a terminal (its type waits for your acceptance, or a tool isn't granted): `key` `setup:SQUAD`, `read_only: true`, `questions: []`, `command` to copy, `why` (`accept`, `changed`, `grant`); answering it is refused |
 | `GET /api/needs`: `images` | each item's question images, asked with `--image` (`[]` if none, as on pm's own questions; read-only `setup` items have no `images`): `[{id, url, type, width, height, bytes, missing, state, key}]`; the board shows them as thumbnails that open full size in a new tab |
+| `GET /api/needs`: `answered[].images` | how many images went with each answer listed in `answered` (the receipt's "(2 images)") |
 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread (also `squad`, `lead`); both return `needs` |
 | `POST /api/needs/<project>/answer` / `.../undo`: `rows` | task ids in the body: `needs` is then the strip's brief read, as `GET /api/needs?rows=` (`waiting`, `brief`, only those tasks' questions); without it, the full read |
 | `POST /api/needs/<project>/answer`: `images` | ids of the item's drafts, at most 6, in order: a task's, a squad round's (`squad:NAME`) or a request's (`request:ID`), never a setup item's; tied to the answer in the same step (400 and nothing answered otherwise); `answer.images`: how many went |
+| `POST /api/needs/<project>/undo`: `images` | the taken-back task answer's images, drafts of the reopened question again (`[image]`, as `GET /api/images/<project>?key=KEY` lists them; `[]` if none); answers to a squad round or a request have no Undo |
 | `GET /api/inbox?project=&unread=&limit=&before=&snoozed=` | the Inbox, as `pm inbox --json`: `sections`, `summary`, `waiting` (the badge), `readable` (what Mark all read reads), `items` (each with `key`, `section`, `title`, `unread`, a roll-up's `members`...), `more`; `before`: the last item's `event_id`; the board asks `limit=1` unless the Inbox shows |
 | `POST /api/inbox/read` / `.../snooze` / `.../seen` | `{project, key \| all: true, read?}` mark read or unread (`all` leaves what waits on you) / `{project, key, until \| until_change: true}` snooze (`until: null` un-snoozes) / `{project}` record "seen"; an unknown key: 404 |
 | `GET /api/templates?project=` | the task templates (built-in, user and the project's repository's): `{templates: [{name, origin, description, title_prefix, priority, owner, labels, body, headings, blanks}], warnings}` |

@@ -195,7 +195,7 @@ a database that refuses writes.
   plugins/ plugin-data/    user plugins and their data
   templates/               your task templates
   backups/                 database copies (pm project rename)
-  images/                  images on questions and answers (pm serve, pm task ask --image)
+  images/                  images on Needs-you questions and answers (the board, --image)
   merge-*.lock             merge locks
   migrated.json            written last by pm home migrate
   rolled-back-<time>/      what a rolled-back migration made (never deleted)
@@ -718,8 +718,8 @@ insert and commit, measured on the 10× copy).
 | squad threads (v17) | `squad_messages`, `squad_reads` | `pmtool/squad_messages.py` (`view`, `say`, `ask`, `answer`, `mark_read`, `unread`, `summary`, `needs_you`, `for_prompt`, `caller`, `check`; the contract in `docs/squad-messages.md`) |
 | insights (v18) | `insight_runs`, `insights`, `insight_reactions` | `pmtool/insights_store.py` (`start_run`, `set_activity`, `update_run`, `finish_run`, `fail_run`, `clean_insight`, `verify`, `add_insight`, `refuse_insight`, `add_reaction`, `show`, `current`, `history`, `dismissed_keys`, `list_runs`, `get_run`, `get_insight`, `caller`, `check`; the contract in `docs/insights-store.md`) |
 | insight questions (v19) | `insight_questions` | `pmtool/insights_ask.py` (`add_question`, `can_ask`, `set_session`, `record`, `fail_question`, `clean_answer`, `verify`, `refuse_answer`, `store_answer`, `answer`, `read_shape`, `earlier`, `thread`, `running`, `get_question`; the session: `pmtool/insights_ask_run.py`; the contract in `docs/insights-store.md`, section 14) |
-| images on Needs-you questions and answers (v21) | `images` (+ files `<pm home>/images/<id>.<ext>`) | `pmtool/images.py` (see below; design in `docs/spikes/needs-you-images.md`) |
 | event host sessions (v20) | `events.host_session` | `pmtool/event_host.py` (`writer`, filled by `db._log` for every event: `<host>:<id>` with ids cut to 8 characters, `<host>:<parent>/<id>` for a sub-agent, NULL for the user, the board and pm's own agents; `parse`; design in `docs/hosts.md`, "Events name their host session") |
+| images on Needs-you questions and answers (v21) | `images` (+ files `<pm home>/images/<id>.<ext>`) | `pmtool/images.py` (see below; design in `docs/spikes/needs-you-images.md`) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
@@ -874,12 +874,14 @@ are history), `squad_message_id`, `request_message_id` (FKs, cascade),
 the row stays). No free text.
 
 - Accepted by content only: `check(data, name="This file")` -> `(type, width, height)` or `Refused` (a ValueError with `.status`): PNG, JPEG, WebP, GIF by their first bytes, the size from the header (nothing decoded); SVG refused by name; at most `MAX_BYTES` (8 MB), `MAX_SIDE` (16384) a side, `MAX_PIXELS` (40,000,000); `MAX_COUNT` (6) per question or answer; `PROJECT_MAX_BYTES` (512 MB) per project, rows not `removed`.
-- Files: `write_file(data, name)` -> `{id, type, width, height, bytes, sha256}` (checked, `.tmp-<id>` with `O_EXCL` 0600, fsync, renamed), `discard(info)`, `path_of(row)`, `read_file(row)` (None when missing; never follows a symlink), `folder()`.
+- Files: `write_file(data, name, conn=None)` -> `{id, type, width, height, bytes, sha256}` (checked, `.tmp-<id>` with `O_EXCL` 0600, fsync, renamed; always pass `conn`), `discard(info)`, `path_of(row)`, `read_file(row)` (None when missing; never follows a symlink), `folder()`, `ensure_folder()`.
+- The home guard: `home_matches(conn)` / `check_home(conn)`: a write or a delete of a file is refused (`Refused`, 409) unless the open database is the one in `paths.pm_home()`, so a test or a copy with `PM_DB` elsewhere never touches another home's images; the sweep then counts nothing (`checked: false`) and `pm gc` says so.
 - Writes: `add_draft(conn, project, key, data, author="you", name=...)` (the board's upload: the key is checked cheaply, `check_key`, never through `needs_ask.items`), `add_attached(conn, project, info, author, owner, position=0, task_id=None, event_id=None, squad_message_id=None, request_message_id=None)`, `attach_drafts(conn, project, key, ids, owner, ...)`, `to_drafts(conn, project, event_id, key)` (Undo), `remove_draft(conn, project, id)` (refuses an attached one), `prune(conn, project, older_than, apply=False)`.
 - Reads: `get`, `drafts(conn, project, key)`, `of_event`, `of_squad_message`, `of_request_message`, `list_images`, `project_bytes`, `where(conn, row)`; shapes `board_shape(row)` (a URL, never a path) and `agent_shape(row)` (a path, never a URL).
 - Files are never unlinked inside a transaction. `sweep(conn, apply=True)` removes a `<32 hex>.<ext>` file older than 10 minutes with no row, a `.tmp-*` file older than an hour and every draft older than 24 hours (row, then file), never another name and never a file with a row; it runs on every upload, when `pm serve` starts and in `pm gc --apply` (plain `pm gc` counts it).
 - `db.delete_task` deletes the task's rows (`task_delete` counts them as `images`); a squad, request, squad message or project deleted takes its rows by cascade; the sweep takes the files. `pm project rename` rewrites `project` and `task_id` only (no file moves). pm's database backups hold the rows, not the files.
-- Events: `image_add` `{id, type, bytes, key}`, `image_remove` `{id, key}`, `image_prune` `{count, bytes, older_than}`; `gc` gains `images: {orphans, drafts, bytes, removed}`.
+- Events: `image_add` `{id, type, bytes, key}`, `image_remove` `{id, key}`, `image_prune` `{count, bytes, older_than}`; `gc` gains `images: {orphans, drafts, bytes, removed, checked}`; `task_ask`, `task_answer` and the squad and request message events gain `images: [id]` when they carry some, `task_answer_undo` `images: N`.
+- Built on it: `pmtool/question_images.py` (`--image` on the three ask commands, the path rules), `pmtool/answer_images.py` (an answer's images: board drafts and terminal files, tied to a task answer's event, a squad answer message or a request answers message), `pmtool/image_delivery.py` (the agent shape with absolute paths, the lines and the sentence agents read). The user-facing rules: `docs/needs-you.md`, section 6.
 
 ### `milestones`: `pmtool/milestones.py` (v11)
 
