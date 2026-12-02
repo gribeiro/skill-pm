@@ -56,8 +56,11 @@ class InternalPrefs(ServerTestCase):
             "scope": "project", "project": "alpha",
             "key": "launch.squad.web", "value": {}})
         self.assertEqual(resp.status, 403, data)
-        self.assertIn("pm prefs unset launch.squad.web", json.loads(data)
-                      ["error"])
+        # Never `pm prefs unset`: pm recover names a stuck holder
+        # (tests/test_launch_claim_unset.py).
+        err = json.loads(data)["error"]
+        self.assertIn("`pm recover`", err)
+        self.assertNotIn("pm prefs unset", err)
         conn = db.connect(self.dbfile)
         self.addCleanup(conn.close)
         with launch_claim.held(conn, "alpha", "worker", "api"):

@@ -635,13 +635,19 @@ launch web puts it in its first prompt`; `pm squad thread` ends with
   mark, not counted in `total` or `unread`):
   `{id (the event's), after (the id of the newest message when it
   happened: show it after that message), kind: "woken" | "wake_failed",
-  text, cause, command, messages: [first, upto], created}` (`command`:
-  the runnable command in `text`, a failed wake at a cap's
+  text, cause, command, retry, messages: [first, upto], created}`
+  (`command`: the runnable command in `text`, a failed wake at a cap's
   `pm squad resume web --budget 40`, which the board draws with Copy;
   null otherwise). Texts:
   `Woke the lead with messages #3 to #4.` /
   `The lead could not be woken: <why>. Messages #3 to #4 are still unread
   for it; the next message tries again (or pm squad wake web).`
+  A wake refused by a stuck launch claim (`cause` `stuck`: held 5 minutes
+  or more by a live pm process, `pmtool/launch_claim.py`) ends instead
+  with `once pm process 4242 has stopped (kill 4242), your next message
+  or Start tries again (or pm squad wake web)`; `retry` holds that clause
+  (null otherwise), and the thread's top line and the Squads row's
+  `wake_failed.why` say it too (`launch_claim.retry_text`).
 - `pm squad thread` (text) prints each notice as a `  -- <text>` line in
   its place, and a last line `Lead: <state>` (`Lead: not started` for
   `none`).

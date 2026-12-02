@@ -519,14 +519,14 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 
 ### Preferences
 
-<!-- generated: preferences.commands from reference/ by scripts/reference.py, d9ec1b92 -->
+<!-- generated: preferences.commands from reference/ by scripts/reference.py, c70cf9c0 -->
 | command | does |
 |---|---|
 | `pm prefs get [KEY] [--global] [--all]` | the project's prefs merged over the global ones, with where each comes from (`--global`: global only); pm's internal keys (`launch.*`) only with `--all` or by name |
 | `pm prefs list [--global] [--all]` | the same list as `pm prefs get` with no key; `--all` adds pm's internal keys (`launch.*`, the launch claims) |
 | `pm prefs set KEY VALUE [--global]` | set a project pref (`--global`: a global one); VALUE is JSON (`true`, `3`, `"x"`, `[1]`), other text is a string; `board.theme-name` takes only a listed theme's id or `default` |
 | `pm -p NAME prefs set board.theme-name ID` | give project NAME its own theme (an id from `GET /api/themes`, or `default`); the board shows it whenever NAME is open; an unknown id is refused with the list of themes |
-| `pm prefs unset KEY [--global]` | delete a pref |
+| `pm prefs unset KEY [--global] [--force]` | delete a pref; a `launch.*` claim is kept while its holder is a confirmed live pm process (same host, pid and start time), for everyone; when `ps` gave no answer about it, only `--force` removes it |
 | `pm -p NAME prefs unset board.theme-name` | project NAME follows the board's theme again |
 
 <!-- generated: preferences.notes from reference/ by scripts/reference.py, 76e05325 -->

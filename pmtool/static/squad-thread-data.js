@@ -188,9 +188,15 @@ export function deliveryTexts(d, name, now) {
     // can't help (the lead's folder is gone), this line says so, from the
     // newest failed wake's cause.
     var failed = (t.notices || []).filter(function (n) { return n.kind === "wake_failed"; });
-    var cause = failed.length ? failed[failed.length - 1].cause : null;
+    var last = failed.length ? failed[failed.length - 1] : null;
+    var cause = last ? last.cause : null;
     if (cause && !CAUSE[cause]) cause = null;
-    out.detail = cause ? "The lead could not be woken, so nobody has read your messages yet: " + CAUSE[cause] +
+    // A stuck launch claim: what tries again is the server's (the notice's
+    // last clause, launch_claim.py retry_text), never "your next message".
+    out.detail = last && last.cause === "stuck" && last.retry
+      ? "The lead could not be woken, so nobody has read your messages yet: another start of this lead looks stuck. " +
+        last.retry.charAt(0).toUpperCase() + last.retry.slice(1) + "."
+      : cause ?"The lead could not be woken, so nobody has read your messages yet: " + CAUSE[cause] +
                          ". Another message won't wake it; the notice below says " +
                          (cause.indexOf("folder") === 0 ? "how to start a new lead." : "what to do.")
       : "The lead could not be woken, so nobody has read your messages yet. Your next message tries again, " +

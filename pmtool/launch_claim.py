@@ -112,22 +112,46 @@ def _own_start():
     return _OWN_START[pid]
 
 
+def _holder_state(holder):
+    """Whether ``holder``'s process is the one that claimed: ``same`` (on
+    this host, alive, and its start time matches the claim's ``pstart``),
+    ``gone`` (no such process, or another process now has its pid),
+    ``unknown`` (``ps`` gave no answer: check again, never read as gone)
+    or ``unchecked`` (another host, or a claim without a pid or
+    ``pstart``). Asks ``ps``: never under the write lock."""
+    import socket
+    if holder.get("host") != socket.gethostname():
+        return "unchecked"
+    return _start_state(holder)
+
+
+def _start_state(holder):
+    """:func:`_holder_state` on this host (the caller checked it)."""
+    try:
+        pid = int(holder.get("pid"))
+    except (TypeError, ValueError):
+        return "unchecked"
+    if not _pid_alive(pid):
+        return "gone"
+    try:
+        pstart = float(holder["pstart"])
+    except (KeyError, TypeError, ValueError):
+        return "unchecked"
+    from pmtool import squad_runtime
+    state, started = squad_runtime.ps_started(pid)
+    if state == "unknown":
+        return "unknown"
+    return "same" if state == "ok" and \
+        abs(started - pstart) <= START_SLACK_S else "gone"
+
+
 def _holder_here(holder):
     """True when ``holder``'s process (same host) is alive and is the one
     that claimed: its start time matches the claim's ``pstart``. False
     when it is gone, another process now has its pid, the claim has no
     ``pstart`` or ``ps`` gives no answer (the caller then goes by the
     TTL)."""
-    try:
-        pstart = float(holder["pstart"])
-        pid = int(holder.get("pid"))
-    except (KeyError, TypeError, ValueError):
-        return False
-    if not _pid_alive(pid):
-        return False
-    from pmtool import squad_runtime
-    state, started = squad_runtime.ps_started(pid)
-    return state == "ok" and abs(started - pstart) <= START_SLACK_S
+    return _start_state(holder) == "same"
 
 
 def _past_ttl(holder, now=None):
@@ -397,6 +421,95 @@ def wake_text(info):
             % (since_words(info), info["pid"], what, board, info["stop"]))
 
 
+def retry_text(info, name):
+    """What tries again after a wake of squad ``name`` refused by a stuck
+    claim (``info``: :func:`held_info`, ``long``): the last clause of the
+    thread's notice (the event's ``fix``), and the words the thread's top
+    line and the Squads row use (``retry``, ``wake_failed.why``): another
+    message alone can't wake the lead while that process holds the
+    claim."""
+    return ("once pm process %s has stopped (%s), your next message or "
+            "Start tries again (or pm squad wake %s)"
+            % (info["pid"], info["stop"], name))
+
+
+PREF_HEAD = ("%s is pm's own launch claim, not a board preference: the "
+             "board never changes it.")
+PREF_HELP = ("If a launch looks stuck, run `pm recover` in a terminal: it "
+             "names the pm process that holds the claim and, once it has "
+             "held it too long, the command that stops it. The claim goes "
+             "when that process ends; removing it while that process runs "
+             "would let a second launch start beside it.")
+
+
+def pref_refusal(conn, project, k):
+    """``PUT /api/prefs``'s refusal of launch claim ``k`` (``project``:
+    the request's, or None): what it is and :data:`PREF_HELP`; when that
+    claim is held by a stuck process now, who holds it and the command
+    that stops it. Reads only; asks ``ps``."""
+    text = (PREF_HEAD % k) + " " + PREF_HELP
+    held = None
+    if project:
+        try:
+            held = counting(_read(conn, project, k))
+        except Exception:  # noqa: BLE001 - the refusal stands without it
+            held = None
+    if held and held["long"]:
+        text += (" Right now pm process %s holds it (%s); a launch takes "
+                 "seconds, so that process looks stuck: stop it with `%s`."
+                 % (held["pid"], since_words(held), held["stop"]))
+        if held["board"]:
+            text += " " + BOARD_NOTE
+    return text
+
+
+def unset_check(conn, project, k):
+    """Before ``pm prefs unset`` of launch claim ``k``, outside any
+    transaction: ``(state, holder, info)``. ``state``: ``none`` (no
+    claim), ``live`` (its holder is confirmed running: same host, pid and
+    start time; never removed), ``unknown`` (``ps`` gave no answer about
+    a live pid: the user decides, ``--force``), ``gone`` or ``unchecked``
+    (another host, no start time recorded: removed as before)."""
+    holder = _read(conn, project, k)
+    if not holder or not holder.get("token"):
+        return "none", holder, None
+    state = _holder_state(holder)
+    state = {"same": "live"}.get(state, state)
+    info = None
+    if state in ("live", "unknown"):
+        info = held_info(holder, same=state == "live")
+    return state, holder, info
+
+
+def unset_text(k, info, state, user=None):
+    """``pm prefs unset``'s refusal of launch claim ``k`` while its
+    holder lives (``state`` ``live``) or ``ps`` gave no answer about it
+    (``unknown``); ``info``: :func:`held_info`."""
+    who = "pm process %s (%s)" % (info["pid"], since_words(info))
+    if state == "unknown":
+        return ("ps gave no answer about %s, which holds launch claim %s, so "
+                "pm can't tell whether that launch is still running: "
+                "removing the claim while it runs would let a second launch "
+                "start beside it. Run the command again to ask ps again, or "
+                "add --force to remove it anyway." % (who, k))
+    head = ("%s is the launch claim of %s, which is still running: removing "
+            "it would let a second launch start beside that one, so it was "
+            "kept." % (k, who))
+    if not info["long"]:
+        return ("%s Wait for that launch to finish: the claim goes when it "
+                "ends. If it hangs, `pm recover` names it and, once it has "
+                "held the claim too long, the command that stops it."
+                % head)
+    out = ("%s A launch takes seconds, so that process looks stuck."
+           % head) + _command_block(info, user, False)
+    out += (" Stop it with `%s`: the claim then no longer counts, and the "
+            "next launch replaces it." % info["stop"])
+    if info["board"]:
+        out += " " + BOARD_NOTE
+    from pmtool import ref_fence
+    return ref_fence.framed(out, user)
+
+
 def stuck_claims(conn, project):
     """``[{kind, name, key, ...held_info}]``: the project's launch claims
     held :data:`LONG_S` or more by a live process on this host (``pm
@@ -443,6 +556,49 @@ def _read(conn, project, k):
     return v if isinstance(v, dict) else {}
 
 
+def look(conn, project, k):
+    """Before the write lock: claim ``k`` as it is now, with what ``ps``
+    says of its holder, ``{holder, same, info}`` (``same``: whether it is
+    the same live process, asked only for a claim past :data:`TTL_S` on
+    this host, else None; ``info``: its :func:`held_info`, with the
+    command line of a stuck one). Pass it to :func:`judged` under the
+    lock. Every caller that judges a claim inside a write transaction
+    asks here first: ``ps`` can take seconds, and other writers wait."""
+    import socket
+    holder = _read(conn, project, k)
+    if holder is None or not holder.get("token"):
+        return {"holder": holder, "same": None, "info": None}
+    same = None
+    if holder.get("host") == socket.gethostname() and _past_ttl(holder):
+        same = _holder_here(holder)
+    return {"holder": holder, "same": same,
+            "info": held_info(holder, same=same)}
+
+
+def judged(cur, seen):
+    """Under the write lock, never asking ``ps``: :func:`held_info` of
+    claim ``cur`` (read inside the transaction) while it counts, else
+    None. ``seen`` (:func:`look`, before the lock) is used only while
+    ``cur`` is still the claim it read (the same token). A claim that
+    changed since, or crossed :data:`TTL_S` meanwhile, counts while its
+    pid exists on this host (a sure answer without ``ps``) and is not
+    called stuck, so no stop command is given for a pid ``ps`` did not
+    confirm: such a refusal says to wait, and the next try asks ``ps``
+    before the lock."""
+    if cur is None:
+        return None
+    seen = seen or {}
+    was = seen.get("holder") or {}
+    kept = bool(cur.get("token")) and cur.get("token") == was.get("token")
+    same = seen.get("same") if kept else None
+    if not fresh(cur, same=_pid_alive(cur.get("pid")) if same is None
+                 else same):
+        return None
+    if kept and seen.get("info") is not None:
+        return seen["info"]
+    return held_info(cur, same=same, ask=False)
+
+
 def claim(conn, project, kind, name, still_free=None):
     """Claim the launch of ``kind`` ``name``; returns the claim (pass it to
     :func:`release`). Raises :class:`db.Conflict`, with nothing written,
@@ -468,17 +624,11 @@ def claim(conn, project, kind, name, still_free=None):
     # Whether an old claim's holder is still the same process, and a stuck
     # one's command line, ask ps: before taking the write lock, never
     # under it.
-    same, infos = {}, {}
-    pre = _read(conn, project, k)
-    if pre is not None and pre.get("token"):
-        if _past_ttl(pre):
-            same[pre["token"]] = pre.get("host") == \
-                socket.gethostname() and _holder_here(pre)
-        infos[pre["token"]] = held_info(pre, same=same.get(pre["token"]))
+    seen = look(conn, project, k)
     with db.write_tx(conn):
         cur = _read(conn, project, k)
-        if cur is not None and fresh(cur, same=same.get(cur.get("token"))):
-            info = infos.get(cur.get("token")) or held_info(cur, ask=False)
+        info = judged(cur, seen)
+        if info is not None:
             raise Held(busy_text(kind, name, cur, info), info)
         why = still_free(conn) if still_free else None
         if why:

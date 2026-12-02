@@ -1,6 +1,6 @@
 """``/api/prefs``: board preferences (``pmtool.prefs``)."""
 
-from pmtool import prefs
+from pmtool import launch_claim, prefs
 from pmtool.routes import HTTPError, route
 
 
@@ -35,13 +35,17 @@ def put_prefs(req):
         prefs.check_writable(body["key"])
     except PermissionError as e:
         raise HTTPError(403, str(e), field="key")
-    if prefs.internal(body["key"]):
-        raise HTTPError(403, "%s is pm's own launch claim, not a board "
-                        "preference; a stuck one is cleared with `pm prefs "
-                        "unset %s` in a terminal" % (body["key"],
-                                                     body["key"]),
-                        field="key")
     project = body.get("project")
+    if prefs.internal(body["key"]):
+        if body["key"].startswith(launch_claim.PREFIX):
+            # Never `pm prefs unset`: while its holder runs, that would let
+            # a second launch start beside it.
+            raise HTTPError(403, launch_claim.pref_refusal(
+                req.conn, project if isinstance(project, str) else None,
+                body["key"]), field="key")
+        raise HTTPError(403, "%s is pm's own bookkeeping, not a board "
+                        "preference: the board never changes it"
+                        % body["key"], field="key")
     if project is not None and not isinstance(project, str):
         raise HTTPError(400, "field 'project' must be a string",
                         field="project")

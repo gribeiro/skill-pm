@@ -163,6 +163,10 @@ def notices(conn, project, sq, events=None):
                     # The runnable command in the text, for the board's
                     # Copy (raise_cap_command); null when there is none.
                     "command": d.get("command") or None,
+                    # A stuck launch claim (cause "stuck"): what tries
+                    # again, for the top line (launch_claim.retry_text).
+                    "retry": d.get("fix") if d.get("cause") == "stuck"
+                    else None,
                     "messages": [d.get("first"), d.get("upto")],
                     "created": e["ts"]})
     return out
@@ -979,8 +983,13 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
         if held and held.get("long"):
             # Stuck, not under way: said in the thread with the command
             # that stops it (launch_claim.LONG_S).
+            # Another message alone won't help while it holds the claim:
+            # the notice, its top line and the Squads row say what will
+            # (launch_claim.retry_text, the event's fix; cause "stuck").
             why = launch_claim.wake_text(held)
-            _log_failed(ctx, sq, by, first, upto, why, command=held["stop"])
+            _log_failed(ctx, sq, by, first, upto, why,
+                        fix=launch_claim.retry_text(held, name),
+                        cause="stuck", command=held["stop"])
             return done("another launch of this squad has held its claim "
                         "for too long: %s" % e)
         return done("another launch of this squad is under way: %s" % e,
