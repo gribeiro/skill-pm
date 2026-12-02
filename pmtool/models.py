@@ -29,7 +29,7 @@ Standard library only.
 
 import re
 
-from pmtool import db, text_mask
+from pmtool import db  # text_mask: where it is used
 from pmtool.storage import (GLOBAL_PROJECT, MAX_JSON, check_choice,
                             dump_json, load_json)
 
@@ -48,6 +48,7 @@ _WHAT = {"model_id": "model id", "base_url": "model base URL",
 
 def check_name(name):
     """``name`` if valid (1..64 of ``[A-Za-z0-9._:-]``), else ValueError."""
+    from pmtool import text_mask
     if not isinstance(name, str) or not _NAME_RE.match(name):
         raise ValueError("invalid model name %r: 1-64 characters of "
                          "A-Z, a-z, 0-9, '.', '_', ':' and '-'" % (name,))
@@ -55,6 +56,7 @@ def check_name(name):
 
 
 def _clean(fields):
+    from pmtool import text_mask
     out = {}
     for k, v in fields.items():
         if k == "provider":

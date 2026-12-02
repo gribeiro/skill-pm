@@ -248,6 +248,8 @@ def decorate(ctx, args, data, text, handler):
         return data, text
     p = None
     try:
+        if hosts.role_of() != "lead":
+            return data, text  # no session id to check (hosts.role_of)
         actor = hosts.detect()
         if actor["role"] != "lead" or not actor.get("squad") or \
                 (os.environ.get(hosts.ROADMAP_ENV) or "").strip():

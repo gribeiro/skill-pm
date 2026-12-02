@@ -338,12 +338,16 @@ def for_pm(conn, project, environ=None):
     request assistant, the product owner run and a host's sub-agents
     don't: they can't reply to a request."""
     from pmtool import hosts
-    actor = hosts.detect(environ)
-    if actor["role"] == "user":
+    role = hosts.role_of(environ)
+    if role == "user":
         return "user"
-    if actor["role"] != "host":
+    if role != "host":
         return None
-    actor = hosts.resolve(conn, project, actor)
+    if not hosts.names_parent(environ) and not hosts.active(environ):
+        # No parent named: resolve() can't make it a sub-agent, so its
+        # session id (checked by hosts.detect) changes nothing here.
+        return "pm"
+    actor = hosts.resolve(conn, project, hosts.detect(environ))
     if actor["role"] != "host":
         return None  # a sub-agent
     if not hosts.active(environ):

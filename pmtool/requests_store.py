@@ -22,7 +22,7 @@ Insights finding it asks about, :mod:`pmtool.findings_followup`), ``request_upda
 ``request_delete``. Standard library only.
 """
 
-from pmtool import db, text_mask
+from pmtool import db  # text_mask: where it is used
 from pmtool.storage import (MAX_BODY, MAX_REPLY, check_choice, check_id,
                             clean_body, dump_json, load_json, preview,
                             require_project)
@@ -40,6 +40,7 @@ def _dict(row):
 
 
 def _clean(fields):
+    from pmtool import text_mask
     out = {}
     for k, v in fields.items():
         if k == "status":
@@ -84,6 +85,7 @@ def add_request(conn, project, body, writer=None, insight=None):
     ``insight``. ``writer``: who wrote the body (:mod:`pmtool.text_mask`;
     None: an agent, masked). ``insight``: the id of the Insights finding
     it asks about, kept in the ``request_add`` event."""
+    from pmtool import text_mask
     body = text_mask.prepare(conn, writer,
                              clean_body("request body", body, MAX_BODY))
     if insight is not None:
@@ -145,6 +147,7 @@ def update_request(conn, project, request_id, writer=None, via=None,
     the event's data (``goal``: the title of a goal handed to the PM;
     ``sprint`` and ``tasks``: the sprint a goal was planned into), masked
     with the rest by ``db._log``; given, the event is logged too."""
+    from pmtool import text_mask
     unknown = set(fields) - set(FIELDS)
     if unknown:
         raise ValueError("unknown request field(s): %s"
@@ -184,6 +187,7 @@ def add_message(conn, project, request_id, body, author="you",
     masked value by value). ``via``: what wrote it besides a reply, kept
     in the event's data (``"close"``: ``pm request close``'s note, which
     the Activity feed and the Inbox leave to the close's own event)."""
+    from pmtool import text_mask
     check_choice("message author", author, MESSAGE_AUTHORS)
     body = text_mask.prepare_json(conn, writer,
                                   clean_body("message body", body, MAX_BODY))

@@ -67,12 +67,10 @@ import signal
 import sys
 import threading
 import time
-import uuid
 
 from pmtool import db, gitlinks, prefs, requests_store as rs
 from pmtool import request_goal, request_waiting, state_file
 from pmtool import squad_runtime as sr
-from pmtool import text_mask, transcript_mask
 # worker_runtime (and its model registry) is imported where a run starts
 # or stops: pm status reads requests through this module
 # (tests/test_startup_imports.py).
@@ -512,6 +510,7 @@ def _size(path):
 def _fail(conn, project, rid, reason, text="", detail=""):
     # Quoted from the run's log and stderr: masked before they are cut (the
     # detail is a log's tail, which may start inside a key block).
+    from pmtool import transcript_mask
     keys = transcript_mask.model_keys(conn)
     text = transcript_mask.mask(text or "", keys)
     detail = transcript_mask.mask(detail or "", keys, inside=None)
@@ -585,6 +584,7 @@ def _spawn_locked(conn, project, rid, kind, prompt, sid, resume, hint,
 
 def start(conn, project, rid, hint=None, db_path=None, retry=False):
     """Start the assistant on request ``rid`` (a new session)."""
+    import uuid
     with _LOCK:
         sid = str(uuid.uuid4())
         _spawn(conn, project, rid, "retry" if retry else "start",
@@ -870,6 +870,7 @@ def answer(conn, project, rid, answers, hint=None, db_path=None):
             raise ValueError("this request isn't waiting on an answer")
         qs = v["questions"]
         clean = clean_answers(qs["questions"], answers)
+        from pmtool import text_mask
         _say(conn, project, rid, "you",
              {"kind": "answers", "round": qs["round"], "answers": clean},
              writer=text_mask.USER)

@@ -20,14 +20,15 @@ taken as dead).
 import json
 import os
 import shlex
-import shutil
 import signal
 import subprocess
 import sys
 import time
-import uuid
 
-from pmtool import cli, db, squads, state_file, transcript_mask, usage_mask
+# shutil, uuid and the masker (transcript_mask, usage_mask) are imported
+# where they are used: `pm status` loads this module through
+# pmtool.assistant (tests/test_startup_imports.py).
+from pmtool import cli, db, squads, state_file
 
 DEFAULT_MAX_TURNS = 400
 # How a headless lead must run its workers: a `claude -p` session ends
@@ -689,6 +690,7 @@ class SessionTotals:
 
 def _snip(text, n=160):
     # Masked before it is cut: a token cut first may no longer look like one.
+    from pmtool import transcript_mask
     s = " ".join(str(transcript_mask.mask(str(text))).split())
     return s if len(s) <= n else s[:n - 3] + "..."
 
@@ -882,6 +884,7 @@ def _refuse_if_running(ctx, sq):
             raise cli.PMError((BUSY_TEXT + "; nothing was started, try "
                                "again") % (sq["name"], sq["lead_pid"]))
         if alive:
+            from pmtool import usage_mask
             raise cli.PMError(
                 "squad %r is already running (pid %s, session %s); stop it "
                 "with `pm squad stop %s`" % (sq["name"], sq["lead_pid"],
@@ -925,6 +928,7 @@ def _spawn(argv, cwd, log, err, env):
         raise cli.PMError("refusing to start %r: its agent binary did not go "
                           "through pm's agent guard (pmtool/agent_guard.py)"
                           % os.path.basename(str(argv[-1] if argv else "")))
+    import shutil
     exe = argv[0]
     resolved = shutil.which(exe)
     if resolved is None:
@@ -1162,6 +1166,7 @@ def _claim(ctx, sq):
             return squads.archived_text(name) + "; nothing was started"
         if now.get("lead_pid") != seen.get("lead_pid") or \
                 now.get("lead_session") != seen.get("lead_session"):
+            from pmtool import usage_mask
             return ("squad %r was launched by another pm process meanwhile "
                     "(pid %s, session %s); nothing was started. Check `pm "
                     "squad ps`" % (name, now.get("lead_pid"),
@@ -1179,6 +1184,7 @@ def _launch(ctx, sq, args, goal):
     opts, allowed, notes = _opts(ctx, sq, args)
     opts["goal"] = goal
     opts["type"] = squad_type_use.record(typed)
+    import uuid
     sid = str(uuid.uuid4())
     prompt = "/pm squad-lead %s: %s" % (sq["name"], goal)
     # What the user and the PM wrote before the launch goes in the first
@@ -1497,6 +1503,7 @@ def cmd_logs(ctx, args):
     lines = raw if args.raw else summarize(raw)
     # Masked as one text before the last N are taken (a key block may
     # cross that cut, or the start of the tail read).
+    from pmtool import transcript_mask
     lines = transcript_mask.mask_lines(
         lines, transcript_mask.model_keys(ctx.conn))[-args.lines:]
     from pmtool import ref_fence  # the lead's words: fenced for an agent

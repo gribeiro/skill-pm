@@ -39,7 +39,7 @@ import json
 import os
 from datetime import timedelta
 
-from pmtool import db, hosts, sprint_text, text_mask
+from pmtool import db, hosts, sprint_text  # text_mask: where it is used
 from pmtool.storage import (MAX_BODY, check_id, clean_body, clean_name,
                             preview, require_project)
 
@@ -445,6 +445,7 @@ def view(conn, project):
 
 def _writer(by, writer):
     """The owner's and the PM's text is an agent's, whatever was passed."""
+    from pmtool import text_mask
     return writer if by == YOU else text_mask.AGENT
 
 
@@ -452,6 +453,7 @@ def _writer(by, writer):
 def set_vision(conn, project, text, by=YOU, writer=None):
     """Replace the vision (``""`` clears it); returns :func:`view`. No
     change: no event."""
+    from pmtool import text_mask
     _by(by, "vision")
     require_project(conn, project)
     text = text_mask.prepare(conn, _writer(by, writer), clean_body(
@@ -499,6 +501,7 @@ def _add_message(conn, project, author, kind, body, extra=None):
 def say(conn, project, text, by=YOU, writer=None):
     """A text message in the dialogue from ``by`` (``you`` or
     ``owner``); returns the message."""
+    from pmtool import text_mask
     _by(by, "say")
     require_project(conn, project)
     body = text_mask.prepare(conn, _writer(by, writer),
@@ -515,6 +518,7 @@ def ask(conn, project, data, by=OWNER):
     """The owner's multiple-choice questions (the request assistant's
     schema: :func:`pmtool.assistant.clean_questions`). Refused while an
     earlier round still waits on your answers. Returns the message."""
+    from pmtool import text_mask
     from pmtool import assistant
     _by(by, "ask")
     require_project(conn, project)
@@ -537,6 +541,7 @@ def answer(conn, project, answers, by=YOU, writer=None):
     """Your answers to the pending questions (``{answers: [{selected,
     other}]}`` or the list; :func:`pmtool.assistant.clean_answers`).
     Returns the message."""
+    from pmtool import text_mask
     from pmtool import assistant
     _by(by, "answer")
     require_project(conn, project)
@@ -602,6 +607,7 @@ def _at(at, n):
 def add_item(conn, project, title, goal="", rationale="", by=YOU,
              writer=None, at=None):
     """A proposed item (last, or at position ``at``); returns it."""
+    from pmtool import text_mask
     _by(by, "add")
     require_project(conn, project)
     f = text_mask.prepare_fields(
@@ -661,6 +667,7 @@ def update_item(conn, project, iid, by=YOU, writer=None, **fields):
     """Change an item's title, goal or rationale. You: a proposed or
     approved item (it stays approved); the owner: a proposed one only.
     No change: no event. Returns the item."""
+    from pmtool import text_mask
     _by(by, "update")
     item = get_item(conn, project, iid)
     if item["state"] in ("planned", "removed"):
@@ -839,6 +846,7 @@ def ack(conn, project, ids, note="", by=PM):
     planned. All or none: a proposed or removed goal refuses the lot.
     Planned goals, and goals whose acknowledgement still holds when no new
     note is given, are left alone and log nothing. Returns the items."""
+    from pmtool import text_mask
     _by(by, "ack")
     items = _many(conn, project, ids)
     for it in items:

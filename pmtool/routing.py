@@ -41,7 +41,7 @@ remove | move, rule: N, model, conditions, from?}``.
 import json
 import re
 
-from pmtool import db, models, text_mask
+from pmtool import db, models  # text_mask: where it is used
 from pmtool.storage import load_json
 
 SIZES = ("S", "M", "L")
@@ -112,6 +112,7 @@ def check_task_model(conn, value):
 
 
 def _clean_values(conn, project, kind, values):
+    from pmtool import text_mask
     if values is None:
         return []
     if isinstance(values, str):

@@ -40,7 +40,7 @@ library only.
 import os
 import re
 
-from pmtool import db, paths, text_mask
+from pmtool import db, paths  # text_mask: where it is used
 
 BUILTIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "templates", "tasks")
@@ -68,6 +68,7 @@ class TemplateError(ValueError):
 
 def parse(text, name, origin="user", path=None):
     """The template in ``text`` as a dict; raises TemplateError."""
+    from pmtool import text_mask
     where = path or name
 
     def fail(msg, line=None):

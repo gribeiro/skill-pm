@@ -56,7 +56,7 @@ def for_user(environ=None):
     if JSON_RUN and environ is None:
         return True
     env = os.environ if environ is None else environ
-    return hosts.detect(env)["role"] == "user"
+    return hosts.role_of(env) == "user"
 
 
 def wrap(head, body, what):

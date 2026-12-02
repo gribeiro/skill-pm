@@ -13,7 +13,7 @@ as questions (:mod:`pmtool.needs_ask`, docs/needs-you.md).
 
 import sys
 
-from pmtool import cli, needs_ask as na, text_mask
+from pmtool import cli, needs_ask as na  # text_mask: where it is used
 
 
 def _input(args):
@@ -104,6 +104,7 @@ def _pick(q, value):
 
 
 def cmd_answer(ctx, args):
+    from pmtool import text_mask
     ctx.require_project()
     c, slug = _caller(ctx), cli._slug(args.slug)
     if c["as"] != "you":

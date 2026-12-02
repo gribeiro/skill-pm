@@ -50,7 +50,6 @@ import json
 import os
 import re
 import stat
-import tempfile
 import threading
 import time
 
@@ -104,6 +103,7 @@ def allowed_roots(conn=None):
     ``~/.gemini/antigravity*/brain`` (plus ``$ANTIGRAVITY_APP_DATA_DIR/brain``),
     Codex's ``~/.codex/sessions`` (``$CODEX_HOME/sessions``) and the system temp folders, plus any in ``PM_TRANSCRIPT_ROOTS``
     (``os.pathsep``-separated)."""
+    import tempfile  # here: it loads shutil (bz2, lzma, zstd)
     from pmtool import squad_runtime
     home = os.path.expanduser("~")
     cands = [_db_dir(conn), _db_dir(),
@@ -916,6 +916,7 @@ def archive_run(conn, project, task, run_row, cap=ARCHIVE_CAP):
                                       "slug": task["slug"],
                                       "run": run_row["run"], "source": src,
                                       "created": db.now()}, cap)
+        import tempfile
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest),
                                    prefix=".tmp-", suffix=".jsonl")
         try:

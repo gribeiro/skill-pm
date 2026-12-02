@@ -72,7 +72,11 @@ EVERY = ("pmtool.server", "pmtool.routes", "http.server", "http.client",
          "pmtool.kb_setup",
          # Squad types are read only by the commands that use them.
          "pmtool.squad_types", "pmtool.squad_types_cli",
-         "pmtool.squad_type_use")
+         "pmtool.squad_type_use",
+         # Python 3.14+'s shutil loads bz2, lzma and zstd (argparse measures
+         # the terminal without it: cli._columns; tempfile loads it too);
+         # hashlib loads OpenSSL; uuid its C module.
+         "shutil", "tempfile", "hashlib", "uuid")
 
 # pm --version answers in bin/pm, before the CLI loads.
 VERSION = EVERY + MASKER + ("pmtool.cli", "pmtool.db", "argparse", "sqlite3",
@@ -91,11 +95,17 @@ HELP = EVERY + MASKER + ("pmtool.install_guard", "pmtool.home", "ctypes",
 # the masker's modules; their patterns stay uncompiled).
 GROUP_HELP = EVERY + ("pmtool.install_guard", "pmtool.plugins.state")
 
-# The reading commands. They load the masker's modules and compile the
-# patterns they use: a pref read checks its key (pmtool/prefs.py), a host
-# session's id is checked (pmtool/hosts.py). pm status reads the knowledge
-# base's plugin state (pmtool.plugins.state) on its own connection.
+# The reading commands compile none of the masker's patterns: the pref key
+# and the label they check are pm's own constants (pmtool/own_idents.py),
+# and a host session's id is checked only where hosts are on
+# (pmtool/hosts.py: role_of; a test database has them off). pm status reads
+# the knowledge base's plugin state (pmtool.plugins.state) on its own
+# connection.
 READ = EVERY
+
+# These don't load the masker's modules at all (pm status in a plain folder
+# does, for the message that it is no repository: pmtool/no_repo.py).
+READ_UNMASKED = READ + MASKER
 
 
 class StartupImportsTest(unittest.TestCase):
@@ -158,31 +168,33 @@ class StartupImportsTest(unittest.TestCase):
         self.check(["task", "--help"], GROUP_HELP)
 
     def test_status(self):
-        self.check(["-p", "demo", "status"], READ, compiles=True)
+        self.check(["-p", "demo", "status"], READ)
 
     def test_status_json(self):
-        self.check(["-p", "demo", "--json", "status"], READ, compiles=True)
+        self.check(["-p", "demo", "--json", "status"], READ)
 
     def test_next(self):
-        self.check(["-p", "demo", "--json", "next"], READ, compiles=True)
+        self.check(["-p", "demo", "--json", "next"], READ_UNMASKED)
+
+    def test_next_text(self):
+        self.check(["-p", "demo", "next"], READ_UNMASKED)
 
     def test_task_show(self):
-        self.check(["-p", "demo", "task", "show", "first"], READ, compiles=True)
+        self.check(["-p", "demo", "task", "show", "first"], READ)
 
     def test_task_list(self):
-        self.check(["-p", "demo", "task", "list"], READ, compiles=True)
+        self.check(["-p", "demo", "task", "list"], READ_UNMASKED)
 
     def test_orient_in_a_plain_folder(self):
         # The cwd is no repository: git is null, nothing heavy is loaded
         # (pmtool/no_repo.py).
-        got = self.check(["-p", "demo", "--json", "orient"], READ,
-                         compiles=True)
+        got = self.check(["-p", "demo", "--json", "orient"], READ_UNMASKED)
         self.assertIsNone(json.loads(got["out"])["git"])
 
     def test_request_wait_once(self):
         # 1: nothing waits on the PM (pmtool/request_wait.py)
-        self.check(["-p", "demo", "request", "wait", "--timeout", "0"], READ,
-                   rcs=(0, 1), compiles=True)
+        self.check(["-p", "demo", "request", "wait", "--timeout", "0"],
+                   READ_UNMASKED, rcs=(0, 1))
 
     def test_version_fast_path_matches_the_parser(self):
         # bin/pm answers --version itself; it must print what argparse does.
@@ -195,8 +207,10 @@ class StartupImportsTest(unittest.TestCase):
 
 
 class HostSessionTest(StartupImportsTest):
-    """The same commands run by an agent in a host session (pm_gate checks
-    its id: pmtool/hosts.py): the same imports."""
+    """The same commands run by an agent in a host session: the same
+    imports, and its id isn't checked (that compiles the masker) while
+    hosts are off, as on this test database (pm_gate.check and the other
+    readers of hosts.detect ask hosts.role_of and hosts.active first)."""
 
     @classmethod
     def setUpClass(cls):
@@ -204,9 +218,6 @@ class HostSessionTest(StartupImportsTest):
         cls.env = dict(cls.env, CLAUDECODE="1",
                        CLAUDE_CODE_SESSION_ID="0f8fad5b-d9cb-469f-a165-"
                                               "70867728950e")
-
-    def check(self, argv, forbidden, rcs=(0,), compiles=True):
-        return super().check(argv, forbidden, rcs, compiles=True)
 
 
 # Runs cli.main(ARGV) in a fresh process (no plugin kernel yet, as for an
@@ -377,6 +388,113 @@ class LazyPatternTest(unittest.TestCase):
                 t.join()
         self.assertEqual(results, ["xx"] * 8)
         self.assertEqual(len(made), 1)
+
+
+class OwnIdentifiersTest(unittest.TestCase):
+    """pmtool/own_idents.py answers for the masker without loading it,
+    only where the masker gives the same answer."""
+
+    def test_the_masker_passes_every_known_identifier(self):
+        from pmtool import own_idents, text_mask
+        seen = 0
+        for what, values in own_idents.KNOWN.items():
+            for v in values:
+                self.assertEqual(text_mask.check_identifier(what, v), v)
+                self.assertEqual(own_idents.check_identifier(what, v), v)
+                seen += 1
+        self.assertGreater(seen, 0)
+
+    def test_anything_else_goes_to_the_masker(self):
+        from pmtool import own_idents, text_mask
+        key = "AKIA" + "IOSFODNN7EXAMPLE"   # AWS's documented example id
+        with self.assertRaises(text_mask.SecretLike):
+            own_idents.check_identifier("label", key.lower())
+        # a known value under another name is checked as usual
+        self.assertEqual(own_idents.check_identifier("squad name",
+                                                     "from-user"),
+                         "from-user")
+        self.assertEqual(own_idents.check_identifier("label", ["a"]), ["a"])
+
+    def test_the_readers_use_them(self):
+        from pmtool import own_idents, prefs, ranking
+        self.assertIn(ranking.PREF_KEY, own_idents.KNOWN["pref key"])
+        self.assertEqual(prefs.check_key(ranking.PREF_KEY), ranking.PREF_KEY)
+        self.assertEqual(db.clean_label("From-User"), "from-user")
+
+    def test_needs_ask_writer_default_is_the_user(self):
+        import inspect
+        from pmtool import needs_ask, text_mask
+        for fn in (needs_ask.answer, needs_ask.undo):
+            self.assertEqual(
+                inspect.signature(fn).parameters["writer"].default,
+                text_mask.USER)
+
+
+class TerminalColumnsTest(unittest.TestCase):
+    """cli._columns is shutil.get_terminal_size().columns, without
+    importing shutil."""
+
+    def test_same_as_shutil(self):
+        import shutil
+        for cols in (None, "", "0", "-3", "abc", "57", "200"):
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ("COLUMNS", "LINES")}
+            if cols is not None:
+                env["COLUMNS"] = cols
+            with self.subTest(COLUMNS=cols), \
+                    mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(cli._columns(),
+                                 shutil.get_terminal_size().columns)
+
+    def test_help_is_as_wide_as_before(self):
+        import argparse
+        with mock.patch.dict(os.environ, {"COLUMNS": "61"}):
+            kw = {"color": False} if cli._HAS_COLOR else {}
+            ours = cli._Parser(prog="x", description="d " * 60, **kw)
+            plain = argparse.ArgumentParser(prog="x", description="d " * 60,
+                                            **kw)
+            for p in (ours, plain):
+                p.add_argument("--flag", help="h " * 40)
+            self.assertIs(ours.formatter_class, cli._Formatter)
+            self.assertEqual(ours.format_help(), plain.format_help())
+
+
+class RoleWithoutIdsTest(unittest.TestCase):
+    """hosts.role_of is hosts.detect's role; hosts.names_parent says when
+    hosts.resolve could change it."""
+
+    ENVS = (
+        {},
+        {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "cc-0001"},
+        {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "not an id!"},
+        {"CLAUDECODE": "1"},
+        {"CODEX_THREAD_ID": "cx-0002"},
+        {"ANTIGRAVITY_AGENT": "1", "ANTIGRAVITY_CONVERSATION_ID": "ag-3"},
+        {"PM_AGENT": "1", "CLAUDECODE": "1", hosts.SQUAD_ENV: "api"},
+        {"PM_AGENT": "1", "PM_WORKER_TASK": "t1"},
+        {"PM_AGENT": "1", "PM_REQUEST": "demo:1"},
+        {"PM_AGENT": "1", hosts.ROADMAP_ENV: "demo"},
+        {"PM_AGENT": "1", hosts.INSIGHTS_ENV: "1"},
+        {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "cc-4",
+         hosts.PARENT_ENV: "claude-code:cc-0001"},
+        {"CLAUDECODE": "1", hosts.PARENT_ENV: "nonsense"},
+    )
+
+    def base(self):
+        drop = {hosts.PARENT_ENV, hosts.SQUAD_ENV, hosts.ROADMAP_ENV,
+                hosts.INSIGHTS_ENV, "PM_WORKER_TASK", "PM_REQUEST"}
+        drop.update(plugin_trust.AGENT_ENVS, hosts.SESSION_ENVS.values(),
+                    hosts.PID_ENVS.values())
+        return {k: v for k, v in os.environ.items() if k not in drop}
+
+    def test_same_role_as_detect(self):
+        for extra in self.ENVS:
+            env = dict(self.base(), **extra)
+            with self.subTest(env=extra):
+                d = hosts.detect(env)
+                self.assertEqual(hosts.role_of(env), d["role"])
+                self.assertEqual(hosts.names_parent(env),
+                                 d["role"] == "host" and "parent" in d)
 
 
 if __name__ == "__main__":
