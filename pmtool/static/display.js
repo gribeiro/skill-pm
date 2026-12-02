@@ -27,10 +27,10 @@
 //     density: "comfortable" | "compact",
 //     fields: { slug: false, priority: true, owner: true, sprint: true, labels: true,
 //               runs: true, git: true, waits: true, comments: true, time: true } }
-import { $, api, boardEl, byPriorityThenUpdated, enc, feature, showNotice, state, ui } from "/core.js";
+import { $, api, boardEl, byPriorityThenUpdated, feature, showNotice, state, ui } from "/core.js";
 // The swimlane rows live in display-groups.js; importers keep using this module.
 export { boardLayout, groupKeyOf, groupName, groupTasks, toggleRow } from "/display-groups.js";
-import { readLocal, writeLocal } from "/prefs.js";
+import { getPref, loadPrefs, readLocal, refreshPrefs, writeLocal } from "/prefs.js";
 
 export var PREF_KEY = "board.display";
 export var LAYOUTS = ["board", "list"];
@@ -182,12 +182,18 @@ function adopt(p, v) {
   ui.render();
 }
 
-function fetchPrefs(p) {
+// The stored options through prefs.js, which asks for a project's prefs
+// once for every module (this one asked a second time at start). `fresh`:
+// ask the server again (a project switch, a pref_set event), sharing a
+// request already on its way. Not answered (offline): the cached options.
+function fetchPrefs(p, fresh) {
   var mine = seq;
-  api("GET", "/api/prefs" + (p ? "?project=" + enc(p) : "")).then(function (res) {
-    if (p !== state.project || mine !== seq || saving || saveTimer) return;
-    adopt(p, res && res.prefs ? res.prefs[PREF_KEY] : null);
-  }, function () { /* keep the cached options */ });
+  (fresh ? refreshPrefs(p) : Promise.resolve()).then(function () { return loadPrefs(p); }).then(function (ok) {
+    if (!ok || p !== state.project || mine !== seq || saving || saveTimer) return;
+    var v = getPref(PREF_KEY, undefined, p);
+    if (v === undefined && p) v = getPref(PREF_KEY, null); // the project's own, else the global one
+    adopt(p, v === undefined ? null : v);
+  });
 }
 
 // On a project switch (and the first render): that project's cached options
@@ -196,7 +202,8 @@ export function follow() {
   if (!state.projects.length && !state.ready) return;
   if (loadedFor === state.project) return;
   flush();
-  if (loadedFor !== null) held = false; // a view belongs to its project
+  var switched = loadedFor !== null;
+  if (switched) held = false; // a view belongs to its project
   loadedFor = state.project;
   var c = cached(state.project);
   if (c && !held && !sameDisplay(c, cur)) {
@@ -204,14 +211,14 @@ export function follow() {
     applyRoot();
     listeners.forEach(function (fn) { fn(cur); });
   }
-  fetchPrefs(state.project);
+  fetchPrefs(state.project, switched);
 }
 
 function onEvents(events) {
   var other = (events || []).some(function (e) {
     return (e.kind === "pref_set" || e.kind === "pref_unset") && e.data && e.data.key === PREF_KEY;
   });
-  if (other && loadedFor !== null) fetchPrefs(state.project);
+  if (other && loadedFor !== null) fetchPrefs(state.project, true);
 }
 
 // ------------------------------------------------------------ #board attributes

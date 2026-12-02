@@ -201,16 +201,27 @@ def attempt(req):
 
 # POST /api/x/kb/<project>/<slug>/attempts/<seq>/outcome {status,
 # observed?, correct?}: record what an attempt did, once; correct: true adds
-# a correction (as `pm kb outcome`); the attempt
+# a correction (as `pm kb outcome`); the attempt plus `already_recorded`.
+# A correction with what you saw (the page's Confirm, Refute and Correct
+# outcome) goes through `pm kb confirm`'s check (kb.confirm): the same
+# observation again (a double click, a retried request) adds nothing and
+# answers 200 with already_recorded true.
 def outcome(req):
     project = _project(req)
     b = _body(req, OUTCOME_FIELDS)
-    return kb.record_outcome(req.conn, project, req.params.get("slug") or "",
-                             req.params.get("seq") or "",
-                             b.get("status") or "",
-                             observed=_text(b, "observed") or "",
-                             correct=b.get("correct") is True,
-                             writer=text_mask.USER, prov=_prov(req, project))
+    slug, seq = req.params.get("slug") or "", req.params.get("seq") or ""
+    status = b.get("status") or ""
+    observed = _text(b, "observed") or ""
+    if b.get("correct") is True and observed.strip():
+        kb.check_status(status)
+        a = kb.confirm(req.conn, project, slug, seq, observed, status=status,
+                       writer=text_mask.USER, prov=_prov(req, project))
+        return dict(a, already_recorded=bool(a.get("already_recorded")))
+    a = kb.record_outcome(req.conn, project, slug, seq, status,
+                          observed=observed,
+                          correct=b.get("correct") is True,
+                          writer=text_mask.USER, prov=_prov(req, project))
+    return dict(a, already_recorded=False)
 
 
 # POST /api/x/kb/<project>/<slug>/remove, .../restore {}: hide an entry

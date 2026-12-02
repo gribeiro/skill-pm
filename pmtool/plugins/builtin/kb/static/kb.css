@@ -149,6 +149,8 @@
 .kb button.link.kb-task, .kb button.link.kb-transcript, .kb-meta-line button.link { color: var(--accent); min-height: 24px; padding-inline: var(--space-1); font-size: inherit; }
 .kb-attempt-actions { display: flex; gap: var(--space-2); }
 .kb-attempt-actions button { min-height: 24px; }
+/* The same observation sent again (kb-entry.js): nothing was added. */
+.kb-already { font-size: var(--text-sm); color: var(--fg); padding-left: var(--space-2); border-left: 3px solid var(--accent); overflow-wrap: anywhere; }
 
 .kb-history summary { cursor: pointer; font-size: var(--text-sm); color: var(--muted); min-height: 24px; display: list-item; }
 .kb-history ol { margin-top: var(--space-2); padding-left: 1.25rem; display: grid; gap: var(--space-1); font-size: var(--text-xs); color: var(--muted); }

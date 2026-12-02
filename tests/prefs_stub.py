@@ -26,6 +26,8 @@ export function onPref(k, fn) {
   return () => { subs[k] = subs[k].filter((f) => f !== fn); };
 }
 export function prefsReady() { return Promise.resolve(); }
+export function loadPrefs() { return Promise.resolve(true); }
+export function refreshPrefs() { return Promise.resolve(); }
 export function readLocal(k) { return k in local ? copy(local[k]) : null; }
 export function writeLocal(k, v) { if (v === null || v === undefined) delete local[k]; else local[k] = copy(v); }
 globalThis.__firePref = (k, v, p) => {
