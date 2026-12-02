@@ -14,6 +14,7 @@ give this process the same clock, and ``clock.jump(900)`` for a
 """
 
 import os
+import subprocess
 import time
 from unittest import mock
 
@@ -34,6 +35,14 @@ class ClockJump:
             p for p in (SITE, env.get("PYTHONPATH")) if p)
         env[ENV] = self.path
         return env
+
+    def popen(self, cmd, _real=subprocess.Popen, **kw):
+        """``subprocess.Popen`` with ``env=self.env(env)``, also for a
+        ``python -I`` command (isolated mode ignores PYTHONPATH, so ``-I``
+        is dropped): patch it in where scripts/proc_watch.py starts its
+        watchdog to put the watchdog on this clock."""
+        kw["env"] = self.env(kw.get("env"))
+        return _real([c for c in cmd if c != "-I"], **kw)
 
     def jump(self, seconds):
         """Every process on this clock sees time.time() ``seconds`` later

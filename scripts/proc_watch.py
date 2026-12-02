@@ -18,7 +18,10 @@ starts this script as a second, tiny process in a session of its own:
   SIGTERM, and SIGKILL after a grace period. With ``--chrome-profile`` it
   also stops whatever still names that profile and removes it
   (scripts/chrome_procs.py);
-* it does the same at ``--deadline`` (epoch seconds), when one is given;
+* it does the same ``--deadline-s`` seconds after it started, when given,
+  on the monotonic clock: a machine sleep jumps the wall clock while every
+  process is frozen (kb machine-sleep-jumps-the-wall-clock) and must not
+  count as the helper's time;
 * it exits by itself as soon as the helper is gone (a normal stop).
 
 When it had to stop a helper and ``--report FILE`` was given (scripts/
@@ -75,11 +78,10 @@ def watch(pid, label="helper", deadline_s=None, chrome_profile=None,
         return None
     if report is None:
         report = os.environ.get(REPORT_ENV) or ""
-    deadline = time.time() + deadline_s if deadline_s else 0
     group = _group_of(pid)
     cmd = [sys.executable, "-I", os.path.abspath(__file__), "--" + TAG,
            "--pid", str(pid), "--group", str(group or 0),
-           "--deadline", "%.3f" % deadline, "--label", label]
+           "--deadline-s", "%.3f" % (deadline_s or 0), "--label", label]
     if report:
         cmd += ["--report", report]
     if chrome_profile:
@@ -178,13 +180,15 @@ def _report(path, line):
         pass
 
 
-def watchdog(pid, group, deadline, label, report, chrome_profile):
+def watchdog(pid, group, deadline_s, label, report, chrome_profile):
     """The loop: until the helper is gone (exit quietly), the owner is gone
-    or the deadline passed (stop the helper)."""
+    or ``deadline_s`` (0: none) passed on the monotonic clock (stop the
+    helper)."""
     why = None
+    deadline = time.monotonic() + deadline_s if deadline_s else 0
     fd = sys.stdin.fileno()
     while _exists(pid, group):
-        if deadline and time.time() >= deadline:
+        if deadline and time.monotonic() >= deadline:
             why = "its deadline passed"
             break
         try:
@@ -226,14 +230,14 @@ def main(argv=None):
                     required=True)
     ap.add_argument("--pid", type=int, required=True)
     ap.add_argument("--group", type=int, default=0)
-    ap.add_argument("--deadline", type=float, default=0)
+    ap.add_argument("--deadline-s", type=float, default=0)
     ap.add_argument("--label", default="helper")
     ap.add_argument("--report", default="")
     ap.add_argument("--chrome-profile", default="")
     a = ap.parse_args(argv)
     for sig in (signal.SIGHUP, signal.SIGINT):   # a terminal's, not ours
         signal.signal(sig, signal.SIG_IGN)
-    return watchdog(a.pid, a.group, a.deadline, a.label, a.report,
+    return watchdog(a.pid, a.group, a.deadline_s, a.label, a.report,
                     a.chrome_profile)
 
 

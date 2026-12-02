@@ -8,10 +8,16 @@ three helpers are running. Then it signals or kills the top process only
 and checks, by pid, that every process seen under it is gone within 10 s.
 
 Everything here ends by itself even if this test crashes: the fake tests
-and their helpers sleep FAKE_LIFE_S at most, check.sh gets a CHECK_MAX_S
-backstop and the top process a watchdog (scripts/proc_watch.py).
+and their helpers sleep FAKE_LIFE_S at most (then the fake check ends), and
+the top process has a watchdog (scripts/proc_watch.py) that stops its group
+when this test process is gone or at a deadline. Every wait and deadline is
+on the monotonic clock: on this Mac a machine sleep jumps time.time() by
+15 minutes while every process is frozen (kb
+machine-sleep-jumps-the-wall-clock), so no CHECK_MAX_S backstop (bash's
+SECONDS is wall clock) and no real `timeout` timer is waited for.
 """
 
+import contextlib
 import json
 import os
 import shlex
@@ -25,13 +31,16 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests import serve_procs
+from tests.clock_jump import ClockJump
 
 ROOT = Path(__file__).resolve().parent.parent
 GONE_WITHIN_S = 10.0
 FAKE_LIFE_S = 45
 START_WAIT_S = 90    # for the fake tests to be running (a loaded machine)
+TIMEOUT_N = 3600     # `timeout`'s own timer: never rings within a test
 
 SLEEPY = '''import json, os, subprocess, sys, time, unittest
 
@@ -177,24 +186,33 @@ class FakeTree(unittest.TestCase):
         self.records = self.tree / "records"
         self.out = self.tree / "out.txt"
 
-    def start(self, cmd, **env):
+    def start(self, cmd, clock=None, **env):
         """Start ``cmd`` in the fake tree, in a session of its own (so a
-        signal to it reaches it alone): (Popen, Tracker)."""
+        signal to it reaches it alone): (Popen, Tracker). With ``clock``
+        (a ClockJump) every Python process of the run and the watchdog
+        are on that clock."""
         full = dict(os.environ, TMPDIR=str(self.tree / "tmp"),
                     FAKE_RECORDS=str(self.records),
                     FAKE_LIFE_S=str(FAKE_LIFE_S), CHECK_JOBS="3",
-                    CHECK_RETRY="0", CHECK_MAX_S="100")
+                    CHECK_RETRY="0")
         full.pop("PM_CHECK_RUNNING", None)
+        full.pop("CHECK_MAX_S", None)
         full.update(env)
+        if clock:
+            full = clock.env(full)
         with open(self.out, "w") as out:
             proc = subprocess.Popen(cmd, cwd=str(self.tree), env=full,
                                     stdout=out, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL,
                                     start_new_session=True)
         self.addCleanup(self._reap, proc)
-        serve_procs.proc_watch().watch(proc.pid, label="fake check",
-                                       deadline_s=FAKE_LIFE_S + 60)
+        pw = serve_procs.proc_watch()
+        with (mock.patch.object(pw.subprocess, "Popen", clock.popen)
+              if clock else contextlib.nullcontext()):
+            pw.watch(proc.pid, label="fake check",
+                     deadline_s=FAKE_LIFE_S + 60)
         tracker = Tracker(proc.pid, self.records)
+        tracker.proc = proc
         self.addCleanup(tracker.close)
         return proc, tracker
 
@@ -217,6 +235,10 @@ class FakeTree(unittest.TestCase):
         """Until ``n`` fake tests run (and the tracker has seen them)."""
         end = time.monotonic() + START_WAIT_S
         while time.monotonic() < end:
+            if tracker.proc.poll() is not None:
+                self.fail("the fake tests did not start: the run ended "
+                          f"(exit code {tracker.proc.returncode}):\n"
+                          + self.output())
             recs = tracker.recorded()
             if len(recs) >= n:
                 tracker.snapshot()
@@ -358,7 +380,13 @@ class CheckStops(FakeTree):
                 self.assertIn("test_sleepy.A", log)
 
     def test_sigkill_of_check_sh_alone(self):
-        proc, tracker = self.start(self.check_sh())
+        # Across a machine sleep right after the start (2026-12-02: the
+        # watchdog's wall-clock deadline then stopped the fake check before
+        # its tests started): the run and its watchdog see time.time() jump
+        # 15 minutes, as on waking (tests/clock_jump.py).
+        clock = ClockJump(str(self.tree))
+        proc, tracker = self.start(self.check_sh(), clock=clock)
+        clock.jump(900)
         self.wait_running(tracker)
         t0 = time.monotonic()
         os.kill(proc.pid, signal.SIGKILL)
@@ -386,15 +414,19 @@ class CheckStops(FakeTree):
         timeout = shutil.which("timeout") or shutil.which("gtimeout")
         if not timeout:
             self.skipTest("no timeout command")
-        n = 30
-        t0 = time.monotonic()
-        proc, tracker = self.start([timeout, str(n)] + self.check_sh())
+        proc, tracker = self.start([timeout, str(TIMEOUT_N)]
+                                   + self.check_sh())
         self.wait_running(tracker)
-        self.assertEqual(proc.wait(n + GONE_WITHIN_S + 30), 124,
-                         self.output())
-        # timeout returns once check.sh is gone: at n, plus its stopping.
-        self.assertLess(time.monotonic() - t0, n + GONE_WITHIN_S)
-        self.assert_all_gone(proc, tracker, time.monotonic(), "timeout")
+        # Its timer rings now: SIGALRM is the timer's own signal, and
+        # timeout handles it as the time being up (TERM to check.sh and
+        # its group, exit code 124), without waiting N seconds of a timer
+        # that may count a machine sleep.
+        t0 = time.monotonic()
+        os.kill(proc.pid, signal.SIGALRM)
+        self.assertEqual(proc.wait(GONE_WITHIN_S + 30), 124, self.output())
+        # timeout returns once check.sh is gone: within its stopping.
+        self.assertLess(time.monotonic() - t0, GONE_WITHIN_S)
+        self.assert_all_gone(proc, tracker, t0, "timeout")
         self.kept_log()
 
 
