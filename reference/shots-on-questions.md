@@ -5,4 +5,4 @@
 
 ## json-api.routes
 
-700.8 | `GET /api/needs`: `images` | each item's question images, asked with `--image` (`[]` if none; pm's own questions and `setup` never have any): `[{id, url, type, width, height, bytes, missing, state, key}]`; the board shows them as thumbnails that open full size in a new tab |
+700.8 | `GET /api/needs`: `images` | each item's question images, asked with `--image` (`[]` if none, as on pm's own questions; read-only `setup` items have no `images`): `[{id, url, type, width, height, bytes, missing, state, key}]`; the board shows them as thumbnails that open full size in a new tab |

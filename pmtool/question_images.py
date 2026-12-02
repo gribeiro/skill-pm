@@ -332,7 +332,8 @@ def _request_questions(conn, rids):
 def decorate(conn, items):
     """Give each Needs-you item ``images``: the question's, in the board's
     shape (:func:`pmtool.images.board_shape`), ``[]`` for none (pm's own
-    questions and ``setup`` never have any). Three statements at most."""
+    questions never have any); a read-only ``setup`` item keeps its shape
+    (no ``images``: nothing attaches to it). Four statements at most."""
     asks = [i["ask_id"] for i in items
             if i.get("kind") == "ask" and i.get("ask_id") is not None]
     msgs = [i["message"] for i in items
@@ -348,6 +349,8 @@ def decorate(conn, items):
     except Exception:  # noqa: BLE001 - a database before the images table
         by_ask = by_msg = by_req = {}
     for i in items:
+        if i.get("read_only"):
+            continue  # setup: not a question, nothing attaches to it
         rows = []
         if i.get("kind") == "ask":
             rows = by_ask.get(i.get("ask_id"), [])
