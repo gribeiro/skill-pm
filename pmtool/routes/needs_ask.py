@@ -116,7 +116,8 @@ def post_answer(req):
             # Stopped on purpose: stored, not woken (the thread's line).
             out["held"] = squad_reach.HELD_NOTE
     out.pop("task", None)
-    out.setdefault("images", 0)
+    # The board gets how many images went, never their file paths.
+    out["images"] = len(out.get("images") or ())
     return {"answer": out, "needs": _after_write(req, p)}
 
 
