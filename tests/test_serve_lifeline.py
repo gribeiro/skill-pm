@@ -34,8 +34,8 @@ PM = os.path.join(ROOT, "bin", "pm")
 # sleeps, and ends by itself when its parent goes or after 60 s.
 FAKE_SERVE = """import os, sys, time
 parent = os.getppid()
-end = time.time() + 60
-while os.getppid() == parent and time.time() < end:
+end = time.monotonic() + 60
+while os.getppid() == parent and time.monotonic() < end:
     time.sleep(0.1)
 """
 

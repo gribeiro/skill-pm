@@ -17,8 +17,8 @@ from tests.test_squad_merge import SquadMergeTestCase
 POLLER = r"""
 import os, subprocess, sys, time
 repo, ref, out, start, polled, stop = sys.argv[1:7]
-last, seen_after_start, deadline = None, 0, time.time() + 60
-while not os.path.exists(stop) and time.time() < deadline:
+last, seen_after_start, deadline = None, 0, time.monotonic() + 60
+while not os.path.exists(stop) and time.monotonic() < deadline:
     v = subprocess.run(["git", "-C", repo, "rev-parse", ref],
                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                        text=True).stdout.strip()

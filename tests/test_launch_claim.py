@@ -37,8 +37,10 @@ def claim_racer(rid, path, rounds, barrier, out):
     # claim within the round, so only the pid check may judge a claim. The
     # TTL is wall-clock time: a machine sleep between a winner's claim and
     # its record (15 minutes on 2026-12-01) made that live claim "stale"
-    # on wake and let a second racer win the round. Expiry is
-    # test_stale_claims_expire's.
+    # on wake and let a second racer win the round. A live holder now keeps
+    # its claim past the TTL (ClaimAcrossASleepTest), but only while ps
+    # answers; on a loaded machine it may not, and then the TTL decides.
+    # Expiry is test_stale_claims_expire's.
     launch_claim.TTL_S = float("inf")
     conn = db.connect(path)
     won, errors = [], []
@@ -151,6 +153,62 @@ class ClaimTest(unittest.TestCase):
         with self.assertRaises(db.Conflict):
             launch_claim.claim(self.conn, "p", "squad", "api")
 
+    def test_a_live_holder_keeps_its_claim_past_the_ttl(self):
+        # Past TTL_S of wall clock (a machine sleep): the claim still
+        # counts while its holder is the same live process on this host.
+        c = launch_claim.claim(self.conn, "p", "squad", "api")
+        self.assertIsInstance(c.get("pstart"), (int, float))
+        holder = json.loads(self.rows()[0][1])
+        later = time.time() + 900
+        self.assertTrue(launch_claim.fresh(holder, now=later))
+        self.assertTrue(launch_claim.fresh(holder, now=time.time() - 900))
+        # Otherwise the TTL decides, as it did before the start time.
+        sr = "pmtool.squad_runtime.ps_started"
+        start = holder["pstart"]
+        for why, answer in (("ps gave no answer", ("unknown", None)),
+                            ("ps lists no such process", ("gone", None)),
+                            ("another process has its pid",
+                             ("ok", start + 60))):
+            with mock.patch(sr, return_value=answer):
+                self.assertFalse(launch_claim.fresh(holder, now=later), why)
+                self.assertTrue(launch_claim.fresh(holder), why)
+        with mock.patch(sr, return_value=("ok", start + 1)):
+            self.assertTrue(launch_claim.fresh(holder, now=later))
+        for why, h in (("no start time recorded",
+                        {k: v for k, v in holder.items() if k != "pstart"}),
+                       ("another host", dict(holder, host="elsewhere")),
+                       ("an unreadable start time", dict(holder, pstart="x"))):
+            self.assertFalse(launch_claim.fresh(h, now=later), why)
+            self.assertTrue(launch_claim.fresh(h), why)
+        launch_claim.release(self.conn, c)
+
+    def test_ps_is_asked_before_the_write_lock(self):
+        launch_claim.claim(self.conn, "p", "squad", "api")
+        self.conn.execute("UPDATE prefs SET value = json_set(value, '$.t', ?)",
+                          (time.time() - 900,))
+        self.conn.commit()
+        locked = []
+        real = squad_runtime.ps_started
+
+        def spy(pid):
+            locked.append(self.conn.in_transaction)
+            return real(pid)
+        with mock.patch("pmtool.squad_runtime.ps_started", spy), \
+                self.assertRaises(db.Conflict):
+            launch_claim.claim(self.conn, "p", "squad", "api")
+        self.assertIn(False, locked)
+        self.assertNotIn(True, locked)
+
+    def test_no_start_time_when_ps_gives_no_answer(self):
+        launch_claim._OWN_START.clear()
+        self.addCleanup(launch_claim._OWN_START.clear)
+        with mock.patch("pmtool.squad_runtime.ps_started",
+                        return_value=("unknown", None)):
+            c = launch_claim.claim(self.conn, "p", "squad", "api")
+        self.assertNotIn("pstart", c)
+        holder = json.loads(self.rows()[0][1])
+        self.assertFalse(launch_claim.fresh(holder, now=time.time() + 900))
+
     def test_long_or_odd_names_get_a_valid_key(self):
         k = launch_claim.key("worker", "x" * 80)
         self.assertLessEqual(len(k), 64)
@@ -184,6 +242,120 @@ class ClaimTest(unittest.TestCase):
                                 "'squad_launch'").fetchone()[0]
         self.assertEqual(launches, ROUNDS)
         self.assertEqual(self.rows(), [])  # every winner released
+
+
+# A launch as test_racing_processes_have_one_winner_per_round's racers do
+# it, in its own process: claim squad "api" of project "race" (refused when
+# a lead was recorded since it looked), then, with WAIT_FILE given, wait
+# for that file before recording its lead (a launch frozen between claim
+# and record), record, release. Prints "won" or "refused: <why>".
+LAUNCH = r'''
+import os, sys, time
+sys.path.insert(0, %r)
+from pmtool import db, launch_claim, squads
+path, who, claimed, wait_file = sys.argv[1:5]
+conn = db.connect(path)
+seen = squads.get_squad(conn, "race", "api")
+def still_free(c):
+    now = squads.get_squad(c, "race", "api")
+    return None if now["lead_pid"] == seen["lead_pid"] else "launched meanwhile"
+try:
+    with launch_claim.held(conn, "race", "squad", "api", still_free):
+        open(claimed, "w").close()
+        end = time.monotonic() + 60
+        while wait_file != "-" and not os.path.exists(wait_file) and \
+                time.monotonic() < end:
+            time.sleep(0.02)
+        squads.update_squad(conn, "race", "api", status="running",
+                            lead_session=who, lead_pid=os.getpid())
+        db.log_event(conn, "race", "squad_launch", None,
+                     {"squad": "api", "who": who})
+    print("won")
+except db.Conflict as e:
+    print("refused: %%s" %% e)
+''' % ROOT
+
+
+class ClaimAcrossASleepTest(unittest.TestCase):
+    """A machine sleep between a launch's claim and its record: on wake
+    the wall clock has jumped 900 s (tests/clock_jump.py), past TTL_S. A
+    second launch must not take the claim of a holder that is still
+    alive, or two leads start (kb machine-sleep-jumps-the-wall-clock)."""
+
+    def setUp(self):
+        from tests.clock_jump import ClockJump
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.path = os.path.join(self.tmp, "pm.db")
+        conn = db.connect(self.path)
+        db.upsert_project(conn, "race", goal="race")
+        squads.add_squad(conn, "race", "api")
+        conn.close()
+        self.clock = ClockJump(self.tmp)
+        self.procs = []
+        self.addCleanup(self.stop_all)
+
+    def stop_all(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()
+            p.communicate()
+
+    def start(self, who, wait=True):
+        claimed = os.path.join(self.tmp, who + ".claimed")
+        go = os.path.join(self.tmp, who + ".go") if wait else "-"
+        p = subprocess.Popen(
+            [sys.executable, "-c", LAUNCH, self.path, who, claimed, go],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            cwd=self.tmp, env=self.clock.env())
+        self.procs.append(p)
+        return p, claimed, go
+
+    def wait_file(self, path, p):
+        end = time.monotonic() + 60
+        while not os.path.exists(path) and p.poll() is None and \
+                time.monotonic() < end:
+            time.sleep(0.02)
+        if not os.path.exists(path):
+            self.fail("%s never claimed: %s" % (path, p.communicate()))
+
+    def launches(self):
+        conn = db.connect(self.path)
+        try:
+            return [json.loads(r[0])["who"] for r in conn.execute(
+                "SELECT data FROM events WHERE kind = 'squad_launch'")]
+        finally:
+            conn.close()
+
+    def test_a_live_holder_frozen_by_a_sleep_keeps_its_claim(self):
+        first, claimed, go = self.start("first")
+        self.wait_file(claimed, first)
+        self.clock.jump(900)          # the machine slept 15 minutes
+        seen = float(subprocess.run(
+            [sys.executable, "-c", "import time; print(time.time())"],
+            env=self.clock.env(), stdout=subprocess.PIPE, text=True,
+            timeout=60).stdout)
+        self.assertGreater(seen, time.time() + 800)  # the jump took
+        second = self.start("second", wait=False)[0]
+        out, err = second.communicate(timeout=120)
+        self.assertIn("refused: squad 'api' is being launched by another "
+                      "pm process (pid %d" % first.pid, out + err)
+        open(go, "w").close()         # the first launch goes on and records
+        out, err = first.communicate(timeout=120)
+        self.assertEqual(out.strip(), "won", err)
+        self.assertEqual(self.launches(), ["first"])  # one winner
+
+    def test_a_holder_gone_during_the_sleep_frees_the_claim(self):
+        first, claimed, _ = self.start("first")
+        self.wait_file(claimed, first)
+        first.kill()
+        first.communicate()
+        self.clock.jump(900)
+        out, err = self.start("second", wait=False)[0].communicate(
+            timeout=120)
+        self.assertEqual(out.strip(), "won", err)
+        self.assertEqual(self.launches(), ["second"])
 
 
 def race(argvs, env=None):

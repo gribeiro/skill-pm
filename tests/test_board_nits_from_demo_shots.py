@@ -546,9 +546,20 @@ class TestFabRoomInChrome(unittest.TestCase):
             got = b.js(FAB)
             self.assertFalse(got["strip"], got)    # at rest the strip is above it
             self.assertTrue(got["seen"] and got["onTop"] and not got["aside"], got)
-            # Filters open push the strip under it: it steps aside.
+            # Filters open push the strip down. Where it lands depends on the
+            # panel's height: since the Sprint picker took its own row and the
+            # pickers became 44 px on touch, the demo's strip starts below the
+            # screen (before, a 1 px sliver showed, which alone put it in the
+            # band). So assert the rule, not a position: aside exactly when
+            # the strip reaches into the button's band.
             b.js("document.getElementById('filters-toggle').click(), 1")
             b.wait("document.querySelector('header.top').classList.contains('filters-open')", 5)
+            time.sleep(0.4)
+            b.wait("(g => g.aside === g.strip)(%s)" % FAB, 5)
+            b.shot("nits-fab-filters-open-390-" + scheme)
+            # Filters still open, the strip scrolled into the band: it steps aside.
+            b.js("(s => window.scrollTo(0, window.scrollY + s.getBoundingClientRect().top - innerHeight + 120))"
+                 "(document.getElementById('needs-strip')), 1")
             b.wait("document.getElementById('new-task-fab').classList.contains('is-aside')", 5)
             time.sleep(0.4)
             got = b.js(FAB)
