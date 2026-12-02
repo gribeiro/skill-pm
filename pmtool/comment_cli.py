@@ -23,7 +23,7 @@ edit. Standard library only.
 import re
 import sys
 
-from pmtool import cli, comments, db, ref_fence, text_mask
+from pmtool import cli, comments, db, ref_fence  # text_mask: where it is used
 
 _TIME_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
 
@@ -68,6 +68,7 @@ def fmt_comment(c, slug=False):
 
 
 def cmd_add(ctx, args):
+    from pmtool import text_mask
     ctx.require_project()
     body = _text(args.text)
     writer = text_mask.cli_writer(args.author)
@@ -107,6 +108,7 @@ def cmd_list(ctx, args):
 
 
 def cmd_edit(ctx, args):
+    from pmtool import text_mask
     ctx.require_project()
     body = _text(args.text)
     old = comments.get_comment(ctx.conn, ctx.project, _id(args.id))

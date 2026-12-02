@@ -25,7 +25,6 @@ roadmap planned``, ``unplan`` (a sprint deleted), and ``db.add_sprint``,
 Standard library only.
 """
 
-import hashlib
 import json
 import re
 
@@ -148,6 +147,7 @@ def fingerprint(items, sprints):
                         else None] for it in items],
                       [[s["name"], s["status"], s["position"]]
                        for s in sprints]])
+    import hashlib  # here: loading OpenSSL costs every `pm status` ~5 ms
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 

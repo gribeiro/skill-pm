@@ -161,11 +161,37 @@ def ignored_off(environ=None):
         return False
 
 
+def role_of(environ=None):
+    """``detect(environ)["role"]``, without checking the session ids.
+
+    The role comes from the markers alone; checking an id
+    (``text_mask.check_session_id``) compiles most of the masker's
+    patterns, which a caller that needs only the role, or that does
+    nothing while hosts are off (:func:`active`), need not pay on every
+    command."""
+    env = os.environ if environ is None else environ
+    if env.get(plugin_trust.AGENT_ENV):
+        return detect(env)["role"]  # from variables only: no id checked
+    return "user" if plugin_trust.host_kind(env) is None else "host"
+
+
+def names_parent(environ=None):
+    """True when :func:`detect` would give a host session a ``parent``
+    (a host's sub-agent marker, or ``PM_PARENT_SESSION`` set): only then
+    can :func:`resolve` change its role."""
+    env = os.environ if environ is None else environ
+    kind = plugin_trust.host_kind(env)
+    if kind is None:
+        return False
+    return bool(subagent_marker(env, kind) or
+                (env.get(PARENT_ENV) or "").strip())
+
+
 def detect(environ=None):
     """Who runs this process: ``{"role", "host", "session", "pid",
     "squad"}``; ``role`` is ``user``, ``host``, ``lead``, ``worker``,
-    ``assistant``, ``owner`` or ``analyst`` (module docstring)."""
-    from pmtool import text_mask
+    ``assistant``, ``owner`` or ``analyst`` (module docstring).
+    :func:`role_of` is the role alone, cheaper."""
     env = os.environ if environ is None else environ
     kind = plugin_trust.host_kind(env)
     out = {"role": "user", "host": kind, "session": None, "pid": None,
@@ -186,6 +212,7 @@ def detect(environ=None):
     if kind is None:
         return out
     out["role"] = "host"
+    from pmtool import text_mask
     try:
         out["session"] = text_mask.check_session_id(
             "session id", env.get(SESSION_ENVS[kind]))

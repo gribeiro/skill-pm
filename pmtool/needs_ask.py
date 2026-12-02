@@ -36,7 +36,12 @@ answer can be taken back (:func:`undo`). Standard library only.
 
 import re
 
-from pmtool import db, text_mask
+from pmtool import db  # text_mask: where it is used
+
+# text_mask.USER, the writers' default here: a literal, so `pm next` and
+# `pm status` (which read Needs you) don't load the masker
+# (tests/test_startup_imports.py checks it is the same value).
+_USER = "user"
 
 ASK, ANSWER, UNDO, READ = ("task_ask", "task_answer", "task_answer_undo",
                            "task_answer_read")
@@ -780,13 +785,14 @@ def _answer_task(conn, project, item, clean, writer, confirm, hint=None):
             "squad": squad, "message": msg, "choice": words}
 
 
-def answer(conn, project, key, answers, writer=text_mask.USER,
+def answer(conn, project, key, answers, writer=_USER,
            confirm=False, hint=None, db_path=None, seen=None):
     """Answer the item ``key`` (``task:SLUG``, ``squad:NAME`` or
     ``request:ID``) with ``answers`` (``[{selected: [label], other}]``, one
     per question). Returns ``{key, kind, said, reader, ...}``. Raises
     KeyError (nothing waits as ``key``), ValueError (a bad answer) or
     :class:`NeedsConfirm`."""
+    from pmtool import text_mask
     item = find(conn, project, key, hint, db_path)
     if item.get("read_only"):
         from pmtool import squad_setup
@@ -823,10 +829,11 @@ def clean_for(clean):
 # ---------------------------------------------------------------- undo
 
 @db.atomic
-def undo(conn, project, slug, writer=text_mask.USER):
+def undo(conn, project, slug, writer=_USER):
     """Take back the last answer on task ``slug`` while its reader hasn't
     read it and nobody changed the task since: the task's status, owner
     and notes go back, and a question that was asked is open again."""
+    from pmtool import text_mask
     t = db.get_task(conn, project, slug)
     if t is None:
         raise KeyError("no task %r in project %r" % (slug, project))

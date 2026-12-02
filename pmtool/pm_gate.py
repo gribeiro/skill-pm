@@ -211,15 +211,18 @@ def check(ctx, args, force=False, environ=None):
     if force and rule is None:
         raise Refused("%s only applies to PM-only commands (%s)"
                       % (FORCE_FLAG, pm_only_text()))
-    actor = hosts.detect(environ)
-    if actor["role"] == "user":
+    role = hosts.role_of(environ)
+    if role == "user":
         return None  # the user is never recorded, never refused
-    if actor["role"] == "owner":
+    if role == "owner":
         return _owner(args, rule)
-    if actor["role"] == "analyst":
+    if role == "analyst":
         return _analyst(args, rule)
     if not hosts.active(environ):
         return None
+    # Only now the session ids: checking one compiles the masker's
+    # patterns, which a test or temp database (hosts off) never needs.
+    actor = hosts.detect(environ)
     if hosts.ignored_off(environ):
         hosts.warn("%s=0 is ignored: this is pm's real database, where the "
                    "PM role is always enforced" % hosts.ENABLE_ENV)

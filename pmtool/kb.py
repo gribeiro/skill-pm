@@ -38,7 +38,7 @@ import os
 import re
 import sys
 
-from pmtool import db, storage, text_mask
+from pmtool import db, storage  # text_mask: where it is used
 
 PLUGIN = "kb"
 KINDS = ("problem", "page")
@@ -138,6 +138,7 @@ def detect_host(writer, environ=None):
     (``CLAUDECODE``), ``pm-agent`` (only ``PM_AGENT``: a process pm
     started), else ``terminal`` for the user and ``script`` for anything
     else (no terminal, no agent variable)."""
+    from pmtool import text_mask
     from pmtool import plugin_trust  # the one marker -> host mapping
     env = os.environ if environ is None else environ
     kind = plugin_trust.host_kind(env)
@@ -157,6 +158,7 @@ def provenance(conn, project, writer=None, author=None, task=None, run=None,
     project and the run must be one of its runs; ``author`` "you" only for
     the user, an agent role otherwise (default: ``worker`` in a worker
     run, else ``agent``)."""
+    from pmtool import text_mask
     env = os.environ if environ is None else environ
     writer = text_mask.check_writer(writer)
     if task is None and env.get("PM_WORKER_TASK"):
@@ -178,6 +180,7 @@ def provenance(conn, project, writer=None, author=None, task=None, run=None,
 
 def clean_provenance(conn, project, prov):
     """``prov`` checked (see :func:`provenance`); ValueError/KeyError."""
+    from pmtool import text_mask
     p = dict(prov or {})
     writer = text_mask.check_writer(p.get("writer"))
     author = p.get("author") or ("you" if writer == text_mask.USER
@@ -291,6 +294,7 @@ def clean_tags(tags):
 def clean_files(files):
     """Paths an attempt touched: a list of one-line strings (identifiers:
     refused if secret-like)."""
+    from pmtool import text_mask
     out = []
     for f in files or ():
         f = storage.clean_name("file", f, MAX_FILE_LEN)
@@ -303,6 +307,7 @@ def clean_files(files):
 
 
 def _text(conn, writer, field, value, max_len=MAX_TEXT, allow_empty=True):
+    from pmtool import text_mask
     v = storage.clean_body(field, value if value is not None else "",
                            max_len=max_len, allow_empty=allow_empty)
     return text_mask.prepare(conn, writer, v)
@@ -314,6 +319,7 @@ def max_body(kind):
 
 
 def _title(conn, writer, value):
+    from pmtool import text_mask
     return text_mask.prepare(conn, writer,
                              storage.clean_name("title", value, MAX_TITLE))
 
@@ -882,6 +888,7 @@ def _ev(p, data):
 
 
 def _user_only(writer, what):
+    from pmtool import text_mask
     if text_mask.check_writer(writer) != text_mask.USER:
         raise NotYours("%s is the user's action: agents add and edit "
                        "knowledge but don't remove it (ask the user, or "
@@ -1111,6 +1118,7 @@ MAX_OBSERVER = 200
 def clean_observer(conn, writer, text):
     """``--observer`` text: one line of at most :data:`MAX_OBSERVER`
     characters, masked for an agent; None when empty."""
+    from pmtool import text_mask
     if text is None or not str(text).strip():
         return None
     v = storage.clean_name("observer", str(text).strip(), MAX_OBSERVER)

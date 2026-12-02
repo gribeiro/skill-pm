@@ -33,7 +33,7 @@ import shlex
 import threading
 import time
 
-from pmtool import cli, db, gitops, text_mask
+from pmtool import cli, db, gitops  # text_mask: where it is used
 from pmtool.gitops import GitError
 
 GIT_TIMEOUT = 5.0     # seconds per git call
@@ -184,6 +184,7 @@ def _commit_id(repo, rev):
 
 
 def _commits(repo, rng):
+    from pmtool import text_mask
     out = gitops.run_git(repo, "log", "--format=%H%x00%s%x00%cI",
                          "-n", str(COMMITS_SHOWN), rng, "--")
     commits = []
@@ -259,6 +260,7 @@ def _task_code(conn, project, t, hint):
 
 
 def _fill(conn, project, t, repo, branch, merge, out):
+    from pmtool import text_mask
     if not gitops.has_commits(repo):
         out["reason"] = "the repository has no commits yet"
         return out

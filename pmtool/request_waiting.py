@@ -172,9 +172,12 @@ def note_pm_check(conn, project, environ=None):
     None when nothing counts. Never raises: a read must not fail."""
     from pmtool import hosts
     try:
+        # The role and hosts.active first: the session id is checked
+        # (hosts.detect) only when it can count.
+        if hosts.role_of(environ) != "host" or not hosts.active(environ):
+            return None
         actor = hosts.detect(environ)
-        if actor["role"] != "host" or not actor["session"] or \
-                not hosts.active(environ):
+        if not actor["session"]:
             return None
         actor = hosts.resolve(conn, project, actor)
         if actor["role"] != "host" or not hosts.whoami(
