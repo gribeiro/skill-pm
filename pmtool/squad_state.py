@@ -161,7 +161,10 @@ def _transition(sq, claims, wake_events):
     pend = claims.get(launch_claim.key("wake", name))
     woken = bool(pend) and squad_reach._pending_open(pend, wake_events)
     held = claims.get(launch_claim.key("squad", name))
-    held = held if held is not None and launch_claim.fresh(held) else None
+    # A claim held past LONG_S by a live process is a stuck launch, not a
+    # start under way (a refused start or wake says how to free it).
+    info = launch_claim.counting(held)
+    held = held if info is not None and not info["long"] else None
     busy = woken or held is not None
     if board:
         return board, busy

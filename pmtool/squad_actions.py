@@ -58,11 +58,14 @@ RESUME_HEAD = ("The user resumed you from the board with this message. "
 
 class Busy(Exception):
     """Another start or stop of this lead is under way; ``.action`` is
-    its state (or None when it isn't a board action)."""
+    its state (or None when it isn't a board action); ``.held`` the launch
+    claim's holder (:func:`launch_claim.held_info`) when that is what
+    blocks it."""
 
-    def __init__(self, text, action=None):
+    def __init__(self, text, action=None, held=None):
         super().__init__(text)
         self.action = action
+        self.held = held
 
 
 # ---------------------------------------------------------------- record
@@ -121,22 +124,45 @@ def in_progress(rec):
             "text": "%s the lead." % verb.capitalize()}
 
 
-def _other_start(conn, project, sq):
-    """Why a start that isn't the board's blocks this one, or None: a
-    launch claim (``pm squad launch|resume|wake``) or a wake that a
-    message started and that hasn't reported yet."""
+def _look(conn, project, sq):
+    """The squad's launch claim as read before the write lock, with what
+    ``ps`` says of its holder: ``{token: (same, held_info)}`` (empty when
+    there is none). ``ps`` is never asked under the lock."""
+    import socket
+    held = launch_claim._read(conn, project, launch_claim.key("squad",
+                                                              sq["name"]))
+    if held is None or not held.get("token"):
+        return {}
+    same = None
+    if held.get("host") == socket.gethostname() and \
+            launch_claim._past_ttl(held):
+        same = launch_claim._holder_here(held)
+    return {held["token"]: (same, launch_claim.held_info(held, same=same))}
+
+
+def _other_start(conn, project, sq, look=None):
+    """``(why, held)``: why a start that isn't the board's blocks this
+    one, or None: a launch claim (``pm squad launch|resume|wake``; then
+    ``held`` is its :func:`launch_claim.held_info`) or a wake that a
+    message started and that hasn't reported yet. ``look``:
+    :func:`_look`, read before the lock."""
     from pmtool import squad_reach
     held = launch_claim._read(conn, project, launch_claim.key("squad",
                                                               sq["name"]))
-    if held is not None and launch_claim.fresh(held):
-        return launch_claim.busy_text("squad", sq["name"], held)
+    if held is not None:
+        same, info = (look or {}).get(held.get("token"), (None, None))
+        if launch_claim.fresh(held, same=same):
+            info = info or launch_claim.held_info(held, same=same,
+                                                  ask=False)
+            return launch_claim.busy_text("squad", sq["name"], held,
+                                          info), info
     pend = squad_reach.pending(conn, project, sq["name"])
     if pend and squad_reach._pending_open(
             pend, squad_reach._wake_events(conn, project, sq)):
         return ("squad %s's lead is being woken by a message (pm squad "
                 "wake, since %s); nothing was started"
-                % (sq["name"], pend.get("started")))
-    return None
+                % (sq["name"], pend.get("started"))), None
+    return None, None
 
 
 def begin(conn, project, sq, action, device=None):
@@ -155,8 +181,9 @@ def begin(conn, project, sq, action, device=None):
     # request of this process that reads it meanwhile sees it live.
     with _LOCK:
         _RUNNING[rec["token"]] = None
+    look = _look(conn, project, sq)
     try:
-        _write(conn, project, sq, rec)
+        _write(conn, project, sq, rec, look)
     except BaseException:
         with _LOCK:
             _RUNNING.pop(rec["token"], None)
@@ -164,7 +191,7 @@ def begin(conn, project, sq, action, device=None):
     return rec
 
 
-def _write(conn, project, sq, rec):
+def _write(conn, project, sq, rec, look=None):
     with db.write_tx(conn):
         cur = record(conn, project, sq["name"])
         if cur is not None and cur.get("token") != rec["token"] and \
@@ -173,9 +200,9 @@ def _write(conn, project, sq, rec):
                        "%s); nothing new was done"
                        % (sq["name"], DOING.get(cur.get("action"), "busy"),
                           cur.get("started")), in_progress(cur))
-        why = _other_start(conn, project, sq)
+        why, held = _other_start(conn, project, sq, look)
         if why:
-            raise Busy(why)
+            raise Busy(why, held=held)
         rec["event"] = conn.execute("SELECT COALESCE(MAX(id), 0) FROM "
                                     "events").fetchone()[0]
         _put(conn, project, sq["name"], rec)
@@ -248,10 +275,15 @@ def done_text(action, d):
                                         if d.get("pid") else "")
 
 
-def failed(reason, why, name, action):
+def failed(reason, why, name, action, held=None):
     """``{reason, why, text, fix}`` for a failure: ``why`` is the CLI's
     sentence, ``text`` says it for the page, ``fix`` is the command to run
-    in a terminal when there is one."""
+    in a terminal when there is one. ``held``: for ``busy``, the launch
+    claim's holder (:func:`launch_claim.held_info`), which the page then
+    names, with how to stop it when it looks stuck."""
+    if reason == "busy" and held:
+        text, fix = launch_claim.page_text(held)
+        return {"reason": reason, "why": why, "text": text, "fix": fix}
     text, fix = {
         "archived": ("This squad is archived, so its lead can't be started. "
                      "Restore it first.", "pm squad restore %s" % name),
@@ -416,7 +448,8 @@ def _run(db_path, project, name, rec, repo, message, no_plugins):
                         out["fix"] = "pm squad logs %s" % name
         except Exception as e:  # noqa: BLE001 - every failure is said
             reason, why = classify(e)
-            out = dict(failed(reason, why, name, action), ok=False,
+            out = dict(failed(reason, why, name, action,
+                              held=getattr(e, "info", None)), ok=False,
                        state="failed")
         squads.clear_liveness_cache()
         _finish(conn, project, name, rec, out)

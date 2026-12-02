@@ -485,6 +485,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 - `--apply` resets the last kind: closes the open worker run as `abandoned`, sets owner `pm`, clears a branch name that no longer exists.
 - Left alone: `starting` (no branch yet and a run started under 2 minutes ago), `held` (owner `you`) and `running` (a live [`pm worker`](#workers-on-other-models) process).
 - `--squad` limits it to one squad's tasks (`-`: supervisor-level tasks). An unknown project gives an empty result.
+- It also lists each stuck launch (`stuck_launches` in `--json`): a launch claim held for 5 minutes or more (awake time when it can be told) by a live pm process on this computer, a `pm squad launch|resume|wake` or `pm worker launch` that hangs. The line names the process, its command line as `ps` shows it and the command that stops it (`kill PID`); nothing is changed, also with `--apply`.
 
 **`pm gc`** looks at every worktree of the repo under the worktree root (`--root`, default `~/projects/.pm-worktrees/<project>`) and classifies it: `active` (its task is `in_progress`), `squad` (a squad's integration worktree), `dirty`, `gone` (branch deleted or prunable), `merged` or `unmerged`.
 

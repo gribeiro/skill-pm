@@ -29,16 +29,30 @@ reused. When that can't be told (another host, a claim without
 ``pstart``, the holder gone, or ``ps`` gives no answer) the TTL decides,
 as it always did.
 
+So a launch that hangs while its process stays alive keeps its claim
+until that process ends. A refusal says who holds it and for how long
+(:func:`held_info`, :func:`busy_text`, :func:`page_text`): the time it was
+claimed, its age by the wall clock and, when it can be told, in awake
+time (the claim records :func:`_awake`, a clock that stops while the
+machine sleeps; it is compared only while the holder is the same live
+process, so on the same boot). A claim held longer than :data:`LONG_S`
+(no launch takes that long) by a live pm process on this host is stuck:
+the refusal gives the exact command that stops that process, with its
+command line as ``ps`` shows it, and ``pm recover`` lists it
+(:func:`stuck_claims`, read only). Clearing the row by hand while that
+process lives would let a second launch start beside it.
+
 Storage: a row of ``prefs`` (scope ``project``, key ``launch.<kind>.<name>``,
 no migration), written and deleted with plain SQL and no event: a claim
-lives for the length of one launch. ``pm prefs unset launch.squad.NAME``
-clears a stuck one by hand. See docs/storage.md, "Making a claim atomic".
+lives for the length of one launch. See docs/storage.md, "Making a claim
+atomic".
 """
 
 import contextlib
 import json
 import os
 import re
+import sys
 import time
 
 from pmtool import db
@@ -49,6 +63,10 @@ TTL_S = 120  # a launch takes seconds; a claim older than this is stale
 # seconds of difference allowed between two reads of its start time (on
 # Linux ``ps`` computes it from the boot time and can differ by one).
 START_SLACK_S = 2
+# A claim held longer than this (awake time when it can be told, else
+# wall clock) by its live holder: no launch takes that long, so the
+# refusal says how to stop that process.
+LONG_S = 300
 KINDS = {"squad": "squad", "worker": "worker for task",
          "roadmap": "product owner run for project",
          "insights": "Insights analyst run for project",
@@ -142,15 +160,275 @@ def fresh(holder, now=None, same=None):
     return True
 
 
-def busy_text(kind, name, holder):
+class Held(db.Conflict):
+    """A refused claim: another live launch holds it. ``.info`` is
+    :func:`held_info`'s description of the holder."""
+
+    def __init__(self, text, info):
+        super().__init__(text)
+        self.info = info
+
+
+def _awake():
+    """Seconds this machine has been awake since it booted, from a clock
+    every process shares that stops while the machine sleeps (macOS
+    ``CLOCK_UPTIME_RAW``, Linux ``CLOCK_MONOTONIC``); None elsewhere or
+    when it can't be read. Two readings compare only on the same boot."""
+    if sys.platform == "darwin":
+        clock = getattr(time, "CLOCK_UPTIME_RAW", None)
+    elif sys.platform.startswith("linux"):
+        clock = getattr(time, "CLOCK_MONOTONIC", None)
+    else:
+        clock = None
+    if clock is None:
+        return None
+    try:
+        return time.clock_gettime(clock)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def held_info(holder, same=None, now=None, ask=True):
+    """What a refusal says about claim ``holder``: ``{pid, host, here,
+    same, claimed, started, wall_s, awake_s, long, board, command,
+    stop}``.
+
+    ``same``: whether its holder is the same live process
+    (:func:`_holder_here`); with ``ask`` it is asked (``ps``) when not
+    given and the claim is past :data:`TTL_S`. ``awake_s`` (its age in
+    awake time) only when it is the same process, so the same boot.
+    ``long``: held for :data:`LONG_S` or more by that same live process
+    on this host; then ``stop`` is the command that stops it and, with
+    ``ask``, ``command`` its command line from ``ps`` (None when ``ps``
+    gives no answer). Never call it with ``ask`` under the write lock."""
+    import socket
+    here = holder.get("host") == socket.gethostname()
+    now = time.time() if now is None else now
+    try:
+        t = float(holder.get("t"))
+    except (TypeError, ValueError):
+        t = None
+    try:
+        pid = int(holder.get("pid"))
+    except (TypeError, ValueError):
+        pid = None
+    if same is None and ask and here and _past_ttl(holder, now):
+        same = _holder_here(holder)
+    wall = None if t is None else now - t
+    awake = None
+    if same and here:
+        try:
+            a0 = float(holder["awake"])
+        except (KeyError, TypeError, ValueError):
+            a0 = None
+        a1 = _awake() if a0 is not None else None
+        if a1 is not None and a1 >= a0:
+            awake = a1 - a0
+    age = awake if awake is not None else wall
+    long = bool(same and here and pid and age is not None and
+                age >= LONG_S)
+    claimed = None
+    if t is not None:
+        fmt = "%H:%M" if abs(now - t) < 20 * 3600 else "%Y-%m-%d %H:%M"
+        claimed = time.strftime(fmt, time.localtime(t))
+    command = None
+    if long and ask:
+        from pmtool import squad_runtime
+        state, cmd = squad_runtime.ps_command(pid)
+        command = cmd if state == "ok" else None
+    return {"pid": pid, "host": holder.get("host"), "here": here,
+            "same": same, "claimed": claimed,
+            "started": holder.get("started"), "wall_s": wall,
+            "awake_s": awake, "long": long,
+            "board": bool(holder.get("board")), "command": command,
+            "stop": "kill %d" % pid if long else None}
+
+
+def counting(holder):
+    """:func:`held_info` (no command line) while ``holder`` still counts
+    (:func:`fresh`), else None. Asks ``ps`` at most once, only for a claim
+    past :data:`TTL_S`; not under the write lock."""
+    import socket
+    if holder is None:
+        return None
+    same = None
+    if holder.get("host") == socket.gethostname() and _past_ttl(holder):
+        same = _holder_here(holder)
+    if not fresh(holder, same=same):
+        return None
+    return held_info(holder, same=same, ask=False)
+
+
+def _span(s):
+    s = max(0, int(round(s)))
+    if s < 90:
+        n, unit = max(1, s), "second"
+    elif s < 90 * 60:
+        n, unit = int(round(s / 60.0)), "minute"
+    elif s < 48 * 3600:
+        n, unit = int(round(s / 3600.0)), "hour"
+    else:
+        n, unit = int(round(s / 86400.0)), "day"
+    return "%d %s%s" % (n, unit, "" if n == 1 else "s")
+
+
+def since_words(info):
+    """When the claim was taken and how long ago, said plainly: ``claimed
+    at 14:02, 40 seconds ago``; with a machine sleep in between, the wall
+    clock and the awake time both, or the wall clock said as such."""
+    wall, awake, at = info.get("wall_s"), info.get("awake_s"), \
+        info.get("claimed")
+    if wall is None or at is None:
+        return "since %s" % info.get("started")
+    if wall < 0:
+        return ("claimed at %s, later than this computer's clock says it "
+                "is now" % at)
+    if awake is not None and wall - awake >= 60:
+        return ("claimed at %s, %s ago by the clock, of which the machine "
+                "was awake for %s" % (at, _span(wall), _span(awake)))
+    if awake is None and wall >= LONG_S:
+        return ("claimed at %s, %s ago by the clock, which counts time the "
+                "machine slept" % (at, _span(wall)))
+    return "claimed at %s, %s ago" % (at, _span(wall if awake is None
+                                                else awake))
+
+
+BOARD_NOTE = ("That process is the board's server (pm serve): stopping it "
+              "stops the board too, so start the board again afterwards "
+              "with `pm serve`.")
+COMMAND_HEAD = "It is this process (its command line, as ps shows it)"
+
+
+def _command_block(info, user, block):
+    """What the stuck holder is: its command line as ``ps`` shows it.
+    ``block`` (an output of several lines, ``pm recover``): fenced, as
+    reference data for an agent (:func:`pmtool.ref_fence.block`); else
+    (a refusal: ``pm: error:`` is one line) quoted on the line
+    (:func:`pmtool.ref_fence.quote`), each of its words noted as pm's own
+    so the error printer doesn't take a path for a generated value
+    (:func:`pmtool.usage_mask.own`; secrets are still masked)."""
+    from pmtool import ref_fence, usage_mask
+    from pmtool.squad_messages import fence
+    cmd = info.get("command")
+    if not cmd:
+        return " (ps did not show its command line just now.)"
+    if not block:
+        q = ref_fence.quote(cmd, 300, user=user, plain="“%s”")
+        for m in usage_mask._TOKEN.finditer(q):
+            usage_mask.own(m.group(0).rstrip(".:;!?"))
+        return " %s: %s." % (COMMAND_HEAD, q)
+    f = fence(cmd)
+    plain = "%s:\n%stext\n%s\n%s" % (COMMAND_HEAD, f, cmd, f)
+    return "\n" + ref_fence.block(
+        COMMAND_HEAD, cmd, "the command line of pm process %s"
+        % info.get("pid"), user=user, plain=plain)
+
+
+def busy_text(kind, name, holder, info=None, user=None, block=False):
+    """The refusal of a launch of ``kind`` ``name`` while ``holder``'s
+    claim counts: who holds it and since when; wait while it is young;
+    held :data:`LONG_S` or more, the command that stops its process.
+    ``info``: :func:`held_info` (else worked out without ``ps``);
+    ``block``: the command line fenced on lines of its own (see
+    :func:`_command_block`)."""
     check = {"squad": "`pm squad ps`", "worker": "`pm worker ps`",
              "roadmap": "`pm roadmap show`",
              "insights": "`pm insights runs`",
              "insights-ask": "`pm insights show`"}[kind]
-    return ("%s %r is being launched by another pm process (pid %s, since "
-            "%s); nothing was started. Wait for it to finish, then check "
-            "%s" % (KINDS[kind], name, holder.get("pid"),
-                    holder.get("started"), check))
+    if info is None:
+        info = held_info(holder, ask=False)
+    who = "pid %s" % holder.get("pid")
+    if not info["here"] and info.get("host"):
+        who += " on %s" % info["host"]
+    head = ("%s %r is being launched by another pm process (%s, %s); "
+            "nothing was started." % (KINDS[kind], name, who,
+                                      since_words(info)))
+    if not info["long"]:
+        return "%s Wait for it to finish, then check %s" % (head, check)
+    out = ("%s A launch takes seconds, so that process looks stuck."
+           % head) + _command_block(info, user, block)
+    out += ("%sTo free the claim, stop it with `%s`, then run your command "
+            "again." % ("\n" if block else " ", info["stop"]))
+    if info["board"]:
+        out += " " + BOARD_NOTE
+    if not block:
+        from pmtool import ref_fence
+        out = ref_fence.framed(out, user)
+    return out
+
+
+def page_text(info):
+    """``(text, fix)`` for the board: a start of a squad's lead refused
+    while another holds the claim (``info``: :func:`held_info`). ``fix``
+    is the command that stops a stuck holder, else None."""
+    from pmtool import ref_fence
+    when = since_words(info)
+    if not info.get("long"):
+        return ("Another start of this lead is under way (by the PM, a "
+                "message to the squad or another tab: pm process %s, %s), "
+                "so nothing new was started. Wait a moment, then look "
+                "again." % (info.get("pid"), when), None)
+    what = (" Its command line: %s." % ref_fence.one_line(
+        info["command"], 160)) if info.get("command") else ""
+    text = ("Another start of this lead has held its claim for too long "
+            "(pm process %s, %s). A start takes seconds, so that process "
+            "looks stuck.%s Stop it with the command below, then start the "
+            "lead again." % (info["pid"], when, what))
+    if info.get("board"):
+        text += (" That process is the board's own server: stopping it "
+                 "stops this board too, so start it again with pm serve "
+                 "first.")
+    return text, info["stop"]
+
+
+def wake_text(info):
+    """A failed wake's ``why`` (the thread's notice) for a stuck holder
+    (``info["long"]``): the command to stop it is in the sentence, where
+    the page puts its Copy."""
+    from pmtool import ref_fence
+    what = (" (%s)" % ref_fence.one_line(info["command"], 160)) \
+        if info.get("command") else ""
+    board = (", the board's own server: stopping it stops the board too, "
+             "so start it again with pm serve afterwards;"
+             if info.get("board") else ",")
+    return ("another start of this lead has held its claim for too long "
+            "(%s) in pm process %s%s%s and a start takes seconds, so that "
+            "process looks stuck: stop it with %s"
+            % (since_words(info), info["pid"], what, board, info["stop"]))
+
+
+def stuck_claims(conn, project):
+    """``[{kind, name, key, ...held_info}]``: the project's launch claims
+    held :data:`LONG_S` or more by a live process on this host (``pm
+    recover`` lists them). Reads only; asks ``ps``."""
+    out = []
+    rows = conn.execute(
+        "SELECT key, value FROM prefs WHERE scope = 'project' AND project = ?"
+        " AND key LIKE ? ORDER BY key", (project, PREFIX + "%")).fetchall()
+    for k, v in rows:
+        try:
+            holder = json.loads(v)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(holder, dict) or holder.get("kind") not in KINDS:
+            continue
+        if key(holder["kind"], str(holder.get("name"))) != k:
+            continue
+        info = held_info(holder)
+        if info["long"] and fresh(holder, same=info["same"]):
+            out.append(dict(info, kind=holder["kind"],
+                            name=holder.get("name"), key=k))
+    return out
+
+
+def stuck_lines(stuck, user=None):
+    """``pm recover``'s lines for :func:`stuck_claims`."""
+    out = []
+    for c in stuck:
+        out.append("stuck launch: %s" % busy_text(
+            c["kind"], c["name"], {"pid": c["pid"]}, info=c, user=user,
+            block=True))
+    return out
 
 
 def _read(conn, project, k):
@@ -181,17 +459,27 @@ def claim(conn, project, kind, name, still_free=None):
     pstart = _own_start()
     if pstart is not None:
         holder["pstart"] = pstart
-    # Whether an old claim's holder is still the same process asks ps:
-    # ask before taking the write lock, never under it.
-    same = {}
+    awake = _awake()
+    if awake is not None:
+        holder["awake"] = awake
+    from pmtool import serve_presence
+    if serve_presence._HELD:  # this process is a board server
+        holder["board"] = True
+    # Whether an old claim's holder is still the same process, and a stuck
+    # one's command line, ask ps: before taking the write lock, never
+    # under it.
+    same, infos = {}, {}
     pre = _read(conn, project, k)
-    if pre is not None and pre.get("token") and _past_ttl(pre):
-        same[pre["token"]] = pre.get("host") == socket.gethostname() and \
-            _holder_here(pre)
+    if pre is not None and pre.get("token"):
+        if _past_ttl(pre):
+            same[pre["token"]] = pre.get("host") == \
+                socket.gethostname() and _holder_here(pre)
+        infos[pre["token"]] = held_info(pre, same=same.get(pre["token"]))
     with db.write_tx(conn):
         cur = _read(conn, project, k)
         if cur is not None and fresh(cur, same=same.get(cur.get("token"))):
-            raise db.Conflict(busy_text(kind, name, cur))
+            info = infos.get(cur.get("token")) or held_info(cur, ask=False)
+            raise Held(busy_text(kind, name, cur, info), info)
         why = still_free(conn) if still_free else None
         if why:
             raise db.Conflict(why)
