@@ -69,8 +69,8 @@ if mode in ("stream", "max_turns"):
          "terminal_reason": "completed" if ok else "max_turns",
          "result": "all done", "permission_denials": []})
     sys.exit(0 if ok else 1)
-deadline = time.time() + 120
-while time.time() < deadline:
+deadline = time.monotonic() + 120
+while time.monotonic() < deadline:
     time.sleep(0.1)
 '''
 

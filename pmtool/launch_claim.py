@@ -17,6 +17,18 @@ A claim whose holder died between claiming and recording (killed, a
 crash) would otherwise block the next launch: it is stale, and replaced,
 once its process is gone (same host) or :data:`TTL_S` has passed.
 
+:data:`TTL_S` is wall-clock time, and a machine sleep moves the wall clock
+while every process is frozen (kb machine-sleep-jumps-the-wall-clock: 15
+minutes of every 17 with the lid closed). A launch frozen between its
+claim and its record would find its claim "stale" on wake and a second
+launch could start a second lead. So a claim past :data:`TTL_S` still
+counts while its holder is alive on this host and is the same process:
+the claim records the holder's start time (``pstart``, from ``ps``,
+:func:`pmtool.squad_runtime.ps_started`), and a pid alone could have been
+reused. When that can't be told (another host, a claim without
+``pstart``, the holder gone, or ``ps`` gives no answer) the TTL decides,
+as it always did.
+
 Storage: a row of ``prefs`` (scope ``project``, key ``launch.<kind>.<name>``,
 no migration), written and deleted with plain SQL and no event: a claim
 lives for the length of one launch. ``pm prefs unset launch.squad.NAME``
@@ -33,6 +45,10 @@ from pmtool import db
 
 PREFIX = "launch."
 TTL_S = 120  # a launch takes seconds; a claim older than this is stale
+# ... unless its holder is the same live process (:func:`_holder_here`):
+# seconds of difference allowed between two reads of its start time (on
+# Linux ``ps`` computes it from the boot time and can differ by one).
+START_SLACK_S = 2
 KINDS = {"squad": "squad", "worker": "worker for task",
          "roadmap": "product owner run for project",
          "insights": "Insights analyst run for project",
@@ -61,18 +77,67 @@ def _pid_alive(pid):
     return True
 
 
-def fresh(holder, now=None):
-    """True while ``holder`` (a claim's value) still counts: younger than
-    :data:`TTL_S` and, on this host, its process still exists."""
-    import socket
+_OWN_START = {}  # {pid: start time}: this process's, read once
+
+
+def _own_start():
+    """This process's start time (epoch seconds), or None when ``ps``
+    gives no answer: the claim then has no ``pstart`` and only the TTL
+    can free it, as before."""
+    pid = os.getpid()
+    if pid not in _OWN_START:
+        from pmtool import squad_runtime
+        state, t = squad_runtime.ps_started(pid)
+        if state != "ok":
+            return None
+        _OWN_START[pid] = t
+    return _OWN_START[pid]
+
+
+def _holder_here(holder):
+    """True when ``holder``'s process (same host) is alive and is the one
+    that claimed: its start time matches the claim's ``pstart``. False
+    when it is gone, another process now has its pid, the claim has no
+    ``pstart`` or ``ps`` gives no answer (the caller then goes by the
+    TTL)."""
+    try:
+        pstart = float(holder["pstart"])
+        pid = int(holder.get("pid"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not _pid_alive(pid):
+        return False
+    from pmtool import squad_runtime
+    state, started = squad_runtime.ps_started(pid)
+    return state == "ok" and abs(started - pstart) <= START_SLACK_S
+
+
+def _past_ttl(holder, now=None):
+    """True when ``holder`` is :data:`TTL_S` old by the wall clock (or
+    that far in its future, a clock set back); None for no usable time."""
     now = time.time() if now is None else now
     try:
         age = now - float(holder.get("t", 0))
     except (TypeError, ValueError):
+        return None
+    return age > TTL_S or age < -TTL_S
+
+
+def fresh(holder, now=None, same=None):
+    """True while ``holder`` (a claim's value) still counts: younger than
+    :data:`TTL_S` and, on this host, its process still exists; past
+    :data:`TTL_S` (or a wall clock moved back as far), only while its
+    holder is that same live process on this host (:func:`_holder_here`,
+    or ``same`` when the caller already asked): a machine sleep is not
+    time a launch took."""
+    import socket
+    past = _past_ttl(holder, now)
+    if past is None:
         return False
-    if age > TTL_S or age < -TTL_S:
-        return False
-    if holder.get("host") == socket.gethostname():
+    here = holder.get("host") == socket.gethostname()
+    if past:
+        return here and (_holder_here(holder) if same is None else same)
+    if here:
         return _pid_alive(holder.get("pid"))
     return True
 
@@ -113,9 +178,19 @@ def claim(conn, project, kind, name, still_free=None):
     holder = {"pid": os.getpid(), "host": socket.gethostname(),
               "token": uuid.uuid4().hex, "t": time.time(),
               "started": db.now(), "kind": kind, "name": name}
+    pstart = _own_start()
+    if pstart is not None:
+        holder["pstart"] = pstart
+    # Whether an old claim's holder is still the same process asks ps:
+    # ask before taking the write lock, never under it.
+    same = {}
+    pre = _read(conn, project, k)
+    if pre is not None and pre.get("token") and _past_ttl(pre):
+        same[pre["token"]] = pre.get("host") == socket.gethostname() and \
+            _holder_here(pre)
     with db.write_tx(conn):
         cur = _read(conn, project, k)
-        if cur is not None and fresh(cur):
+        if cur is not None and fresh(cur, same=same.get(cur.get("token"))):
             raise db.Conflict(busy_text(kind, name, cur))
         why = still_free(conn) if still_free else None
         if why:

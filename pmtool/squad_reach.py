@@ -198,9 +198,11 @@ def extend(conn, project, view):
     try:
         sq = sm.get(conn, project, view["squad"])
         settle(conn, project, sq)
+        recheck_unknown(conn, project, sq)  # after kick() had no answer
         events = _wake_events(conn, project, sq)
         view["lead"] = lead_state(conn, project, sq, events)
-        view["notices"] = notices(conn, project, sq, events)
+        view["notices"] = notices(conn, project, sq, events) + \
+            unknown_notices(conn, project, sq)
         # Stopped by you (12.9): a message is stored and wakes nobody; the
         # board says so in the thread's top line and under the messages
         # the lead hasn't read.
@@ -361,7 +363,10 @@ def kick(conn, project, name, repo=None, wake=True):
     new. Returns the lead's state as the writer should report it
     (``none``, ``running``, ``waking``, ``stopped``, ``unreachable``;
     ``held`` when the lead was stopped on purpose, :func:`stopped_on_purpose`,
-    and ``not_woken`` when ``wake`` is False: nothing is started then).
+    and ``not_woken`` when ``wake`` is False: nothing is started then;
+    ``unknown``, :data:`LEAD_UNKNOWN`, when the lead's ``ps`` gave no
+    answer, also when asked again (:func:`_ask_again`): nothing is
+    started, the thread says so, and the next message asks again).
     ``repo``: the writer's checkout, a fallback for ``--repo``. Never
     raises."""
     try:
@@ -373,8 +378,9 @@ def kick(conn, project, name, repo=None, wake=True):
         sr = _sr()
         settle(conn, project, sq)   # an earlier wake that died: said first
         st = sr.read_state(project, sq["name"])
-        if sq["status"] == "running" and sr.lead_check(
-                sq.get("lead_pid"), sr.lead_exit_file(sq, st)) is True:
+        alive = _lead_now(sr, sq, st)
+        if alive is True:
+            _clear_unknown(conn, project, sq["name"])
             return "running"  # 12.1, and the after-run wake (12.4)
         if stopped_on_purpose(conn, project, sq["name"]):
             return HELD       # read at its next start or resume (12.9)
@@ -383,6 +389,19 @@ def kick(conn, project, name, repo=None, wake=True):
         pend = sm.unread(conn, project, sq["name"], sm.LEAD)
         if not pend:
             return lead_state(conn, project, sq)
+        if alive is None:
+            # ps gave no answer: a wake started now would refuse ("couldn't
+            # check ... try again") and read as a failed wake. Ask again,
+            # briefly; still no answer is said as that, not as a failure.
+            sq, st, alive = _ask_again(conn, project, sq)
+            if alive is True:
+                _clear_unknown(conn, project, sq["name"])
+                return "running"
+            if alive is None:
+                _note_unknown(conn, project, sq, pend[0]["id"],
+                              pend[-1]["id"], repo)
+                return LEAD_UNKNOWN
+        _clear_unknown(conn, project, sq["name"])
         where = wake_repo(conn, project, st, repo)
         env = dict(os.environ, PM_DB=db_file(conn))
         if os.environ.get("PM_HOME"):
@@ -413,8 +432,177 @@ def kick(conn, project, name, repo=None, wake=True):
     return "waking"
 
 
+# kick(): the lead's ps gave no answer (:data:`ASK_TRIES` times); nothing
+# was started. A prefs row (:func:`unknown_note`) holds it until a later
+# message asks again (a look at the thread, :func:`recheck_unknown`,
+# updates it but starts nothing); the thread shows a ``lead_unknown``
+# notice.
+LEAD_UNKNOWN = "unknown"
+ASK_TRIES = 3            # more checks after the first gave no answer
+ASK_SLEEP = 0.5
+ASK_BUDGET_S = 5.0       # no new check starts after this many seconds
+RECHECK_S = 10.0         # a note younger than this is not checked again
+
+
+def _lead_now(sr, sq, st):
+    """True, False or None (no answer) for squad ``sq``'s lead."""
+    if sq.get("status") != "running":
+        return False
+    return sr.lead_check(sq.get("lead_pid"), sr.lead_exit_file(sq, st))
+
+
+def _ask_again(conn, project, sq):
+    """``(sq, st, alive)`` after asking ps again, up to :data:`ASK_TRIES`
+    times :data:`ASK_SLEEP` apart and within :data:`ASK_BUDGET_S`; the
+    squad and its state are read again before each check."""
+    sr = _sr()
+    end = time.monotonic() + ASK_BUDGET_S
+    st, alive = None, None
+    for _ in range(ASK_TRIES):
+        if time.monotonic() + ASK_SLEEP > end:
+            break
+        time.sleep(ASK_SLEEP)
+        sq = squads.get_squad(conn, project, sq["name"]) or sq
+        st = sr.read_state(project, sq["name"])
+        alive = _lead_now(sr, sq, st)
+        if alive is not None:
+            break
+    if st is None:
+        st = sr.read_state(project, sq["name"])
+    return sq, st, alive
+
+
+def _unknown_key(name):
+    return launch_claim.key("leadcheck", name)
+
+
+def unknown_note(conn, project, name):
+    """The open "couldn't read the lead's state" note of squad ``name``
+    (``{token, t, created, pid, first, upto, after, event, repo}``), or
+    None."""
+    try:
+        return launch_claim._read(conn, project, _unknown_key(name))
+    except Exception:  # noqa: BLE001 - read only
+        return None
+
+
+def _note_unknown(conn, project, sq, first, upto, repo=None):
+    import uuid
+    rec = {"token": uuid.uuid4().hex, "t": time.time(), "created": db.now(),
+           "pid": sq.get("lead_pid"), "first": first, "upto": upto,
+           "after": _last_message_id(conn, sq), "repo": repo}
+    with db.write_tx(conn):
+        rec["event"] = conn.execute("SELECT COALESCE(MAX(id), 0) FROM "
+                                    "events").fetchone()[0]
+        conn.execute(
+            "INSERT INTO prefs (scope, project, key, value, updated) VALUES "
+            "('project', ?, ?, ?, ?) ON CONFLICT (scope, project, key) DO "
+            "UPDATE SET value = excluded.value, updated = excluded.updated",
+            (project, _unknown_key(sq["name"]),
+             json.dumps(rec, sort_keys=True), db.now()))
+    return rec
+
+
+def _drop_unknown(conn, project, name, token=None):
+    """Remove the note (only the one with ``token`` when given); the
+    number of rows removed. Never raises."""
+    try:
+        sql = ("DELETE FROM prefs WHERE scope = 'project' AND project = ? "
+               "AND key = ?")
+        args = (project, _unknown_key(name))
+        if token:
+            sql += " AND json_extract(value, '$.token') = ?"
+            args += (token,)
+        with db.write_tx(conn):
+            return conn.execute(sql, args).rowcount
+    except Exception:  # noqa: BLE001 - the next reader tries again
+        return 0
+
+
+def _clear_unknown(conn, project, name):
+    """The lead's state was read: an open note is done."""
+    if unknown_note(conn, project, name):
+        _drop_unknown(conn, project, name)
+
+
+def unknown_text(note, name):
+    rng = _range(note.get("first") or 0, note.get("upto") or 0)
+    if note.get("stopped"):
+        return ("The lead's state could not be read when %s came in (ps gave "
+                "no answer for pid %s), so it was not woken. It has stopped "
+                "since: %s %s still unread for it; your next message wakes "
+                "it (or pm squad wake %s)."
+                % (rng, note.get("pid"), rng,
+                   "is" if note.get("first") == note.get("upto") else "are",
+                   name))
+    return ("The lead's state could not be read: ps gave no answer for its "
+            "process (pid %s; the machine may be busy), so it was not woken. "
+            "%s %s stored; the next message checks again (or pm squad wake "
+            "%s)."
+            % (note.get("pid"), rng[0].upper() + rng[1:],
+               "is" if note.get("first") == note.get("upto") else "are",
+               name))
+
+
+def unknown_notices(conn, project, sq):
+    """The thread's ``lead_unknown`` notice while a note is open: [] or
+    one notice, placed after the newest message when it was written."""
+    note = unknown_note(conn, project, sq["name"])
+    if not note or not note.get("token"):
+        return []
+    # A notice id between the events around it, never an event's own.
+    return [{"id": (note.get("event") or 0) + 0.5,
+             "after": note.get("after") or 0, "kind": "lead_unknown",
+             "text": unknown_text(note, sq["name"]), "cause": None,
+             "messages": [note.get("first"), note.get("upto")],
+             "created": note.get("created")}]
+
+
+def recheck_unknown(conn, project, sq, now=None):
+    """The next look at the thread after kick() could not read the lead's
+    state: ask ps once (when the note is :data:`RECHECK_S` old). It never
+    starts anything (a read of the thread starts no agent: the LAN rule,
+    tests/test_lan_rules_reach.py): no answer keeps the note; running, or
+    a wake or a start since, drops it; stopped marks it ``stopped`` so the
+    notice says the next message (or pm squad wake) wakes it. Returns the
+    answer it got (True, False or None). Never raises."""
+    try:
+        note = unknown_note(conn, project, sq["name"])
+        if not note or not note.get("token") or note.get("stopped"):
+            return None
+        age = (time.time() if now is None else now) - float(note.get("t") or 0)
+        if age < RECHECK_S:
+            return None
+        cur = squads.get_squad(conn, project, sq["name"]) or sq
+        if any(e["id"] > (note.get("event") or 0)
+               for e in _wake_events(conn, project, cur)):
+            _drop_unknown(conn, project, cur["name"], note["token"])
+            return None
+        sr = _sr()
+        alive = _lead_now(sr, cur, sr.read_state(project, cur["name"]))
+        if alive is True:
+            _drop_unknown(conn, project, cur["name"], note["token"])
+        elif alive is False:
+            with db.write_tx(conn):
+                now_note = unknown_note(conn, project, cur["name"])
+                if now_note and now_note.get("token") == note["token"]:
+                    now_note["stopped"] = True
+                    conn.execute(
+                        "UPDATE prefs SET value = ?, updated = ? WHERE scope ="
+                        " 'project' AND project = ? AND key = ?",
+                        (json.dumps(now_note, sort_keys=True), db.now(),
+                         project, _unknown_key(cur["name"])))
+        return alive
+    except Exception:  # noqa: BLE001 - the thread still shows
+        return None
+
+
 def kick_text(state, name):
     """What ``pm squad say|answer`` adds after its line."""
+    if state == LEAD_UNKNOWN:
+        return ("; stored, but its lead's state could not be read (ps gave "
+                "no answer), so it was not woken: the next message checks "
+                "again (or pm squad wake %s)" % name)
     if state == "waking":
         return ("; its lead had stopped: waking it up with the message "
                 "(pm squad thread %s shows its answer)" % name)
@@ -945,17 +1133,21 @@ def wait_recorded(conn, project, name, poll=None):
     and moves the lead's mark only after the lead started, all under the
     claim. A lead that ends at once (a cap before its first turn) can
     end before that. Ends when the claim goes or stops counting
-    (:func:`launch_claim.fresh`: its holder died, or :data:`TTL_S`);
-    returns True when it waited."""
+    (:func:`launch_claim.fresh`: its holder died, or :data:`TTL_S`), and
+    at the latest after :data:`TTL_S` seconds of waiting by the monotonic
+    clock, which a machine sleep does not move (a live holder's claim
+    counts past :data:`TTL_S` of wall clock); returns True when it
+    waited."""
     k = launch_claim.key("squad", name)
     waited = False
+    end = time.monotonic() + launch_claim.TTL_S
     while True:
         try:
             held = launch_claim._read(conn, project, k)
         except Exception:  # noqa: BLE001 - judge on what is recorded
             return waited
         if held is None or held.get("pid") == os.getpid() or \
-                not launch_claim.fresh(held):
+                not launch_claim.fresh(held) or time.monotonic() > end:
             return waited
         waited = True
         time.sleep(poll or RECORDING_POLL_S)

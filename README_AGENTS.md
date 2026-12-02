@@ -433,7 +433,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Git: review, test, merge, recover, gc
 
-<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, af7c75fa -->
+<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, e6c6c0f6 -->
 | command | does |
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
@@ -446,6 +446,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | a squad's work in `pm test`, `pm review`, `pm merge` (`--into` too) and `pm squad integrate` | its type's `check` runs instead of `test_cmd`, saying which (`check` in `--json`), only for a built-in or accepted type; a type pm can't use is refused. `pm review` prints the type's checklist ([squad types](docs/squad-types.md)) |
 | `pm merge SLUG` of a squad task whose type has `review: user` | refused, `--force` too, until the user said "Merge it" in Needs you for the branch's current head (less than 24 hours ago); a batch refuses it too |
 | `pm test PATH --task SLUG` | the check of task SLUG's squad's type, for a PATH whose checkout doesn't say whose work it is (a detached head); refused when PATH has another squad's branch checked out |
+| `pm test [PATH] --only NAME` | only that test module, class, test or file (repeatable; letters, digits, `_`, `.`, `/`), passed in `$PM_TEST_ONLY`, never in the command's text; refused unless the project turned it on (`pm prefs set test.only true`) |
 | a squad's type check, the project's test command and the agents' allow lists | no `Bash(...)` entry for either, for the lead or a `pm worker launch` worker: they run them with `pm test <worktree>`; `pm merge --prepare` takes a squad task's command from the same plan ([squad types](docs/squad-types.md)) |
 
 **`pm review`** runs in a scratch worktree, against the base, or against `squad/NAME` for a task in a squad once that branch exists (what `pm merge --into` will hit); `--against BRANCH` overrides the target, and the output names it. Tests run on the branch merged into the target (`--test-branch-only`: the branch alone; `--no-tests`: none). Commits, files, diff stat and the squad scope check cover only the branch's own work: base commits the target lacks, and merges the worker made of the base or target, are left out (the output says how many base commits the merge also brings into the target). For a task in a squad it also warns about files outside the squad's scope (see [Review scope](#review-scope)).
@@ -715,7 +716,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 
 ### Squad commands
 
-<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 75e4cd57 -->
+<!-- generated: squad-commands.commands from reference/ by scripts/reference.py, 2c62b831 -->
 | command | does |
 |---|---|
 | `pm squad add NAME [--goal G] [--scope GLOB ...] [--max-workers N] [--worker-model M] [--type TYPE]` | add a squad; `--type`: one of pm's built-in [squad types](docs/squad-types.md) or one you accepted (default `build`) |
@@ -730,6 +731,7 @@ Plugins are local Python packages (a `pm-plugin.json` manifest plus code) that a
 | `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents) |
 | `pm squad say NAME TEXT\|-` | a message in the squad's thread (you, the PM, the squad's own lead) |
 | `pm squad say NAME TEXT --no-wake` | store the message without waking a stopped lead: it reads it at its next resume. A lead stopped on purpose (`pm squad stop`, the board's Stop) is never woken by a message: it is stored until `pm squad resume NAME` ([docs/squad-messages.md](docs/squad-messages.md), 12.9) |
+| `pm squad say` when the lead's `ps` gives no answer | asked again a few times; then no wake starts: the reply says `unknown`, the thread says the lead's state could not be read (not a failed wake), and the next message asks again |
 | `pm squad ask NAME --file F\|--data JSON` | the squad's lead only: multiple-choice questions for the user (one round open at a time) |
 | `pm squad answer NAME --file F\|--data JSON` | you: answer the lead's open questions |
 | `pm squad read NAME [--upto ID]` | mark the thread read (you, the PM, the squad's own lead) |

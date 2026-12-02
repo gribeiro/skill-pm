@@ -1,5 +1,5 @@
-"""``pm test [PATH] [--task SLUG] [--timeout SECONDS]``: run ``test_cmd``
-in a work tree.
+"""``pm test [PATH] [--task SLUG] [--timeout SECONDS] [--only NAME]``: run
+``test_cmd`` in a work tree.
 
 Lets a headless worker run the project's tests in its own worktree with
 one ``pm`` call (allowed by ``Bash(pm *)``), since Bash runs in the lead's
@@ -18,6 +18,10 @@ type pm can't use is refused (:mod:`pmtool.squad_checks`). ``--task
 SLUG`` names the work instead (its squad), for a PATH whose checkout
 doesn't say (a detached head); PATH holding another squad's branch is
 refused.
+
+``--only NAME`` (repeatable) runs only those tests: the checked names go
+to the stored command in ``$PM_TEST_ONLY``, never into its text, and only
+for a project that says its command reads it (:mod:`pmtool.test_only`).
 
 The tests are killed after ``--timeout`` seconds, else the project's
 test time limit (``pm project set --test-timeout``,
@@ -99,6 +103,8 @@ def _task_squad(ctx, slug, path_root, found):
 def cmd_test(ctx, args):
     if args.timeout is not None and args.timeout <= 0:
         raise ValueError("--timeout must be a positive number of seconds")
+    from pmtool import test_only
+    only = test_only.check(getattr(args, "only", None)) or None
     path = os.path.realpath(os.path.expanduser(args.path or os.getcwd()))
     if not os.path.isdir(path):
         raise ValueError("not a directory: %s" % path)
@@ -129,6 +135,15 @@ def cmd_test(ctx, args):
             "project %r has no test_cmd (set one with `pm project set "
             "--test-cmd CMD`)" % ctx.project)
 
+    if only:
+        if p["source"] != squad_checks.PROJECT:
+            raise ValueError(
+                "--only passes test names to the project's test command, and "
+                "squad %s's type runs its own check instead, which takes "
+                "none: run pm test without --only" % p["squad"])
+        if not test_only.enabled(ctx.conn, ctx.project):
+            raise ValueError(test_only.refusal(ctx.project))
+
     ref_root = ctx.repo_root()
     if _common_dir(path_root) != _common_dir(ref_root):
         raise ValueError(
@@ -139,7 +154,7 @@ def cmd_test(ctx, args):
     from pmtool import test_timeout
     r = gitops._run_cmd(path, test_cmd,
                         timeout=test_timeout.for_ctx(ctx, args.timeout),
-                        hint=_TIMEOUT_HINT)
+                        hint=_TIMEOUT_HINT, only=only)
     rc = r["returncode"]
     data = {
         "project": ctx.project,
@@ -149,6 +164,8 @@ def cmd_test(ctx, args):
         "seconds": r["seconds"],
         "output": r["output"],
     }
+    if only:
+        data["only"] = only
     found = flaky.parse(r["output"])
     if found:
         data["flaky"] = found
@@ -159,6 +176,9 @@ def cmd_test(ctx, args):
         data["check"] = squad_checks.public(p)
         lines = ["$ %s" % ref_fence.quote(test_cmd, 300, plain="%s"),
                  "in %s" % path, squad_checks.source_line(p), ""]
+    if only:  # checked names: letters, digits, '_', '.', '/'
+        lines.insert(2, "only: %s (in $%s)" % (" ".join(only),
+                                                test_only.ENV))
     tail = _tail(r["output"])
     if tail and not ref_fence.for_user():  # the tests' words: fenced
         tail = [ref_fence.wrap("The output (last %d lines)" % TAIL_LINES,
@@ -180,6 +200,11 @@ def register(subparsers):
     p.add_argument("--task", metavar="SLUG",
                    help="whose work PATH holds: its squad's type decides "
                         "the check, whatever PATH has checked out")
+    p.add_argument("--only", action="append", metavar="NAME",
+                   help="run only this test module, class, test or file "
+                        "(repeatable): passed to the test command in "
+                        "$PM_TEST_ONLY, for a project whose command reads "
+                        "it (pm prefs set test.only true)")
     p.add_argument("--timeout", type=float, metavar="SECONDS",
                    help="kill the tests after this long (default: the "
                         "project's test time limit, 900 unless pm project "

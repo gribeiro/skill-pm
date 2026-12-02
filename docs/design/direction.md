@@ -634,7 +634,9 @@ rule; the pickers with each label over its control, Project and Squad
 sharing a row, then Sprint on a row of its own (so an ordinary sprint name
 shows whole at 360 px; `css/882-phone-sprint-picker.css`) and Show closed
 on its own 44 px line under it; the search row with Views,
-Display and Simple view sharing its first line; and a Close filters
+Display and Simple view sharing its first line, and its Label filter (a
+native select) dressed as the pickers: its name over it, the whole row
+wide, the combobox's chevron (`css/885-phone-label-picker.css`); and a Close filters
 button (a default button) at the foot, which closes the disclosure and
 puts focus on Filters. The mode switch is not in it on a phone: Settings >
 Board ("Mode") and the command menu have it. Measured at 390 x 844 on the
@@ -685,13 +687,23 @@ overflows sideways.
 "In progress", not "Doing"); the current tab is the `--lane` surface with its
 lane's 3 px pipeline edge under it (pass 2; it was a solid accent block). The
 FAB is a pill with `--shadow-3` and leaves room above the last card
-(`main .wrap` bottom padding). While the Needs you strip reaches into its
-band (the bottom 72 px of the screen: scrolled there, or pushed down by an
-open Filters) it steps aside, as it does for the selection bar (hidden,
-out of the tab order, never while it has focus), so it covers no row's
-title or answer buttons, and comes back once the strip has passed; a
+(`main .wrap` bottom padding). It never covers a banner: the rows between
+the lane tabs and the lanes (the sprint strip, the PM's advice card "2 of 3
+worker slots free...", the Needs you strip, a squad's head and goal, and
+any row a feature adds there: `main .wrap`'s visible children before
+`.board-layout`). While any of them reaches into its band (the bottom
+72 px of the screen: scrolled there, or pushed down by an open Filters) it
+steps aside, as it does for the selection bar (hidden, out of the tab
+order, never while it has focus), and comes back once they have passed.
+This holds at every scroll position, not only at rest, which is why it is
+a step-aside and not reserved room: bottom padding cannot keep a banner
+clear mid-scroll, and wrapping every banner's text short of the button
+would cost each line a third of its width. Lane cards are the one thing it
+may lie over while scrolling; at rest the last one has room above it. A
 folded 48 px circle was tried and still hid a title's end
-(`static/fab-room.js`, `css/895-board-nits.css`). No horizontal page overflow at 390 px.
+(`static/fab-room.js`, `css/895-board-nits.css`; checked at 360 and
+390 px, light and dark, by `tests/test_fab_room_banners.py`). No
+horizontal page overflow at 390 px.
 
 **Empty states.** Centred, max 560 px, heading `--text-xl` `--fg`, body
 `--muted`, commands in a `--lane` code chip. The empty board is the

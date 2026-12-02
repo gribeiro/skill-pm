@@ -32,6 +32,15 @@ reused by a process with another start time). It stops only processes whose
 command line names that exact profile (``--user-data-dir=<dir>``): never by
 process name, so the user's own Chrome and other runs' Chromes are safe.
 
+``ps`` gives three answers here, as in pm (``pmtool.squad_runtime.ps_command``,
+tests/test_ps_callers.py): an answer, "no such process", or no answer (it
+failed, timed out, or printed only a name in parentheses, ``(Google Chrome
+He)``, for a process whose arguments it could not read on a loaded macOS
+machine). No answer is never read as "gone" or "nobody uses this profile":
+an owner whose start time can't be read counts as alive, and a profile is
+removed only after a listing that answered shows nothing still using it;
+otherwise it is kept for the next sweep.
+
 Standard library only.
 """
 
@@ -114,14 +123,37 @@ def read_record(path):
 
 # ---------------------------------------------------------------- processes
 
-def start_time(pid):
-    """The process's start time as ps prints it, or None."""
+PS_TIMEOUT = 10
+
+
+def args_unread(cmd):
+    """Whether ``ps`` printed only the process name in parentheses (it
+    could not read the process's arguments at that moment): no answer
+    about what the process runs (kb ``ps-args-unread-reads-as-dead``)."""
+    cmd = (cmd or "").strip()
+    return len(cmd) > 2 and cmd[0] == "(" and cmd[-1] == ")"
+
+
+def start_check(pid):
+    """``(state, start time)`` of ``pid`` from ``ps -o lstart=``:
+    ``("ok", text)``; ``("gone", None)`` when ps ran and listed no such
+    process; ``("unknown", None)`` when it could not be run, timed out or
+    failed some other way."""
     try:
-        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True,
-                             text=True, timeout=10, stdin=subprocess.DEVNULL).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out or None
+        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True,
+                           text=True, timeout=PS_TIMEOUT, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return "unknown", None
+    out = (r.stdout or "").strip()
+    if out:
+        return "ok", out
+    return ("gone", None) if r.returncode == 1 else ("unknown", None)
+
+
+def start_time(pid):
+    """The process's start time as ps prints it, or None (gone, or no
+    answer: :func:`start_check` tells them apart)."""
+    return start_check(pid)[1]
 
 
 def pid_alive(pid):
@@ -146,23 +178,54 @@ def owner_alive(path, name_pid):
     if not pid_alive(pid):
         return False
     then = rec.get("owner_started")
-    now = start_time(pid) if then else None
-    return not (then and now and now != then)
+    if not then:
+        return True
+    state, now = start_check(pid)
+    if state == "gone":
+        return False        # ended since pid_alive asked
+    if state == "unknown":
+        return True         # no answer: alive, the next sweep asks again
+    return now == then
+
+
+def _might_be_chrome(cmd):
+    return "chrom" in cmd.lower()
+
+
+def process_list():
+    """``(state, [(pid, command line)])`` of this user's processes.
+    ``state`` is ``"ok"`` when ``ps`` answered for every process that
+    could be a Chrome; ``"unknown"`` when it could not be run, timed out,
+    failed, or could not read the arguments of a process named like a
+    Chrome (``(Google Chrome He)``): that one may be using any profile.
+    The rows are what it could read (none when ps gave nothing)."""
+    try:
+        r = subprocess.run(["ps", "-axww", "-o", "pid=,uid=,command="], capture_output=True,
+                           text=True, timeout=2 * PS_TIMEOUT, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown", []
+    me, rows, listed, unread = os.getuid(), [], 0, False
+    for line in (r.stdout or "").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) != 3 or not (parts[0].isdigit() and parts[1].isdigit()):
+            continue
+        listed += 1
+        if int(parts[1]) != me:
+            continue
+        if args_unread(parts[2]):
+            unread = unread or _might_be_chrome(parts[2])
+            continue
+        rows.append((int(parts[0]), parts[2]))
+    if r.returncode != 0 or not listed:   # ps lists itself: empty is no answer
+        return "unknown", rows
+    return ("unknown" if unread else "ok"), rows
 
 
 def processes():
-    """[(pid, command line)] of this user's processes."""
-    try:
-        out = subprocess.run(["ps", "-axww", "-o", "pid=,uid=,command="], capture_output=True,
-                             text=True, timeout=20, stdin=subprocess.DEVNULL).stdout
-    except (OSError, subprocess.SubprocessError):
-        return []
-    me, rows = os.getuid(), []
-    for line in out.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit() and int(parts[1]) == me:
-            rows.append((int(parts[0]), parts[2]))
-    return rows
+    """[(pid, command line)] of this user's processes that ps could read
+    (:func:`process_list` without its state: no answer lists fewer, so
+    a caller of this one only ever signals less)."""
+    return process_list()[1]
 
 
 def uses_profile(cmd, path):
@@ -212,6 +275,35 @@ def remove_profile(path):
     shutil.rmtree(path, ignore_errors=True)
 
 
+def profile_in_use(path, listing=None):
+    """True when a process still names this profile, False when a
+    listing that answered shows none, None when ps gave no answer."""
+    state, rows = process_list() if listing is None else listing
+    me = os.getpid()
+    if any(pid != me and uses_profile(cmd, path) for pid, cmd in rows):
+        return True
+    return False if state == "ok" else None
+
+
+def stop_and_remove(path, procs=None, wait=3.0, settle=1.0):
+    """Stop every process using this profile (:func:`stop_profile_procs`),
+    then remove it once a listing that answered shows nothing still using
+    it (waiting up to ``settle`` seconds for the stopped ones to go).
+    Returns ``(pids stopped, removed)``: with no answer from ps the
+    profile is kept, for the next sweep (its owner is gone by then), never
+    removed under a Chrome that may still run."""
+    pids = stop_profile_procs(path, procs, wait=wait)
+    end = time.monotonic() + settle
+    while True:
+        used = profile_in_use(path)
+        if used is False:
+            remove_profile(path)
+            return pids, True
+        if time.monotonic() >= end:
+            return pids, False
+        time.sleep(0.1)
+
+
 # ---------------------------------------------------------------- sweep
 
 def leftovers(root=None):
@@ -238,9 +330,12 @@ def leftovers(root=None):
     return out
 
 
-def sweep(root=None, dry_run=False):
+def sweep(root=None, dry_run=False, kept=None):
     """Stop and remove what owners that are gone left behind. Returns
-    [(profile dir, [pids stopped or, with dry_run, to stop])]."""
+    [(profile dir, [pids stopped or, with dry_run, to stop])] of the
+    profiles removed (with dry_run: to remove). A profile ps could not
+    show free (no answer, :func:`stop_and_remove`) is kept for the next
+    sweep and appended to ``kept`` (a list) when given."""
     found = leftovers(root)
     if not found:
         return []
@@ -250,8 +345,11 @@ def sweep(root=None, dry_run=False):
         if dry_run:
             done.append((path, profile_pids(path, procs)))
             continue
-        done.append((path, stop_profile_procs(path, procs)))
-        remove_profile(path)
+        pids, removed = stop_and_remove(path, procs)
+        if removed:
+            done.append((path, pids))
+        elif kept is not None:
+            kept.append((path, pids))
     return done
 
 
@@ -317,11 +415,15 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="list what would be removed")
     ap.add_argument("--root", help="the profile root (default: $PM_CHROME_ROOT or /tmp/pm-chrome-<uid>)")
     args = ap.parse_args(argv)
-    done = sweep(args.root, dry_run=args.dry_run)
+    kept = []
+    done = sweep(args.root, dry_run=args.dry_run, kept=kept)
     verb = "would remove" if args.dry_run else "removed"
     for path, pids in done:
         print("%s %s (%s)" % (verb, path, ", ".join("pid %d" % p for p in pids) or "no processes"))
-    if not done:
+    for path, pids in kept:
+        print("kept %s: ps gave no answer about what still uses it; the next sweep checks "
+              "again" % path)
+    if not done and not kept:
         print("no leftover Chrome profiles in %s" % (args.root or root_dir()))
     return 0
 

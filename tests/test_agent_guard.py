@@ -244,6 +244,7 @@ NOT_AGENTS = {
         "pm squad wake (pm itself; its resume goes through the guard)",
     ("squad_runtime.py", "ps_command"): "ps",
     ("squad_runtime.py", "ps_commands"): "ps",
+    ("squad_runtime.py", "ps_started"): "ps",
     ("update.py", "_run"): "git",
     ("update.py", "_ssh_configured"): "git",
     ("update.py", "_relink"): "install.sh",
