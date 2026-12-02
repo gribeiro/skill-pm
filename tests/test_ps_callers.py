@@ -14,10 +14,19 @@ classified here.
 ``os.kill(pid, 0)`` is the other way pm asks: it answers for sure
 (ProcessLookupError is gone; anything else, there). Those functions are
 listed too, so a new one is looked at.
+
+The scripts under scripts/ follow the same rule (ps-rule-leftovers):
+scripts/chrome_procs.py is the one that runs ps, and every reader of its
+answers is listed in :data:`SCRIPT_CALLERS`. scripts/qa/ (and tests/qa/,
+docs/qa/) belong to the QA squad and are not walked here.
 """
 
 import ast
+import importlib.util
 import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -47,7 +56,7 @@ READERS = {
         "wrapper_check", "wrapper_alive", "running_text"}),
     "server.py": ({"server"}, {"_serve_check", "_is_serve_process"}),
     "assistant.py": ({"assistant"}, {"_wrapper_alive"}),
-    "squad_reach.py": (set(), {"_waker"}),
+    "squad_reach.py": (set(), {"_waker", "_lead_now"}),
     "request_wait.py": (set(), {"_ppid_of"}),
 }
 
@@ -81,9 +90,13 @@ CALLERS = {
         "the wake is still going (until WAKE_MAX_S)",
     ("squad_reach.py", "settle", "squad_runtime.lead_check"):
         "nothing recorded: the next reader asks again",
-    ("squad_reach.py", "kick", "squad_runtime.lead_check"):
-        "starts the wake, which asks again and refuses to start a second "
-        "lead on no answer",
+    ("squad_reach.py", "_lead_now", "squad_runtime.lead_check"): UNKNOWN,
+    ("squad_reach.py", "kick", "squad_reach._lead_now"):
+        "asks again (_ask_again); still no answer starts no wake: a "
+        "lead_unknown note, not a failed wake (ps-rule-leftovers)",
+    ("squad_reach.py", "_ask_again", "squad_reach._lead_now"): UNKNOWN,
+    ("squad_reach.py", "recheck_unknown", "squad_reach._lead_now"):
+        "keeps the note: the next reader asks again",
     ("squad_reach.py", "wake", "squad_runtime.lead_check"):
         "asks again (tries); then the resume refuses on no answer",
     # launch claims past their TTL (wall clock: a machine sleep)
@@ -148,6 +161,69 @@ PID_ONLY = {
 
 STARTS = {"Popen", "run", "call", "check_call", "check_output"}
 
+# ---- scripts/ (not scripts/qa: the QA squad's)
+
+SCRIPTS = os.path.join(ROOT, "scripts")
+SCRIPT_SKIP = ("qa", "__pycache__")
+
+SCRIPT_PS_RUNS = {
+    ("chrome_procs.py", "start_check"): "one pid's start time: ok, gone or "
+                                        "unknown",
+    ("chrome_procs.py", "process_list"):
+        "this user's processes: ok, or unknown (failed, timed out, or a "
+        "Chrome-named process whose arguments it could not read)",
+}
+
+# chrome_procs' functions that read ps's answer; other scripts load the
+# module as ``cp``, ``mod`` or ``chrome_procs()``.
+SCRIPT_READERS = {"start_check", "start_time", "owner_alive", "process_list",
+                  "processes", "profile_pids", "profile_in_use",
+                  "stop_profile_procs", "stop_and_remove", "leftovers",
+                  "sweep"}
+SCRIPT_ALIASES = {"cp", "mod", "chrome_procs"}
+
+FEWER = "no answer lists fewer: fewer signalled, none judged gone"
+KEPT = "the profile is kept for the next sweep, never removed"
+SCRIPT_CALLERS = {
+    ("chrome_procs.py", "start_time", "start_check"):
+        "None, like gone: only new_profile uses it",
+    ("chrome_procs.py", "new_profile", "start_time"):
+        "no start time recorded: owner_alive then goes by the pid alone",
+    ("chrome_procs.py", "owner_alive", "start_check"):
+        "alive: the next sweep asks again (gone is a positive answer)",
+    ("chrome_procs.py", "leftovers", "owner_alive"):
+        "not a leftover (owner_alive says alive)",
+    ("chrome_procs.py", "processes", "process_list"):
+        "the rows ps could read: " + FEWER,
+    ("chrome_procs.py", "profile_pids", "processes"): FEWER,
+    ("chrome_procs.py", "stop_profile_procs", "profile_pids"): FEWER,
+    ("chrome_procs.py", "profile_in_use", "process_list"):
+        "None (unknown), never False",
+    ("chrome_procs.py", "stop_and_remove", "stop_profile_procs"): FEWER,
+    ("chrome_procs.py", "stop_and_remove", "profile_in_use"):
+        "removed only on False: " + KEPT,
+    ("chrome_procs.py", "sweep", "leftovers"): "not a leftover",
+    ("chrome_procs.py", "sweep", "processes"): FEWER,
+    ("chrome_procs.py", "sweep", "profile_pids"): "dry run: " + FEWER,
+    ("chrome_procs.py", "sweep", "stop_and_remove"): KEPT + " (kept=)",
+    ("chrome_procs.py", "main", "sweep"): "prints 'kept ...: ps gave no "
+                                          "answer'",
+    ("board_shots.py", "Chrome.__init__", "sweep"): KEPT,
+    ("board_shots.py", "Chrome.close", "stop_and_remove"):
+        KEPT + ": the sweep after this owner is gone removes it",
+    ("browser_sweep.py", "stop_chromes", "processes"): FEWER,
+    ("browser_sweep.py", "stop_chromes", "stop_and_remove"): KEPT,
+    ("browser_sweep.py", "leftovers", "processes"):
+        FEWER + "; the job's leftover count may be low on no answer",
+    ("proc_watch.py", "_stop_chrome_profile", "stop_and_remove"): KEPT,
+    ("run_tests.py", "sweep_chrome", "sweep"): KEPT,
+}
+
+SCRIPT_PID_ONLY = {
+    ("chrome_procs.py", "pid_alive"),
+    ("proc_watch.py", "_exists"),
+}
+
 _PARSED = []
 
 
@@ -162,6 +238,45 @@ def modules():
                         _PARSED.append((os.path.relpath(path, PMTOOL),
                                         ast.parse(f.read())))
     return list(_PARSED)
+
+
+_SCRIPTS_PARSED = []
+
+
+def script_modules():
+    if not _SCRIPTS_PARSED:
+        for root, dirs, files in os.walk(SCRIPTS):
+            dirs[:] = [d for d in dirs if d not in SCRIPT_SKIP]
+            for fn in sorted(files):
+                if fn.endswith(".py"):
+                    path = os.path.join(root, fn)
+                    with open(path, encoding="utf-8") as f:
+                        _SCRIPTS_PARSED.append((os.path.relpath(path, SCRIPTS),
+                                                ast.parse(f.read())))
+    return list(_SCRIPTS_PARSED)
+
+
+def script_reader(rel, call):
+    """The chrome_procs function ``call`` calls, if it reads ps."""
+    f = call.func
+    if rel == "chrome_procs.py" and isinstance(f, ast.Name) \
+            and f.id in SCRIPT_READERS:
+        return f.id
+    if isinstance(f, ast.Attribute) and f.attr in SCRIPT_READERS:
+        v = f.value
+        if isinstance(v, ast.Name) and v.id in SCRIPT_ALIASES:
+            return f.attr
+        if isinstance(v, ast.Call) and isinstance(v.func, ast.Name) \
+                and v.func.id == "chrome_procs":
+            return f.attr
+    return None
+
+
+def pid_only(call):
+    f = call.func
+    return (isinstance(f, ast.Attribute) and f.attr == "kill"
+            and len(call.args) == 2 and isinstance(call.args[1], ast.Constant)
+            and call.args[1].value == 0)
 
 
 def calls(tree):
@@ -249,6 +364,161 @@ class PsCallerWalk(unittest.TestCase):
                           if isinstance(h, ast.ExceptHandler) and h.type}
                 self.assertIn("ProcessLookupError", caught,
                               "%s %s" % (rel, node.name))
+
+
+class ScriptsPsCallerWalk(unittest.TestCase):
+    """The same rule for scripts/ (not scripts/qa)."""
+
+    def test_only_chrome_procs_runs_ps(self):
+        found = {(rel, fn) for rel, tree in script_modules()
+                 for fn, call in calls(tree) if runs_ps(call)}
+        self.assertEqual(found - set(SCRIPT_PS_RUNS), set(),
+                         "a new ps call in scripts/: read ok / gone / "
+                         "unknown as chrome_procs does, and list it here")
+        self.assertEqual(set(SCRIPT_PS_RUNS) - found, set(),
+                         "stale SCRIPT_PS_RUNS")
+
+    def test_every_reader_is_classified(self):
+        found = {(rel, fn, r) for rel, tree in script_modules()
+                 for fn, call in calls(tree)
+                 for r in [script_reader(rel, call)] if r}
+        self.assertEqual(sorted(found - set(SCRIPT_CALLERS)), [],
+                         "a new reader of ps's answer in scripts/: no answer "
+                         "must mean 'check again', never 'gone'. Say what it "
+                         "becomes there in SCRIPT_CALLERS")
+        self.assertEqual(sorted(set(SCRIPT_CALLERS) - found), [],
+                         "stale SCRIPT_CALLERS")
+
+    def test_pid_only_checks(self):
+        found = {(rel, fn) for rel, tree in script_modules()
+                 for fn, call in calls(tree) if pid_only(call)}
+        self.assertEqual(found, SCRIPT_PID_ONLY)
+        for rel, tree in script_modules():
+            for node in ast.walk(tree):
+                if isinstance(node, ast.FunctionDef) and \
+                        (rel, node.name) in SCRIPT_PID_ONLY:
+                    caught = {ast.unparse(h.type) for h in ast.walk(node)
+                              if isinstance(h, ast.ExceptHandler) and h.type}
+                    self.assertIn("ProcessLookupError", caught)
+
+    def test_the_walk_skips_only_the_qa_squads_folder(self):
+        rels = {rel for rel, _ in script_modules()}
+        self.assertIn("chrome_procs.py", rels)
+        self.assertFalse(any(r.startswith("qa" + os.sep) for r in rels))
+
+
+def _load_chrome_procs():
+    spec = importlib.util.spec_from_file_location(
+        "pm_chrome_procs_ps_test", os.path.join(SCRIPTS, "chrome_procs.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _ps(stdout="", rc=0, raises=None):
+    """A stand-in for subprocess.run that answers like ps."""
+    def run(argv, **kw):
+        if raises:
+            raise raises
+        return subprocess.CompletedProcess(argv, rc, stdout, "")
+    return run
+
+
+class ChromeProcsNoAnswer(unittest.TestCase):
+    """scripts/chrome_procs.py: no answer from ps is never 'gone' or
+    'nobody uses this profile'."""
+
+    def setUp(self):
+        self.cp = _load_chrome_procs()
+        self.root = tempfile.mkdtemp(prefix="ps-callers-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.me = os.getuid()
+
+    def ps(self, **kw):
+        return mock.patch.object(self.cp.subprocess, "run", _ps(**kw))
+
+    def listing(self, *rows):
+        return "".join("%6d %5d %s\n" % (pid, self.me, cmd)
+                       for pid, cmd in rows) + "%6d %5d ps\n" % (1, 0)
+
+    def test_process_list_answers(self):
+        with self.ps(stdout=self.listing((10, "/bin/zsh"))):
+            self.assertEqual(self.cp.process_list(), ("ok", [(10, "/bin/zsh")]))
+        # A process whose arguments ps could not read: one named like a
+        # Chrome makes the listing no answer; any other does not.
+        with self.ps(stdout=self.listing((10, "/bin/zsh"),
+                                         (11, "(Google Chrome He)"))):
+            self.assertEqual(self.cp.process_list(),
+                             ("unknown", [(10, "/bin/zsh")]))
+        with self.ps(stdout=self.listing((10, "/bin/zsh"), (12, "(Python)"))):
+            self.assertEqual(self.cp.process_list()[0], "ok")
+        for kw in ({"raises": subprocess.TimeoutExpired("ps", 20)},
+                   {"raises": OSError("can't fork")},
+                   {"stdout": "", "rc": 0}, {"stdout": "", "rc": 1},
+                   {"stdout": self.listing((10, "/bin/zsh")), "rc": -9}):
+            with self.ps(**kw):
+                self.assertEqual(self.cp.process_list()[0], "unknown", kw)
+
+    def test_start_check_answers(self):
+        with self.ps(stdout="Mon Dec  1 08:00:00 2026\n"):
+            self.assertEqual(self.cp.start_check(5),
+                             ("ok", "Mon Dec  1 08:00:00 2026"))
+        with self.ps(stdout="", rc=1):
+            self.assertEqual(self.cp.start_check(5), ("gone", None))
+        with self.ps(raises=subprocess.TimeoutExpired("ps", 10)):
+            self.assertEqual(self.cp.start_check(5), ("unknown", None))
+        with self.ps(stdout="", rc=-15):
+            self.assertEqual(self.cp.start_check(5), ("unknown", None))
+
+    def test_owner_with_no_answer_is_alive(self):
+        me = os.getpid()
+        path = os.path.join(self.root, "pm-chrome-%d-abc" % me)
+        os.makedirs(path)
+        self.cp._write_record(path, {"owner_pid": me,
+                                     "owner_started": "Thu Jan  1 1970"})
+        with self.ps(raises=subprocess.TimeoutExpired("ps", 10)):
+            self.assertTrue(self.cp.owner_alive(path, me))
+        with self.ps(stdout="Fri Jan  2 1970\n"):
+            self.assertFalse(self.cp.owner_alive(path, me))   # pid reused
+        with self.ps(stdout="", rc=1):
+            self.assertFalse(self.cp.owner_alive(path, me))   # gone since
+
+    def dead_profile(self):
+        p = subprocess.Popen(["true"])
+        p.wait()
+        path = os.path.join(self.root, "pm-chrome-%d-x" % p.pid)
+        os.makedirs(path)
+        return path
+
+    def test_sweep_keeps_a_profile_ps_could_not_show_free(self):
+        path = self.dead_profile()
+        orig = self.cp.stop_and_remove
+        self.cp.stop_and_remove = lambda p, procs=None: orig(p, procs, wait=0,
+                                                             settle=0)
+        kept = []
+        with self.ps(stdout=self.listing((10, "(Google Chrome He)"))):
+            self.assertEqual(self.cp.sweep(self.root, kept=kept), [])
+        self.assertTrue(os.path.isdir(path))
+        self.assertEqual(kept, [(path, [])])
+        with self.ps(raises=subprocess.TimeoutExpired("ps", 20)):
+            self.assertEqual(self.cp.sweep(self.root), [])
+        self.assertTrue(os.path.isdir(path))
+        # An answer that shows nobody uses it: removed.
+        with self.ps(stdout=self.listing((10, "/bin/zsh"))):
+            self.assertEqual(self.cp.sweep(self.root), [(path, [])])
+        self.assertFalse(os.path.exists(path))
+
+    def test_stop_and_remove(self):
+        path = os.path.join(self.root, "pm-chrome-1-y")
+        os.makedirs(path)
+        with self.ps(stdout=self.listing((10, "(chrome_crashpad)"))):
+            self.assertEqual(self.cp.stop_and_remove(path, wait=0, settle=0),
+                             ([], False))
+        self.assertTrue(os.path.isdir(path))
+        self.assertIsNone(self.cp.profile_in_use(path, ("unknown", [])))
+        self.assertTrue(self.cp.profile_in_use(path, ("unknown", [
+            (10, "chrome --user-data-dir=" + path)])))
+        self.assertFalse(self.cp.profile_in_use(path, ("ok", [])))
 
 
 class SettleAsksAgain(unittest.TestCase):
