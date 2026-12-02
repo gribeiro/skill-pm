@@ -20,7 +20,7 @@
 
 100 | `pm squad say NAME TEXT\|-` | a message in the squad's thread (you, the PM, the squad's own lead) |
 
-110 | `pm squad ask NAME --file F\|--data JSON` | the squad's lead only: multiple-choice questions for the user (one round open at a time) |
+110 | `pm squad ask NAME --file F\|--data JSON [--image PATH]...` | the squad's lead only: multiple-choice questions for the user (one round open at a time), with up to 6 images |
 
 120 | `pm squad answer NAME --file F\|--data JSON` | you: answer the lead's open questions |
 

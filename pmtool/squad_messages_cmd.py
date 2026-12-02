@@ -234,12 +234,23 @@ def cmd_say(ctx, args):
 
 
 def cmd_ask(ctx, args):
+    from pmtool import question_images as qi
     name, by = _caller(ctx, args.name, "ask")
-    m = sm.ask(ctx.conn, ctx.project, name, _input(args), by=by)
-    return _with(ctx, name, "message", m,
-                 "asked round %d of questions in squad %s's thread (message "
-                 "%d); go on with your work: the answer comes in the thread"
-                 % (m["data"]["round"], name, m["id"]))
+    data = _input(args)
+    m, shots = qi.ask_with(
+        ctx.conn, ctx.project, args.image, sm.LEAD, "squad_question",
+        lambda: sm.ask(ctx.conn, ctx.project, name, data, by=by),
+        lambda o: {"squad_message_id": o["id"], "event": qi.message_event(
+            ctx.conn, ctx.project, "squad_message", o["id"])},
+        hint=ctx.repo)
+    data, text = _with(ctx, name, "message", m,
+                       "asked round %d of questions in squad %s's thread "
+                       "(message %d)%s; go on with your work: the answer "
+                       "comes in the thread" % (m["data"]["round"], name,
+                                                m["id"],
+                                                qi.with_words(len(shots))))
+    data["images"] = shots
+    return data, text
 
 
 def cmd_answer(ctx, args):
@@ -319,6 +330,11 @@ def register(ssub):
                         "for the user")
     a.add_argument("name")
     _json_args(a)
+    a.add_argument("--image", action="append", default=[], metavar="PATH",
+                   help="an image to show with the questions (PNG, JPEG, "
+                        "WebP or GIF; repeat for up to 6): from the "
+                        "project's repository, a worktree or the temp "
+                        "folder, never from a pm home")
     an = cli.add_command(ssub, "answer", cmd_answer,
                          "you: answer the lead's open questions")
     an.add_argument("name")

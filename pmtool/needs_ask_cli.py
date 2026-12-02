@@ -53,15 +53,23 @@ def cmd_ask(ctx, args):
     data = _input(args)
     if data is None:
         raise ValueError(na.ASK_HELP)
-    out = na.ask(ctx.conn, ctx.project, slug, data, by=by, squad=squad)
+    from pmtool import question_images as qi
+    out, shots = qi.ask_with(
+        ctx.conn, ctx.project, args.image, by, "task_ask",
+        lambda: na.ask(ctx.conn, ctx.project, slug, data, by=by,
+                       squad=squad),
+        lambda o: {"task_id": o["task"]["id"], "event_id": o["ask"],
+                   "event": o["ask"]}, hint=ctx.repo)
+    out["images"] = shots
     if by == na.LEAD:
         how = ("the answer comes in your squad's thread (pm squad thread "
                "%s --unread)" % squad)
     else:
         how = ("the answer leads pm status, pm next and pm request wait "
                "until you read it with pm task answers")
-    return out, ("asked the user about %s; it waits on them in Needs you. "
-                 "Go on with other work: %s" % (slug, how))
+    return out, ("asked the user about %s%s; it waits on them in Needs "
+                 "you. Go on with other work: %s"
+                 % (slug, qi.with_words(len(shots)), how))
 
 
 def _show(item):
@@ -227,6 +235,11 @@ def register(subparsers):
                           '3 questions of 2 to 4 options')
     src.add_argument("--file", metavar="FILE", help="the same JSON from a "
                      "file (- for stdin)")
+    a.add_argument("--image", action="append", default=[], metavar="PATH",
+                   help="an image to show with the question (PNG, JPEG, "
+                        "WebP or GIF; repeat for up to 6): an agent's from "
+                        "the project's repository, a worktree or the temp "
+                        "folder, never from a pm home")
 
     w = cli.add_command(tsub, "answer", cmd_answer,
                         "show or answer the question waiting on you about "

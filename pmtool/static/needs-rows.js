@@ -7,7 +7,7 @@
 // ("Sent to the PM: Merge it ... Not read yet", Undo) until its reader
 // has read it. Also the empty and done lines. One kind is not a question:
 // "setup", a squad only you can unblock in a terminal (needs-setup.js).
-import { ALL, ago, el, errorText, state, when } from "/core.js";
+import { ALL, ago, el, errorText, state, ui, when } from "/core.js";
 import { announce } from "/keys.js";
 import { askForm } from "/needs-ask.js";
 import { undoAnswer } from "/needs-ask-data.js";
@@ -37,6 +37,8 @@ export function fillRow(li, b, item, ctx) {
   var row = el("div", "needs-line"), line = el("span", "needs-row-ask");
   if (item) {
     line.append(el("span", "needs-asker", item.asker.label + " asks:"), " ", el("span", "needs-q", item.question));
+    var note = ui.questionImagesNote && ui.questionImagesNote(item); // question-images.js
+    if (note) line.append(" ", note);
   } else {
     line.append(el("span", "needs-asker", "Getting the question…"));
   }

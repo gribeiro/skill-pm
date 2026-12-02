@@ -14,7 +14,7 @@
 
 70 | `pm request close ID --status planned\|declined\|answered [--task SLUG ...] [--sprint NAME]` | close a request (`--task`: a task it became; `--sprint NAME` with `--status planned`: the sprint a goal request was planned into, with its tasks: the `--task` ones, else the sprint's tasks tied to it, filed by its assistant or with `pm task add ... --request N`; refused when none) |
 
-80 | `pm request ask ID --file F\|--data JSON` | assistant only: up to 3 multiple-choice questions for the user (`--file -` reads stdin) |
+80 | `pm request ask ID --file F\|--data JSON [--image PATH]...` | assistant only: up to 3 multiple-choice questions for the user (`--file -` reads stdin), with up to 6 images |
 
 90 | `pm request result ID --file F\|--data JSON` | assistant only: what it understood, the tasks it filed, instructions for the PM, an answer, its assumptions, or a `goal` (`{title, outcome, outline, constraints}`) for the PM to plan as a sprint |
 

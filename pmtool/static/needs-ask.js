@@ -9,7 +9,7 @@
 // throws work away asks you to confirm first. What you picked and typed is
 // kept per item across polls until it is sent. A task's question also
 // takes images on your answer (needs-images.js): Send waits for them.
-import { el, errorText, feature, state } from "/core.js";
+import { el, errorText, feature, state, ui } from "/core.js";
 import { OTHER } from "/ask-view.js";
 import { sendAnswer } from "/needs-ask-data.js";
 import { imageControl } from "/needs-images.js";
@@ -41,6 +41,8 @@ export function askForm(item, on) {
   // readers only (it still names the group of choices).
   if (item.questions.length === 1) form.classList.add("needs-one");
   if (item.context) form.append(el("p", "needs-context", item.context));
+  var shots = ui.questionImages && ui.questionImages(item); // question-images.js
+  if (shots) form.append(shots);
   item.questions.forEach(function (q, i) { form.append(fieldset(item, q, i, id, d)); });
   var pics = item.task && IMAGE_KINDS[item.kind] ?
     imageControl({ project: item.project || state.project, key: item.key, zone: form }) : null;
