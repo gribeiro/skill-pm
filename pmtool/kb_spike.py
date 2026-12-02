@@ -46,7 +46,7 @@ import json
 import os
 import re
 
-from pmtool import db, gitops, kb, text_mask
+from pmtool import db, gitops, kb  # text_mask: where it is used
 
 LABEL = "spike"
 TAG = "spike"
@@ -401,6 +401,7 @@ def _author(writer, conn=None, project=None):
     ``worker`` for a pm worker run, ``pm`` for a caller that may write as
     the PM (:func:`pmtool.kb_review.problem`), ``lead`` for a squad lead,
     else ``agent`` (a sub-agent, a session that isn't the PM)."""
+    from pmtool import text_mask
     if writer == text_mask.USER:
         return "you"
     if os.environ.get("PM_WORKER_TASK"):
@@ -431,6 +432,7 @@ def save(conn, project, task, text, path, sha, decision_text=None,
     is marked :data:`REVIEW_MARK` with who saved it and when
     (``in_review`` in the result); a later save without it (the merge)
     drops the mark."""
+    from pmtool import text_mask
     slug = task["slug"]
     writer = text_mask.check_writer(writer or text_mask.cli_writer())
     if author is None:
@@ -710,6 +712,7 @@ def after_drop(conn, project, task, writer=None):
     its mark changed to :data:`DROPPED_MARK` so no reader takes its
     decision for the project's. Returns ``{entry, text}`` or None (not a
     spike, no marked page, the knowledge base off). Never raises."""
+    from pmtool import text_mask
     try:
         if not is_spike(task) or not kb.enabled(conn, project):
             return None

@@ -27,7 +27,7 @@ only.
 import re
 from datetime import date
 
-from pmtool import db, ref_fence, text_mask
+from pmtool import db, ref_fence  # text_mask: imported by the writes
 
 STATUSES = ("open", "closed")
 MAX_NAME = 80
@@ -264,6 +264,7 @@ def summary(p):
 def add_milestone(conn, project, name, goal="", target=None, writer=None):
     """Add an open milestone at the end. ``writer``: who wrote the name and
     goal (:mod:`pmtool.text_mask`; None: an agent, masked)."""
+    from pmtool import text_mask
     name = clean_name(text_mask.prepare(conn, writer, clean_name(name)))
     goal = text_mask.prepare(conn, writer, check_goal(goal))
     target = check_target(target)
@@ -289,6 +290,7 @@ def update_milestone(conn, project, name, new_name=None, goal=None,
     """Rename it, change its goal or its target (None or "" clears it).
     Only what changes is written; nothing changed writes nothing. Returns
     the milestone plus ``changed`` (the fields that changed)."""
+    from pmtool import text_mask
     m = require(conn, project, name)
     fields = {}
     if new_name is not None:

@@ -22,7 +22,8 @@ import json
 import sys
 
 from pmtool import assistant, cli, db, request_waiting, requests_store as rs
-from pmtool import ref_fence, request_goal, request_wait, text_mask
+# text_mask: imported in cmd_add (pm request wait reads only)
+from pmtool import ref_fence, request_goal, request_wait
 from pmtool.sprint_label import sprint_label
 
 CLOSE_STATUSES = ("planned", "declined", "answered")
@@ -139,6 +140,7 @@ def fmt_view(v):
 
 
 def cmd_add(ctx, args):
+    from pmtool import text_mask
     ctx.ensure_project()
     writer = text_mask.cli_writer()
     v = assistant.submit(ctx.conn, ctx.project, args.text, hint=ctx.repo,

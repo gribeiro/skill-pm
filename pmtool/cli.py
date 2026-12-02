@@ -101,10 +101,39 @@ def _colour_possible():
 _HAS_COLOR = sys.version_info >= (3, 14)
 
 
+def _columns():
+    """``shutil.get_terminal_size().columns``, without importing shutil
+    (on Python 3.14+ it loads bz2, lzma and zstd: about 8 ms of CPU)."""
+    try:
+        columns = int(os.environ["COLUMNS"])
+    except (KeyError, ValueError):
+        columns = 0
+    if columns <= 0:
+        try:
+            columns = os.get_terminal_size(sys.__stdout__.fileno()).columns
+        except (AttributeError, ValueError, OSError):
+            columns = 0
+    return columns or 80
+
+
+class _Formatter(argparse.HelpFormatter):
+    """argparse's help formatter, measuring the terminal as argparse does
+    (:func:`_columns`). argparse makes one for every parser and checked
+    argument, so every ``pm`` call makes some."""
+
+    def __init__(self, prog, indent_increment=2, max_help_position=24,
+                 width=None):
+        if width is None:
+            width = _columns() - 2
+        super().__init__(prog, indent_increment, max_help_position, width)
+
+
 class _Parser(argparse.ArgumentParser):
     def __init__(self, *args, **kwargs):
         if _HAS_COLOR and kwargs.get("color") is None:
             kwargs["color"] = _colour_possible()
+        if len(args) < 6:  # formatter_class is the sixth positional
+            kwargs.setdefault("formatter_class", _Formatter)
         super().__init__(*args, **kwargs)
 
     def error(self, message):

@@ -1299,7 +1299,7 @@ def clean_label(name):
     """One label name: trimmed, lowercased, inner whitespace collapsed to
     one space; 1-32 characters of ``[a-z0-9][a-z0-9 _-]*``. ValueError
     otherwise."""
-    from pmtool import text_mask
+    from pmtool import own_idents  # text_mask.check_identifier
     if not isinstance(name, str):
         raise ValueError("label must be a string, got %r" % (name,))
     s = " ".join(name.split()).lower()
@@ -1311,7 +1311,7 @@ def clean_label(name):
     if not _LABEL_RE.match(s):
         raise ValueError("invalid label %r: use a-z, 0-9, spaces, '-' "
                          "and '_', starting with a letter or digit" % s)
-    return text_mask.check_identifier("label", s)
+    return own_idents.check_identifier("label", s)
 
 
 def clean_labels(labels):

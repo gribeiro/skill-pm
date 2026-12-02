@@ -37,7 +37,7 @@ import json
 import re
 import sys
 
-from pmtool import db, kb, text_mask
+from pmtool import db, kb  # text_mask: where it is used
 
 ROLES = ("worker", "lead", "pm", "qa", "assistant")
 DEFAULT_MAX_CHARS = 16000
@@ -669,6 +669,7 @@ def log_read(conn, project, slug, writer, environ=None):
     (``pm kb show``); nothing for the user. The provenance comes from the
     worker variables; one that doesn't check out is left out, the read is
     still logged."""
+    from pmtool import text_mask
     if text_mask.check_writer(writer) != text_mask.AGENT:
         return None
     try:

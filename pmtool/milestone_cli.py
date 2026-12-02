@@ -32,7 +32,8 @@ Standard library only.
 
 import shlex
 
-from pmtool import cli, milestones as ms, ref_fence, text_mask
+from pmtool import cli, milestones as ms, ref_fence
+# text_mask: imported by the writes (pm status runs from this module).
 
 N = ref_fence.name  # an agent reads names others wrote quoted
 
@@ -71,6 +72,7 @@ def _fmt_progress_lines(p):
 
 def cmd_add(ctx, args):
     ctx.ensure_project()
+    from pmtool import text_mask
     writer = text_mask.cli_writer()
     m = ms.add_milestone(ctx.conn, ctx.project, args.name, goal=args.goal,
                          target=args.target, writer=writer)
@@ -102,6 +104,7 @@ def cmd_update(ctx, args):
     if args.new_name is None and args.goal is None and target is ms._UNSET:
         raise ValueError("nothing to change: pass --name, --goal or "
                          "--target")
+    from pmtool import text_mask
     writer = text_mask.cli_writer()
     m = ms.update_milestone(ctx.conn, ctx.project, args.name,
                             new_name=args.new_name, goal=args.goal,

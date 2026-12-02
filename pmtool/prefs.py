@@ -30,7 +30,7 @@ setting is refused too, so the refusal names the command to use.
 
 import re
 
-from pmtool import db, text_mask
+from pmtool import db, own_idents  # text_mask: by the writes that mask
 from pmtool.storage import (GLOBAL_PROJECT, MAX_JSON, check_choice,
                             dump_json, load_json, require_project)
 
@@ -48,7 +48,7 @@ def check_key(key):
     if not isinstance(key, str) or not KEY_RE.match(key):
         raise ValueError("invalid pref key %r: use 1-64 characters of a-z, "
                          "0-9, '.', '_' and '-'" % (key,))
-    return text_mask.check_identifier("pref key", key)
+    return own_idents.check_identifier("pref key", key)
 
 
 RESERVED_PREFIX = "plugins."
@@ -189,6 +189,7 @@ def set_pref(conn, scope, key, value, project=None):
         return None
     # Settings are never secrets (keys go in the secret store): masked
     # whoever writes them (pmtool/secret_columns.py).
+    from pmtool import text_mask
     value = text_mask.mask_value(value, text_mask.model_keys(conn))
     text = dump_json("pref value", value, MAX_VALUE_BYTES)
     row = conn.execute("SELECT value FROM prefs WHERE scope = ? AND"
