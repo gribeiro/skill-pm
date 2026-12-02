@@ -107,18 +107,60 @@ def budget(conn, project):
     return float(v)
 
 
-def set_budget(conn, project, usd):
+def set_budget(conn, project, usd, flag=True):
     """``pm project set --qa-budget USD`` (None clears it). Returns the
-    cap now stored, or None."""
+    cap now stored, or None. Callers check who writes first
+    (:func:`cap_refusal`; the board's route is the user's write).
+    ``flag`` False: the error speaks of the board's field, not the
+    flag."""
     if usd is None:
         prefs.unset_pref(conn, "project", KEY_BUDGET, project)
         return None
-    usd = float(usd)
+    try:
+        usd = float(usd)
+    except (TypeError, ValueError, OverflowError):
+        usd = float("nan")
     if not usd > 0 or usd != usd or usd == float("inf"):
         raise ValueError("--qa-budget must be a positive amount in USD, or "
-                         "- to clear it")
+                         "- to clear it" if flag else
+                         "The QA budget must be an amount in USD above 0; "
+                         "leave it empty for no cap")
     prefs.set_pref(conn, "project", KEY_BUDGET, usd, project)
     return budget(conn, project)
+
+
+# Who changes the cap: the user only, up or down (one rule). The cap
+# limits what each run of the QA lead may spend, so no agent changes it,
+# the PM and the QA lead included. ``pm project set --qa-budget`` checks
+# :func:`cap_refusal` (an agent marker, or no terminal: exactly as ``pm
+# squad grant`` does, pmtool.plugin_trust.trust_problem); ``pm prefs
+# set|unset`` and ``PUT /api/prefs`` never write ``qa.budget``, at either
+# scope (:data:`CAP_PREFS_REFUSAL`, from ``prefs.check_writable``); the
+# board's Settings field writes through ``PUT
+# /api/projects/<name>/qa-budget``, for clients on this computer only.
+CAP_HOW = ("`pm project set --qa-budget USD` (- clears it) in a terminal, "
+           "or on the board (Settings > Project > QA budget)")
+CAP_REFUSAL = ("The QA cap (qa.budget) is the user's to change, up or down: "
+               "it limits what each run of the QA lead may spend, so no "
+               "agent changes it, the PM and the QA lead included (%s). Ask "
+               "the user to set it with " + CAP_HOW)
+CAP_PREFS_REFUSAL = ("%s is the QA cap, the user's to change, up or down: "
+                     "it is set only with " + CAP_HOW + ", by the user; no "
+                     "agent changes it, the PM and the QA lead included")
+
+
+def cap_refusal():
+    """Why this process may not change the QA cap (an agent runs it, or
+    it has no terminal), or None: the user at a terminal (or a test with
+    a temp database and ``PM_PLUGIN_TRUST=1``)."""
+    from pmtool import plugin_trust
+    why = plugin_trust.trust_problem()
+    return CAP_REFUSAL % why if why else None
+
+
+def budget_payload(conn, project):
+    """``GET /api/projects/<name>/qa-budget``: ``{usd}`` (null: no cap)."""
+    return {"usd": budget(conn, project)}
 
 
 def lead_budget(conn, project, squad_name):

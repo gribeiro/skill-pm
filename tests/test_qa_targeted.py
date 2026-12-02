@@ -10,6 +10,7 @@ squad is capped by it."""
 
 import os
 import subprocess
+from unittest import mock
 
 from pmtool import db, qa, qa_suites, squad_actions, squad_reach, \
     squad_runtime, squad_types, squads
@@ -218,6 +219,14 @@ class FullRegressionTest(QATargetedCase):
 
 
 class QACapTest(QATargetedCase):
+    def setUp(self):
+        super().setUp()
+        # The cap is the user's at a terminal (tests/test_qa_cap_reserved.py);
+        # PM_PLUGIN_TRUST=1 on this temp database stands in for one.
+        env = mock.patch.dict(os.environ, {"PM_PLUGIN_TRUST": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+
     def dry(self, name, *extra):
         return self.pj("squad", "launch", name, "--dry-run", *extra)
 
