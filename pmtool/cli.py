@@ -490,6 +490,11 @@ def fmt_project(p, user=None):
 
 def cmd_project_set(ctx, args):
     from pmtool import text_mask
+    if args.qa_budget is not None:
+        from pmtool import qa
+        refused = qa.cap_refusal()  # the user's only; before any write
+        if refused:
+            raise PMError(refused)
     fields = {}
     for k in db.PROJECT_FIELDS:
         v = getattr(args, k, None)
@@ -624,7 +629,8 @@ def register_project(sub):
     s.add_argument("--qa-budget", dest="qa_budget", metavar="USD",
                    help="cost cap of each launch and resume of the QA "
                         "squad's lead, unless one passes --budget or "
-                        "--no-budget (default none; - clears it)")
+                        "--no-budget (default none; - clears it); only "
+                        "the user, in a terminal, may change it")
     add_command(psub, "show", cmd_project_show, "show the project brief")
     add_command(psub, "list", cmd_project_list, "list all projects")
 
