@@ -279,7 +279,7 @@ def cmd_gc(ctx, args):
             "squads": with_squads,
             "removed_root": removed_root,
             "images": {k: img[k] for k in ("orphans", "drafts", "bytes",
-                                            "removed")},
+                                            "removed", "checked")},
         })
 
     data = {"project": ctx.project, "root": root_dir, "base": base,
@@ -287,7 +287,7 @@ def cmd_gc(ctx, args):
             "squads": with_squads, "pruned": pruned,
             "removed_root": removed_root,
             "images": {k: img[k] for k in ("orphans", "drafts", "bytes",
-                                            "removed")}}
+                                            "removed", "checked")}}
     lines = []
     for i in results:
         extra = ""

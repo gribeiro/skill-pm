@@ -258,14 +258,50 @@ def path_of(row):
     return os.path.join(folder(), "%s.%s" % (row["id"], EXT[row["type"]]))
 
 
-def write_file(data, name=BOARD_NAME):
+def db_file(conn):
+    """The real path of ``conn``'s main database file ("" in memory)."""
+    for row in conn.execute("PRAGMA database_list"):
+        if row[1] == "main":
+            return os.path.realpath(row[2]) if row[2] else ""
+    return ""
+
+
+def home_matches(conn):
+    """True when ``conn``'s database is the one in the same home as
+    :func:`folder` (its folder is :func:`pmtool.paths.pm_home`). Only then
+    can a file in the folder be judged by this database's rows: with
+    ``PM_HOME`` at one home and ``PM_DB`` at another database (a test, a
+    copy, a restored backup), every image there would look like it had no
+    row."""
+    f = db_file(conn)
+    return bool(f) and os.path.dirname(f) == os.path.realpath(
+        paths.pm_home())
+
+
+def not_here_words(conn):
+    return ("this database is not the one in %s"
+            % os.path.realpath(paths.pm_home()))
+
+
+def check_home(conn):
+    """:class:`Refused` (409) unless :func:`home_matches`: no file is
+    written to, or deleted from, another database's images folder."""
+    if not home_matches(conn):
+        raise Refused("Images can't be stored or removed here: %s, so its "
+                      "images folder isn't this database's."
+                      % not_here_words(conn), 409)
+
+
+def write_file(data, name=BOARD_NAME, conn=None):
     """Check ``data`` (:func:`check`) and write it to the store: a
     ``.tmp-<id>`` file (``O_CREAT|O_EXCL``, 0600), fsync, renamed to
     ``<id>.<ext>``. Returns ``{id, type, width, height, bytes, sha256}``.
     The file has no row yet: insert one (:func:`add_attached`) or
     :func:`discard` it; else the sweep removes it after
-    :data:`ORPHAN_MINUTES`."""
+    :data:`ORPHAN_MINUTES`. With ``conn``: :func:`check_home` first."""
     kind, w, h = check(data, name)
+    if conn is not None:
+        check_home(conn)
     f = ensure_folder()
     image_id = secrets.token_hex(16)
     tmp = os.path.join(f, ".tmp-" + image_id)
@@ -546,8 +582,9 @@ def add_draft(conn, project, key, data, author="you", name=BOARD_NAME):
         raise RuntimeError("images.add_draft runs outside a transaction")
     if db.get_project(conn, project) is None:
         raise Refused("unknown project %r" % (project,), 404)
+    check_home(conn)
     task_id = check_key(conn, project, key)
-    info = write_file(data, name)
+    info = write_file(data, name, conn)
     try:
         with db.write_tx(conn):
             have = drafts(conn, project, key)
@@ -575,7 +612,8 @@ def add_attached(conn, project, info, author, owner, position=0,
     question or an answer (``owner`` in :data:`OWNERS`) in the caller's
     transaction. Checks the project's room (:class:`Refused`, 409). On a
     rollback the caller :func:`discard`\\ s the file (or the sweep does).
-    Returns the row."""
+    Returns the row. :class:`Refused` unless :func:`home_matches`."""
+    check_home(conn)
     with db.write_tx(conn):
         _check_room(conn, project, info["bytes"])
         return _insert(conn, project, info, author, "attached", owner=owner,
@@ -643,6 +681,7 @@ def remove_draft(conn, project, image_id):
                       % (str(image_id)[:64], project), 404)
     if row["state"] != "draft":
         raise Refused(ATTACHED_STAYS, 409)
+    check_home(conn)
     with db.write_tx(conn):
         n = conn.execute("DELETE FROM images WHERE id = ? AND state ="
                          " 'draft'", (image_id,)).rowcount
@@ -667,12 +706,19 @@ def sweep(conn, apply=True, now=None):
     older than :data:`TMP_HOURS`, and every draft past
     :data:`DRAFT_HOURS` (row, then file). Never another name, never a
     file with a row, never a symlink or a folder. ``apply=False`` only
-    counts. Returns ``{orphans, drafts, bytes, removed}`` (``removed``:
-    files deleted). Must not run inside a transaction."""
+    counts. Returns ``{orphans, drafts, bytes, removed, checked}``
+    (``removed``: files deleted). Must not run inside a transaction.
+
+    Unless the open database is the one in the folder's home
+    (:func:`home_matches`), no file is counted or deleted (``checked``
+    False): expired draft rows of this database still go, their files
+    stay."""
     if conn.in_transaction:
         raise RuntimeError("images.sweep runs outside a transaction")
     t = time.time() if now is None else now
-    out = {"orphans": 0, "drafts": 0, "bytes": 0, "removed": 0}
+    here = home_matches(conn)
+    out = {"orphans": 0, "drafts": 0, "bytes": 0, "removed": 0,
+           "checked": here}
     old = [dict(r) for r in conn.execute(
         "SELECT * FROM images WHERE state = 'draft' AND created < ?",
         (_cutoff(DRAFT_HOURS * 3600, t),))]
@@ -686,8 +732,10 @@ def sweep(conn, apply=True, now=None):
                                 " = 'draft'", (r["id"],)).rowcount:
                     gone.append(r)
         for r in gone:  # committed: the files can go
-            if _unlink(path_of(r)):
+            if here and _unlink(path_of(r)):
                 out["removed"] += 1
+    if not here:
+        return out
     try:
         names = os.listdir(folder())
     except OSError:
@@ -722,7 +770,10 @@ def sweep(conn, apply=True, now=None):
 
 def sweep_line(s):
     """``pm gc``'s line for a :func:`sweep` count, or None when there is
-    nothing to remove."""
+    nothing to remove. ``home``: what to name when it wasn't checked."""
+    if s.get("checked") is False:
+        return "images: not checked, this database is not the one in %s" % (
+            os.path.realpath(paths.pm_home()))
     n = s["orphans"]
     if not n and not s["drafts"]:
         return None
@@ -756,6 +807,7 @@ def prune(conn, project, older_than, apply=False):
         listed.append(d)
     total = sum(r["bytes"] for r in rows)
     if apply and rows:
+        check_home(conn)
         ts = db.now()
         done = []
         with db.write_tx(conn):

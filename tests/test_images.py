@@ -562,7 +562,8 @@ class Sweep(StoreCase):
 
     def test_never_inside_a_transaction_and_no_folder(self):
         self.assertEqual(images.sweep(self.c), {"orphans": 0, "drafts": 0,
-                                                "bytes": 0, "removed": 0})
+                                                "bytes": 0, "removed": 0,
+                                                "checked": True})
         with self.assertRaises(RuntimeError):
             with db.write_tx(self.c):
                 images.sweep(self.c)
@@ -578,6 +579,72 @@ class Sweep(StoreCase):
                                                 bytes=2048, applied=True)),
                          "images: 1 unused file (2.0 KB) and 1 draft older "
                          "than 24 hours removed")
+
+
+class AnotherDatabase(StoreCase):
+    """PM_HOME at home A (its images and their rows in A's database) and
+    PM_DB at a database B elsewhere: B's rows can't judge A's files, so
+    nothing there is deleted, counted or written."""
+
+    def setUp(self):
+        super().setUp()
+        info = images.write_file(fx.png(3, 3), "a.png")
+        self.attached = images.add_attached(
+            self.c, P, info, "pm", "task_ask", task_id="demo--rev")
+        self.draft = images.add_draft(self.c, P, "task:rev", fx.gif())
+        self.paths = [images.path_of(self.attached),
+                      images.path_of(self.draft)]
+        for p in self.paths:
+            age(p, 2 * 86400)
+        self.b_dir = os.path.join(self.tmp, "elsewhere")
+        os.makedirs(self.b_dir)
+        p = mock.patch.dict(os.environ, {
+            "PM_DB": os.path.join(self.b_dir, "b.db"), "PM_HOME": self.tmp})
+        p.start()
+        self.addCleanup(p.stop)
+        self.b = db.connect()
+        self.addCleanup(self.b.close)
+        db.upsert_project(self.b, P)
+        db.add_task(self.b, P, "rev", "Review me")
+        db.update_task(self.b, P, "rev", owner="you")
+
+    def test_sweep_through_b_deletes_nothing_in_a(self):
+        self.assertTrue(images.home_matches(self.c))
+        self.assertFalse(images.home_matches(self.b))
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                            time.gmtime(time.time() - 25 * 3600))
+        with self.b:  # an expired draft row of B's own
+            self.b.execute(
+                "INSERT INTO images (id, project, type, bytes, width, height,"
+                " sha256, author, state, draft_key, created) VALUES (?, ?,"
+                " 'gif', 1, 1, 1, 's', 'you', 'draft', 'task:rev', ?)",
+                (self.draft["id"], P, old))
+        s = images.sweep(self.b)
+        self.assertEqual((s["orphans"], s["removed"], s["checked"]),
+                         (0, 0, False))
+        for p in self.paths:
+            self.assertTrue(os.path.exists(p), p)
+        # B's expired draft row went; A's file of the same id stayed.
+        self.assertIsNone(images.get(self.b, P, self.draft["id"]))
+        self.assertEqual(images.sweep_line(s), "images: not checked, this "
+                         "database is not the one in %s" % self.tmp)
+        # Through A, the same files are judged by A's rows: kept.
+        self.assertEqual(images.sweep(self.c)["orphans"], 0)
+
+    def test_writes_and_deletes_through_b_are_refused(self):
+        before = sorted(os.listdir(self.folder))
+        for fn in (lambda: images.add_draft(self.b, P, "task:rev",
+                                            fx.png(7, 7)),
+                   lambda: images.write_file(fx.png(8, 8), "x.png",
+                                             self.b)):
+            with self.assertRaises(images.Refused) as cm:
+                fn()
+            self.assertEqual(cm.exception.status, 409)
+            self.assertIn("this database is not the one in %s" % self.tmp,
+                          str(cm.exception))
+        self.assertEqual(sorted(os.listdir(self.folder)), before)
+        self.assertEqual(self.b.execute("SELECT COUNT(*) FROM images")
+                         .fetchone()[0], 0)
 
 
 # ---------------------------------------------------------------- CLI
@@ -707,7 +774,7 @@ class GcImages(CLITestCase):
         d = self.j(*self.G, "gc", "--root", self.root)
         self.assertEqual(d["images"], {"orphans": 1, "drafts": 1,
                                        "bytes": 2048 + self.draft["bytes"],
-                                       "removed": 0})
+                                       "removed": 0, "checked": True})
         self.assertTrue(os.path.exists(self.orphan))
         d = self.j(*self.G, "gc", "--root", self.root, "--apply")
         self.assertEqual(d["images"]["removed"], 2)
