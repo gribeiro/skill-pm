@@ -31,9 +31,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PM = os.path.join(ROOT, "bin", "pm")
 
 # Looks like a board server on the command line (``<dir>/bin/pm serve``);
-# sleeps, and ends by itself when its parent goes or after 60 s.
+# says it runs (``<dir>/ready``), sleeps, and ends by itself when its parent
+# goes or after 60 s.
 FAKE_SERVE = """import os, sys, time
 parent = os.getppid()
+open(os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(sys.argv[0]))), "ready"), "w").close()
 end = time.monotonic() + 60
 while os.getppid() == parent and time.monotonic() < end:
     time.sleep(0.1)
@@ -41,13 +44,28 @@ while os.getppid() == parent and time.monotonic() < end:
 
 
 def fake_serve(folder):
-    """A process whose command line is ``<folder>/bin/pm serve --port 0``."""
+    """A process whose command line is ``<folder>/bin/pm serve --port 0``,
+    returned once it runs its script. Popen returns after the first exec;
+    a framework python then execs again (bin/python3.x into Python.app),
+    and ps shows no arguments for a process inside an exec ("(Python)"),
+    so a ps read straight after Popen can miss it."""
     os.makedirs(os.path.join(folder, "bin"), exist_ok=True)
     script = os.path.join(folder, "bin", "pm")
+    ready = os.path.join(folder, "ready")
     with open(script, "w") as f:
         f.write(FAKE_SERVE)
-    return subprocess.Popen([sys.executable, script, "serve", "--port", "0"],
-                            stdin=subprocess.DEVNULL)
+    p = subprocess.Popen([sys.executable, script, "serve", "--port", "0"],
+                         stdin=subprocess.DEVNULL)
+    deadline = time.monotonic() + 60
+    while not os.path.exists(ready):
+        if p.poll() is not None or time.monotonic() > deadline:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+            raise AssertionError("the fake pm serve did not start "
+                                 "(exit status %s)" % p.returncode)
+        time.sleep(0.02)
+    return p
 
 
 def gone(pid, timeout=60):

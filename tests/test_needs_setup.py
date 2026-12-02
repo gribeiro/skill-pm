@@ -224,8 +224,14 @@ b.attrs["aria-haspopup"] = "dialog"; b.attrs["aria-expanded"] = "false";
 fillSetup(li, b, item);
 function text(n) { return typeof n === "string" ? n : n.textContent + n.children.map(text).join(""); }
 const row = li.children[0];
-await b.handlers.click();
-await new Promise(r => setTimeout(r, 10));
+// The click imports /squad-thread.js on demand: wait until it opened the
+// thread (a module load can take longer than any fixed pause on a loaded
+// machine), at most 30 s.
+const opened = new Promise(r => { globalThis.onOpened = r; });
+b.handlers.click();
+let timer;
+await Promise.race([opened, new Promise(r => { timer = setTimeout(r, 30000); })]);
+clearTimeout(timer);
 console.log(JSON.stringify({ setup: isSetup(item), notSetup: isSetup({ kind: "review" }),
   line: setupLine(item), row: text(row), cls: row.className, li: li.classList.list,
   key: b.dataset.key, attrs: b.attrs, cmd: row.children[1].cmd, opened: globalThis.opened }));
@@ -234,7 +240,7 @@ CORE = 'export function el(t, c, x) { return globalThis.mk(t, c, x); }\n'
 ACTIONS = ('export function command(t, c) { var n = globalThis.mk("span", '
            '"sq-cmd " + c, ""); n.cmd = t; return n; }\n')
 THREAD = ('export function openThread(n, o) { globalThis.opened = '
-          '[n, !!o.from]; }\n')
+          '[n, !!o.from]; globalThis.onOpened(); }\n')
 
 
 @unittest.skipUnless(NODE, "node not found")
