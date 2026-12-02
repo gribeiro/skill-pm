@@ -324,24 +324,6 @@ def discover_units(qa=False):
 CLASS_PREFIX = "class:"   # a class's own time in the times file
 
 
-def default_jobs(cores=None, load=None):
-    """Test processes to run at once when --jobs isn't given. A test
-    process spends about a third of its time waiting (on the pm and git
-    processes it starts, on servers, on polls), so on a quiet machine
-    the core count leaves cores idle: up to 1.5 times the core count,
-    less the machine's 1-minute load (other suites, the user's apps).
-    Never fewer than the core count, which is what a loaded machine got
-    before."""
-    cores = cores or os.cpu_count() or 1
-    if load is None:
-        try:
-            load = os.getloadavg()[0]
-        except (AttributeError, OSError):
-            load = float(cores)   # can't tell: as before
-    spare = int(cores * 1.5 - load)
-    return max(cores, min(int(cores * 1.5), spare))
-
-
 def plan(units, known, jobs):
     """Work items as (label, [names], estimate), longest first. A class
     that would take much longer than its share is split into chunks of its
@@ -526,6 +508,32 @@ def child_main(out_path, names, verbosity):
 
 # --- parent side -----------------------------------------------------------
 
+# Git's automatic upkeep, off in the test processes and everything they
+# start (pm, git): since git 2.29 each commit, merge, fetch, pull and
+# rebase starts a `git maintenance run --auto` of its own, and a push's
+# receiving side a `git gc --auto`. In throwaway repositories that only
+# costs a process each time (commits 40% cheaper) and leaves lock files
+# behind a copied repository. Set through git's environment config, which
+# a test's GIT_CONFIG_GLOBAL=/dev/null doesn't remove; a test that sets
+# GIT_CONFIG_COUNT itself replaces it.
+QUIET_GIT = (("maintenance.auto", "false"), ("gc.auto", "0"),
+             ("receive.autogc", "false"))
+
+
+def quiet_git(env):
+    """Add QUIET_GIT to ``env``'s git environment config (after any
+    entries it has)."""
+    try:
+        n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        return
+    for key, value in QUIET_GIT:
+        env[f"GIT_CONFIG_KEY_{n}"] = key
+        env[f"GIT_CONFIG_VALUE_{n}"] = value
+        n += 1
+    env["GIT_CONFIG_COUNT"] = str(n)
+
+
 def run_unit(names, verbosity, base_tmp, label, live=False):
     """Run `names` in a fresh child process; return (label, data, output).
     With `live`, the child writes straight to this terminal. While a
@@ -539,6 +547,7 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
     env.update(TMPDIR=str(tmp), TEMP=str(tmp), TMP=str(tmp),
                PM_DB=str(work / "pm.db"), PM_HOME=str(work / "home"),
                PM_TEST_LEFTOVERS=str(work / LEFTOVERS))
+    quiet_git(env)
     cmd = [sys.executable, str(Path(__file__).resolve()), "--child", str(out),
            "--verbosity", str(verbosity), *names]
     timeout = unit_timeout(names)
@@ -1047,10 +1056,8 @@ def main(argv=None):
     ap.add_argument("names", nargs="*",
                     help="test module, class or test to run (e.g. test_cli, "
                          "test_cli.CLITest.test_version); default: all")
-    ap.add_argument("-j", "--jobs", type=int, default=None,
-                    help="worker processes (default: the core count, up to "
-                         "half as many again on a quiet machine; see "
-                         "default_jobs())")
+    ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
+                    help="worker processes (default: core count, %(default)s)")
     ap.add_argument("--serial", action="store_true",
                     help="run everything in one process, one test at a time")
     ap.add_argument("--qa", action="store_true",
@@ -1123,7 +1130,7 @@ def run_all(args, names, verbosity, t0, progress):
             jobs = 1
             units = [("all", test_modules(args.qa))]
         else:
-            jobs = max(1, args.jobs or default_jobs())
+            jobs = max(1, args.jobs)
             units = [(label, unit_names) for label, unit_names, _ in
                      plan(discover_units(args.qa), load_times(), jobs)]
         progress[:] = [len(units), 0]

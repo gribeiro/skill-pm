@@ -2,7 +2,7 @@
 scripts/run_tests.py times each class with its class and module set-up,
 prints the suite's wall and CPU time and its slowest classes, schedules by
 class time (splitting a long class with set-up when its tests dominate),
-runs more jobs than cores on a quiet machine, and checks a unit's
+turns git's automatic upkeep off in test processes, and checks a unit's
 leftovers with one ``ps`` call when it left nothing."""
 
 import importlib.util
@@ -49,16 +49,28 @@ class Quick(unittest.TestCase):
 '''
 
 
-class DefaultJobs(unittest.TestCase):
-    def test_quiet_machine_gets_half_as_many_again(self):
-        self.assertEqual(rt.default_jobs(10, 0.5), 14)
-        self.assertEqual(rt.default_jobs(10, 0.0), 15)
-        self.assertEqual(rt.default_jobs(10, 3.0), 12)
+class QuietGit(unittest.TestCase):
+    def test_added_after_entries_already_there(self):
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name",
+               "GIT_CONFIG_VALUE_0": "T"}
+        rt.quiet_git(env)
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "4")
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "user.name")
+        self.assertEqual([(env["GIT_CONFIG_KEY_%d" % i],
+                           env["GIT_CONFIG_VALUE_%d" % i])
+                          for i in range(1, 4)], list(rt.QUIET_GIT))
 
-    def test_never_fewer_than_the_cores(self):
-        for load in (5.0, 10.0, 60.0, 200.0):
-            self.assertEqual(rt.default_jobs(10, load), 10, load)
-        self.assertEqual(rt.default_jobs(1, 0.0), 1)
+    def test_this_test_process_has_it_and_git_reads_it(self):
+        """Set by the runner for each test process (and so for what it
+        starts), even with no global or system git config."""
+        if not os.environ.get("PM_TEST_LEFTOVERS"):
+            self.skipTest("not run by scripts/run_tests.py")
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_CONFIG_NOSYSTEM="1")
+        for key, value in rt.QUIET_GIT:
+            p = subprocess.run(["git", "config", "--get", key], env=env,
+                               capture_output=True, text=True, cwd="/")
+            self.assertEqual(p.stdout.strip(), value, (key, p.stderr))
 
 
 class PlanByClassTime(unittest.TestCase):
