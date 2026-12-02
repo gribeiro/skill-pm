@@ -823,6 +823,69 @@ class ToTest(UpdateWorld):
         self.assertRefused(p, "latest is not a release name: use vX.Y.Z")
 
 
+class SwitchInOneSecondTest(UpdateWorld):
+    """Two switches within one second: ToTest's backwards test read 'pm
+    70.5.0' after going back to v70.4.0 in a full check. Python takes a
+    .pyc as current when its source has the size and whole-second mtime it
+    was compiled from; both versions' ``pmtool/__init__.py`` are 23 bytes,
+    and the board refresh after the first switch had compiled v70.5.0's.
+    Here a ``git`` first on PATH stamps the install's ``__init__.py`` with
+    one fixed second after each checkout or merge, so the two switches
+    always land in the same second: pm update must drop the bytecode of
+    the files it changed."""
+
+    STAMP = "203305180333.20"   # touch -t: one second, the same each time
+
+    def setUp(self):
+        super().setUp()
+        shims = os.path.join(self.tmp, "gitshim")
+        os.makedirs(shims)
+        shim = os.path.join(shims, "git")
+        with open(shim, "w") as f:
+            f.write('#!/bin/sh\n"%s" "$@"; rc=$?\n'
+                    'case " $* " in *" merge "*|*" checkout "*)\n'
+                    '  if [ "$1" = "-C" ] && [ "$2" = "%s" ]; then\n'
+                    '    touch -m -t %s "$2/pmtool/__init__.py"; fi;;\n'
+                    'esac\nexit $rc\n' % (shutil.which("git"), self.co,
+                                          self.STAMP))
+        os.chmod(shim, 0o755)
+        self.env["PATH"] = shims + os.pathsep + self.env.get("PATH", "")
+
+    def stamp(self):
+        return int(os.stat(os.path.join(self.co, "pmtool",
+                                        "__init__.py")).st_mtime)
+
+    def test_back_and_forth_in_one_second(self):
+        self.seed_db()
+        self.release("70.4.0")
+        self.release("70.5.0")
+        self.assertEqual(self.update().returncode, 0)
+        self.assertEqual(self.version(), "pm 70.5.0")
+        first = self.stamp()
+        p = self.update("--to", "v70.4.0")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.stamp(), first)   # the shim did its part
+        self.assertEqual(self.version(), "pm 70.4.0")
+        self.assertEqual(self.update().returncode, 0)
+        self.assertEqual(self.version(), "pm 70.5.0")
+
+    def test_only_changed_files_lose_their_bytecode(self):
+        cache = os.path.join(self.co, "pmtool", "__pycache__")
+        kept = [n for n in os.listdir(cache) if n.startswith("db.")]
+        self.assertTrue(kept)
+        old = self.head()
+        new = self.release("70.4.0")
+        self.git(self.co, "fetch", "-q", "origin")
+        self.git(self.co, "merge", "-q", "--ff-only", new)
+        self.assertTrue([n for n in os.listdir(cache)
+                         if n.startswith("__init__.")])
+        update.drop_stale_bytecode(self.co, old, new)
+        names = os.listdir(cache)
+        self.assertEqual([n for n in names if n.startswith("__init__.")], [])
+        self.assertEqual([n for n in names if n.startswith("db.")], kept)
+        self.assertIn("cli_index.json", names)
+
+
 class BoardRestartTest(UpdateWorld):
     """A running board server, started from the install, moves to the new
     code after the checkout moves (the existing hand-over: no second
