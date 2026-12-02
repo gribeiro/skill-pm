@@ -69,6 +69,8 @@ LOOPBACK_ONLY = (
     ("PUT", "x/<plugin>...", "a plugin's own writes"),
     ("PUT", "projects/<name>/hosts", "the preferred PM host"),
     ("PUT", "projects/<name>/qa", "turning QA on or off (it makes a squad)"),
+    ("PUT", "projects/<name>/qa-budget",
+     "the QA budget (the cap on what each QA run spends)"),
     ("POST", "auto-update/check", "checking for and installing updates"),
 )
 

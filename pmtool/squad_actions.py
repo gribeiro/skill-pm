@@ -126,18 +126,10 @@ def in_progress(rec):
 
 def _look(conn, project, sq):
     """The squad's launch claim as read before the write lock, with what
-    ``ps`` says of its holder: ``{token: (same, held_info)}`` (empty when
-    there is none). ``ps`` is never asked under the lock."""
-    import socket
-    held = launch_claim._read(conn, project, launch_claim.key("squad",
-                                                              sq["name"]))
-    if held is None or not held.get("token"):
-        return {}
-    same = None
-    if held.get("host") == socket.gethostname() and \
-            launch_claim._past_ttl(held):
-        same = launch_claim._holder_here(held)
-    return {held["token"]: (same, launch_claim.held_info(held, same=same))}
+    ``ps`` says of its holder (:func:`launch_claim.look`). ``ps`` is never
+    asked under the lock."""
+    return launch_claim.look(conn, project, launch_claim.key("squad",
+                                                             sq["name"]))
 
 
 def _other_start(conn, project, sq, look=None):
@@ -149,13 +141,10 @@ def _other_start(conn, project, sq, look=None):
     from pmtool import squad_reach
     held = launch_claim._read(conn, project, launch_claim.key("squad",
                                                               sq["name"]))
-    if held is not None:
-        same, info = (look or {}).get(held.get("token"), (None, None))
-        if launch_claim.fresh(held, same=same):
-            info = info or launch_claim.held_info(held, same=same,
-                                                  ask=False)
-            return launch_claim.busy_text("squad", sq["name"], held,
-                                          info), info
+    # Under the lock: judged with what look saw, never asking ps.
+    info = launch_claim.judged(held, look)
+    if info is not None:
+        return launch_claim.busy_text("squad", sq["name"], held, info), info
     pend = squad_reach.pending(conn, project, sq["name"])
     if pend and squad_reach._pending_open(
             pend, squad_reach._wake_events(conn, project, sq)):
@@ -364,7 +353,9 @@ def _args(name, action, message=None):
     if action == "stop":
         return argparse.Namespace(name=name)
     # The board passes no flag: the stored ones apply (no cap unless one
-    # was stored, the launch's model, turns and trust).
+    # was stored, the launch's model, turns and trust), and a QA squad's
+    # lead runs at the project's QA cap: the board has no way past it
+    # (pmtool/qa.py, launch_gate).
     return argparse.Namespace(name=name, goal=None, message=message,
                               model=None, max_turns=None, budget=None,
                               no_budget=False, trust=None, allow=[],
@@ -600,12 +591,13 @@ def action_for(conn, project, name, latest=None, rec=_UNREAD):
     return out
 
 
-def controls(sq, row, project, may=True):
+def controls(sq, row, project, may=True, conn=None):
     """``lead_controls``: which of start, stop and resume apply now, the
     lead's liveness and its stored budget (and a cap it stopped at), and
     ``type_refusal`` (:func:`type_refusal`: start and resume don't apply).
     ``may``: whether the client asking may start and stop agents at all
-    (:func:`pmtool.lan_rules.allowed`)."""
+    (:func:`pmtool.lan_rules.allowed`). ``conn``: read only for a lead
+    that stopped at its budget cap, for the QA cap (no fix goes past it)."""
     from pmtool import squad_reach, squad_runtime as sr
     # One source: the row's liveness, from board_rows' one ps for every
     # lead (pmtool/squad_state.py); checked here only for a row without it.
@@ -640,17 +632,31 @@ def controls(sq, row, project, may=True):
             said = " (%d turns)" % turns
         # The stored cap, doubled, as a command Copy can run as it is; the
         # thread's failed-wake notice builds it with the same function.
+        # Never past the QA cap: only the user raises it (pmtool/qa.py).
+        qa_cap = None
+        if cap == "budget" and conn is not None:
+            from pmtool import qa
+            qa_cap = qa.lead_budget(conn, project, sq["name"])
         fix = squad_reach.raise_cap_command(sq["name"], [cap], budget=budget,
-                                            max_turns=turns)
-        out["cap"] = {
-            "reason": cap,
-            "text": ("The lead %s%s. Raise it from a terminal, then resume."
-                     % (squad_reach.CAP_TEXT[cap], said)) if fix else
-                    # No stored value to double: what to pass, in words.
-                    ("The lead %s. From a terminal, run pm squad resume %s "
-                     "with %s." % (squad_reach.CAP_TEXT[cap], sq["name"],
-                                   squad_reach.raise_cap_words([cap]))),
-            "fix": fix}
+                                            max_turns=turns, qa_cap=qa_cap)
+        if fix:
+            text = ("The lead %s%s. Raise it from a terminal, then resume."
+                    % (squad_reach.CAP_TEXT[cap], said))
+        elif qa_cap is not None:
+            # At the QA cap: Settings is the way; Resume runs at the cap.
+            text = ("The lead %s%s. Only you raise the QA cap (%s a "
+                    "run), in Settings > Project > QA budget; then Resume "
+                    "runs it at the new cap."
+                    % (squad_reach.CAP_TEXT[cap], said,
+                       sr.budget_text(qa_cap)))
+        else:
+            # No stored value to double: what to pass, in words.
+            text = ("The lead %s. From a terminal, run pm squad resume %s "
+                    "with %s." % (squad_reach.CAP_TEXT[cap], sq["name"],
+                                  squad_reach.raise_cap_words([cap])))
+        # qa_cap: the QA cap a Resume runs at (squad-state.js says it).
+        out["cap"] = {"reason": cap, "text": text, "fix": fix,
+                      "qa_cap": qa_cap}
     return out
 
 
@@ -710,7 +716,7 @@ def decorate(conn, project, rows, client=None):
                 conn, project, row["name"], latest,
                 _UNREAD if recs is None else recs.get(_key(row["name"])))
             row["lead_controls"] = controls(dict(sq, project=project), row,
-                                            project, may)
+                                            project, may, conn=conn)
         except Exception:  # noqa: BLE001
             pass
     return rows

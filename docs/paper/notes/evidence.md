@@ -306,9 +306,9 @@ QA's sentences about them (docs/qa/sprint-18.md:489-504).
   subject. So most conflicts were resolved by workers and leads bringing
   main into their branch, before review. The same split over the spike's
   last 300 merges at `47bbb35` is 3 on main's first-parent line, 111 main
-  into a branch, 3 other; docs/spikes/tech-stack.md:108's "56 into `main`,
-  61 of `main` into a worker branch" appears to count the 50
-  `Merge main into pm/...` merges as merges into main.
+  into a branch, 3 other, as docs/spikes/tech-stack.md:108 now says too
+  (it first said "56 into `main`, 61 of `main` into a worker branch",
+  counting the 50 `Merge main into pm/...` merges as merges into main).
 - **The files in them:** README.md 128, README_AGENTS.md 110,
   skills/pm/SKILL.md 57, pmtool/cli.py 52, CHANGELOG.md 42,
   pmtool/cli_index.json 24. Get them with the same loop, printing

@@ -7,6 +7,8 @@ processes race to launch the same squad and the same task's worker
 against the fake runners of ``tests/test_squad_runtime.py`` and
 ``tests/test_worker_runtime.py`` (no real claude is ever started)."""
 
+import contextlib
+import io
 import json
 import multiprocessing
 import os
@@ -18,7 +20,7 @@ import time
 import unittest
 from unittest import mock
 
-from pmtool import db, launch_claim, squad_runtime, squads
+from pmtool import cli, db, launch_claim, plugin_trust, squad_runtime, squads
 from tests.test_squad_runtime import SquadRuntimeCase
 from tests.test_worker_runtime import WorkerCase
 
@@ -276,6 +278,262 @@ try:
 except db.Conflict as e:
     print("refused: %%s" %% e)
 ''' % ROOT
+
+
+# Every function outside launch_claim.py that judges a launch claim (and
+# may ask ps about its holder), with the test below that checks it never
+# asks under the write lock. A new caller fails the walk until it is
+# listed and tested here.
+JUDGES = {"fresh", "held_info", "counting", "_holder_here", "_holder_state",
+          "look", "stuck_claims", "pref_refusal", "unset_check"}
+JUDGE_CALLERS = {
+    ("squad_actions.py", "_look", "look"): "test_board_start",
+    ("squad_reach.py", "lead_state", "counting"): "test_read_paths",
+    ("squad_reach.py", "wait_recorded", "fresh"): "test_read_paths",
+    ("squad_state.py", "_transition", "counting"): "test_read_paths",
+    ("cli.py", "_stuck_launches", "stuck_claims"): "test_read_paths",
+    ("prefs_cli.py", "_unset_claim", "unset_check"): "test_prefs_unset",
+    ("routes/prefs.py", "put_prefs", "pref_refusal"): "test_read_paths",
+}
+
+
+class PsBeforeTheLockEveryCallerTest(unittest.TestCase):
+    """No caller of the claim's judges runs ps while it holds the write
+    lock: each asks before taking it (launch_claim.look, then judged
+    under the lock with the earlier answer only while the claim's token
+    is unchanged), or never takes it. Every ps call is recorded with
+    whether a write transaction was open then (any db.write_tx in this
+    process, or this test's connection in a transaction that is not a
+    read snapshot)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.path = os.path.join(tmp.name, "pm.db")
+        env = mock.patch.dict(os.environ, {"PM_DB": self.path})
+        env.start()
+        self.addCleanup(env.stop)
+        self.conn = db.connect(self.path)
+        self.addCleanup(self.conn.close)
+        db.upsert_project(self.conn, "p", goal="g")
+        squads.add_squad(self.conn, "p", "api")
+        squads.update_squad(self.conn, "p", "api", lead_session="s1",
+                            status="stopped")
+        self.k = launch_claim.key("squad", "api")
+        self.asked = []  # (ps function, under the lock)
+        depth = {"write": 0, "read": 0}
+
+        def counted(real, kind):
+            @contextlib.contextmanager
+            def tx(conn):
+                with real(conn) as c:
+                    depth[kind] += 1
+                    try:
+                        yield c
+                    finally:
+                        depth[kind] -= 1
+            return tx
+
+        def spy(name, real):
+            def ask(pid):
+                # A read snapshot (db.read_tx) takes no lock; an open
+                # transaction outside one has written: it holds the lock.
+                self.asked.append((name, depth["write"] > 0 or (
+                    self.conn.in_transaction and not depth["read"])))
+                if self.on_ps:
+                    self.on_ps.pop(0)()
+                return real(pid)
+            return ask
+        self.on_ps = []
+        for p in (mock.patch.object(db, "write_tx",
+                                    counted(db.write_tx, "write")),
+                  mock.patch.object(db, "read_tx",
+                                    counted(db.read_tx, "read")),
+                  mock.patch.object(squad_runtime, "ps_started",
+                                    spy("ps_started",
+                                        squad_runtime.ps_started)),
+                  mock.patch.object(squad_runtime, "ps_command",
+                                    spy("ps_command",
+                                        squad_runtime.ps_command))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def stuck(self, **change):
+        """A claim of this live process, aged 15 minutes (a stuck one)."""
+        c = launch_claim.claim(self.conn, "p", "squad", "api")
+        v = dict(json.loads(self.conn.execute(
+            "SELECT value FROM prefs WHERE key = ?", (self.k,)).fetchone()[0]),
+            **change)
+        v["t"] -= 900
+        if "awake" in v:
+            v["awake"] -= 900
+        self.conn.execute("UPDATE prefs SET value = ? WHERE key = ?",
+                          (json.dumps(v), self.k))
+        self.conn.commit()
+        del self.asked[:]
+        return c
+
+    def retoken(self):
+        """While ps is asked before the lock, another launch replaces the
+        claim (a new token, as old): judged again under the lock."""
+        self.conn.execute("UPDATE prefs SET value = json_set(value, "
+                          "'$.token', 'other') WHERE key = ?", (self.k,))
+        self.conn.commit()
+
+    def assert_asked_outside(self, *names):
+        self.assertTrue(self.asked, "ps was never asked")
+        for name in names:
+            self.assertIn((name, False), self.asked)
+        self.assertNotIn(True, [locked for _, locked in self.asked],
+                         self.asked)
+
+    def test_every_caller_is_listed(self):
+        import ast
+        found = set()
+        pmtool = os.path.join(ROOT, "pmtool")
+        for root, dirs, files in os.walk(pmtool):
+            dirs[:] = [d for d in dirs if d not in ("static", "__pycache__")]
+            for fn in files:
+                if not fn.endswith(".py") or fn == "launch_claim.py":
+                    continue
+                path = os.path.join(root, fn)
+                rel = os.path.relpath(path, pmtool)
+                with open(path, encoding="utf-8") as f:
+                    tree = ast.parse(f.read())
+                for fdef in ast.walk(tree):
+                    if not isinstance(fdef, ast.FunctionDef):
+                        continue
+                    for call in ast.walk(fdef):
+                        f = getattr(call, "func", None)
+                        if (isinstance(call, ast.Call) and
+                                isinstance(f, ast.Attribute) and
+                                f.attr in JUDGES and
+                                isinstance(f.value, ast.Name) and
+                                f.value.id == "launch_claim"):
+                            found.add((rel, fdef.name, f.attr))
+        self.assertEqual(sorted(found), sorted(JUDGE_CALLERS))
+        for test in set(JUDGE_CALLERS.values()):
+            self.assertTrue(hasattr(self, test), test)
+
+    def test_claim(self):
+        self.stuck()
+        with self.assertRaises(launch_claim.Held) as cm:
+            launch_claim.claim(self.conn, "p", "squad", "api")
+        self.assertTrue(cm.exception.info["long"])
+        self.assert_asked_outside("ps_started", "ps_command")
+        # Replaced while ps was asked: judged under the lock without ps.
+        # Its pid exists, so it counts, but it is not called stuck: no stop
+        # command for a process ps did not confirm.
+        del self.asked[:]
+        self.on_ps = [self.retoken]
+        with self.assertRaises(launch_claim.Held) as cm:
+            launch_claim.claim(self.conn, "p", "squad", "api")
+        self.assertFalse(cm.exception.info["long"])
+        self.assertNotIn("kill", str(cm.exception))
+        self.assert_asked_outside("ps_started")
+        # ... and once its pid is gone, it is replaced, still without ps.
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        del self.asked[:]
+        self.on_ps = [lambda: self.conn.execute(
+            "UPDATE prefs SET value = json_set(value, '$.token', 'x', "
+            "'$.pid', ?) WHERE key = ?", (dead.pid, self.k)) and
+            self.conn.commit()]
+        c = launch_claim.claim(self.conn, "p", "squad", "api")
+        self.assertNotIn(c["token"], ("x", "other"))
+        self.assert_asked_outside("ps_started")
+
+    def test_board_start(self):
+        from pmtool import squad_actions as sa
+        self.stuck()
+        with self.assertRaises(sa.Busy) as cm:
+            sa.begin(self.conn, "p", squads.get_squad(self.conn, "p", "api"),
+                     "start")
+        self.assertTrue(cm.exception.held["long"])
+        self.assert_asked_outside("ps_started", "ps_command")
+        del self.asked[:]
+        self.on_ps = [self.retoken]
+        with self.assertRaises(sa.Busy) as cm:
+            sa.begin(self.conn, "p", squads.get_squad(self.conn, "p", "api"),
+                     "start")
+        self.assertFalse(cm.exception.held["long"])
+        self.assert_asked_outside("ps_started")
+
+    def test_read_paths(self):
+        from pmtool import squad_reach
+        from pmtool.routes import prefs as prefs_route  # noqa: F401
+        self.stuck()
+        sq = squads.get_squad(self.conn, "p", "api")
+        self.assertNotEqual(squad_reach.lead_state(self.conn, "p", sq),
+                            "waking")
+        self.assert_asked_outside("ps_started")
+        del self.asked[:]
+        rows = squads.board_rows(self.conn, "p")
+        self.assertNotEqual(rows[0]["lead"]["state"], "starting")
+        self.assert_asked_outside("ps_started")
+        del self.asked[:]
+        stuck = launch_claim.stuck_claims(self.conn, "p")
+        self.assertEqual([c["pid"] for c in stuck], [os.getpid()])
+        self.assert_asked_outside("ps_started", "ps_command")
+        del self.asked[:]
+        self.assertIn("kill %d" % os.getpid(), launch_claim.pref_refusal(
+            self.conn, "p", self.k))
+        self.assert_asked_outside("ps_started")
+        # wait_recorded: another live process's claim that ps doesn't
+        # confirm (its start time differs) stops counting past the TTL.
+        del self.asked[:]
+        self.conn.execute("UPDATE prefs SET value = json_set(value, '$.pid',"
+                          " ?, '$.pstart', json_extract(value, '$.pstart') -"
+                          " 3600) WHERE key = ?", (os.getppid(), self.k))
+        self.conn.commit()
+        t0 = time.monotonic()
+        self.assertFalse(squad_reach.wait_recorded(self.conn, "p", "api",
+                                                   poll=0.01))
+        self.assertLess(time.monotonic() - t0, 60)
+        self.assert_asked_outside("ps_started")
+
+    def test_prefs_unset(self):
+        self.stuck()
+        env = {k: v for k, v in os.environ.items()
+               if k not in plugin_trust.AGENT_ENVS}
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(err):
+            rc = cli.main(["-p", "p", "prefs", "unset", self.k])
+        self.assertEqual(rc, 2, err.getvalue())
+        self.assertIn("kill %d" % os.getpid(), err.getvalue())
+        self.assert_asked_outside("ps_started", "ps_command")
+        # ps found its holder gone, then a new launch claimed (a live
+        # pid, a new token): judged again under the lock without ps, kept.
+        del self.asked[:]
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        self.conn.execute("UPDATE prefs SET value = json_set(value, '$.pid',"
+                          " ?) WHERE key = ?", (dead.pid, self.k))
+        self.conn.commit()
+        real = launch_claim.unset_check
+
+        def check(conn, project, k):
+            out = real(conn, project, k)
+            self.assertEqual(out[0], "gone")
+            self.conn.execute(
+                "UPDATE prefs SET value = json_set(value, '$.token', 'new', "
+                "'$.pid', ?) WHERE key = ?", (os.getpid(), self.k))
+            self.conn.commit()
+            return out
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(launch_claim, "unset_check", check), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(err):
+            rc = cli.main(["-p", "p", "prefs", "unset", self.k])
+        self.assertEqual(rc, 2, err.getvalue())
+        self.assertIn("was claimed by another launch just now",
+                      err.getvalue())
+        self.assertNotIn(True, [locked for _, locked in self.asked],
+                         self.asked)
 
 
 class ClaimAcrossASleepTest(unittest.TestCase):

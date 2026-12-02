@@ -650,26 +650,30 @@ def _same(a, b):
         os.path.realpath(os.path.abspath(str(b)))
 
 
-def migration_running(dest):
-    """True while a ``pm home migrate`` (or ``--rollback``) holds the
-    migration lock on ``dest``. Read-only: creates nothing."""
+def runner(dest):
+    """``(running, pid)``: whether a ``pm home migrate`` (or
+    ``--rollback``) holds the migration lock on ``dest``, and its pid when
+    known (the holder writes it in the lock file; else the pid in the
+    temp file of a journal it is writing), else None. Read-only."""
     path = os.path.join(dest, LOCK_NAME)
     try:
         f = open(path)
     except OSError:
-        return False
+        return False, None
     try:
         fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        return True
+        return True, (home_guards.lock_pid(path)
+                      or home_guards.live_writer(dest))
     finally:
         f.close()  # closing it lets go of the probe's own lock
-    return False
+    return False, None
 
 
-def running_text(dest):
-    return ("another `pm home migrate` (or `--rollback`) is running on %s: "
-            "wait for it to finish" % dest)
+def running_text(dest, pid=None):
+    return ("another `pm home migrate` (or `--rollback`) is running on %s%s: "
+            "wait for it to finish, then run this again"
+            % (dest, " (pid %d)" % pid if pid else ""))
 
 
 def moved_text(to):
@@ -766,13 +770,23 @@ def _preflight(old, dest, include_backups, lock=None):
                         "inside it or around it" % dest)
     state, extra = dest_state(dest, old)
     out["dest_state"] = state
-    if state == "busy":
+    # A migration running on the destination owns what is in it (its
+    # journal's temp file, its partial copy): that is the one thing to say
+    # about the destination, never "pick an empty folder".
+    busy, pid = runner(dest) if lock is None else (False, None)
+    if busy:
+        problems.append(running_text(dest, pid))
+    elif state == "busy":
+        # Listed while a migration ran that has finished since: say so.
+        moved = moved_away(old, dest, lock) if lock is None else None
+        if moved:
+            problems[:] = [moved]
+            out.update(empty, moved=moved, link=link_plan(old, dest))
+            return out
         problems.append("the destination %s is not empty (%s): pick an "
                         "empty folder with --to PATH" % (
                             dest, ", ".join(extra[:5]) or "a migration "
                             "from somewhere else"))
-    if lock is None and migration_running(dest):
-        problems.append(running_text(dest))
     risks = home.location_risks(dest)
     if risks:
         problems.append("the destination %s is in %s, where SQLite's "
@@ -871,7 +885,8 @@ class _Run:
             fcntl.flock(self.lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             self.release()
-            raise MigrateError(running_text(self.dest)) from None
+            raise MigrateError(running_text(
+                self.dest, runner(self.dest)[1])) from None
         # The lock is on the file now at that name, not on one a refused
         # run (undo_dest) removed after this one opened it.
         try:
@@ -882,6 +897,13 @@ class _Run:
         if not same:
             self.release()
             raise MigrateError(running_text(self.dest)) from None
+        # Who holds it, for the refusal another run prints (runner).
+        try:
+            self.lock_file.truncate(0)
+            self.lock_file.write("%d\n" % os.getpid())
+            self.lock_file.flush()
+        except OSError:
+            pass
 
     def release(self):
         if self.lock_file is not None:
@@ -1261,8 +1283,9 @@ def _rollback_state(r, probe=True):
     if froze not in (None, "?") and not _same(froze, r.new_db):
         problems.append("%s refuses writes for a move to %s, not %s"
                         % (r.old_db, froze, r.new_db))
-    if probe and migration_running(r.dest):
-        problems.append(running_text(r.dest))
+    busy, pid = runner(r.dest) if probe else (False, None)
+    if busy:
+        problems.append(running_text(r.dest, pid))
     problems += running(r.old, r.old_db) + (
         running(r.dest, r.new_db) if marker is not None else [])
     return journal, marker, problems

@@ -1074,7 +1074,23 @@ def _budget(args, base, qa_cap=None):
     return args.budget, []
 
 
-def _opts(ctx, sq, args, base=None):
+def qa_gate(ctx, sq, args, verb):
+    """The QA cap's check of this launch or resume's budget flags
+    (:func:`pmtool.qa.launch_gate`): refused (:class:`cli.PMError`) when
+    an agent, or a run with no terminal, asks a QA squad's lead to go past
+    the cap; the user's override note at a terminal; else None. Called by
+    :func:`cmd_launch` and :func:`cmd_resume` before anything is checked,
+    claimed or started, and again by :func:`_opts` for every other way in
+    (a wake, the board), which pass no flag. ``verb``: ``launched`` or
+    ``resumed``, for the refusal."""
+    from pmtool import qa
+    return qa.launch_gate(ctx.conn, ctx.project, sq["name"],
+                          usd=getattr(args, "budget", None),
+                          no_budget=getattr(args, "no_budget", False),
+                          verb=verb)
+
+
+def _opts(ctx, sq, args, base=None, verb="launched"):
     base = base or {}
     trust = args.trust or base.get("trust") or "broad"
     allow = list(base.get("allow") or []) + list(args.allow or [])
@@ -1084,8 +1100,11 @@ def _opts(ctx, sq, args, base=None):
     if max_turns < 1:
         raise ValueError("--max-turns must be at least 1")
     from pmtool import qa
+    over = qa_gate(ctx, sq, args, verb)
     budget, notes = _budget(args, base, qa.lead_budget(ctx.conn, ctx.project,
                                                        sq["name"]))
+    if over:
+        notes.append(over)
     # Neither the project's test command nor a type's check gets a Bash
     # entry: pm test, pm review and pm merge run them
     # (pmtool/squad_checks.py), and the lead and its workers run them
@@ -1099,6 +1118,7 @@ def _opts(ctx, sq, args, base=None):
 
 def cmd_launch(ctx, args):
     sq = squads.refuse_if_archived(_require_squad(ctx, args.name))
+    qa_gate(ctx, sq, args, "launched")  # before anything else
     goal = (args.goal or sq.get("goal") or "").strip()
     if not goal:
         raise ValueError("no goal: pass --goal TEXT (the squad has none)")
@@ -1203,6 +1223,7 @@ def cmd_resume(ctx, args):
     if not sid:
         raise cli.PMError("squad %r has no lead session to resume; use "
                           "`pm squad launch`" % sq["name"])
+    qa_gate(ctx, sq, args, "resumed")  # before anything is checked
     args.typed = _typed(ctx, sq, args)
     if args.dry_run:
         return _resume(ctx, sq, args, sid)
@@ -1217,7 +1238,7 @@ def _resume(ctx, sq, args, sid):
     # calls this directly, so it is checked here then.
     typed = getattr(args, "typed", None) or _typed(ctx, sq, args)
     st = read_state(ctx.project, sq["name"])
-    opts, allowed, notes = _opts(ctx, sq, args, base=st)
+    opts, allowed, notes = _opts(ctx, sq, args, base=st, verb="resumed")
     now = opts["type"] = squad_type_use.record(typed)
     msg = ((args.message or "").strip()
            or DEFAULT_RESUME_MESSAGE.format(name=sq["name"]))
@@ -1324,7 +1345,10 @@ def _squad_row(ctx, sq):
     return row
 
 
-def fmt_row(r):
+def fmt_row(r, stop=None):
+    """``stop``: why the lead's last segment stopped, in words
+    (squad_cli.stop_words: a QA squad's budget cap is the user's to
+    raise); default the plain :data:`STOP_TEXT`."""
     bits = [r["status"]]
     if r["pid"]:
         if r.get("liveness") == "unknown":
@@ -1371,7 +1395,8 @@ def fmt_row(r):
         if r.get("stop_reason") == "ended_early":
             line += "\n  lead: %s" % STOP_TEXT["ended_early"]
         elif r.get("stop_reason"):
-            line += "\n  last segment: %s" % STOP_TEXT[r["stop_reason"]]
+            line += "\n  last segment: %s" % (
+                stop or STOP_TEXT[r["stop_reason"]])
     if r["log"]:
         line += "\n  log: " + r["log"]
     if r.get("needs_resume"):
@@ -1415,7 +1440,9 @@ def cmd_ps(ctx, args):
     for r in rows:
         r["type"] = types[r["name"]]
     from pmtool import squad_archive
-    text = "\n".join(fmt_row(r) for r in rows) or "no squads"
+    from pmtool import squad_cli
+    text = "\n".join(fmt_row(r, squad_cli.stop_words(ctx, r))
+                     for r in rows) or "no squads"
     text = squad_archive.with_count(text, hidden, shown)
     return {"project": ctx.project, "squads": rows,
             "archived": squad_archive.count_info(hidden, shown)}, text

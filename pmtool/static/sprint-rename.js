@@ -13,6 +13,11 @@
 // in every other tab that had the old one selected. Activity sentence for
 // sprint_rename. Hidden under All projects and when no one sprint is
 // selected; on a phone's folded strip the button hides with the dates.
+// Simple view hides the button too (660-simple-view.css) but not the form:
+// the command menu's "Rename sprint X…" opens it there (on a phone it
+// unfolds the strip, and folds it again when the form closes: Simple view
+// has no chevron), and Esc or a save gives focus back to where it was
+// before (the button can't take it).
 import { $, ALL, SPRINT_PREFIX, api, el, enc, errorText, eventKind, feature, refresh, state } from "/core.js";
 import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
@@ -21,6 +26,8 @@ import { loadViews } from "/views.js";
 
 var btn = null, form = null, input = null, err = null, save = null;
 var editing = null, busy = false; // editing: the stored name being renamed
+var opener = null; // what had focus when the form opened (Simple view: no button)
+var refold = false; // the menu unfolded a phone's strip in Simple view
 
 eventKind("sprint_rename", {
   sentence: function (d) {
@@ -84,6 +91,7 @@ function open() {
   var s = selected();
   if (!s) return;
   editing = s.name;
+  opener = document.activeElement;
   input.value = sprintText(s.name);
   showError("");
   form.setAttribute("aria-label", "Rename " + sprintLabel(s.name, true));
@@ -99,7 +107,11 @@ function close(refocus) {
   if (save) save.disabled = false;
   form.hidden = true;
   btn.setAttribute("aria-expanded", "false");
-  if (refocus && btn.getClientRects().length) btn.focus({ preventScroll: true });
+  var back = btn.getClientRects().length ? btn : opener;
+  opener = null;
+  if (refold && $("sprint-toggle") && $("sprint-toggle").getAttribute("aria-expanded") === "true") $("sprint-toggle").click();
+  refold = false;
+  if (refocus && back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
 }
 
 function submit() {
@@ -158,7 +170,12 @@ registerCommand(function () {
   return [{ id: "sprint-rename:open", title: "Rename " + sprintLabel(s.name, true) + "…", group: "Sprint",
             keywords: "sprint rename name title change",
             run: function () {
-              if ($("sprint-toggle") && !btn.getClientRects().length) $("sprint-toggle").click();
+              // A phone's folded strip unfolds to show the form.
+              var t = $("sprint-toggle");
+              if (t && !t.hidden && t.getAttribute("aria-expanded") !== "true") {
+                refold = document.documentElement.hasAttribute("data-simple");
+                t.click();
+              }
               open();
             } }];
 });

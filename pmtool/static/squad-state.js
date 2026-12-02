@@ -166,9 +166,12 @@ export function sentence(key, row, question, word0, now) {
       return ["The lead stopped at its turn limit with " + plural(n, "task", "tasks") +
               " left. Resume gives it the same number of turns again."];
     case "budget":
-      var b = budgetWords(c, row.spend);
+      // A QA squad's Resume runs at the QA cap (lead_controls.cap.qa_cap),
+      // whatever the last run had (a user's override at a terminal).
+      var b = budgetWords(c, row.spend), qa = c.cap && c.cap.qa_cap;
       return ["The lead stopped at its " + (b ? b + " " : "") + "budget for one run, with " +
-              plural(n, "task", "tasks") + " left. Resume starts a new run with the same budget."];
+              plural(n, "task", "tasks") + " left. Resume starts a new run " +
+              (qa ? "at the QA cap (" + money(qa) + ")." : "with the same budget.")];
     case "error":
       return ["The lead's last run ended with an error, with " + plural(n, "task", "tasks") + " left. ",
               { code: "pm squad logs " + row.name }, " shows why; Resume tries again."];

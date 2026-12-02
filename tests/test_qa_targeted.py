@@ -5,11 +5,12 @@ delivered task's changed paths to the suites that run; the rest are
 listed as not run. ``pm qa plan --full`` adds the release's full
 regression task, which a sprint close never does. ``pm project set
 --qa-budget USD`` caps every launch and resume of the QA lead (the CLI's,
-the board's, a wake's) unless a budget flag is given by hand; no other
-squad is capped by it."""
+the board's, a wake's); only the user, at a terminal, may pass a budget
+flag past it. No other squad is capped by it."""
 
 import os
 import subprocess
+from unittest import mock
 
 from pmtool import db, qa, qa_suites, squad_actions, squad_reach, \
     squad_runtime, squad_types, squads
@@ -218,6 +219,14 @@ class FullRegressionTest(QATargetedCase):
 
 
 class QACapTest(QATargetedCase):
+    def setUp(self):
+        super().setUp()
+        # The cap is the user's at a terminal (tests/test_qa_cap_reserved.py);
+        # PM_PLUGIN_TRUST=1 on this temp database stands in for one.
+        env = mock.patch.dict(os.environ, {"PM_PLUGIN_TRUST": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+
     def dry(self, name, *extra):
         return self.pj("squad", "launch", name, "--dry-run", *extra)
 
@@ -247,9 +256,17 @@ class QACapTest(QATargetedCase):
         text = self.pm("squad", "launch", "qa", "--dry-run")
         self.assertIn("budget: $60 (the project's QA cap, pm project set "
                       "--qa-budget)", text)
-        # By hand wins, both ways.
+        # By hand: at or below the cap anyone may; past it only the user,
+        # at a terminal (PM_PLUGIN_TRUST=1 here), and the output says the
+        # cap was overridden for this run. It used to be "by hand wins" for
+        # everyone, so an agent could sidestep the user's cap
+        # (qa-cap-not-sidestepped-at-launch; agents are refused:
+        # tests/test_qa_cap_at_launch.py).
         self.assertEqual(self.dry("qa", "--budget", "5")["budget"], 5.0)
-        self.assertIsNone(self.dry("qa", "--no-budget")["budget"])
+        over = self.dry("qa", "--no-budget")
+        self.assertIsNone(over["budget"])
+        self.assertIn("you overrode the QA cap of $60 for this run only",
+                      over["budget_note"])
         # No other squad is capped by it.
         self.assertIsNone(self.dry("api")["budget"])
         # A real launch, then a resume with no flag: both capped, even

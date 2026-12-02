@@ -83,7 +83,20 @@ def fmt_squad_full(sq):
     return "\n".join(lines)
 
 
-def fmt_rollup_row(r):
+def stop_words(ctx, r):
+    """Why row ``r``'s lead stopped, as :func:`fmt_rollup_row` and ``pm
+    squad ps`` print it (:func:`pmtool.squad_reach.stop_text`: a QA
+    squad's budget cap is the user's to raise); None when the row has
+    no stop reason."""
+    if r.get("stop_reason") not in squad_runtime.STOP_TEXT:
+        return None
+    from pmtool import squad_reach
+    return squad_reach.stop_text(ctx.conn, ctx.project, r["name"],
+                                 r["stop_reason"], budget=r.get("budget"))
+
+
+def fmt_rollup_row(r, stop=None):
+    """``stop``: :func:`stop_words` (default: the plain STOP_TEXT)."""
     c = r["counts"]
     head = r["name"] if r["supervisor"] else "%s [%s]" % (
         r["name"], ("archived, " if r.get("archived") else "")
@@ -107,7 +120,8 @@ def fmt_rollup_row(r):
         line += "; resume: " + r["resume_cmd"]
         if r.get("stop_reason") in ("max_turns", "budget", "error",
                                     "ended_early"):
-            line += " (%s)" % squad_runtime.STOP_TEXT[r["stop_reason"]]
+            line += " (%s)" % (stop or
+                               squad_runtime.STOP_TEXT[r["stop_reason"]])
     if r.get("state_word"):
         line += "; lead: " + r["state_word"]
     return line
@@ -198,7 +212,8 @@ def cmd_squad_show(ctx, args):
     out = _with_type(ctx, [sq])[0]
     out["tasks"] = tasks
     out["rollup"] = row
-    text = fmt_squad_full(out) + "\n  " + fmt_rollup_row(row)
+    text = fmt_squad_full(out) + "\n  " + fmt_rollup_row(
+        row, stop_words(ctx, row))
     if tasks:
         text += "\n  tasks:\n" + "\n".join(
             "    " + cli.fmt_task(t, status=True) for t in tasks)
@@ -338,7 +353,7 @@ def status_squads(ctx, args):
     if sprint is not None:  # an agent reads the name quoted
         head += ", %s" % ref_fence.name(sprint["name"])
     lines = [head + ":"]
-    lines += ["  " + fmt_rollup_row(r) for r in rows]
+    lines += ["  " + fmt_rollup_row(r, stop_words(ctx, r)) for r in rows]
     return {"project": ctx.project, "order": list(cli.STATUS_ORDER),
             "sprint": cli._sprint_brief(sprint), "squads": rows,
             "archived": squad_archive.count_info(hidden, shown)}, \

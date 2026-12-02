@@ -158,6 +158,26 @@ export function noteWrite(project, name, lead, thread) {
   if (thread && lead && thread.lead === "stopped" && lead === "waking") thread.lead = "waking";
 }
 
+// The newest failed wake's `retry` when a stuck launch claim refused it
+// (launch_claim.py retry_text: what tries again), else null.
+export function stuckRetry(t) {
+  var failed = ((t && t.notices) || []).filter(function (n) { return n.kind === "wake_failed"; });
+  var last = failed.length ? failed[failed.length - 1] : null;
+  return last && last.cause === "stuck" && last.retry ? last.retry : null;
+}
+
+// What a write did for the lead, after "Sent to squad NAME" (the POST's
+// `lead`, kick() in squad_reach.py; `thread`: the POST's thread).
+export function writeWords(lead, name, thread) {
+  var retry = lead === "unreachable" ? stuckRetry(thread) : null;
+  return lead === "waking" ? ": its lead had stopped and is being woken up to read it"
+    : lead === "running" ? ": its lead reads it between tasks"
+    : lead === "none" ? ": its lead reads it when the squad is launched"
+    : lead === "held" ? ": stored; the lead was stopped by you and stays stopped"
+    : retry ? ", but its lead can't be reached: another start of this lead looks stuck; " + retry
+    : lead === "unreachable" ? ", but its lead can't be reached: pm squad wake " + name + " tries again" : "";
+}
+
 // The lines at the top of a thread: {state, head, detail, wait, check, alert}.
 export function deliveryTexts(d, name, now) {
   now = now === undefined ? Date.now() : now;
@@ -188,9 +208,15 @@ export function deliveryTexts(d, name, now) {
     // can't help (the lead's folder is gone), this line says so, from the
     // newest failed wake's cause.
     var failed = (t.notices || []).filter(function (n) { return n.kind === "wake_failed"; });
-    var cause = failed.length ? failed[failed.length - 1].cause : null;
+    var last = failed.length ? failed[failed.length - 1] : null;
+    var cause = last ? last.cause : null, retry = stuckRetry(t);
     if (cause && !CAUSE[cause]) cause = null;
-    out.detail = cause ? "The lead could not be woken, so nobody has read your messages yet: " + CAUSE[cause] +
+    // A stuck launch claim: what tries again is the server's (the notice's
+    // last clause, launch_claim.py retry_text), never "your next message".
+    out.detail = retry
+      ? "The lead could not be woken, so nobody has read your messages yet: another start of this lead looks stuck. " +
+        retry.charAt(0).toUpperCase() + retry.slice(1) + "."
+      : cause ?"The lead could not be woken, so nobody has read your messages yet: " + CAUSE[cause] +
                          ". Another message won't wake it; the notice below says " +
                          (cause.indexOf("folder") === 0 ? "how to start a new lead." : "what to do.")
       : "The lead could not be woken, so nobody has read your messages yet. Your next message tries again, " +

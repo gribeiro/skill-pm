@@ -126,28 +126,147 @@ def budget(conn, project):
     return float(v)
 
 
-def set_budget(conn, project, usd):
+def set_budget(conn, project, usd, flag=True):
     """``pm project set --qa-budget USD`` (None clears it). Returns the
-    cap now stored, or None."""
+    cap now stored, or None. Callers check who writes first
+    (:func:`cap_refusal`; the board's route is the user's write).
+    ``flag`` False: the error speaks of the board's field, not the
+    flag."""
     if usd is None:
         prefs.unset_pref(conn, "project", KEY_BUDGET, project)
         return None
-    usd = float(usd)
+    try:
+        usd = float(usd)
+    except (TypeError, ValueError, OverflowError):
+        usd = float("nan")
     if not usd > 0 or usd != usd or usd == float("inf"):
         raise ValueError("--qa-budget must be a positive amount in USD, or "
-                         "- to clear it")
+                         "- to clear it" if flag else
+                         "The QA budget must be an amount in USD above 0; "
+                         "leave it empty for no cap")
     prefs.set_pref(conn, "project", KEY_BUDGET, usd, project)
     return budget(conn, project)
 
 
+# Who changes the cap: the user only, up or down (one rule). The cap
+# limits what each run of the QA lead may spend, so no agent changes it,
+# the PM and the QA lead included. ``pm project set --qa-budget`` checks
+# :func:`cap_refusal` (an agent marker, or no terminal: exactly as ``pm
+# squad grant`` does, pmtool.plugin_trust.trust_problem); ``pm prefs
+# set|unset`` and ``PUT /api/prefs`` never write ``qa.budget``, at either
+# scope (:data:`CAP_PREFS_REFUSAL`, from ``prefs.check_writable``); the
+# board's Settings field writes through ``PUT
+# /api/projects/<name>/qa-budget``, for clients on this computer only.
+CAP_HOW = ("`pm project set --qa-budget USD` (- clears it) in a terminal, "
+           "or on the board (Settings > Project > QA budget)")
+CAP_REFUSAL = ("The QA cap (qa.budget) is the user's to change, up or down: "
+               "it limits what each run of the QA lead may spend, so no "
+               "agent changes it, the PM and the QA lead included (%s). Ask "
+               "the user to set it with " + CAP_HOW)
+CAP_PREFS_REFUSAL = ("%s is the QA cap, the user's to change, up or down: "
+                     "it is set only with " + CAP_HOW + ", by the user; no "
+                     "agent changes it, the PM and the QA lead included")
+
+
+def cap_refusal():
+    """Why this process may not change the QA cap (an agent runs it, or
+    it has no terminal), or None: the user at a terminal (or a test with
+    a temp database and ``PM_PLUGIN_TRUST=1``)."""
+    from pmtool import plugin_trust
+    why = plugin_trust.trust_problem()
+    return CAP_REFUSAL % why if why else None
+
+
+def budget_payload(conn, project):
+    """``GET /api/projects/<name>/qa-budget``: ``{usd}`` (null: no cap)."""
+    return {"usd": budget(conn, project)}
+
+
+def is_qa_squad(conn, project, squad_name):
+    """True for a squad the QA cap holds: the project's QA squad
+    (``qa.squad``, default ``qa``, whether QA is on or off) and any squad
+    whose stored type is ``qa`` (``pm squad type NAME qa``)."""
+    if squad_name == settings(conn, project)["squad"]:
+        return True
+    from pmtool import squad_type_use
+    return squad_type_use.stored(conn, project)[0].get(squad_name) == TYPE
+
+
 def lead_budget(conn, project, squad_name):
-    """The cap for a launch or resume of squad ``squad_name``'s lead when no
-    budget flag is given: the project's QA cap for its QA squad, else
-    None (other squads are never capped by it)."""
+    """The project's QA cap when squad ``squad_name`` is a QA squad
+    (:func:`is_qa_squad`), else None (other squads are never capped by
+    it). Every launch, resume and wake of a QA squad's lead with no
+    budget flag runs at it; a flag past it is :func:`launch_gate`'s."""
     cap = budget(conn, project)
-    if cap is None or squad_name != settings(conn, project)["squad"]:
+    if cap is None or not is_qa_squad(conn, project, squad_name):
         return None
     return cap
+
+
+# A launch, resume or wake of a QA squad's lead never goes past the cap
+# unless the user, at a terminal, asks for it: the same reader check as
+# ``pm project set --qa-budget`` (:func:`cap_refusal`). An agent (the PM
+# and the QA lead included) may pass ``--budget`` at or below the cap;
+# ``--budget`` above it, ``--no-budget`` or ``--budget 0`` is refused
+# before anything is claimed, logged or started. The board's Start and
+# Resume and a wake pass no flag, so they run at the cap.
+GATE_HEAD = "squad %s wasn't %s: %s. "
+GATE_AGENT = ("The QA cap is the user's: it limits what each run of the QA "
+              "lead may spend, so no agent runs the lead past it, the PM and "
+              "the QA lead included (%s). Pass --budget %s or less, or no "
+              "budget flag to run at the cap; if the work needs more, ask "
+              "the user to raise the cap.")
+GATE_USER = ("Only you, at a terminal, may run the QA lead past its cap, "
+             "for one run (%s). Run it yourself in a terminal to override "
+             "the cap for that run, or raise the cap on the board (Settings "
+             "> Project > QA budget) or with `pm project set --qa-budget "
+             "USD` in a terminal.")
+GATE_NOTE = ("you overrode the QA cap of %s for this run only, at a "
+             "terminal; the cap itself is unchanged")
+
+
+def _past_cap(cap, usd, no_budget):
+    """What a budget flag asks for, in words, when it is past ``cap``;
+    else None."""
+    limit = "the project's QA cap of %s a run" % budget_text(cap)
+    if no_budget:
+        return "--no-budget would run the lead with no cost cap, past " + limit
+    if usd is None or usd < 0:  # no flag; a negative one is refused later
+        return None
+    if usd == 0:
+        return "--budget 0 would run the lead with no cost cap, past " + limit
+    if usd > cap:
+        return "--budget %s is above %s" % (budget_text(usd).lstrip("$"),
+                                            limit)
+    return None
+
+
+def launch_gate(conn, project, squad_name, usd=None, no_budget=False,
+                verb="launched"):
+    """The QA cap's check for one launch or resume of squad
+    ``squad_name``'s lead with budget flags ``usd`` (``--budget``) and
+    ``no_budget``: None when the cap doesn't hold here (no cap stored, not
+    a QA squad, or a flag at or below it); the note for the run's output
+    when the user, at a terminal, goes past it; else
+    :class:`pmtool.cli.PMError` with the refusal (``verb``: ``launched``
+    or ``resumed``), worded for its reader (:func:`pmtool.ref_fence.for_user`): an agent's names no
+    command that goes past the cap."""
+    cap = lead_budget(conn, project, squad_name)
+    if cap is None:
+        return None
+    past = _past_cap(cap, usd, no_budget)
+    if past is None:
+        return None
+    from pmtool import plugin_trust, ref_fence
+    why = plugin_trust.trust_problem()
+    if why is None:
+        return GATE_NOTE % budget_text(cap)
+    from pmtool import cli
+    head = GATE_HEAD % (squad_name, verb, past)
+    if ref_fence.for_user():
+        raise cli.PMError(head + GATE_USER % why)
+    raise cli.PMError(head + GATE_AGENT % (why,
+                                           budget_text(cap).lstrip("$")))
 
 
 def budget_text(usd):

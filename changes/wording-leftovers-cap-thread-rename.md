@@ -1,0 +1,5 @@
+section: Fixed
+- A QA squad's lead stopped at its budget cap no longer says "pass a higher --budget" in `pm squad ps`, `pm status --squads`, `pm squad show` or the rollup's `resume_reason`: below the QA cap it names the command up to the cap, and at the cap it says the user raises the cap in Settings > Project > QA budget (`squad_reach.stop_text`, built on the same functions as the failed-wake notice). Other squads are unchanged.
+- The Squads row's "Hit its budget" sentence for a QA squad says Resume starts a new run at the QA cap, not "with the same budget" (untrue after a user's override); `lead_controls.cap` has a new `qa_cap` field.
+- After a message to a squad whose lead can't be reached because another start of it looks stuck, the board's announcement says what tries again (the notice's `retry`), not "pm squad wake NAME tries again".
+- In Simple view, the command menu's "Rename sprint X…" opens the rename form (the strip's Rename button stays hidden there) and gives focus back when it closes. The sprint retro's "carried to" shows the sprint name without control or bidi characters.

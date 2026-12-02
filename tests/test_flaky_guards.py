@@ -105,15 +105,30 @@ class FlipFlop(unittest.TestCase):
             self.fail("lost a race")
 
 
+# The same, failing as a test of a pm command does: an assertion whose
+# message is the command's stderr, which starts with an unrelated notice.
+NOTICE = ("pm: plugins are off for this run (PM_NO_PLUGINS is set): no "
+          "plugin commands, hooks or vetoes")
+CAUSE = "pm: error: [Errno 2] No such file or directory: 'pm.db-wal'"
+
+
+@unittest.skipUnless(os.environ.get("FLIP_FILE"), "run by TestRetryFailed")
+class FlipFlopNotice(unittest.TestCase):
+    def test_flip(self):
+        path = os.environ["FLIP_FILE"]
+        first = not os.path.exists(path)
+        open(path, "a").close()
+        self.assertEqual(2 if first else 0, 0, NOTICE + "\n" + CAUSE + "\n")
+
+
 class TestRetryFailed(unittest.TestCase):
-    def run_tests(self, *args, mode=""):
+    def run_tests(self, *args, mode="", which="test_flaky_guards.FlipFlop"):
         tmp = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, tmp, True)
         env = dict(os.environ, TMPDIR=tmp, FLIP_FILE=os.path.join(tmp, "flip"),
                    FLIP_MODE=mode)
         proc = subprocess.run(
-            [sys.executable, str(RUN_TESTS), "test_flaky_guards.FlipFlop",
-             "--slowest", "0", *args],
+            [sys.executable, str(RUN_TESTS), which, "--slowest", "0", *args],
             env=env, capture_output=True, text=True, timeout=300)
         log = Path(tmp) / "claude-pm-flaky.log"
         return proc, (log.read_text() if log.exists() else None)
@@ -142,6 +157,34 @@ class TestRetryFailed(unittest.TestCase):
         self.assertIn("FLAKY test_flaky_guards.FlipFlop.test_flip", log)
         self.assertIn("pm triage add", log)
         self.assertIn("| AssertionError: lost a race", log)
+
+    def test_flaky_summary_keeps_the_assertion_message(self):
+        """The FLAKY line (what pm merge prints and files in triage) carries
+        the exception's last line, not only its first, which here is the
+        notice the failing command's stderr starts with."""
+        from pmtool import db, flaky, triage
+        proc, log = self.run_tests("--retry-failed", "1",
+                                   which="test_flaky_guards.FlipFlopNotice")
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        found = flaky.parse(proc.stdout)
+        self.assertEqual([f["test"] for f in found],
+                         ["test_flaky_guards.FlipFlopNotice.test_flip"])
+        err = found[0]["error"]
+        self.assertTrue(err.startswith("AssertionError: 2 != 0 : " + NOTICE),
+                        err)
+        self.assertTrue(err.endswith(CAUSE), err)
+        self.assertNotIn("\n", err)
+        self.assertLessEqual(len(err), flaky.MAX_ERROR)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, tmp, True)
+        conn = db.connect(os.path.join(tmp, "pm.db"))
+        try:
+            db.upsert_project(conn, "demo", goal="g")
+            new = flaky.file_one(conn, "demo", found[0], "pm merge x")
+            detail = triage.get_item(conn, "demo", new["item"])["detail"]
+        finally:
+            conn.close()
+        self.assertIn("Error: " + err, detail)
 
     def test_failing_every_retry_fails(self):
         proc, log = self.run_tests("--retry-failed", "2", mode="always")

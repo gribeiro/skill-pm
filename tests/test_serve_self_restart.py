@@ -486,7 +486,7 @@ class TestPageInChrome(CopyCase):
         self.cdp.call("Page.addScriptToEvaluateOnNewDocument", source=TIMING)
         self.cdp.call("Emulation.setDeviceMetricsOverride", width=1280,
                       height=800, deviceScaleFactor=1, mobile=False)
-        self.cdp.call("Page.navigate", url=self.first["url"])
+        self.cdp.navigate(self.first["url"])
         shots.wait_rendered(self.cdp)
         self.js("window.__samePage = 1")
 

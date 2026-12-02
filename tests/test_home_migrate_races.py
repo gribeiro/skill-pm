@@ -40,7 +40,32 @@ from pmtool.cli import main
 sys.exit(main(sys.argv[1:]))
 ''' % ROOT
 
+# A ``pm`` held while it holds the migration lock and is writing its
+# journal: its temp file (migration.json.tmp-<pid>) is in the destination,
+# as when a second migration once read it as "not empty".
+HOLD_IN_JOURNAL = r'''
+import json, os, sys, time
+sys.path.insert(0, %r)
+from pmtool import home
+_write = home.write_json_atomic
+def write_json_atomic(path, data):
+    if os.path.basename(path) == home.JOURNAL and not os.path.exists(
+            os.environ["GATE_READY"]):
+        with open("%%s.tmp-%%d" %% (path, os.getpid()), "w") as f:
+            json.dump(data, f)
+        open(os.environ["GATE_READY"], "w").close()
+        end = time.monotonic() + 60
+        while not os.path.exists(os.environ["GATE_GO"]) and \
+                time.monotonic() < end:
+            time.sleep(0.02)
+    return _write(path, data)
+home.write_json_atomic = write_json_atomic
+from pmtool.cli import main
+sys.exit(main(sys.argv[1:]))
+''' % ROOT
+
 MOVED = "the data has already moved to"
+RUNNING = "another `pm home migrate` (or `--rollback`) is running on"
 
 
 def tasks(path):
@@ -82,13 +107,13 @@ class RaceCase(HomeCase):
         finally:
             conn.close()
 
-    def gated(self, *argv):
-        """``pm argv`` held before the migration lock: ``(process, go)``;
-        touch ``go`` to let it on."""
+    def gated(self, *argv, script=None):
+        """``pm argv`` held before the migration lock (or where ``script``
+        holds it): ``(process, go)``; touch ``go`` to let it on."""
         ready = os.path.join(self.tmp, "ready-%d" % time.monotonic_ns())
         go = ready + ".go"
         p = subprocess.Popen(
-            [sys.executable, self.gate_py] + list(argv),
+            [sys.executable, script or self.gate_py] + list(argv),
             env=dict(self.env, GATE_READY=ready, GATE_GO=go), cwd=self.tmp,
             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(lambda: p.poll() is None and p.kill())
@@ -222,6 +247,10 @@ class MigrateAfterMigrateTest(RaceCase):
                 self.assertIn("pm: error: ", lost[2], said)
                 self.assertNotIn("Traceback", lost[2], said)
                 self.assertNotIn("Done", lost[1], said)
+                # Never sent to another folder because the winner's files
+                # were in this one (migration.json.tmp-<pid>).
+                self.assertNotIn("--to", lost[2], said)
+                self.assertNotIn("not empty", lost[2], said)
                 # The data: one live database, the new one.
                 s = hm.status(self.env)
                 self.assertEqual((s["state"], s["db"], s["journal"]),
@@ -238,6 +267,71 @@ class MigrateAfterMigrateTest(RaceCase):
                 self.pm("-p", "demo", "task", "add", "after", "After")
                 self.assertEqual(tasks(self.new_db), {"t1", "t2", "after"}, said)
                 self.assertEqual(tasks(self.old_db), {"t1", "t2"}, said)
+
+
+class LoserMessageTest(RaceCase):
+    """A migration that loses to a running one says so, with the winner's
+    pid, and never suggests another folder: it used to read the winner's
+    journal temp file as "the destination is not empty
+    (migration.json.tmp-N): pick an empty folder with --to PATH"."""
+
+    def test_second_migration_while_the_first_writes_its_journal(self):
+        self.seed_small()
+        hold = os.path.join(self.tmp, "hold.py")
+        with open(hold, "w") as f:
+            f.write(HOLD_IN_JOURNAL)
+        a, go = self.gated("home", "migrate", script=hold)
+        self.assertIn("migration.json.tmp-%d" % a.pid, os.listdir(self.new))
+        b = self.pm("home", "migrate", rc=2)
+        self.assertIn(RUNNING, b.stderr)
+        self.assertIn("(pid %d)" % a.pid, b.stderr)
+        self.assertNotIn("--to", b.stderr)
+        self.assertNotIn("not empty", b.stderr)
+        self.assertNotIn("Traceback", b.stderr)
+        # The dry run says the same.
+        d = self.pm("home", "migrate", "--dry-run", rc=1)
+        self.assertIn(RUNNING, d.stdout)
+        self.assertNotIn("--to PATH", d.stdout.split("Would refuse:")[-1])
+        code, out, err = self.release(a, go)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("Done: pm now uses", out)
+        self.assertEqual(self.state(), "migrated")
+
+    def test_refused_at_the_lock_names_the_holder(self):
+        """A run that passed its checks and then finds the lock taken
+        names the pid the holder wrote in the lock file."""
+        self.seed_small()
+        os.makedirs(self.new)
+        ready = os.path.join(self.tmp, "holder-ready")
+        go = ready + ".go"
+        holder = subprocess.Popen([sys.executable, "-c", HOLD_LOCK % (
+            os.path.join(self.new, hm.LOCK_NAME), ready, go)], cwd=self.tmp)
+        self.addCleanup(lambda: holder.poll() is None and holder.kill())
+        self.assertTrue(wait_for(ready), "the lock holder never got there")
+        try:
+            with self.assertRaises(hm.MigrateError) as cm:
+                hm._Run(self.old, self.new).flock()
+            self.assertEqual(hm.runner(self.new), (True, holder.pid))
+        finally:
+            open(go, "w").close()
+            holder.wait(timeout=60)
+        self.assertIn(RUNNING, str(cm.exception))
+        self.assertIn("(pid %d)" % holder.pid, str(cm.exception))
+        self.assertEqual(hm.runner(self.new), (False, None))
+
+
+# Holds the migration lock as a migration does (its pid in the file) until
+# the go file appears, or a deadline.
+HOLD_LOCK = r'''
+import fcntl, os, time
+f = open(%r, "a+")
+fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+f.truncate(0); f.write("%%d\n" %% os.getpid()); f.flush()
+open(%r, "w").close()
+end = time.monotonic() + 60
+while not os.path.exists(%r) and time.monotonic() < end:
+    time.sleep(0.02)
+'''
 
 
 class VanishedFileTest(unittest.TestCase):

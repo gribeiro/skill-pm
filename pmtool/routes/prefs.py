@@ -1,6 +1,6 @@
 """``/api/prefs``: board preferences (``pmtool.prefs``)."""
 
-from pmtool import prefs
+from pmtool import launch_claim, prefs
 from pmtool.routes import HTTPError, route
 
 
@@ -17,8 +17,9 @@ def get_prefs(req):
        ``prefs.set_pref``; ``value`` null deletes; 200 + the GET payload for
        that project. Bad scope/key/value -> 400, unknown project -> 404,
        a reserved ``plugins.`` or ``squads.`` key (squad type
-       acceptances and grants), a plugin's trust-gated setting
-       (``prefs.check_writable``) or an internal ``launch.`` key -> 403""")
+       acceptances and grants), ``qa.budget`` (the QA cap: its own route),
+       a plugin's trust-gated setting (``prefs.check_writable``) or an
+       internal ``launch.`` key -> 403""")
 def put_prefs(req):
     """Set (or, with ``value: null``, delete) one pref; returns the
     ``GET /api/prefs`` payload of its project."""
@@ -35,13 +36,17 @@ def put_prefs(req):
         prefs.check_writable(body["key"])
     except PermissionError as e:
         raise HTTPError(403, str(e), field="key")
-    if prefs.internal(body["key"]):
-        raise HTTPError(403, "%s is pm's own launch claim, not a board "
-                        "preference; a stuck one is cleared with `pm prefs "
-                        "unset %s` in a terminal" % (body["key"],
-                                                     body["key"]),
-                        field="key")
     project = body.get("project")
+    if prefs.internal(body["key"]):
+        if body["key"].startswith(launch_claim.PREFIX):
+            # Never `pm prefs unset`: while its holder runs, that would let
+            # a second launch start beside it.
+            raise HTTPError(403, launch_claim.pref_refusal(
+                req.conn, project if isinstance(project, str) else None,
+                body["key"]), field="key")
+        raise HTTPError(403, "%s is pm's own bookkeeping, not a board "
+                        "preference: the board never changes it"
+                        % body["key"], field="key")
     if project is not None and not isinstance(project, str):
         raise HTTPError(400, "field 'project' must be a string",
                         field="project")

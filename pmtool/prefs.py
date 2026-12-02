@@ -66,10 +66,14 @@ def check_writable(key, repo_root=None):
     (``repo_root``: also look at that repo's project plugins). The message
     says which command to run instead. Keys under ``squads.`` (the
     squad types the user accepted and the tools granted to squads,
-    ``pmtool.squad_grants``) are refused too."""
+    ``pmtool.squad_grants``) are refused too, and ``qa.budget`` (the QA
+    cap, which only the user changes: ``pmtool.qa.cap_refusal``)."""
     if isinstance(key, str) and key.startswith("squads."):
         from pmtool import squad_grants
         raise PermissionError(squad_grants.refusal(key))
+    if key == "qa.budget":
+        from pmtool import qa
+        raise PermissionError(qa.CAP_PREFS_REFUSAL % key)
     if isinstance(key, str) and key.count(".") == 2 and (
             reserved(key) or key.startswith("plugin.")):
         from pmtool import plugin_trust

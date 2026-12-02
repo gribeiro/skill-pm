@@ -476,9 +476,7 @@ class TestTwoBrowsersInChrome(unittest.TestCase):
             cls.pages.append(cdp)
 
     def open(self, cdp, path):
-        import time
-        cdp.call("Page.navigate", url=self.url + path)
-        time.sleep(0.2)
+        cdp.navigate(self.url + path)
         self.S.wait_rendered(cdp)
 
     def wait(self, cdp, expr, timeout=8.0):
