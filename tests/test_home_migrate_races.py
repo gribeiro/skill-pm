@@ -31,8 +31,8 @@ from pmtool import home_migrate as hm
 _flock = hm._Run.flock
 def flock(self):
     open(os.environ["GATE_READY"], "w").close()
-    end = time.time() + 60
-    while not os.path.exists(os.environ["GATE_GO"]) and time.time() < end:
+    end = time.monotonic() + 60
+    while not os.path.exists(os.environ["GATE_GO"]) and time.monotonic() < end:
         time.sleep(0.02)
     return _flock(self)
 hm._Run.flock = flock
@@ -52,8 +52,8 @@ def tasks(path):
 
 
 def wait_for(path, timeout=30):
-    end = time.time() + timeout
-    while time.time() < end:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
         if os.path.exists(path):
             return True
         time.sleep(0.02)

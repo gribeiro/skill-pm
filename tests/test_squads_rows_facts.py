@@ -101,12 +101,13 @@ class RowFactsTest(PageDataCase):
         self.lead("turns", results=[result("error_max_turns", "max_turns")],
                   exit={"returncode": 1})
         c = self.api_rows()["turns"]["lead_controls"]
-        # A state file from before the cap was stored: the old words.
+        # A state file from before the cap was stored: no number to write,
+        # so no command to copy; the words say what to pass.
         self.assertIsNone(c["max_turns"])
         self.assertEqual(c["cap"]["text"], "The lead stopped at its turn "
-                         "cap. Raise it from a terminal, then resume.")
-        self.assertEqual(c["cap"]["fix"], "pm squad resume turns "
-                                          "--max-turns N")
+                         "cap. From a terminal, run pm squad resume turns "
+                         "with a higher --max-turns.")
+        self.assertIsNone(c["cap"]["fix"])
         st = squad_runtime.read_state(P, "turns")
         st["max_turns"] = 400
         squad_runtime.write_state(P, "turns", st)

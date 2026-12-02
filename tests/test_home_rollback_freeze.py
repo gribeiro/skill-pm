@@ -39,8 +39,8 @@ sys.path.insert(0, %r)
 from pmtool import db
 _sprint = db.active_sprint  # read by `task add` right before its write
 def wait(name):
-    end = time.time() + 60
-    while not os.path.exists(os.environ[name]) and time.time() < end:
+    end = time.monotonic() + 60
+    while not os.path.exists(os.environ[name]) and time.monotonic() < end:
         time.sleep(0.02)
 def active_sprint(*a, **k):
     open(os.environ["W_READY"], "w").close()
@@ -65,8 +65,8 @@ import os, sys, time
 sys.path.insert(0, %r)
 from pmtool import home_migrate as hm
 def wait(name):
-    end = time.time() + 60
-    while not os.path.exists(os.environ[name]) and time.time() < end:
+    end = time.monotonic() + 60
+    while not os.path.exists(os.environ[name]) and time.monotonic() < end:
         time.sleep(0.02)
 def locked():
     open(os.environ["G_LOCKED"], "w").close()

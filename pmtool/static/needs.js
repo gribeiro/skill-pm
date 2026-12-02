@@ -5,7 +5,7 @@
 // needsYou() in state.js (it mirrors db.needs_you).
 import { $, ALL, ago, el, isEscalation, needsYou, state, when } from "/core.js";
 import { syncChildren } from "/reconcile.js";
-import { data, freshFor, onNeedsData, reload } from "/needs-ask-data.js";
+import { data, freshFor, loadFull, onNeedsData, reload, stripRows } from "/needs-ask-data.js";
 import { askLine, badgeFor, doneLine, fillRow, receiptList } from "/needs-rows.js";
 
 // db.NEEDS_YOU_RANK: blocked first, then review, then the rest.
@@ -139,6 +139,10 @@ function moreButton(n) {
       rerender();
       more.focus({ preventScroll: true });
     });
+    // About to open: every question now, so the rows don't wait.
+    var soon = function () { if (!expanded) loadFull(); };
+    more.addEventListener("pointerenter", soon);
+    more.addEventListener("focus", soon);
   }
   var text = expanded ? "Show fewer" : "Show all " + n;
   if (more.textContent !== text) more.textContent = text;
@@ -208,15 +212,34 @@ export function renderNeedsStrip(strip, tasks, open) {
   if (target) target.focus({ preventScroll: true });
 }
 
+// The tasks the strip lists, ranked, without the ones you answered or kept.
+function ranked(tasks) {
+  var kept = {};
+  data.kept.forEach(function (id) { kept[id] = true; });
+  return tasks.filter(function (t) { return !kept[t.id]; }).sort(byNeedsRank);
+}
+
+// The task rows whose question the strip shows: the first ones, or all
+// once "Show all" was pressed. Their questions are asked for by id
+// (needs-ask-data.js), with SLACK more in case some turn out kept.
+var SLACK = 2;
+function shownTasks(list, extra) {
+  return expanded ? list : list.slice(0, shownCount(list.length, !!mq && mq.matches, false) + (extra || 0));
+}
+stripRows(function (all) {
+  var list = last ? ranked(last.tasks) : [];
+  return (all ? list : shownTasks(list, SLACK)).map(function (t) { return t.id; });
+});
+
 // [{id, t, item}]: the tasks first (ranked), then the questions that are
 // not about one task (on the board of every squad, or that squad's).
 var asked = null, done = null;
 function entriesFor(tasks) {
-  var kept = {};
-  data.kept.forEach(function (id) { kept[id] = true; });
-  var sig = tasks.map(function (t) { return t.id + "@" + t.updated; }).join(",");
-  if (!freshFor(tasks) && sig !== asked) { asked = sig; reload(); }
-  var out = tasks.filter(function (t) { return !kept[t.id]; }).sort(byNeedsRank).map(function (t) {
+  var list = ranked(tasks), rows = shownTasks(list);
+  var sig = rows.map(function (t) { return t.id; }).join(",") + "|" +
+    tasks.map(function (t) { return t.id + "@" + t.updated; }).join(",");
+  if (!freshFor(tasks, rows) && sig !== asked) { asked = sig; reload(); }
+  var out = list.map(function (t) {
     return { id: t.id, t: t, item: data.byTask[t.id] || null };
   });
   var squad = state.squad && state.squad !== ALL ? state.squad : null;

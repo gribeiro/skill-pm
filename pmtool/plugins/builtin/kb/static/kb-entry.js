@@ -46,7 +46,7 @@ function taskLinks(e, ctx) {
 
 // The entry view: renders into `box`; returns {project, refresh}.
 export function renderEntry(box, ctx, slug) {
-  var data = null, error = null, sig = null, histOpen = false, seq = 0;
+  var data = null, error = null, sig = null, histOpen = false, seq = 0, notice = null;
   var back = el("a", "kb-back", "← All entries");
   back.href = ctx.listUrl();
   back.addEventListener("click", function (e) {
@@ -167,10 +167,25 @@ export function renderEntry(box, ctx, slug) {
     var acts = e.removed ? null : { outcome: function (a, mode, btn) {
       var said = { record: "Recorded the outcome of attempt ", correct: "Corrected the outcome of attempt ",
                    confirm: "Confirmed attempt ", refute: "Refuted attempt " }[mode] || "Saved attempt ";
-      openOutcomeForm(ctx, e, a, mode, saved(said + a.seq + (mode === "confirm" || mode === "refute"
-        ? ": recorded as your observation; the claim is kept." : "."), "outcome:" + a.seq));
+      var ok = saved(said + a.seq + (mode === "confirm" || mode === "refute"
+        ? ": recorded as your observation; the claim is kept." : "."), "outcome:" + a.seq);
+      openOutcomeForm(ctx, e, a, mode, function (res) {
+        if (!res || !res.already_recorded) { notice = null; ok(); return; }
+        // The server already had this observation (a retried request, a
+        // second tab): nothing was added. Said under the attempt until its
+        // outcomes change, and announced.
+        notice = { seq: a.seq, n: res.outcomes.length, text: "Already recorded: attempt " + a.seq +
+                   " already has this observation from you, so nothing was added." };
+        saved(notice.text, "outcome:" + a.seq)();
+      });
     } };
-    e.attempts.forEach(function (a) { ol.append(attemptItem(a, ctx, e.transcripts || {}, acts)); });
+    e.attempts.forEach(function (a) {
+      var li = attemptItem(a, ctx, e.transcripts || {}, acts);
+      if (notice && notice.seq === a.seq && notice.n === a.outcomes.length) {
+        li.insertBefore(el("p", "kb-already", notice.text), li.querySelector(".kb-attempt-actions"));
+      }
+      ol.append(li);
+    });
     sec.append(ol);
     return sec;
   }
@@ -197,7 +212,7 @@ export function renderEntry(box, ctx, slug) {
   }
 
   function draw() {
-    var key = JSON.stringify([data, error && error.message]);
+    var key = JSON.stringify([data, error && error.message, notice]);
     if (key === sig) { refocus(null); return; }
     var first = sig === null || !art.querySelector(".kb-entry-head");
     sig = key;

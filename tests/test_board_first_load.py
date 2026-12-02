@@ -33,7 +33,7 @@ from tests.test_server import ServerTestCase
 # (requests.js and the gitlinks plugin then ask twice: a render while their
 # first ask is on its way; not fixed here). 34 to 36 before this task. A
 # feature that adds a request at start raises it on purpose, with its reason.
-FIRST_LOAD_MAX = 34
+FIRST_LOAD_MAX = 29
 INBOX_OFF_PAGE_MAX = 10000   # bytes of one /api/inbox while it doesn't show
 
 

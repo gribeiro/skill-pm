@@ -263,8 +263,8 @@ class StandaloneCase(unittest.TestCase):
             return [json.loads(line) for line in f]
 
     def wait_worker(self, slug, n_records, timeout=20):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             ws = {w["slug"]: w for w in
                   self.j("claude", "worker", "ps")["workers"]}
             w = ws.get(slug)
