@@ -538,8 +538,8 @@ def where_waiting(output):
 
 
 def first_failure(output):
-    """"<test id>: <assertion or error line>" of the first FAIL/ERROR block
-    run_tests.py printed, else the output's last line."""
+    """"<test id>: <its error line>" (run_tests.error_line) of the first
+    FAIL/ERROR block run_tests.py printed, else the output's last line."""
     lines = output.splitlines()
     for i, line in enumerate(lines):
         m = re.match(r"^(FAIL|ERROR): (\S+)", line)
@@ -549,7 +549,7 @@ def first_failure(output):
                 if l.startswith("=" * 20) or l.startswith("-" * 70):
                     break
                 body.append(l)
-            return f"{m.group(2)}: {run_tests_mod().first_line(chr(10).join(body))}"
+            return f"{m.group(2)}: {run_tests_mod().error_line(chr(10).join(body))}"
     tail = [l for l in lines if l.strip()]
     return tail[-1].strip()[:200] if tail else "no output"
 
