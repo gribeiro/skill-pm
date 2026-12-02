@@ -17,10 +17,11 @@
                   stays in sight)
      search row   the search box, the "X of Y" count, Clear filters and
                   the Simple view button
-     main column  the crumb, the empty states, the sprint strip's head line,
-                  the lanes (or list, or rows) and the pages; not the
-                  needs-you strip, the burn-up, sprint updates or the
-                  Activity rail
+     main column  the crumb, the empty states, the sprint strip's head line
+                  (not its Rename button) and its Rename form (opened from
+                  the command menu, sprint-rename.js), the lanes (or
+                  list, or rows) and the pages; not the needs-you strip,
+                  the burn-up, sprint updates or the Activity rail
    Structural only, on the board's tokens. */
 /* contrast: fg on bg text: the Simple view button at rest */
 /* contrast: accent on accent-soft text: the Simple view button while on */
@@ -39,7 +40,7 @@
 
 /* ------------------------------------------------------------ main's column */
 :root[data-simple] main .wrap > :not(#crumb, .empty, #sprint-strip, .board-layout, section[id$="-view"], .plugin-page, #plugins-banner),
-:root[data-simple] #sprint-strip > :not(.sprint-head),
+:root[data-simple] #sprint-strip > :not(.sprint-head, .sprint-rename),
 :root[data-simple] #sprint-strip > .sprint-head > :not(h2, .sprint-status, .sprint-dates, .sprint-count, .closed-note),
 :root[data-simple] main .board-layout > :not(#closed-empty, #board) { display: none !important; }
 /* No rail column: the lanes take the width (as with the rail hidden). */

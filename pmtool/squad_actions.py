@@ -654,7 +654,9 @@ def controls(sq, row, project, may=True, conn=None):
             text = ("The lead %s. From a terminal, run pm squad resume %s "
                     "with %s." % (squad_reach.CAP_TEXT[cap], sq["name"],
                                   squad_reach.raise_cap_words([cap])))
-        out["cap"] = {"reason": cap, "text": text, "fix": fix}
+        # qa_cap: the QA cap a Resume runs at (squad-state.js says it).
+        out["cap"] = {"reason": cap, "text": text, "fix": fix,
+                      "qa_cap": qa_cap}
     return out
 
 

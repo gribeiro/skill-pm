@@ -503,20 +503,23 @@ def resume_cmd(sq, in_progress=()):
     return cmd
 
 
-def resume_info(sq, ready, in_progress, alive=None, stop_reason=None):
+def resume_info(sq, ready, in_progress, alive=None, stop_reason=None,
+                stop_text=None):
     """``needs_resume`` fields for squad ``sq``: its lead is not running
     and it has ready tasks (``ready``: slugs, readiness as
     :func:`db.ready_tasks`) or ``in_progress`` tasks no live lead tends.
     ``alive`` defaults to :func:`lead_running`. ``stop_reason`` (see
     :func:`squad_runtime.stop_reason`) is why the lead's last segment
-    ended; a cap or an error leads the ``resume_reason``."""
+    ended; a cap or an error leads the ``resume_reason``, in
+    ``stop_text`` when given (:func:`pmtool.squad_reach.stop_text`: a QA
+    squad's budget cap), else :data:`squad_runtime.STOP_TEXT`."""
     if alive is None:
         alive = lead_running(sq)
     why = []
     if not alive and (ready or in_progress) and stop_reason in (
             "max_turns", "budget", "error", "ended_early"):
         from pmtool import squad_runtime
-        why.append(squad_runtime.STOP_TEXT[stop_reason])
+        why.append(stop_text or squad_runtime.STOP_TEXT[stop_reason])
     if not alive and ready:
         why.append("%d ready: %s" % (len(ready), ", ".join(ready)))
     if not alive and in_progress:
@@ -603,8 +606,15 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
         if not live and stop is None and out[-1]["in_progress"]:
             stop = _ended_early(project, sq, out[-1]["in_progress"])
         out[-1].update({"alive": live, "stop_reason": stop})
+        said = None
+        if stop == "budget" and not live and (out[-1]["ready"]
+                                              or out[-1]["in_progress"]):
+            # A QA squad's lead: never "a higher --budget" past its cap.
+            from pmtool import squad_reach
+            said = squad_reach.stop_text(conn, project, sq["name"], stop)
         out[-1].update(resume_info(sq, out[-1]["ready"],
-                                   out[-1]["in_progress"], live, stop))
+                                   out[-1]["in_progress"], live, stop,
+                                   said))
         if sq["archived"]:
             # Never resumed until restored (pm squad restore).
             out[-1].update({"needs_resume": False, "resume_reason": None,

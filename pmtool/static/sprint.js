@@ -270,7 +270,7 @@ function renderRetro(s) {
   var list = el("ul", "sprint-stat-list");
   list.append(
     stat("carried", String(n(r.carried)), n(r.carried),
-         r.carried_to ? "to " + r.carried_to : ""),
+         r.carried_to ? "to " + sprintText(r.carried_to) : ""),
     stat("blocked", String(n(r.blocked)), n(r.blocked)),
     stat("cycle", duration(r.cycle_time_avg_s), r.cycle_time_avg_s, "at close"),
     stat("rework", String(n(r.rework)), n(r.rework), n(r.rework) === 1 ? "task" : "tasks"));
