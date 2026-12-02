@@ -90,6 +90,13 @@ def of_squad_messages(conn, project, message_ids):
                     images.OWNERS)
 
 
+def of_request_messages(conn, project, message_ids):
+    """``{message_id: [agent shape]}``: the images on each request message
+    of ``project`` (the assistant's questions or your answers)."""
+    return _grouped(conn, project, "request_message_id", message_ids,
+                    ("request_question", "request_answer"))
+
+
 def describe(img):
     """``PNG, 1440 x 900, 402.7 KB``, or why the file isn't there."""
     if img.get("removed"):
@@ -122,85 +129,29 @@ def user_paths(imgs):
 
 # ---------------------------------------------------------------- attaching
 
-def _homes():
-    """Every pm home (section 6, rule 1): this one and each home's folder
-    in :func:`pmtool.home.default_db_paths`."""
-    from pmtool import home, paths
-    out = []
-    try:
-        out.append(paths.pm_home())
-    except Exception:  # noqa: BLE001 - a home this code may not touch
-        pass
-    try:
-        out += [os.path.dirname(p) for p in home.default_db_paths()]
-    except Exception:  # noqa: BLE001 - the folders known so far still count
-        pass
-    seen, homes = set(), []
-    for h in out:
-        if h and h not in seen:
-            seen.add(h)
-            homes.append(h)
-    return homes
-
-
-def _key(p):
-    return os.path.normcase(os.path.realpath(p)).rstrip(os.sep).casefold()
-
-
 def in_pm_home(real):
-    """The pm home ``real`` (a resolved path) is in, or None. Compared
-    without case: macOS folders usually ignore it."""
-    p = _key(real)
-    for h in _homes():
-        k = _key(h)
-        if k and (p == k or p.startswith(k + os.sep)):
-            return h
-    return None
+    """The pm home ``real`` (a resolved path) is in, or None
+    (:func:`pmtool.question_images.homes`; compared without case: macOS
+    folders usually ignore it)."""
+    from pmtool import question_images as qi
+    return qi.home_of(real, qi.homes())
 
 
 def read_user_file(path):
     """The bytes of the file the user named with ``--image PATH`` at a
     terminal (section 6, rules 1, 3 and 4): any readable regular file,
-    symlinks resolved, never one in a pm home. :class:`images.Refused`
-    with the design's words otherwise."""
-    real = os.path.realpath(path)
-    h = in_pm_home(real)
-    if h is not None:
-        raise images.Refused(
-            "--image %s: that file is in pm's data home (%s), and nothing "
-            "there is attached. Save the image in your repository, a "
-            "worktree or the temp folder and attach that." % (path, h))
+    symlinks resolved, never one in a pm home. The path rules and the
+    reading are :mod:`pmtool.question_images`' (one copy, the user's
+    rules); its refusals, in the same words, are :class:`images.Refused`
+    here."""
+    from pmtool import question_images as qi
     try:
-        st = os.stat(real)
-    except OSError as e:
-        raise images.Refused("--image %s can't be read: %s"
-                             % (path, e.strerror or e)) from None
-    if not stat.S_ISREG(st.st_mode):
-        raise images.Refused("--image %s isn't a file." % path)
-    if st.st_size > images.MAX_BYTES:
-        raise images.Refused(images.too_large(path, st.st_size), 413)
-    try:
-        fd = os.open(real, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) |
-                     getattr(os, "O_NONBLOCK", 0))
-    except OSError as e:
-        raise images.Refused("--image %s can't be read: %s"
-                             % (path, e.strerror or e)) from None
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise images.Refused("--image %s isn't a file." % path)
-        chunks, left = [], images.MAX_BYTES + 1
-        while left > 0:
-            b = os.read(fd, min(left, 1 << 20))
-            if not b:
-                break
-            chunks.append(b)
-            left -= len(b)
-    except OSError as e:
-        raise images.Refused("--image %s can't be read: %s"
-                             % (path, e.strerror or e)) from None
-    finally:
-        os.close(fd)
-    return b"".join(chunks)
+        real = qi.check_path(path, True, qi.homes(), (), ())
+        return qi.read_checked(path, real)
+    except images.Refused:
+        raise
+    except ValueError as e:
+        raise images.Refused(str(e)) from None
 
 
 def store_user_files(conn, paths_given):

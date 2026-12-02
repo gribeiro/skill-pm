@@ -60,8 +60,9 @@ function base(project) { return "/api/images/" + enc(project); }
 export function upload(project, key, file) {
   var path = base(project) + "?key=" + enc(key);
   function go(retried) {
-    var h = writeHeaders({ "Content-Type": "application/octet-stream", "Accept": "application/json" });
-    return fetch(path, { method: "POST", cache: "no-store", headers: h, body: file }).then(function (r) {
+    return fetch(path, { method: "POST", cache: "no-store", body: file,
+      headers: writeHeaders({ "Content-Type": "application/octet-stream", "Accept": "application/json" }),
+    }).then(function (r) {
       if (r.status === 403 && r.headers.get("X-PM-Token-Refused") && !retried) {
         return refreshToken().then(function (t) { return t ? go(true) : answer(r); });
       }

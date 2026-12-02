@@ -79,6 +79,25 @@ def fmt_row(r, user=None):
     return line
 
 
+def _with_images(ctx, v):
+    """``v``'s messages with ``images`` (absolute paths: the CLI's reader
+    is the user or an agent, never the board) on each that has any."""
+    from pmtool import image_delivery
+    msgs = v.get("messages") or []
+    got = image_delivery.of_request_messages(ctx.conn, ctx.project,
+                                             [m["id"] for m in msgs])
+    for m in msgs:
+        if got.get(m["id"]):
+            m["images"] = got[m["id"]]
+    return v
+
+
+def _image_lines(m):
+    from pmtool import image_delivery
+    return ["    image: " + image_delivery.line(i)
+            for i in m.get("images") or ()]
+
+
 def fmt_view(v):
     req = v["request"]
     out = ["request #%d (%s): %s" % (req["id"], req["status"], v["label"]),
@@ -127,6 +146,7 @@ def fmt_view(v):
                                           if a["other"] else [])
                 out.append("  you answered %s: %s"
                            % (a["header"], "; ".join(picked)))
+            out += _image_lines(m)
     if v["cost_usd"] is not None:
         out.append("  assistant: $%.4f, %d turns" % (v["cost_usd"],
                                                      v["turns"]))
@@ -184,16 +204,22 @@ def cmd_list(ctx, args):
 
 
 def cmd_show(ctx, args):
-    v = _view(ctx, _id(args.id))
+    v = _with_images(ctx, _view(ctx, _id(args.id)))
     from pmtool import ref_fence
     if ref_fence.for_user():
         return v, fmt_view(v)
     # An agent (the PM, a lead, a worker) reads what the user, the request
-    # assistant and the PM wrote: inside a reference-data fence.
-    return v, ref_fence.wrap(
+    # assistant and the PM wrote: inside a reference-data fence, and the
+    # sentence about the images after it when an answer has any.
+    text = ref_fence.wrap(
         "Request #%d" % v["request"]["id"], fmt_view(v),
         "the request as the user, the request assistant and the PM wrote "
         "it")
+    if any(m.get("images") and m["kind"] == "answers"
+           for m in v.get("messages") or ()):
+        from pmtool import image_delivery
+        text += "\n" + image_delivery.SENTENCE
+    return v, text
 
 
 def cmd_reply(ctx, args):

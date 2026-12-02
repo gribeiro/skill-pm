@@ -113,12 +113,24 @@ def homes(env=None):
     return out
 
 
+def _fold(p):
+    """``p`` compared without case (macOS folders usually ignore it)."""
+    return os.path.normcase(p).casefold()
+
+
 def _home_of(forms, hs):
+    forms = [_fold(f) for f in forms]
     for h in hs:
         for root in _forms(h):
-            if any(_under(f, root) for f in forms):
+            if any(_under(f, _fold(root)) for f in forms):
                 return h
     return None
+
+
+def home_of(path, hs):
+    """The home of ``hs`` that ``path`` (as written or as it really is) is
+    in, or None."""
+    return _home_of(_forms(path), hs)
 
 
 def is_user(environ=None):
@@ -157,7 +169,7 @@ def temp_roots(env=None):
 
 # ---------------------------------------------------------------- reading
 
-def _read(path, real):
+def read_checked(path, real):
     """The bytes of regular file ``real`` (the path :func:`check_path`
     judged), at most :data:`pmtool.images.MAX_BYTES` + 1 of them."""
     try:
@@ -200,6 +212,9 @@ def _read(path, real):
     return data
 
 
+_read = read_checked  # the name it had first
+
+
 def check_path(path, user, hs, roots, temps, repo=None):
     """The real path of ``path`` when section 6's rules accept it, else
     ValueError with the words. ``user``: the user at a terminal; ``hs``:
@@ -234,7 +249,7 @@ def load(conn, project, paths_, hint=None, environ=None):
     out = []
     for p in paths_:
         real = check_path(p, user, hs, roots, temps, repo)
-        data = _read(p, real)
+        data = read_checked(p, real)
         images.check(data, p)
         out.append((p, data))
     return out

@@ -393,10 +393,15 @@ def ask(conn, project, name, data, by=LEAD):
 
 
 @db.atomic
-def answer(conn, project, name, answers, by=YOU, writer=None):
+def answer(conn, project, name, answers, by=YOU, writer=None, images=None,
+           files=()):
     """Your answers to the open round (``{answers: [{selected, other}]}``
     or the list, one per question; :func:`pmtool.assistant.clean_answers`).
-    Returns the message."""
+    ``images``: ids of the round's drafts (Needs-you key ``squad:NAME``,
+    the board); ``files``: images stored for a terminal answer
+    (:func:`pmtool.image_delivery.store_user_files`). Both are tied to the
+    answer message in this transaction (:mod:`pmtool.answer_images`; a
+    refused one rolls the answer back). Returns the message."""
     from pmtool import text_mask
     from pmtool import assistant
     _by(by, "answer")
@@ -414,8 +419,17 @@ def answer(conn, project, name, answers, by=YOU, writer=None):
     body = text_mask.prepare_json(conn, _writer(by, writer), _dump(
         {"kind": "answer", "round": pending["round"],
          "question": pending["message"], "answers": clean}))
-    return _add(conn, project, sq, YOU, "answer", body,
-                {"round": pending["round"]})
+    if images or files:
+        from pmtool import answer_images as ai
+        ai.check_count(images, files)
+    m = _add(conn, project, sq, YOU, "answer", body,
+             {"round": pending["round"]})
+    if images or files:
+        ai.attach(conn, project, "squad:" + sq["name"], images, files,
+                  ai.SQUAD, squad_message_id=m["id"],
+                  event=ai.message_event(conn, project, "squad_message",
+                                         m["id"]))
+    return m
 
 
 @db.atomic

@@ -12,8 +12,9 @@ function size(n) {
   return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : (n / 1024).toFixed(1) + " KB";
 }
 
-eventKind("image_add", { quiet: true, board: false });
-eventKind("image_remove", { quiet: true, board: false });
+// task: true: they are logged with the task's id and change only that task.
+eventKind("image_add", { task: true, quiet: true, board: false });
+eventKind("image_remove", { task: true, quiet: true, board: false });
 eventKind("image_prune", { board: false, sentence: function (d) {
   var n = Number(d.count) || 0;
   return ["Removed the files of " + n + (n === 1 ? " image" : " images") + " (" + size(d.bytes) +

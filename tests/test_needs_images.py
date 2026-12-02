@@ -219,19 +219,8 @@ class NeedsImagesRoutes(ImagesServerCase):
         self.assertEqual(out["answer"]["images"], 1)
 
 
-class NeedsImagesStore(unittest.TestCase):
-    """needs_ask.answer's `images` outside the route: a squad round's or a
-    request's answer doesn't take them yet (a later task)."""
-
-    def test_images_on_a_squad_answer_are_refused(self):
-        item = {"kind": "squad", "squad": "web", "read_only": False}
-        from unittest import mock
-        conn = mock.Mock()
-        with mock.patch.object(na, "find", return_value=item), \
-                mock.patch.object(na, "_check_answers", return_value=[]):
-            with self.assertRaises(images.Refused) as e:
-                na.answer(conn, "p", "squad:web", [], images=["a" * 32])
-        self.assertEqual(str(e.exception), na.NO_IMAGES_HERE)
+# A squad round's and a request's answer take images too: their tests are
+# tests/test_shots_on_squad_and_request_answers.py.
 
 
 # ------------------------------------------------------------ Chrome

@@ -88,12 +88,24 @@ def get_request(req):
 
 
 @route("POST", "requests/<project>/<id>/answers", doc="""{answers:
-       [{selected: [label], other}]} for the pending questions; resumes
-       the assistant; the view""")
+       [{selected: [label], other}], images?} for the pending questions;
+       ``images``: ids of the request's drafts (``request:ID``, at most 6,
+       in order), tied to the answer and named in the assistant's resume
+       message; resumes the assistant; the view; 400 an image that isn't
+       one of the request's drafts (nothing is answered)""")
 @lan_rules.agent_action("assistant")
 def post_answers(req):
+    from pmtool import answer_images, images
     p, rid = _project(req, req.params["project"]), _rid(req)
-    assistant.answer(req.conn, p, rid, req.body.get("answers"), **_ctx(req))
+    try:
+        ids = answer_images.ids_of(req.body.get("images"))
+    except ValueError as e:
+        raise HTTPError(400, str(e), field="images") from None
+    try:
+        assistant.answer(req.conn, p, rid, req.body.get("answers"),
+                         images=ids, **_ctx(req))
+    except images.Refused as e:
+        raise HTTPError(e.status, str(e), field="images") from None
     return assistant.view(req.conn, p, rid, reconcile_first=False,
                           **_ctx(req))
 
