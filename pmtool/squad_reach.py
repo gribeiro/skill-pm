@@ -1073,7 +1073,7 @@ def _cap_value(cap, v):
     return v
 
 
-def raise_cap_command(name, caps, budget=None, max_turns=None):
+def raise_cap_command(name, caps, budget=None, max_turns=None, qa_cap=None):
     """The command that resumes squad ``name``'s lead with each cap in
     ``caps`` (``budget``, ``max_turns`` or both) raised to twice the
     stored value it stopped at (``budget`` in USD, ``max_turns`` in
@@ -1083,7 +1083,13 @@ def raise_cap_command(name, caps, budget=None, max_turns=None):
     (none stored): there is then no number to write, and the caller words
     it with :func:`raise_cap_words`. One function for the Squads row's cap
     note (squad_actions.controls) and the thread's failed-wake notice
-    (:func:`after_run`)."""
+    (:func:`after_run`).
+
+    ``qa_cap``: the project's QA cap when ``name`` is a QA squad
+    (:func:`pmtool.qa.lead_budget`). No budget command goes past it, since
+    an agent's would be refused (:func:`pmtool.qa.launch_gate`): twice the
+    stored value up to the cap, and None when the run already had the cap
+    (the user raises it: :func:`qa_cap_words`)."""
     import shlex
     parts = ["pm", "squad", "resume", shlex.quote(str(name))]
     for cap in CAP_FLAG:
@@ -1093,7 +1099,12 @@ def raise_cap_command(name, caps, budget=None, max_turns=None):
         if v is None:
             return None
         if cap == "budget":
-            parts += [CAP_FLAG[cap], _sr().budget_text(v * 2).lstrip("$")]
+            more = v * 2
+            if qa_cap is not None:
+                if v >= qa_cap:
+                    return None
+                more = min(more, qa_cap)
+            parts += [CAP_FLAG[cap], _sr().budget_text(more).lstrip("$")]
         else:
             parts += [CAP_FLAG[cap], "%d" % (int(v) * 2)]
     return " ".join(parts)
@@ -1104,6 +1115,18 @@ def raise_cap_words(caps):
     :func:`raise_cap_command` has no number to write."""
     return "a higher " + " and ".join(CAP_FLAG[c] for c in CAP_FLAG
                                       if c in caps)
+
+
+def qa_cap_words(name, qa_cap):
+    """What raises a QA squad's lead that stopped at the project's QA cap
+    (``qa_cap``, USD): only the user, in Settings > Project > QA budget;
+    then a resume with no budget flag runs at the new cap. Names no
+    command an agent would be refused (pmtool/qa.py, launch_gate)."""
+    import shlex
+    return ("the QA cap (%s a run) is the user's to raise, in Settings > "
+            "Project > QA budget; then pm squad resume %s, with no budget "
+            "flag, runs it at the new cap"
+            % (_sr().budget_text(qa_cap), shlex.quote(str(name))))
 
 
 def cap_reached(log, offset=0):
@@ -1196,12 +1219,23 @@ def after_run(ctx, name, exit_file):
             why = ("its session %s before it took a turn (%s)"
                    % (CAP_TEXT[cap], exit_line))
             # The caps this run had (squad_runtime._run stores them).
+            from pmtool import qa
+            qa_cap = qa.lead_budget(ctx.conn, ctx.project, name) \
+                if cap == "budget" else None
             command = raise_cap_command(name, [cap], budget=st.get("budget"),
-                                        max_turns=st.get("max_turns"))
-            fix = ("%s resumes it with a higher cap, and it reads them at "
-                   "its first pm command" % command) if command else (
-                "pm squad resume %s with %s resumes it, and it reads them "
-                "at its first pm command" % (name, raise_cap_words([cap])))
+                                        max_turns=st.get("max_turns"),
+                                        qa_cap=qa_cap)
+            if command:
+                fix = ("%s resumes it with a higher cap, and it reads them "
+                       "at its first pm command" % command)
+            elif qa_cap is not None:
+                # At the QA cap: no agent goes past it (qa.launch_gate).
+                fix = ("%s, and it reads them at its first pm command"
+                       % qa_cap_words(name, qa_cap))
+            else:
+                fix = ("pm squad resume %s with %s resumes it, and it reads "
+                       "them at its first pm command"
+                       % (name, raise_cap_words([cap])))
         else:
             why = "its session ended before it took a turn (%s)" % exit_line
         if give_back(ctx.conn, ctx.project, name, d["first"], d["upto"]):
