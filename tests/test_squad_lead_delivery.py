@@ -246,10 +246,17 @@ class FailedWakeWords(Case):
     """qa-bug-wake-at-cap-says-exit-status-0 and
     qa-bug-wake-startup-death-quotes-traceback-heade."""
 
-    def at_cap(self, subtype):
+    def at_cap(self, subtype, budget=None):
         with open(self.fake, "w") as f:
             f.write(CAP_FAKE % {"python": sys.executable})
         self.stopped_lead([[{"cap": subtype}]])
+        if budget is not None:
+            # As a launch with --budget stores it: the wake's resume
+            # reuses it, so the run stops at that cap.
+            from pmtool import squad_runtime
+            st = squad_runtime.read_state("demo", "api")
+            st["budget"] = budget
+            squad_runtime.write_state("demo", "api", st)
         self.user("squad", "say", "api", "cap " + subtype)
         self.wait_for(lambda: len(self.records()) == 2, what="the resume")
         self.wait_for(self.failed, what="the after-run notice")
@@ -263,16 +270,31 @@ class FailedWakeWords(Case):
         return n[0]
 
     def test_budget_cap(self):
-        n = self.at_cap("error_max_budget_usd")
+        # failed-wake-notice-names-a-runnable-command: twice the stored
+        # cap, as the Squads row's cap note says it.
+        n = self.at_cap("error_max_budget_usd", budget=20)
         self.assertIn("stopped at its budget cap before it took a turn",
                       n["text"])
-        self.assertIn("pm squad resume api --budget USD", n["text"])
+        self.assertIn("still unread for it; pm squad resume api --budget 40 "
+                      "resumes it with a higher cap, and it reads them at "
+                      "its first pm command.", n["text"])
+        self.assertEqual(n["command"], "pm squad resume api --budget 40")
         self.assertEqual(n["cause"], "budget")
+
+    def test_budget_cap_with_no_stored_budget(self):
+        n = self.at_cap("error_max_budget_usd")
+        self.assertIn("pm squad resume api with a higher --budget resumes "
+                      "it, and it reads them", n["text"])
+        self.assertNotIn("USD", n["text"])
+        self.assertIsNone(n["command"])
 
     def test_turn_cap(self):
         n = self.at_cap("error_max_turns")
         self.assertIn("stopped at its turn cap", n["text"])
-        self.assertIn("--max-turns N", n["text"])
+        # The launch's default cap, stored: 400 turns.
+        self.assertIn("pm squad resume api --max-turns 800 resumes it",
+                      n["text"])
+        self.assertEqual(n["command"], "pm squad resume api --max-turns 800")
         self.assertEqual(n["cause"], "max_turns")
 
     def test_a_lead_that_ends_before_its_wake_recorded_it(self):

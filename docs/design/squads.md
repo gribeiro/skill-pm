@@ -741,3 +741,14 @@ note:
   "Its type stops it from starting: the line under the actions says what
   to run in a terminal." instead of "Start it when you want the squad to
   work".
+- **One command for the cap** (`failed-wake-notice-names-a-runnable-command`):
+  the row's cap note and the thread's failed-wake notice get their command
+  from one function, `squad_reach.raise_cap_command(name, caps, budget,
+  max_turns)`: twice each stored cap (`pm squad resume web --budget 40`
+  for $20, `--max-turns 800` for 400 turns, both flags when both are
+  asked), the name shell-quoted when it needs it. When the stored value
+  is unknown it gives none, and no placeholder is shown: the row says
+  "The lead stopped at its budget cap. From a terminal, run pm squad
+  resume web with a higher --budget." with no Copy. The thread draws the
+  notice's command (its `command`) in place in the sentence with the
+  row's Copy (`command()` of squad-lead-actions.js).

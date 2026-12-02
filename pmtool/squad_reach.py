@@ -160,6 +160,9 @@ def notices(conn, project, sq, events=None):
                     # words it, squad-thread-data.js): folder_gone,
                     # folder_unknown, or folder (an older event with a fix).
                     "cause": d.get("cause") or ("folder" if d.get("fix") else None),
+                    # The runnable command in the text, for the board's
+                    # Copy (raise_cap_command); null when there is none.
+                    "command": d.get("command") or None,
                     "messages": [d.get("first"), d.get("upto")],
                     "created": e["ts"]})
     return out
@@ -817,12 +820,15 @@ def _folder_gone(st, name):
     return why, fix, "folder_gone" if cwd else "folder_unknown"
 
 
-def _log_failed(ctx, sq, by, first, upto, why, fix=None, cause=None):
+def _log_failed(ctx, sq, by, first, upto, why, fix=None, cause=None,
+                command=None):
     data = {"squad": sq["name"], "squad_id": sq["id"], "ok": False,
             "by": by, "first": first, "upto": upto, "why": why,
             "after": _last_message_id(ctx.conn, sq)}
     if fix:
         data["fix"] = fix
+    if command:
+        data["command"] = command
     if cause:
         data["cause"] = cause
     db.log_event(ctx.conn, ctx.project, WAKE_KIND, None, data)
@@ -848,7 +854,49 @@ def took_a_turn(log, offset=0):
 # cap, as pm squad ps says it (squad_runtime.STOP_TEXT), not "exit status 0".
 CAP_TEXT = {"budget": "stopped at its budget cap",
             "max_turns": "stopped at its turn cap"}
-CAP_FLAG = {"budget": "--budget USD", "max_turns": "--max-turns N"}
+CAP_FLAG = {"budget": "--budget", "max_turns": "--max-turns"}
+
+
+def _cap_value(cap, v):
+    """``v`` as cap ``cap``'s stored value, or None when it isn't one."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+        return None
+    if cap == "max_turns" and v != int(v):
+        return None
+    return v
+
+
+def raise_cap_command(name, caps, budget=None, max_turns=None):
+    """The command that resumes squad ``name``'s lead with each cap in
+    ``caps`` (``budget``, ``max_turns`` or both) raised to twice the
+    stored value it stopped at (``budget`` in USD, ``max_turns`` in
+    turns), written so Copy can run it as it is: ``pm squad resume web
+    --budget 40`` for a $20 cap, ``--max-turns 800`` for 400 turns, the
+    name shell-quoted when it needs it. None when a cap's value is unknown
+    (none stored): there is then no number to write, and the caller words
+    it with :func:`raise_cap_words`. One function for the Squads row's cap
+    note (squad_actions.controls) and the thread's failed-wake notice
+    (:func:`after_run`)."""
+    import shlex
+    parts = ["pm", "squad", "resume", shlex.quote(str(name))]
+    for cap in CAP_FLAG:
+        if cap not in caps:
+            continue
+        v = _cap_value(cap, budget if cap == "budget" else max_turns)
+        if v is None:
+            return None
+        if cap == "budget":
+            parts += [CAP_FLAG[cap], _sr().budget_text(v * 2).lstrip("$")]
+        else:
+            parts += [CAP_FLAG[cap], "%d" % (int(v) * 2)]
+    return " ".join(parts)
+
+
+def raise_cap_words(caps):
+    """``a higher --budget`` (and/or ``--max-turns``): what to pass when
+    :func:`raise_cap_command` has no number to write."""
+    return "a higher " + " and ".join(CAP_FLAG[c] for c in CAP_FLAG
+                                      if c in caps)
 
 
 def cap_reached(log, offset=0):
@@ -932,18 +980,22 @@ def after_run(ctx, name, exit_file):
     if d and not took_a_turn(st.get("log") or "", run.get("offset", 0)):
         cap = cap_reached(st.get("log") or "", run.get("offset", 0))
         exit_line = sr.exit_text(ex) or "no exit record"
-        fix = None
+        fix = command = None
         if cap:
             why = ("its session %s before it took a turn (%s)"
                    % (CAP_TEXT[cap], exit_line))
-            fix = ("pm squad resume %s %s resumes it with a higher cap, and "
-                   "it reads them at its first pm command"
-                   % (name, CAP_FLAG[cap]))
+            # The caps this run had (squad_runtime._run stores them).
+            command = raise_cap_command(name, [cap], budget=st.get("budget"),
+                                        max_turns=st.get("max_turns"))
+            fix = ("%s resumes it with a higher cap, and it reads them at "
+                   "its first pm command" % command) if command else (
+                "pm squad resume %s with %s resumes it, and it reads them "
+                "at its first pm command" % (name, raise_cap_words([cap])))
         else:
             why = "its session ended before it took a turn (%s)" % exit_line
         if give_back(ctx.conn, ctx.project, name, d["first"], d["upto"]):
             _log_failed(ctx, sq, AFTER_RUN, d["first"], d["upto"], why,
-                        fix=fix, cause=cap)
+                        fix=fix, cause=cap, command=command)
         return dict(out, why=why, state=lead_state(ctx.conn, ctx.project,
                                                    sq))
     if ex.get("signal") or any(ex.get("signals_received") or ()):

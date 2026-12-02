@@ -21,6 +21,7 @@ import { announce } from "/keys.js";
 import { metaSep } from "/meta-line.js";
 import { WHO, answer, deliveryTexts, loadThread, markRead, noteWrite, readLocally, receipt, say } from "/squad-thread-data.js";
 import { questionForm } from "/squad-thread-form.js";
+import { command } from "/squad-lead-actions.js";
 
 var REFRESH_MS = 10000;
 var dlg, title, leadBox, scroller, list, qBox, compose, box, label, err, sendBtn;
@@ -220,10 +221,14 @@ function msgNode(m, open) {
 
 function atEnd() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48; }
 
+// A notice's command (a failed wake at a cap: squad_reach.raise_cap_command)
+// is drawn in its place in the text with Copy, as the Squads row's cap note.
 function noticeNode(n) {
-  var li = el("li", "sq-notice");
+  var li = el("li", "sq-notice"), text = n.text || "", at = n.command ? text.indexOf(n.command) : -1;
   li.dataset.kind = n.kind || "";
-  li.append(el("span", "sq-notice-text", n.text || ""));
+  var span = el("span", "sq-notice-text", at < 0 ? text + (n.command ? " " : "") : text.slice(0, at));
+  if (n.command) span.append(command(n.command), at < 0 ? "" : text.slice(at + n.command.length));
+  li.append(span);
   if (n.created) {
     var time = el("time", "sq-msg-age", ago(n.created));
     time.dateTime = n.created;
