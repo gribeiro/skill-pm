@@ -103,8 +103,14 @@ class TestNewProject(SetupCase):
         self.assertIn(":%d/" % kb_setup.BOARD_PORT, text["board_port"])
         self.assertIn("docs/kb/guide.md", text["guide"])
         self.assertIn(__import__("pmtool").__version__, text["version"])
-        self.assertIn("a checkout that is not the installed app",
-                      text["runs_from"])
+        # The suite also runs from the installed checkout (the release
+        # check does): the sentence follows where pm really runs from.
+        if f["runs_from"]["kind"] == "installed":
+            self.assertIn("- pm runs from the installed app, `",
+                          text["runs_from"])
+        else:
+            self.assertIn("a checkout that is not the installed app",
+                          text["runs_from"])
         # Below the block: the project's own part, pm's placeholder.
         self.assertTrue(e["body"].endswith(kb_setup.NOTES))
         # pm's ownership is data on the event.
