@@ -143,14 +143,14 @@ class EnsureBoardTest(Box):
             pass
 
     def api_home(self, url):
-        deadline = time.time() + 60
+        deadline = time.monotonic() + 60
         while True:
             try:
                 with urllib.request.urlopen(url + "api/home",
                                             timeout=30) as r:
                     return json.loads(r.read())
             except OSError:
-                if time.time() > deadline:
+                if time.monotonic() > deadline:
                     raise
                 time.sleep(0.2)
 

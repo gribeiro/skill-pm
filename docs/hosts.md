@@ -284,6 +284,16 @@ a worker run would hand the project to a second host while the first PM's
 workers are still out. Too long only makes a second host wait, and the
 user can release the role at any time.
 
+Both windows are wall-clock time, and a machine sleep counts as time
+away: a laptop that slept 15 minutes with its lid closed shows its host
+sessions as not connected on wake, and a sleep longer than the stale
+minutes lets the next claim take the PM role, until the session runs its
+next `pm` command. That is what the user expects (nobody was there while
+the machine slept), so they are left as they are. A launch claim is
+different: it guards seconds of work inside one live process, so a sleep
+between its claim and its record must not free it
+(`pmtool/launch_claim.py`, docs/storage.md "Making a claim atomic").
+
 ### The heartbeat
 
 Every `pm` command of a host session calls `hosts.touch` before the

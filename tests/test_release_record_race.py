@@ -70,10 +70,10 @@ class RecordPassRace(unittest.TestCase):
             for name in names]
         # Start every writer at the same moment, so they really overlap.
         import time
-        deadline = time.time() + 60
+        deadline = time.monotonic() + 60
         while not all(os.path.exists("%s.%s.ready" % (self.db, n))
                       for n in names):
-            if time.time() > deadline:
+            if time.monotonic() > deadline:
                 [p.kill() for p in ps]
                 self.fail("the writers did not start")
             time.sleep(0.01)
