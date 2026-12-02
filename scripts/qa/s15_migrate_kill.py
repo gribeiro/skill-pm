@@ -114,8 +114,8 @@ def main():
             if ready:
                 with open(ready, "w") as f:
                     f.write("gate")
-            end = time.time() + float(rest or 60)
-            while not os.path.exists(go) and time.time() < end:
+            end = time.monotonic() + float(rest or 60)
+            while not os.path.exists(go) and time.monotonic() < end:
                 time.sleep(0.05)
             return orig(self)
         hm._Run.flock = flock

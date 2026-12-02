@@ -110,7 +110,7 @@ def run_pty(argv, env, cwd, stdin_tty=True, timeout=120):
             stderr=errf)
         os.close(slave)
         slave = None
-        chunks, deadline = [], time.time() + timeout
+        chunks, deadline = [], time.monotonic() + timeout
         while True:
             r, _, _ = select.select([master], [], [], 0.2)
             if r:
@@ -124,7 +124,7 @@ def run_pty(argv, env, cwd, stdin_tty=True, timeout=120):
                 continue
             if p.poll() is not None:
                 break
-            if time.time() > deadline:
+            if time.monotonic() > deadline:
                 p.kill()
                 break
         code = p.wait(timeout=30)

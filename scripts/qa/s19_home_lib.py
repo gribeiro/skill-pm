@@ -608,8 +608,8 @@ def has_pref(path, key="qa.s19.held"):
 
 
 def wait_file(path, timeout=60):
-    end = time.time() + timeout
-    while time.time() < end:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
         if os.path.exists(path):
             return True
         time.sleep(0.05)

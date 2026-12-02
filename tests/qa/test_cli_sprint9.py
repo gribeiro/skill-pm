@@ -1157,8 +1157,8 @@ class WorkerRunner(S9Case):
         self.pm("model", "set-key", "fake", stdin=PLANTED_KEY)
 
     def wait_exit(self, slug, timeout=30):
-        end = time.time() + timeout
-        while time.time() < end:
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
             rows = self.j("worker", "ps")
             row = [w for w in rows.get("workers", []) if w["slug"] == slug]
             if row and row[0]["status"] != "running":

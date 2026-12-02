@@ -82,8 +82,8 @@ if rec:
 sid = "qa15-%%d" %% os.getpid()
 print(json.dumps({"type": "system", "subtype": "init",
                   "session_id": sid}), flush=True)
-end = time.time() + float(os.environ.get("QA_FAKE_SECONDS", "40"))
-while time.time() < end:
+end = time.monotonic() + float(os.environ.get("QA_FAKE_SECONDS", "40"))
+while time.monotonic() < end:
     time.sleep(0.2)
 print(json.dumps({"type": "result", "subtype": "success",
                   "session_id": sid, "is_error": False, "result": "ok"}),

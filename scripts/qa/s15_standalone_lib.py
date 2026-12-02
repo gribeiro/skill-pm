@@ -629,8 +629,8 @@ FLAG_SETS = [(), ("--claude",), ("--codex",), ("--antigravity",),
 # ------------------------------------------------------------ misc
 
 def wait_for(pred, timeout=30.0, step=0.05):
-    end = time.time() + timeout
-    while time.time() < end:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
         v = pred()
         if v:
             return v

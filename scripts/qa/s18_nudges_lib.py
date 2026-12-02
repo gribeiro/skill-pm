@@ -130,9 +130,9 @@ for i, step in enumerate(steps):
              "num_turns": 0, "total_cost_usd": 0.0})
         sys.exit(0)
     if "wait_file" in step:
-        deadline = time.time() + 60
+        deadline = time.monotonic() + 60
         while not os.path.exists(step["wait_file"]) and \
-                time.time() < deadline:
+                time.monotonic() < deadline:
             time.sleep(0.05)
     elif "sleep" in step:
         time.sleep(step["sleep"])
@@ -479,8 +479,8 @@ class Waiter:
         return self.p.returncode, data, e, self.exited_at
 
     def wait_exit(self, timeout=60):
-        deadline = time.time() + timeout
-        while time.time() < deadline and self.p.poll() is None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and self.p.poll() is None:
             time.sleep(0.01)
         if self.p.poll() is not None and self.exited_at is None:
             self.exited_at = time.time()

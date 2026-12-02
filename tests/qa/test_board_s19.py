@@ -878,8 +878,8 @@ class BoardVsSquads(Base):
         seen, views = set(), []
         with lib.fast_timers(H):
             H.nav("/squads", P, "!!document.querySelector('.squad-card')")
-            end = time.time() + 4
-            while time.time() < end:
+            end = time.monotonic() + 4
+            while time.monotonic() < end:
                 v = lib.views_shown(H)
                 seen.update(v["kids"])
                 views.append(v["board"])
