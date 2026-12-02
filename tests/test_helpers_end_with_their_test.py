@@ -28,6 +28,7 @@ import unittest
 from unittest import mock
 
 from tests import serve_procs
+from tests.clock_jump import ClockJump
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -197,6 +198,29 @@ class WatchdogStopsHelpers(unittest.TestCase):
         self.assertIn("sleeper pid %d (process group): stopped by its "
                       "watchdog, its deadline passed" % h.pid,
                       self.read_report())
+
+    def test_a_machine_sleep_does_not_pass_the_deadline(self):
+        # A 15-minute sleep jumps time.time() while the watchdog is frozen
+        # (kb machine-sleep-jumps-the-wall-clock): the deadline is on the
+        # monotonic clock, so the helper still runs on waking (on
+        # 2026-12-02 a wall-clock deadline stopped test_check_stops_cleanly's
+        # fake check this way).
+        clock = ClockJump(self.tmp)
+        clock.patch(self)
+        h = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        self.addCleanup(lambda: h.poll() is None and (h.kill(), h.wait()))
+        with mock.patch.object(PW.subprocess, "Popen", clock.popen):
+            w = PW.watch(h.pid, label="sleeper", deadline_s=60,
+                         report=self.report)
+        self.addCleanup(lambda: w.poll() is None and (w.kill(), w.wait()))
+        clock.jump(900)
+        time.sleep(4 * PW.TICK_S + 0.5)
+        self.assertIsNone(h.poll(), self.read_report())
+        self.assertIsNone(w.poll())
+        PW.release(w)
+        self.assertEqual(h.wait(10), -signal.SIGTERM)
+        self.assertEqual(w.wait(10), 0)
+        self.assertEqual(self.read_report(), "")
 
     def test_a_helper_in_our_group_is_stopped_alone(self):
         # Not started in a session of its own: only its pid is signalled,
