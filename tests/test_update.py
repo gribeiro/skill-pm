@@ -83,14 +83,48 @@ def set_version(repo, version):
         f.write('__version__ = "%s"\n' % version)
 
 
+def _copy_tree(names, dest):
+    """Copy the folders ``names`` into ``dest`` keeping modification times
+    (so the install's bytecode stays current): one ``cp``, with APFS
+    clones where the file system has them."""
+    for flags in ("-cpR", "-pR"):
+        p = subprocess.run(["cp", flags] + list(names) + [dest],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           stdin=subprocess.DEVNULL)
+        if p.returncode == 0:
+            return
+        for n in names:   # a partial copy before the retry
+            shutil.rmtree(os.path.join(dest, os.path.basename(n)), True)
+    raise AssertionError("cp failed: %s" % p.stderr)
+
+
 class UpdateWorld(unittest.TestCase):
-    """The world described in the module docstring, one per test."""
+    """The world described in the module docstring, one per test: built
+    once per class (the origin, the source repository and the install
+    cloned from the template, the install's bytecode compiled) and copied
+    into each test's own folder, its remotes pointed at the copy."""
+
+    WORLD = ("origin.git", "src", "install")
 
     @classmethod
     def setUpClass(cls):
-        cls.ctmp = tempfile.mkdtemp(prefix="pm-update-tpl-")
+        cls.ctmp = os.path.realpath(tempfile.mkdtemp(prefix="pm-update-tpl-"))
         cls.base_env = cls._env(os.path.join(cls.ctmp, "nohome"))
         cls.template = _template(cls.ctmp, cls.base_env)
+        cls.world = os.path.join(cls.ctmp, "world")
+        os.makedirs(cls.world)
+        bare, src, co = (os.path.join(cls.world, n) for n in cls.WORLD)
+        env = cls.base_env
+        sh(cls.world, "git", "clone", "-q", "--bare", cls.template, bare,
+           env=env)
+        sh(cls.world, "git", "clone", "-q", bare, src, env=env)
+        sh(cls.world, "git", "clone", "-q", bare, co, env=env)
+        shutil.copytree(os.path.join(cls.template, "pmtool", "__pycache__"),
+                        os.path.join(co, "pmtool", "__pycache__"))
+        # The install's bytecode, current for its checkout: each test's
+        # first pm command then doesn't compile every module it imports.
+        sh(cls.world, sys.executable, "-m", "compileall", "-q",
+           os.path.join(co, "pmtool"), env=env)
 
     @classmethod
     def tearDownClass(cls):
@@ -118,11 +152,18 @@ class UpdateWorld(unittest.TestCase):
         self.src = os.path.join(self.tmp, "src")
         self.bare = os.path.join(self.tmp, "origin.git")
         self.co = os.path.join(self.tmp, "install")
-        self.git(self.tmp, "clone", "-q", "--bare", self.template, self.bare)
-        self.git(self.tmp, "clone", "-q", self.bare, self.src)
-        self.git(self.tmp, "clone", "-q", self.bare, self.co)
-        shutil.copytree(os.path.join(self.template, "pmtool", "__pycache__"),
-                        os.path.join(self.co, "pmtool", "__pycache__"))
+        _copy_tree([os.path.join(self.world, n) for n in self.WORLD],
+                   self.tmp)
+        old = os.path.join(self.world, "origin.git")
+        for repo in (self.src, self.co):
+            cfg = os.path.join(repo, ".git", "config")
+            with open(cfg) as f:
+                text = f.read()
+            self.assertIn(old, text)
+            with open(cfg, "w") as f:
+                f.write(text.replace(old, self.bare))
+        self.assertEqual(self.out(self.co, "remote", "get-url", "origin"),
+                         self.bare)
         self.app = os.path.join(self.pmhome, "app")
         os.symlink(self.co, self.app)
         self.helpers = []
