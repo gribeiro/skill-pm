@@ -24,6 +24,12 @@ So nothing here relies on cleanup alone:
   deadline, it kills the helper's whole group (SIGTERM, then SIGKILL) and
   exits. It exits by itself when the helper's group is gone. ``atexit``
   kills watched groups as well.
+
+Deadlines are counted on the monotonic clock from the child's own start:
+a machine sleep (lid closed) freezes every process while time.time()
+jumps ~15 minutes, and must not count as the helper's time (kb
+machine-sleep-jumps-the-wall-clock; scripts/proc_watch.py had the same
+bug).
 """
 
 import atexit
@@ -32,23 +38,23 @@ import secrets
 import signal
 import subprocess
 import sys
-import time
 
 BURNER_MIN, BURNER_MAX = 2, 4
 DEFAULT_BURN_S = 300        # a burner never runs longer than this
 DEFAULT_WATCH_S = 1800      # a watched helper never runs longer than this
 
-# argv: <starting parent pid> <deadline, epoch seconds> <token>
+# argv: <starting parent pid> <seconds to run> <token>
 BURN_CODE = (
     "import os, sys, time\n"
-    "ppid, end = int(sys.argv[1]), float(sys.argv[2])\n"
-    "while os.getppid() == ppid and time.time() < end:\n"
+    "ppid, end = int(sys.argv[1]), time.monotonic() + float(sys.argv[2])\n"
+    "while os.getppid() == ppid and time.monotonic() < end:\n"
     "    pass\n")
 
-# argv: <test pid> <helper pgid> <deadline> <token>
+# argv: <test pid> <helper pgid> <seconds to the deadline> <token>
 WATCH_CODE = r"""
 import os, signal, sys, time
-parent, pgid, end = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])
+parent, pgid = int(sys.argv[1]), int(sys.argv[2])
+end = time.monotonic() + float(sys.argv[3])
 
 def alive():
     try:
@@ -60,14 +66,14 @@ def alive():
     return True
 
 while alive():
-    if os.getppid() != parent or time.time() >= end:
+    if os.getppid() != parent or time.monotonic() >= end:
         for sig in (signal.SIGTERM, signal.SIGKILL):
             try:
                 os.killpg(pgid, sig)
             except OSError:
                 break
-            t = time.time() + 2
-            while time.time() < t and alive():
+            t = time.monotonic() + 2
+            while time.monotonic() < t and alive():
                 time.sleep(0.05)
         break
     time.sleep(0.5)
@@ -97,12 +103,12 @@ def _kill_all():
 def watch(pid, deadline_s=DEFAULT_WATCH_S, token=None):
     """Watch process group ``pid`` (a helper already started with
     ``start_new_session=True``, so its pgid is its pid): it is killed when
-    this process dies or after ``deadline_s``. Returns the watchdog's
-    Popen."""
+    this process dies or ``deadline_s`` after the watchdog started (on
+    the monotonic clock). Returns the watchdog's Popen."""
     _groups.add(pid)
     return subprocess.Popen(
         [sys.executable, "-c", WATCH_CODE, str(os.getpid()), str(pid),
-         repr(time.time() + deadline_s), token or new_token("qa-watch")],
+         repr(float(deadline_s)), token or new_token("qa-watch")],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, start_new_session=True)
 
@@ -150,11 +156,10 @@ class Burners:
         return [p.pid for p in self.procs]
 
     def start(self):
-        end = time.time() + self.seconds
         for _ in range(self.n):
             p = subprocess.Popen(
                 [sys.executable, "-c", BURN_CODE, str(os.getpid()),
-                 repr(end), self.token],
+                 repr(float(self.seconds)), self.token],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, start_new_session=True)
             _groups.add(p.pid)

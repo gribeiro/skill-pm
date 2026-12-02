@@ -1315,7 +1315,7 @@ HUNG_SERVER = '''#!%s
 import os, socket, sys, time
 # Ends by itself when the test is gone or after 5 minutes, even if the
 # test was killed before its cleanup (qa-test-under-load-leaves-cpu-burners).
-ppid, end = os.getppid(), time.time() + 300
+ppid, end = os.getppid(), time.monotonic() + 300
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("127.0.0.1", 0))
@@ -1323,7 +1323,7 @@ s.listen(16)
 s.settimeout(0.5)
 print(s.getsockname()[1], flush=True)
 held = []
-while os.getppid() == ppid and time.time() < end:
+while os.getppid() == ppid and time.monotonic() < end:
     try:
         c, _ = s.accept()
     except socket.timeout:

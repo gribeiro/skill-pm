@@ -18,9 +18,9 @@ PANEL = """(() => { const p = document.querySelector('.qa-main-panel');
 for wname in ("1024", "1440"):
     h.size_name(wname, "light")
     lib.SURFACE["squads"][2](h)
-    t0 = time.time()
-    while time.time() - t0 < 45:
-        print(wname, "squads at %2d s" % (time.time() - t0), h.js(PANEL))
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 45:
+        print(wname, "squads at %2d s" % (time.monotonic() - t0), h.js(PANEL))
         time.sleep(5)
     cands = h.js(lib.MARK_JS % json.dumps(None))
     lib.blur(h)

@@ -149,11 +149,11 @@ class BoardCore(BoardCase):
     def show_closed_pref(self, want=("true",), timeout=6):
         """board.show-closed in the prefs table (None when unset), waiting
         up to ``timeout`` for the debounced PUT to bring one of ``want``."""
-        deadline = time.time() + timeout
+        deadline = time.monotonic() + timeout
         while True:
             rows = self.b.sql("SELECT value FROM prefs WHERE key='board.show-closed'")
             val = rows[0]["value"] if rows else None
-            if val in want or time.time() > deadline:
+            if val in want or time.monotonic() > deadline:
                 return val
             time.sleep(0.2)
 
@@ -180,8 +180,8 @@ class BoardCore(BoardCase):
         b.wait("!document.getElementById('cmdk').open")
         b.wait("document.activeElement && document.activeElement.dataset.id === %s"
                % json.dumps(b.tid("checkout-summary")))
-        deadline = time.time() + 5
-        while time.time() < deadline and b.task("checkout-summary")["priority"] != "P0":
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and b.task("checkout-summary")["priority"] != "P0":
             time.sleep(0.1)
         self.assertEqual(b.task("checkout-summary")["priority"], "P0")
         # Recent command first when empty (on a task where it still applies:
@@ -392,8 +392,8 @@ class BoardCore(BoardCase):
         self.assertIn("What happens next".upper(), text.upper())
         # Undo deletes the filed (untouched) task
         b.click("#ask-undo")
-        deadline = time.time() + 8
-        while time.time() < deadline and b.task(slugs[0]) is not None:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and b.task(slugs[0]) is not None:
             time.sleep(0.2)
         self.assertIsNone(b.task(slugs[0]))
         b.key("Escape")
@@ -455,8 +455,8 @@ class BoardCore(BoardCase):
         b.js("document.getElementById('detail-label-new').focus();true")
         b.type("Support")
         b.key("Enter")
-        deadline = time.time() + 5
-        while time.time() < deadline and "support" not in b.task("refund-flow")["labels"]:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and "support" not in b.task("refund-flow")["labels"]:
             time.sleep(0.1)
         self.assertIn("support", b.task("refund-flow")["labels"])  # lowercased
         b.key("Escape")
@@ -493,8 +493,8 @@ class BoardCore(BoardCase):
         self.assertEqual(b.js("__qa.contrast('#display-pop')"), [])
         b.key("Escape")
         # stored server-side, applied after a reload with no local cache
-        deadline = time.time() + 5
-        while time.time() < deadline and not b.sql("SELECT * FROM prefs WHERE project=?", (P,)):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not b.sql("SELECT * FROM prefs WHERE project=?", (P,)):
             time.sleep(0.1)
         rows = b.sql("SELECT value FROM prefs WHERE project=?", (P,))
         self.assertTrue(rows)
@@ -549,8 +549,8 @@ class BoardCore(BoardCase):
         b.js("document.querySelector('#views-pop .views-form input').focus();true")
         b.type("Payments")
         b.key("Enter")
-        deadline = time.time() + 5
-        while time.time() < deadline and not b.sql("SELECT * FROM views WHERE name='Payments'"):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not b.sql("SELECT * FROM views WHERE name='Payments'"):
             time.sleep(0.1)
         v = b.sql("SELECT * FROM views WHERE name='Payments'")
         self.assertTrue(v)
@@ -605,8 +605,8 @@ class BoardCore(BoardCase):
         b.key("h")
         b.wait("document.querySelector('.inbox-menu') && __qa.shown(document.querySelector('.inbox-menu'))")
         b.key("Enter")
-        deadline = time.time() + 5
-        while time.time() < deadline and not b.sql("SELECT * FROM inbox_state WHERE snoozed_until IS NOT NULL"):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not b.sql("SELECT * FROM inbox_state WHERE snoozed_until IS NOT NULL"):
             time.sleep(0.1)
         self.assertTrue(b.sql("SELECT * FROM inbox_state WHERE snoozed_until IS NOT NULL"))
         # Edge: mark all read empties the count and the title
@@ -640,15 +640,15 @@ class BoardCore(BoardCase):
         b.wait("!document.getElementById('quick-menu').hidden || "
                "!document.getElementById('bulk-menu').hidden")
         b.key("1")
-        deadline = time.time() + 5
-        while time.time() < deadline and b.task("stock-alerts")["priority"] != "P0":
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and b.task("stock-alerts")["priority"] != "P0":
             time.sleep(0.1)
         self.assertEqual([b.task(s)["priority"] for s in ("checkout-coupon-field", "stock-alerts")],
                          ["P0", "P0"])
         # one undo reverts the whole batch
         b.key("z", "ctrl")
-        deadline = time.time() + 5
-        while time.time() < deadline and b.task("stock-alerts")["priority"] != "P2":
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and b.task("stock-alerts")["priority"] != "P2":
             time.sleep(0.1)
         self.assertEqual([b.task(s)["priority"] for s in ("checkout-coupon-field", "stock-alerts")],
                          ["P2", "P2"])

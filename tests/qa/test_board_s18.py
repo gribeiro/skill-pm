@@ -345,8 +345,8 @@ class SurfaceDetails(Base):
         shown_js = ("[...document.querySelectorAll('main .wrap > *')].filter(n => n.getClientRects().length)"
                     ".map(n => n.id || String(n.className).split(' ')[0])")
         seen = set()
-        end = time.time() + 30
-        while time.time() < end:
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
             seen.update(H.js(shown_js))
             if len(seen) > 1:
                 break
