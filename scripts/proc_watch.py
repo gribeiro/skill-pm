@@ -167,8 +167,7 @@ def _stop_chrome_profile(path):
         "pm_chrome_procs", os.path.join(here, "chrome_procs.py"))
     cp = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cp)
-    cp.stop_profile_procs(path, wait=2.0)
-    cp.remove_profile(path)
+    cp.stop_and_remove(path, wait=2.0)   # kept when ps gives no answer
 
 
 def _report(path, line):

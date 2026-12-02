@@ -410,10 +410,10 @@ def stop_chromes(env):
         path = os.path.join(root, entry)
         if os.path.isdir(path) and entry.startswith(cp.PREFIX):
             try:
-                n += len(cp.stop_profile_procs(path) or ())
+                # Removed once ps shows nothing uses it (kept on no answer).
+                n += len(cp.stop_and_remove(path)[0] or ())
             except Exception:
                 pass
-            cp.remove_profile(path)
     return n
 
 
