@@ -94,7 +94,9 @@ class ClaimTest(unittest.TestCase):
             launch_claim.claim(self.conn, "p", "squad", "api")
         msg = str(cm.exception)
         self.assertIn("squad 'api' is being launched by another pm process "
-                      "(pid %d, since %s)" % (os.getpid(), c["started"]), msg)
+                      "(pid %d, claimed at %s, " % (
+                          os.getpid(), time.strftime(
+                              "%H:%M", time.localtime(c["t"]))), msg)
         self.assertIn("nothing was started", msg)
         # Another squad, or a worker of the same name, is independent.
         launch_claim.claim(self.conn, "p", "squad", "web")

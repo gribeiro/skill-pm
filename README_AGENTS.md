@@ -485,6 +485,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 - `--apply` resets the last kind: closes the open worker run as `abandoned`, sets owner `pm`, clears a branch name that no longer exists.
 - Left alone: `starting` (no branch yet and a run started under 2 minutes ago), `held` (owner `you`) and `running` (a live [`pm worker`](#workers-on-other-models) process).
 - `--squad` limits it to one squad's tasks (`-`: supervisor-level tasks). An unknown project gives an empty result.
+- It also lists each stuck launch (`stuck_launches` in `--json`): a launch claim held for 5 minutes or more (awake time when it can be told) by a live pm process on this computer, a `pm squad launch|resume|wake` or `pm worker launch` that hangs. The line names the process, its command line as `ps` shows it and the command that stops it (`kill PID`); nothing is changed, also with `--apply`.
 
 **`pm gc`** looks at every worktree of the repo under the worktree root (`--root`, default `~/projects/.pm-worktrees/<project>`) and classifies it: `active` (its task is `in_progress`), `squad` (a squad's integration worktree), `dirty`, `gone` (branch deleted or prunable), `merged` or `unmerged`.
 
@@ -527,8 +528,8 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm prefs unset KEY [--global]` | delete a pref |
 | `pm -p NAME prefs unset board.theme-name` | project NAME follows the board's theme again |
 
-<!-- generated: preferences.notes from reference/ by scripts/reference.py, d7430287 -->
-- Agents can't write two families of keys: `hosts.*` (who is the PM: the user's choice, `pm pm set`) and `launch.*` (pm's own launch claims, written while a squad lead or worker starts; a stuck one is cleared by the user with `pm prefs unset KEY`). `plugins.*` is refused for everyone ([Plugins](#plugins)).
+<!-- generated: preferences.notes from reference/ by scripts/reference.py, 76e05325 -->
+- Agents can't write two families of keys: `hosts.*` (who is the PM: the user's choice, `pm pm set`) and `launch.*` (pm's own launch claims, written while a squad lead or worker starts; a launch's refusal and `pm recover` name the process holding a stuck one and how to stop it). `plugins.*` is refused for everyone ([Plugins](#plugins)).
 - Keys under `squads.` (the squad types you accepted, `squads.accepted.<type>`, and the tools granted to a squad, `squads.grants.<squad>`) are refused to `pm prefs set|unset` and `PUT /api/prefs` for everyone: only `pm squad type accept` and `pm squad grant` write them.
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 - `update.auto` (global only, `true`/`false`; `pm prefs set update.auto false --global`): the automatic update, on unless `false`. On, the board server `pm serve --ensure` started checks about once a day (with jitter; the time is kept in `<home>/auto-update.json`, so a restart does not check again) and, when a newer release exists and no worker, squad lead, merge or request assistant runs, does what `pm update` does; busy, it tries again about every hour. Every refusal of `pm update` (local changes, a development checkout ahead of the release, no origin, no tags, a failed fetch) is a quiet skip until the next day, shown on Settings > Updates. `pm update` keeps the last 5 `pm-before-update-*` backups, and the last 5 taken before a schema migration. Off: no check and no fetch at all. A project value is refused. It installs whatever is tagged on the repository's default branch (docs/releasing.md, "What it trusts").

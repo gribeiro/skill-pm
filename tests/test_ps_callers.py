@@ -105,6 +105,10 @@ CALLERS = {
     ("launch_claim.py", "_holder_here", "squad_runtime.ps_started"):
         "False: a claim past TTL_S stops counting, as before (the TTL "
         "decides)",
+    ("launch_claim.py", "held_info", "squad_runtime.ps_command"):
+        "no command line shown (the refusal says ps did not show it); the "
+        "holder was already confirmed by its start time, so the stop "
+        "command is still given",
     # pm worker
     ("worker_runtime.py", "wrapper_check", "squad_runtime.ps_command"):
         UNKNOWN,
