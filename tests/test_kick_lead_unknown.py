@@ -4,9 +4,10 @@ pmtool/squad_reach.py).
 A wake started then would refuse ("couldn't check whether squad 'api''s
 lead ... is still running") and the thread would show it as a failed wake.
 Instead kick() asks again a few times; when ps still gives no answer it
-starts nothing, says so plainly in the thread (a ``lead_unknown`` notice,
-not ``wake_failed``), and a later message or the next look at the thread
-asks again.
+starts nothing and says so plainly in the thread (a ``lead_unknown``
+notice, not ``wake_failed``); a later message asks again. A look at the thread asks ps too but starts nothing (a read
+starts no agent: tests/test_lan_rules_reach.py): it drops the note, or says
+the lead has stopped since and the next message wakes it.
 
 The fake lead of tests/test_squad_reach.py is the only "claude" started.
 """
@@ -71,8 +72,7 @@ class KickLeadUnknown(Base):
         self.assertIn("The lead's state could not be read: ps gave no answer",
                       text)
         self.assertIn("so it was not woken. Message #1 is stored; the next "
-                      "message or the next look at this thread checks again "
-                      "(or pm squad wake api).", text)
+                      "message checks again (or pm squad wake api).", text)
         self.assertNotIn("could not be woken", text)
         # pm squad thread shows it too, after the message.
         with self.check(None):
@@ -109,27 +109,38 @@ class KickLeadUnknown(Base):
             d = json.loads(self.user("--json", "squad", "say", "api", "again"))
         self.assertIn("stored, but its lead's state could not be read (ps "
                       "gave no answer), so it was not woken: the next message "
-                      "or the next look at the thread (pm squad thread api) "
-                      "checks again", out)
+                      "checks again (or pm squad wake api)", out)
         self.assertEqual(d["lead"], "unknown")
         # One note for both messages.
         self.assertEqual((self.note()["first"], self.note()["upto"]), (1, 2))
 
-    def test_the_next_look_asks_again(self):
+    def test_a_look_at_the_thread_asks_but_starts_nothing(self):
         self.say_store("hello")
         with self.check(None), self.spawn():
             squad_reach.kick(self.conn(), "demo", "api", repo=self.repo)
             self.view()                         # still no answer: kept
         self.assertIsNotNone(self.note())
-        # Stopped now: the note is done and the wake kick() did not start
-        # is started, once.
-        with mock.patch.object(squad_reach, "kick",
-                               return_value="waking") as k, self.check(False):
+        # Stopped now: the notice says so; nothing is started by a read.
+        with mock.patch.object(squad_reach, "kick") as k, self.spawn(), \
+                self.check(False):
             v = self.view()
             self.view()
-        k.assert_called_once_with(mock.ANY, "demo", "api", repo=self.repo)
+        k.assert_not_called()
+        self.assertTrue(self.note()["stopped"])
+        notes = [n for n in v["notices"] if n["kind"] == "lead_unknown"]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("It has stopped since: message #1 is still unread for "
+                      "it; your next message wakes it (or pm squad wake api).",
+                      notes[0]["text"])
+        # The next message wakes it, and the note is done.
+        self.say_store("again")
+        with mock.patch.object(squad_reach, "_spawn_detached",
+                               return_value=(4242, None)) as sp, \
+                self.check(False):
+            self.assertEqual(squad_reach.kick(self.conn(), "demo", "api"),
+                             "waking")
+        self.assertEqual(sp.call_count, 1)
         self.assertIsNone(self.note())
-        self.assertEqual([n["kind"] for n in v["notices"]], [])
 
     def test_running_by_then_starts_nothing(self):
         self.say_store("hello")

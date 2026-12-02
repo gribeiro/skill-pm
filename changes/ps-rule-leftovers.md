@@ -11,7 +11,7 @@
   a wake that refuses and shows as a failed wake: pm asks again a few
   times, and if there is still no answer it stores the message, says
   "its lead's state could not be read", and shows that in the thread
-  until a later message or the next look at the thread checks again.
+  (not as a failed wake); the next message asks again.
 - `scripts/chrome_procs.py` follows the same rule as pm for `ps`: no
   answer never ends an owner or removes a profile a Chrome may still use
   (it is kept for the next sweep); `tests/test_ps_callers.py` now covers

@@ -363,7 +363,7 @@ def kick(conn, project, name, repo=None, wake=True):
     and ``not_woken`` when ``wake`` is False: nothing is started then;
     ``unknown``, :data:`LEAD_UNKNOWN`, when the lead's ``ps`` gave no
     answer, also when asked again (:func:`_ask_again`): nothing is
-    started, the thread says so, and :func:`recheck_unknown` asks again).
+    started, the thread says so, and the next message asks again).
     ``repo``: the writer's checkout, a fallback for ``--repo``. Never
     raises."""
     try:
@@ -431,8 +431,9 @@ def kick(conn, project, name, repo=None, wake=True):
 
 # kick(): the lead's ps gave no answer (:data:`ASK_TRIES` times); nothing
 # was started. A prefs row (:func:`unknown_note`) holds it until a later
-# message or the next look at the thread (:func:`recheck_unknown`) asks
-# again; the thread shows it as a ``lead_unknown`` notice.
+# message asks again (a look at the thread, :func:`recheck_unknown`,
+# updates it but starts nothing); the thread shows a ``lead_unknown``
+# notice.
 LEAD_UNKNOWN = "unknown"
 ASK_TRIES = 3            # more checks after the first gave no answer
 ASK_SLEEP = 0.5
@@ -523,10 +524,18 @@ def _clear_unknown(conn, project, name):
 
 def unknown_text(note, name):
     rng = _range(note.get("first") or 0, note.get("upto") or 0)
+    if note.get("stopped"):
+        return ("The lead's state could not be read when %s came in (ps gave "
+                "no answer for pid %s), so it was not woken. It has stopped "
+                "since: %s %s still unread for it; your next message wakes "
+                "it (or pm squad wake %s)."
+                % (rng, note.get("pid"), rng,
+                   "is" if note.get("first") == note.get("upto") else "are",
+                   name))
     return ("The lead's state could not be read: ps gave no answer for its "
             "process (pid %s; the machine may be busy), so it was not woken. "
-            "%s %s stored; the next message or the next look at this thread "
-            "checks again (or pm squad wake %s)."
+            "%s %s stored; the next message checks again (or pm squad wake "
+            "%s)."
             % (note.get("pid"), rng[0].upper() + rng[1:],
                "is" if note.get("first") == note.get("upto") else "are",
                name))
@@ -547,30 +556,40 @@ def unknown_notices(conn, project, sq):
 
 
 def recheck_unknown(conn, project, sq, now=None):
-    """The next check after kick() could not read the lead's state: ask ps
-    once (when the note is :data:`RECHECK_S` old). No answer keeps the
-    note; running drops it (the lead reads them between tasks); stopped
-    drops it and starts the wake kick() did not, unless a wake or a start
-    happened since. Returns kick()'s state when it kicked, else None.
-    Never raises."""
+    """The next look at the thread after kick() could not read the lead's
+    state: ask ps once (when the note is :data:`RECHECK_S` old). It never
+    starts anything (a read of the thread starts no agent: the LAN rule,
+    tests/test_lan_rules_reach.py): no answer keeps the note; running, or
+    a wake or a start since, drops it; stopped marks it ``stopped`` so the
+    notice says the next message (or pm squad wake) wakes it. Returns the
+    answer it got (True, False or None). Never raises."""
     try:
         note = unknown_note(conn, project, sq["name"])
-        if not note or not note.get("token"):
+        if not note or not note.get("token") or note.get("stopped"):
             return None
         age = (time.time() if now is None else now) - float(note.get("t") or 0)
         if age < RECHECK_S:
             return None
         cur = squads.get_squad(conn, project, sq["name"]) or sq
+        if any(e["id"] > (note.get("event") or 0)
+               for e in _wake_events(conn, project, cur)):
+            _drop_unknown(conn, project, cur["name"], note["token"])
+            return None
         sr = _sr()
         alive = _lead_now(sr, cur, sr.read_state(project, cur["name"]))
-        if alive is None:
-            return None
-        if not _drop_unknown(conn, project, cur["name"], note["token"]):
-            return None     # another reader took it
-        if alive or any(e["id"] > (note.get("event") or 0)
-                        for e in _wake_events(conn, project, cur)):
-            return None
-        return kick(conn, project, cur["name"], repo=note.get("repo"))
+        if alive is True:
+            _drop_unknown(conn, project, cur["name"], note["token"])
+        elif alive is False:
+            with db.write_tx(conn):
+                now_note = unknown_note(conn, project, cur["name"])
+                if now_note and now_note.get("token") == note["token"]:
+                    now_note["stopped"] = True
+                    conn.execute(
+                        "UPDATE prefs SET value = ?, updated = ? WHERE scope ="
+                        " 'project' AND project = ? AND key = ?",
+                        (json.dumps(now_note, sort_keys=True), db.now(),
+                         project, _unknown_key(cur["name"])))
+        return alive
     except Exception:  # noqa: BLE001 - the thread still shows
         return None
 
@@ -579,9 +598,8 @@ def kick_text(state, name):
     """What ``pm squad say|answer`` adds after its line."""
     if state == LEAD_UNKNOWN:
         return ("; stored, but its lead's state could not be read (ps gave "
-                "no answer), so it was not woken: the next message or the "
-                "next look at the thread (pm squad thread %s) checks again"
-                % name)
+                "no answer), so it was not woken: the next message checks "
+                "again (or pm squad wake %s)" % name)
     if state == "waking":
         return ("; its lead had stopped: waking it up with the message "
                 "(pm squad thread %s shows its answer)" % name)

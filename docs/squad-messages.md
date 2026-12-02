@@ -718,6 +718,24 @@ the lead `stopped`; the next message wakes it.
 Tests: `tests/test_squad_wake_never_silent.py` (with the fake lead; the
 Chrome checks show "Can't be reached" with the reason).
 
+**When the lead's `ps` gives no answer** (it failed, timed out, or printed
+only `(Python)`: kb `ps-args-unread-reads-as-dead`), `kick()` starts no
+wake: the wake would refuse ("couldn't check whether ... is still running
+... try again") and show as a failed wake. It asks again (`ASK_TRIES`, 3
+more, 0.5 s apart, none started after 5 s). Still no answer: the message
+stays stored, `kick()` returns `unknown` (`pm squad say` adds "stored, but
+its lead's state could not be read (ps gave no answer), so it was not
+woken: ..."), and a note (prefs key `launch.leadcheck.<name>`) gives the
+thread a `lead_unknown` notice, "The lead's state could not be read: ps
+gave no answer for its process (pid N; the machine may be busy), so it was
+not woken. ...", not a `wake_failed` one. The next message asks again. A
+look at the thread once the note is 10 s old (`recheck_unknown()`) asks ps
+too but starts nothing, since a read starts no agent (the LAN rule,
+`tests/test_lan_rules_reach.py`): running, or a wake or start since, drops
+the note; stopped changes the notice to "It has stopped since: ... your
+next message wakes it (or pm squad wake NAME)". Tests:
+`tests/test_kick_lead_unknown.py`.
+
 ### 12.9 A note for a stopped lead without waking it
 
 Why: on 2026-11-30 the user said "Stop qa"; the PM stopped the lead and
