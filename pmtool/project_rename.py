@@ -81,6 +81,10 @@ TABLES = {
     "squads": {"project": PROJECT},
     "squad_messages": {"project": PROJECT, "squad_id": KEEP},
     "squad_reads": {"squad_id": KEEP, "last_read": KEEP},
+    # images.draft_key ("task:SLUG", ...) holds no project; the *_id
+    # columns other than task_id are row ids. No file moves.
+    "images": {"project": PROJECT, "task_id": TASK, "event_id": KEEP,
+               "squad_message_id": KEEP, "request_message_id": KEEP},
     "host_sessions": {"project": PROJECT, "session_id": KEEP},
     "pm_roles": {"project": PROJECT, "session_id": KEEP},
     "comments": {"task_id": TASK},

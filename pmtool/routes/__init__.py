@@ -23,6 +23,14 @@ before the handler runs: the ``Origin`` guard and the page token
 (if any, e.g. "loopback clients only"), then the body must be a JSON object
 (``req.body``); DELETE routes take no body unless they say ``body=True``. Errors: raise :class:`HTTPError`; a ``KeyError`` is a
 404 and a ``ValueError`` a 400. HEAD is answered by the GET route.
+
+A route that takes a file says ``raw_body=True, max_body=N`` (and
+``too_large=fn``): the body must be ``application/octet-stream`` with a
+``Content-Length`` of at most ``N`` bytes (``fn(length)`` gives the 413's
+words), read only after the checks above, and the handler gets it as
+``req.raw`` (bytes). Every handler can read the request's headers in
+``req.headers``. A handler that answers with something other than JSON
+returns :class:`Raw`.
 """
 
 import importlib
@@ -40,15 +48,38 @@ class HTTPError(Exception):
         self.field = field
 
 
+class Raw:
+    """A response that isn't JSON: ``body`` (bytes) sent as
+    ``content_type`` with ``status``; ``headers`` replace the server's
+    defaults of the same name (``Content-Security-Policy``,
+    ``Cache-Control``, ...) and add the others."""
+    __slots__ = ("body", "content_type", "headers", "status")
+
+    def __init__(self, body, content_type, headers=None, status=200):
+        self.body = body
+        self.content_type = content_type
+        self.headers = dict(headers or {})
+        self.status = status
+
+
 class Route:
     __slots__ = ("method", "path", "segments", "query", "doc", "handler",
-                 "module", "guard", "body")
+                 "module", "guard", "body", "raw_body", "max_body",
+                 "too_large")
 
     def __init__(self, method, path, query, doc, handler, guard=None,
-                 body=None):
+                 body=None, raw_body=False, max_body=None, too_large=None):
         self.guard = guard
+        # A raw body (bytes, application/octet-stream) of at most
+        # ``max_body`` bytes instead of a JSON object.
+        self.raw_body = bool(raw_body)
+        if self.raw_body and (not isinstance(max_body, int) or max_body < 0):
+            raise ValueError("a raw_body route needs max_body (bytes)")
+        self.max_body = max_body
+        self.too_large = too_large
         # Whether a write reads a JSON body (all but DELETE, by default).
-        self.body = (method not in ("GET", "DELETE")) if body is None else body
+        self.body = False if self.raw_body else (
+            (method not in ("GET", "DELETE")) if body is None else body)
         self.method = method
         self.path = path
         self.segments = tuple(path.split("/"))
@@ -77,12 +108,15 @@ class Route:
 class Request:
     """What a handler gets: the server, the path's ``parts`` and
     ``params``, the ``query`` (last value of each key), the JSON ``body`` of
-    a write, and ``conn``, a DB connection opened on first use and closed
-    after the handler returns."""
+    a write (or ``raw``, the bytes of a ``raw_body`` route's), the
+    request's ``headers``, and ``conn``, a DB connection opened on first
+    use and closed after the handler returns."""
 
     def __init__(self, server, parts, params, query, body=None,
-                 client_address=None):
+                 client_address=None, headers=None, raw=None):
         self.client_address = client_address
+        self.headers = headers if headers is not None else {}
+        self.raw = raw
         self.server = server
         self.parts = parts
         self.params = params
@@ -111,15 +145,20 @@ _TABLE = None
 _LOCK = threading.Lock()
 
 
-def route(method, path, query="", doc="", guard=None, body=None):
+def route(method, path, query="", doc="", guard=None, body=None,
+          raw_body=False, max_body=None, too_large=None):
     """Register the decorated function for ``METHOD /api/<path>``.
     ``query`` (e.g. ``"project=&sprint="``) and ``doc`` feed the API
     table in ``pm serve``'s docstring; ``guard(req)`` runs before the body
     is read (raise HTTPError to refuse); ``body`` says whether the request
-    must carry a JSON object (default: yes for writes other than DELETE)."""
+    must carry a JSON object (default: yes for writes other than DELETE).
+    ``raw_body=True``: the body is bytes (``req.raw``), sent as
+    ``application/octet-stream``, at most ``max_body`` bytes, refused
+    before it is read with 413 and ``too_large(length)``'s words (if
+    given) when its ``Content-Length`` is over."""
     def wrap(fn):
         _REGISTERED.append(Route(method.upper(), path, query, doc, fn,
-                                 guard, body))
+                                 guard, body, raw_body, max_body, too_large))
         return fn
     return wrap
 

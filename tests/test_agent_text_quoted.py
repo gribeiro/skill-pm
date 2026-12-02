@@ -109,6 +109,8 @@ COMMANDS = {
     ("comment", "delete"): ["comment", "delete", "2"],
     ("doctor", "secrets"): ["doctor", "secrets"],
     ("gc",): ["gc"],
+    ("image", "list"): ["image", "list"],
+    ("image", "prune"): ["image", "prune", "--older-than", "0"],
     ("home", "status"): ["home", "status"],
     ("home", "migrate"): ["home", "migrate", "--dry-run"],
     ("pm", "status"): ["pm", "status"],

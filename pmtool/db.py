@@ -796,6 +796,50 @@ MIGRATIONS = [
     """
     ALTER TABLE events ADD COLUMN host_session TEXT;
     """,
+    # v21: images on Needs-you questions and answers (shots-store-api;
+    # docs/spikes/needs-you-images.md, section 2.2; pmtool/images.py). One
+    # row per image file <pm home>/images/<id>.<ext>: a draft of one
+    # Needs-you item, or attached to a task's ask or answer event, a squad
+    # message or a request message. Goes with its project, task, squad
+    # message or request message (ON DELETE CASCADE); event_id has no
+    # foreign key (events are history). No free text. Additive only and
+    # idempotent: one new table, no existing table or row is touched.
+    """
+    CREATE TABLE IF NOT EXISTS images (
+        id TEXT PRIMARY KEY CHECK (length(id) = 32),
+        project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+        type TEXT NOT NULL CHECK (type IN ('png','jpeg','webp','gif')),
+        bytes INTEGER NOT NULL,
+        width INTEGER NOT NULL,
+        height INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        author TEXT NOT NULL CHECK (author IN ('you','pm','lead','assistant')),
+        state TEXT NOT NULL CHECK (state IN ('draft','attached')),
+        draft_key TEXT,
+        owner TEXT CHECK (owner IS NULL OR owner IN ('task_ask','task_answer',
+            'squad_question','squad_answer','request_question',
+            'request_answer')),
+        task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+        event_id INTEGER,
+        squad_message_id INTEGER REFERENCES squad_messages(id)
+            ON DELETE CASCADE,
+        request_message_id INTEGER REFERENCES request_messages(id)
+            ON DELETE CASCADE,
+        position INTEGER NOT NULL DEFAULT 0,
+        created TEXT NOT NULL,
+        attached TEXT,
+        removed TEXT,
+        CHECK ((state = 'draft' AND draft_key IS NOT NULL AND owner IS NULL)
+            OR (state = 'attached' AND owner IS NOT NULL))
+    );
+    CREATE INDEX IF NOT EXISTS idx_images_event ON images(event_id);
+    CREATE INDEX IF NOT EXISTS idx_images_squad_message
+        ON images(squad_message_id);
+    CREATE INDEX IF NOT EXISTS idx_images_request_message
+        ON images(request_message_id);
+    CREATE INDEX IF NOT EXISTS idx_images_draft ON images(project, draft_key);
+    CREATE INDEX IF NOT EXISTS idx_images_task ON images(task_id);
+    """,
 ]
 
 
@@ -1747,7 +1791,8 @@ def delete_task(conn, project, slug):
         # ``PRAGMA foreign_keys`` and lets the event say what went.
         for table, key in (("comments", "comments"),
                            ("favourites", "favourites"),
-                           ("inbox_state", "inbox_items")):
+                           ("inbox_state", "inbox_items"),
+                           ("images", "images")):
             n = conn.execute("DELETE FROM %s WHERE task_id = ?" % table,
                              (tid,)).rowcount
             if n:

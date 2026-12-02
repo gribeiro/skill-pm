@@ -146,8 +146,9 @@ class EventHostMigrationTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = os.path.join(tmp.name, "pm.db")
-        n = len(db.MIGRATIONS) - 1
-        self.assertIn("host_session", db.MIGRATIONS[n])
+        # The step that adds the column (later steps may follow it).
+        n = next(i for i, m in enumerate(db.MIGRATIONS)
+                 if isinstance(m, str) and "host_session" in m)
         with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:n]):
             c = db.connect(path)
             db.upsert_project(c, "demo", goal="g")   # logs without it
