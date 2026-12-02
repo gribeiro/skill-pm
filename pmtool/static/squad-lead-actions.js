@@ -205,7 +205,8 @@ export function paintActions(r, v, p) {
   var cap = v.cap;
   setLine(p.conf, "sq-cap", cap ? JSON.stringify(cap) : "", function () {
     var box = el("p", "sq-line");
-    box.append(el("span", null, cap.text + " "), command(cap.fix));
+    box.append(el("span", null, cap.text + (cap.fix ? " " : "")));
+    if (cap.fix) box.append(command(cap.fix));
     return box;
   });
   var n = notes[name];

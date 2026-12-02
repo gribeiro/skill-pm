@@ -122,7 +122,7 @@ CASES = {
                                              "created": "2026-11-30T08:00:00Z"}),
     "ended_early": (row("ended_early", running=[T("r", "Release notes from fragments"), T("t", "Tag and push check")]), None),
     "max_turns": (row("max_turns", sprint=dict(READY3["sprint"]),
-                      lead_controls=dict(row()["lead_controls"], cap={"reason": "max_turns", "text": "The lead stopped at its turn cap. Raise it from a terminal, then resume.", "fix": "pm squad resume qa --max-turns N"})), None),
+                      lead_controls=dict(row()["lead_controls"], cap={"reason": "max_turns", "text": "The lead stopped at its turn cap. Raise it from a terminal, then resume.", "fix": "pm squad resume qa --max-turns 800"})), None),
     "budget": (row("budget", sprint=dict(READY3["sprint"])), None),
     "error": (row("error", sprint=dict(READY3["sprint"])), None),
     "unreachable": (row("unreachable"), None),
@@ -277,7 +277,7 @@ class SquadStateWordsTest(unittest.TestCase):
                          "Finished its tasks of Sprint 21. Nothing to do: no task of Sprint 21 is ready. Writing to "
                          "the squad wakes the lead.")
         self.assertEqual(self.out["has_work"]["tasks"], ["a", "b", "c"])
-        self.assertEqual(self.out["max_turns"]["cap"], "pm squad resume qa --max-turns N")
+        self.assertEqual(self.out["max_turns"]["cap"], "pm squad resume qa --max-turns 800")
         self.assertIsNone(self.out["has_work"]["cap"])
         # Rows that ask you to act carry a rule; the others don't.
         rules = {k: self.out[k]["rule"] for k in want}

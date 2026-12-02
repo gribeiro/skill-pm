@@ -313,6 +313,9 @@ worker on its own change, or the PM in the change's task without
 The same confirm run twice (same author, status and observed text as the
 outcome it would follow: a retried script, a rerun) adds nothing and
 says it was already recorded.
+The board's Confirm, Refute and Correct outcome go through the same
+check: sent again with the same words (a retried request, a second tab),
+they add nothing and the page says "Already recorded" under the attempt.
 
 `--author pm`, `lead` and `qa` come from who is running the command, not
 from the flag: pm refuses them for a `pm worker` run (a worker never
