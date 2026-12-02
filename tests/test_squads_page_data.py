@@ -315,6 +315,14 @@ class EveryStateTest(PageDataCase):
                                             "aborted_tools")],
                   exit={"returncode": 0, "signals_received": ["SIGINT"]})
         seed("starting", "start")
+        # Past launch_claim.TTL_S of wall clock (a machine sleep while the
+        # test runs: kb machine-sleep-jumps-the-wall-clock) only ps can
+        # say the claim's holder is this same live process, and FakeProcs
+        # stands in for ps: the claim would read as stale. The TTL is not
+        # what this test checks.
+        ttl = mock.patch.object(launch_claim, "TTL_S", float("inf"))
+        ttl.start()
+        self.addCleanup(ttl.stop)
         self.claim = launch_claim.claim(c, P, "squad", "start")
         seed("waking", "wake")
         self.lead("wake", exit={})
