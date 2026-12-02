@@ -579,6 +579,11 @@ new" move into the Views menu (the button still says "modified"); below
 screen readers), the gaps are 8 px and the Views button is capped; below
 1024 px the Label select is capped at 7rem; and in the one-line range the
 search box shrinks first, to 6rem (`css/620-leftovers-s13.css`).
+Its Label filter stays a native select but is dressed as the header's
+comboboxes: their height, border, radius, padding and text, and the
+combobox's chevron in place of the browser's arrow, no wider than the
+native box, so the row fits as before (`css/886-label-picker-wide.css`;
+checked against the Sprint combobox by `tests/test_label_picker_wide.py`).
 On a phone it lives in the Filters disclosure.
 
 **Simple view** (`static/simple-view.js`, `css/660-simple-view.css`) is one
