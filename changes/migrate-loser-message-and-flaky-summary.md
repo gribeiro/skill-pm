@@ -11,3 +11,6 @@ section: Fixed
   evaluate that reached a document being replaced as not ready yet. New `CDP.navigate(url)` waits for the new
   document's load event before returning; the screenshot scripts and the Chrome tests that navigated with a bare
   `Page.navigate` use it.
+- The insights check tests pass in a fresh export of the tree (`git archive`, then `git init`): their seed
+  read the files the mock's receipts quote from an old commit, and fell back to today's text (other lines) when
+  that commit was not in the history. The changed files are kept in `tests/fixtures/insights_check/pinned/`.
