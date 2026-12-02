@@ -873,14 +873,42 @@ def _switch(p):
         why = "a test fault after the switch (%s)" % FAULT_ENV
     if why is None:
         if _git(co, "rev-parse", "HEAD") == commit:
+            drop_stale_bytecode(co, head, commit)
             return
         why = "HEAD is not at %s after the switch" % p["target"]
     back = _put_back(p)
+    drop_stale_bytecode(co, head, commit)
     raise Refused("the switch to %s failed (%s); %s" % (
         p["target"], why,
         "the install is back on %s as before" % (p["installed"] or head[:12])
         if back else "the install could not be put back to %s: look at git "
         "-C %s status" % (head[:12], co)), switch="failed", restored=back)
+
+
+def drop_stale_bytecode(co, old, new):
+    """Remove the cached bytecode (``__pycache__/NAME.*.pyc``) of each
+    ``.py`` file that differs between commits ``old`` and ``new`` in the
+    checkout ``co``. Python takes a ``.pyc`` as current when its source
+    has the size and the whole-second mtime it was compiled from, so a
+    file switched twice within one second to a text of the same size
+    (``__version__`` of two releases: ``pm update``, then ``pm update
+    --to`` the one before) ran the first version's code. Never raises."""
+    with contextlib.suppress(Exception):
+        rc, out, _ = _run(co, ["diff", "--name-only", "-z", old, new,
+                               "--", "*.py"])
+        if rc != 0:
+            return
+        for rel in out.split("\0"):
+            if not rel.endswith(".py"):
+                continue
+            folder, name = os.path.split(os.path.join(co, rel))
+            cache = os.path.join(folder, "__pycache__")
+            prefix = name[:-len(".py")] + "."
+            with contextlib.suppress(OSError):
+                for entry in os.listdir(cache):
+                    if entry.startswith(prefix) and entry.endswith(".pyc"):
+                        with contextlib.suppress(OSError):
+                            os.unlink(os.path.join(cache, entry))
 
 
 def _put_back(p):

@@ -83,7 +83,8 @@ class TestClassification(unittest.TestCase):
 
     def test_feed_and_poll_use_the_flags(self):
         feed, poll = board_files.read("feed.js"), board_files.read("poll.js")
-        self.assertIn('(skip ? "&skip=" + enc(skip) : "")', feed)
+        self.assertIn('(skip ? "&skip=" + enc(skip) : "")', board_files.read("first-events.js"))
+        self.assertIn("ui.firstEvents(p)", feed)
         self.assertIn("spec && spec.quiet", feed)
         self.assertIn("var board = boardEvents(events);", poll)
         self.assertIn("if (!board.length && !due) return !!data.more;", poll)

@@ -904,7 +904,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, fd03c29d -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, ae81ccf3 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -936,6 +936,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/stats?project=&sprint=` | the `pm stats --json` payload; `sprint` defaults to the active sprint (else all), `all` = every sprint |
 | `GET /api/transcript/<project>/<slug>?run=&after=&limit=&tail=` | a run's agent transcript (default: the latest run with one): `{run, runs, state, message, source, items, next, more, counts, bytes}`; `state` is `live`, `archived` or `missing`; page with `after` = the last `next`. Only the recorded file is read; secrets are masked |
 | `GET /api/themes` | `{default, attribute, themes: [{id, name, author, licence, credit, description, fonts, preview: {light, dark, style}}]}`: the board's themes, the default first (one per file in `pmtool/static/themes/`; one that breaks the contract is left out; [docs/design/themes.md](docs/design/themes.md)) |
+| `GET /api/theme-names` | `{key, projects: {name: id\|null}}`: every project's own theme (its `board.theme-name` pref; null: it follows the board's theme), in one answer; the board asks for it when the project picker is first used, so a switch has the project's theme at hand |
 | `GET /api/transcripts/<project>` | `{tasks: {slug: {run, open}}}`: tasks with a transcript recorded (the cards' Transcript button) |
 | `GET /api/squads?project=&sprint=&archived=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks; archived squads only with `archived=1` (each row has `archived`, `archived_at`); `archived: {count, shown, names}` either way |
 | `GET /api/squads/<project>/<name>` | one such row (an archived squad's too) |
@@ -1005,6 +1006,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/needs` / `POST /api/needs/<project>/answer`: `held` | on each answer in `answered` its squad's lead hasn't read because you stopped it, and on an answer that went to such a lead: the thread's line (stored, not woken); else null or left out |
 | `GET /api/needs`: kind `setup` | read-only item for a squad that can't start until you act in a terminal (its type waits for your acceptance, or a tool isn't granted): `key` `setup:SQUAD`, `read_only: true`, `questions: []`, `command` to copy, `why` (`accept`, `changed`, `grant`); answering it is refused |
 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread (also `squad`, `lead`); both return `needs` |
+| `POST /api/needs/<project>/answer` / `.../undo`: `rows` | task ids in the body: `needs` is then the strip's brief read, as `GET /api/needs?rows=` (`waiting`, `brief`, only those tasks' questions); without it, the full read |
 | `GET /api/inbox?project=&unread=&limit=&before=&snoozed=` | the Inbox, as `pm inbox --json`: `sections`, `summary`, `waiting` (the badge), `readable` (what Mark all read reads), `items` (each with `key`, `section`, `title`, `unread`, a roll-up's `members`...), `more`; `before`: the last item's `event_id`; the board asks `limit=1` unless the Inbox shows |
 | `POST /api/inbox/read` / `.../snooze` / `.../seen` | `{project, key \| all: true, read?}` mark read or unread (`all` leaves what waits on you) / `{project, key, until \| until_change: true}` snooze (`until: null` un-snoozes) / `{project}` record "seen"; an unknown key: 404 |
 | `GET /api/templates?project=` | the task templates (built-in, user and the project's repository's): `{templates: [{name, origin, description, title_prefix, priority, owner, labels, body, headings, blanks}], warnings}` |
