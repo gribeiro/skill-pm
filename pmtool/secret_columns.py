@@ -74,6 +74,23 @@ COLUMNS = {
                               "text_mask.check_session_id)"),
         "pid": (OPAQUE, "number"), "first_seen": _TS, "last_seen": _TS,
         "demoted_at": _TS},
+    "images": {
+        "id": (OPAQUE, "32 hex characters (images.write_file: "
+                       "secrets.token_hex)"),
+        "project": _PROJECT, "task_id": _TASK,
+        "type": (OPAQUE, "enum (images.TYPES)"),
+        "bytes": (OPAQUE, "number"), "width": (OPAQUE, "number"),
+        "height": (OPAQUE, "number"),
+        "sha256": (OPAQUE, "64 hex characters (hashlib)"),
+        "author": (OPAQUE, "enum (images.AUTHORS)"),
+        "state": (OPAQUE, "enum (draft, attached)"),
+        "draft_key": (IDENT, "task:SLUG, squad:NAME or request:ID of an "
+                             "item that waits on the user (images."
+                             "check_key: made from checked identifiers)"),
+        "owner": (OPAQUE, "enum (images.OWNERS)"),
+        "event_id": _ID, "squad_message_id": _ID, "request_message_id": _ID,
+        "position": (OPAQUE, "number"),
+        "created": _TS, "attached": _TS, "removed": _TS},
     "inbox_seen": {
         "project": _PROJECT, "last_seen": _TS,
         "last_event_id": _ID},

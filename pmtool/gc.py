@@ -30,6 +30,12 @@ squad, its tasks and the ``squad/NAME`` branch stay, and the next
 The project's QA squad (``pm project set --qa``) is permanent: gc never
 removes the squad, and keeps its integration worktree (``reason``
 ``permanent QA squad``) even with ``--squads``.
+
+Images (:mod:`pmtool.images`): files with no row and drafts older than
+24 hours are counted (``images: N unused files (SIZE) and M drafts older
+than 24 hours would be removed (pm gc --apply)``; ``--json``: ``images:
+{orphans, drafts, bytes, removed}``) and removed with ``--apply`` (the
+``gc`` event gains the same counts); never an attached image.
 Standard library only.
 """
 
@@ -219,6 +225,11 @@ def cmd_gc(ctx, args):
 
     pruned = removed_root = False
     branches_deleted = []
+    # Images no row needs (pmtool/images.py): every project's, as the
+    # folder is shared. Counted on a dry run; removed with --apply.
+    from pmtool import images
+    img = images.sweep(ctx.conn, apply=bool(args.apply))
+    img["applied"] = bool(args.apply)
     if args.apply:
         for item in results:
             if not removable(item):
@@ -267,12 +278,16 @@ def cmd_gc(ctx, args):
             "kept": len([i for i in results if i["action"] == "kept"]),
             "squads": with_squads,
             "removed_root": removed_root,
+            "images": {k: img[k] for k in ("orphans", "drafts", "bytes",
+                                            "removed", "checked")},
         })
 
     data = {"project": ctx.project, "root": root_dir, "base": base,
             "apply": bool(args.apply), "worktrees": results,
             "squads": with_squads, "pruned": pruned,
-            "removed_root": removed_root}
+            "removed_root": removed_root,
+            "images": {k: img[k] for k in ("orphans", "drafts", "bytes",
+                                            "removed", "checked")}}
     lines = []
     for i in results:
         extra = ""
@@ -298,6 +313,8 @@ def cmd_gc(ctx, args):
     if not with_squads and any(i["state"] == "squad" for i in results):
         lines.append("(squad integration worktrees are kept; pass --squads "
                      "to remove merged ones)")
+    if images.sweep_line(img):
+        lines.append(images.sweep_line(img))
     return data, "\n".join(lines)
 
 
@@ -305,7 +322,8 @@ def register(subparsers):
     p = cli.add_command(subparsers, "gc", cmd_gc,
                         "remove worktrees whose branches are merged or gone")
     p.add_argument("--apply", action="store_true",
-                   help="really remove merged/gone worktrees")
+                   help="really remove merged/gone worktrees (and images "
+                        "no question or answer needs)")
     p.add_argument("--squads", action="store_true",
                    help="also remove integration worktrees (_squad-NAME) of "
                         "existing squads whose squad/NAME branch is fully "

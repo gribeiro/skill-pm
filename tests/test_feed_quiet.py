@@ -64,6 +64,9 @@ class TestClassification(unittest.TestCase):
         # The knowledge base's upkeep (kb-board-page): edits, links,
         # removals, restores and purges stay in the entry's own history.
         noise |= {"kb_edit", "kb_link", "kb_unlink", "kb_remove", "kb_restore", "kb_purge"}
+        # Drafts of images added to or removed from an answer being written
+        # (shots-store-api; docs/spikes/needs-you-images.md, section 5.1).
+        noise |= {"image_add", "image_remove"}
         for k in ("pref_set", "inbox_seen", "view_add", "view_update", "view_delete",
                   "favourite_add", "favourite_move", "favourite_remove"):
             self.assertIn(k, noise)

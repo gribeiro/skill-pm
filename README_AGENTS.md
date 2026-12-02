@@ -434,7 +434,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Git: review, test, merge, recover, gc
 
-<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, e6c6c0f6 -->
+<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, ce7371b8 -->
 | command | does |
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
@@ -444,6 +444,8 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
 | `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone |
+| `pm image list` | the project's images on Needs-you questions and answers, newest first: where each is, size, type, date and path; `--json`: `{project, images, bytes, limit}` (a project holds at most 512 MB) |
+| `pm image prune --older-than DAYS [--apply]` | delete the files of attached images created more than DAYS days ago and mark their rows removed; without `--apply` it lists them. The user's only: an agent is refused |
 | a squad's work in `pm test`, `pm review`, `pm merge` (`--into` too) and `pm squad integrate` | its type's `check` runs instead of `test_cmd`, saying which (`check` in `--json`), only for a built-in or accepted type; a type pm can't use is refused. `pm review` prints the type's checklist ([squad types](docs/squad-types.md)) |
 | `pm merge SLUG` of a squad task whose type has `review: user` | refused, `--force` too, until the user said "Merge it" in Needs you for the branch's current head (less than 24 hours ago); a batch refuses it too |
 | `pm test PATH --task SLUG` | the check of task SLUG's squad's type, for a PATH whose checkout doesn't say whose work it is (a detached head); refused when PATH has another squad's branch checked out |
@@ -905,7 +907,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 957c77dc -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 0981e2a8 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -997,6 +999,9 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `PUT /api/views/<project>/<id>` / `DELETE ...` / `PUT /api/views/<project>/order` | change a view's `name`, `definition` or `position` / delete it / `{ids}`: reorder |
 | `GET /api/favourites/<project>` / `POST ...` | the project's favourites by position (tasks with `title` and `status`, views with `name`) / star `{kind: task\|view, ref, position?}` (201) |
 | `DELETE /api/favourites/<project>/<kind>/<ref>` / `PUT /api/favourites/<project>/order` | un-star / `{items: [{kind, ref}]}`: reorder; each returns `{project, favourites}` |
+| `POST /api/images/<project>?key=KEY` | the image's bytes as the body (`application/octet-stream`, at most 8 MB, page token): a draft for Needs-you item KEY; 201 `{image}`; 400 type, damage, pixels, empty, `setup:` key, same image twice; 404 nothing waits as KEY; 409 six already or 512 MB; 413 |
+| `GET /api/images/<project>?key=KEY` | `{images: [image]}`: KEY's drafts in order; `image` is `{id, url, type, width, height, bytes, missing, state, key}` |
+| `GET /api/images/<project>/<id>` / `DELETE ...` | the image's bytes with its checked type, `nosniff`, a sandboxing CSP, `Cross-Origin-Resource-Policy: same-origin`, `private, no-cache` and an ETag (304) / remove a draft: `{deleted: ID}`, 409 for an attached image |
 | `GET /api/insights/findings?project=&window=&all=` | as `pm insights --json`: `{project, generated, window: {kind, sprints, since, label, phrase}, questions: [{id, title, findings}], findings, more: {question: n}, notes}`; `window`: `sprint`, N (default `3`) or `all`; `all=1`: no cap of 5; bad window or all: 400; unknown project: 404 |
 | `GET /api/insights/<project>/current` | the analyst's conclusions as `pm insights show --json`: `{project, run, latest, insights: [{id, key, rank, headline, facts, why, change, trend, actions, receipts, provenance, state, folded, acted, reactions, history}], counts}` ([docs/insights-store.md](docs/insights-store.md)) |
 | `GET /api/insights/<project>/<insight>/actions/<n>` / `POST /api/insights/<project>/<insight>/actions/<n>` | what action N's dialog opens with (N: the action's 0-based `index`): `{insight, action, kind, label, fields}` / take it with the dialog's fields, or `{ref}` to link what exists: 201 + `{insight, made}` (`made`: the follow-up, as in the insight's `acted`) |

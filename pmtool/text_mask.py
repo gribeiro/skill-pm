@@ -229,6 +229,13 @@ WRITERS = {
     "pmtool.routing.update_rule": "the same fields refused (identifiers)",
     "pmtool.routing.remove_rule": "no free text",
     "pmtool.routing.move_rule": "no free text (positions)",
+    "pmtool.images.add_draft": "no free text",
+    "pmtool.images.add_attached": "no free text",
+    "pmtool.images.attach_drafts": "no free text",
+    "pmtool.images.to_drafts": "no free text",
+    "pmtool.images.remove_draft": "no free text",
+    "pmtool.images.sweep": "no free text",
+    "pmtool.images.prune": "no free text",
 }
 MODULES = sorted({k.rsplit(".", 1)[0] for k in WRITERS})
 

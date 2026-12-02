@@ -25,7 +25,9 @@ Security, since any web page the user visits can talk to localhost:
   It keeps agents and scripts on the same machine from writing through the
   API by accident (their text would be stored as the user's, unmasked); it
   does not stop one that reads the page to get it (see README, Security);
-* request bodies are capped at 64 KiB; no CORS headers are ever sent.
+* request bodies are capped at 64 KiB, except a route that takes a file
+  (``raw_body``: ``application/octet-stream``, its own cap, e.g. an
+  image's 8 MB); no CORS headers are ever sent.
 
 ``pm serve --ensure`` starts a detached server (or reuses a running one)
 and records it in ``<state dir>/serve.json``; ``--stop`` and ``--status``
@@ -291,16 +293,20 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
     def _send(self, status, body, content_type, headers=None,
               cache="no-store"):
         """Send ``body``; a 304 (``static_cache``) sends its headers, with
-        the length the 200 would have had, and no body."""
+        the length the 200 would have had, and no body. ``headers``
+        replace the defaults of the same name and add the others."""
         self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'self'; frame-ancestors 'none'")
-        self.send_header("Cache-Control", cache)
+        out = {"Content-Type": content_type,
+               "Content-Length": str(len(body)),
+               "X-Content-Type-Options": "nosniff",
+               "Referrer-Policy": "no-referrer",
+               "Content-Security-Policy":
+                   "default-src 'self'; frame-ancestors 'none'",
+               "Cache-Control": cache}
+        names = {k.lower(): k for k in out}
         for k, v in (headers or {}).items():
+            out[names.pop(k.lower(), k)] = v
+        for k, v in out.items():
             self.send_header(k, v)
         if self.close_connection:
             self.send_header("Connection", "close")
@@ -456,18 +462,25 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                 "/api/" + "/".join(parts) if method == "GET" else path))
         r, params = found
         req = routes.Request(self.server, parts, params, query,
-                             client_address=self.client_address)
+                             client_address=self.client_address,
+                             headers=self.headers)
         try:
             if method != "GET":
                 self._check_origin()
                 self._check_token()
             if r.guard:
                 r.guard(req)
-            if r.body:
+            if r.raw_body:
+                req.raw = self._read_raw(r)
+            elif r.body:
                 req.body = self._read_json()
             result = r.handler(req)
         finally:
             req.close()
+        if isinstance(result, routes.Raw):
+            self._send(result.status, result.body, result.content_type,
+                       result.headers)
+            return
         status, headers = 200, None
         if isinstance(result, tuple):
             status, result, headers = result
@@ -494,11 +507,15 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
                             {TOKEN_REFUSED_HEADER: "missing" if not sent
                              else "wrong"})
 
-    def _read_json(self):
+    def _read_body(self, ctype_want, max_body, too_large=None):
+        """The request's body (bytes): Content-Type ``ctype_want``, a
+        ``Content-Length`` of at most ``max_body`` (checked before a byte
+        is read; ``too_large(length)`` gives the 413's words), no chunked
+        bodies."""
         ctype = (self.headers.get("Content-Type") or "").split(";")[0]
-        if ctype.strip().lower() != "application/json":
+        if ctype.strip().lower() != ctype_want:
             self.close_connection = True
-            raise HTTPError(415, "Content-Type must be application/json")
+            raise HTTPError(415, "Content-Type must be %s" % ctype_want)
         if self.headers.get("Transfer-Encoding"):
             self.close_connection = True
             raise HTTPError(400, "chunked request bodies are not supported")
@@ -510,12 +527,27 @@ class BoardHandler(http.server.BaseHTTPRequestHandler):
         if length < 0:
             self.close_connection = True
             raise HTTPError(400, "invalid Content-Length")
-        if length > MAX_BODY:
+        if length > max_body:
             self.close_connection = True
-            raise HTTPError(413, "request body too large (max %d bytes)"
-                            % MAX_BODY)
+            raise HTTPError(413, too_large(length) if too_large else
+                            "request body too large (max %d bytes)"
+                            % max_body)
         raw = self.rfile.read(length)
         self._body_read = True
+        return raw
+
+    def _read_raw(self, r):
+        """A ``raw_body`` route's body: ``application/octet-stream``, at
+        most ``r.max_body`` bytes, all of it."""
+        raw = self._read_body("application/octet-stream", r.max_body,
+                              r.too_large)
+        if len(raw) != int(self.headers.get("Content-Length")):
+            self.close_connection = True
+            raise HTTPError(400, "the request body ended early")
+        return raw
+
+    def _read_json(self):
+        raw = self._read_body("application/json", MAX_BODY)
         try:
             body = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
@@ -1158,6 +1190,21 @@ def stop_server():
 
 # ---------------------------------------------------------------- command
 
+def sweep_images(server):
+    """Remove images no row needs (``images.sweep``) as the board starts;
+    a failure is logged, never fatal."""
+    conn = None
+    try:
+        from pmtool import images
+        conn = server.connect()
+        images.sweep(conn)
+    except Exception as e:  # noqa: BLE001 - the board still starts
+        _log.warning("image sweep at start failed: %r", e)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def cmd_serve(ctx, args):
     if getattr(args, "refresh", False) is True:
         # pm merge's board restart, in a fresh process on the new code
@@ -1253,6 +1300,7 @@ def cmd_serve(ctx, args):
         from pmtool.plugins import boot
         if boot.wanted():
             boot.mount_server(server)
+    sweep_images(server)
     # Seen by `pm home migrate`, which must not move the database from under
     # a running board (pmtool.serve_presence).
     presence = serve_presence.hold(home_dir, {
