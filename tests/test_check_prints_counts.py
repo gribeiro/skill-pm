@@ -18,6 +18,14 @@ TOTALS = "Ran 4568 tests in 1347.5s (40 processes, 4 jobs): OK (skipped=404)"
 FLAKY_TOTALS = ("Ran 12 tests in 3.0s (2 processes, 4 jobs): OK "
                 "(FLAKY=1, passed on retry, see above)")
 BAR = "!" * 70
+SLOWEST_CLASSES = (
+    "suite wall time 171.2s, CPU 1210s, 10 jobs; slowest 5 classes (budget "
+    "60s each, reported, not enforced):\n"
+    "    64.1s  test_real_home_guard.EveryCommandFromACopy  over budget\n"
+    "    40.0s  test_update.RefusalTest\n"
+    "    30.2s  test_a.B\n"
+    "    20.0s  test_a.C\n"
+    "    10.5s  test_a.D")
 FLAKY_LOG = (NOISE + BAR + "\nFLAKY: 1 test(s) failed in the parallel run "
              "and passed when rerun on their own.\n"
              "FLAKY: test_a.X.test_y :: AssertionError: lost a race\n"
@@ -82,10 +90,24 @@ class CheckPrintsTotals(unittest.TestCase):
     def test_steps_without_totals_print_nothing_extra(self):
         proc = self.check(NOISE)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        lines = proc.stdout.splitlines()
         self.assertEqual(
-            proc.stdout.splitlines(),
+            lines[:-1],
             ["ok  compile", "ok  changelog", "ok  logo", "ok  reference",
              "ok  tests", "ok  smoke"])
+        self.assertRegex(lines[-1], r"^check\.sh: all steps passed in \d+ s$")
+
+    def test_green_run_prints_the_wall_time_and_slowest_classes(self):
+        """Every run shows the suite's wall time and its 5 slowest classes
+        (test-suite-time-budget), after the totals line."""
+        block = (SLOWEST_CLASSES + "\n")
+        proc = self.check(NOISE + block + "-" * 70 + "\n" + TOTALS + "\n")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        lines = proc.stdout.splitlines()
+        i = lines.index(TOTALS)
+        self.assertEqual(lines[i + 1:i + 7], SLOWEST_CLASSES.splitlines())
+        self.assertEqual(lines[i + 7], "ok  smoke")
+        self.assertEqual(proc.stdout.count("suite wall time"), 1)
 
     def test_failing_run_still_prints_the_whole_log(self):
         failed = TOTALS.replace("OK (skipped=404)", "FAILED (failures=1)")

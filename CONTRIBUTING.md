@@ -83,6 +83,36 @@ docs: two branches each add a route, a command, a doc, a changelog entry and
 their reference rows, merge with plain `git merge` in either order without
 a conflict to the same files, and the checks pass on the result.
 
+## Writing fast tests
+
+The whole suite runs at every landing, so a slow class costs every merge.
+`scripts/run_tests.py` (and so `scripts/check.sh`) prints the suite's wall
+and CPU time and its slowest classes on every run; `scripts/run_tests.py
+test_<feature>` shows yours. A class over 60 s on a quiet machine is
+marked "over budget" (reported, not enforced: times double under load).
+
+- **Process starts are the cost.** On macOS a `pm` subprocess costs about
+  a quarter of a CPU-second, a `git` call 10 to 20 ms, a `ps` 0.1 s. Call
+  the function in-process (`cli.main([...])`, as `CLITestCase` in
+  `tests/test_cli.py` does, or the module's own function)
+  where that proves the same thing, and keep one real subprocess test per
+  command path (exit codes, stdout, what a user types).
+- **Build once, copy per test.** Set-up that no test changes goes in
+  `setUpClass`; what tests change is copied from it in `setUp` (a
+  database with `shutil.copy`, a repository with `tests/repo_template.py`,
+  a tree with `shutil.copytree`). Never let two tests write the same
+  fixture.
+- **Wait on the fact, not a fixed time.** Poll for the thing you need
+  (a file, a row, a port, a process gone) with a deadline from
+  `time.monotonic()`, and make the deadline generous: a loaded machine is
+  slow, a quiet one then finishes early. A fixed `time.sleep` is the
+  worst case every time.
+- **One server per class** when its tests don't change its state; stop
+  it in `tearDownClass` or a class cleanup.
+- **Each test passes on its own and in any order.** The runner may split
+  a long class into chunks in separate processes, each running
+  `setUpClass` again; a test that needs another's side effects breaks.
+
 ## Releases
 
 A version is cut at each sprint close, by the PM, with one command on an
