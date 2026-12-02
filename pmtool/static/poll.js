@@ -91,8 +91,8 @@ export function refresh(events) {
     // Under All projects, every project's sprints in one call: only to know
     // which tasks are in a closed sprint (closed.js); no Sprint picker there.
     api("GET", "/api/sprints" + q).catch(function () { return { sprints: [] }; }),
-    needBaseline ? api("GET", "/api/events?limit=1" + (p ? "&project=" + enc(p) : ""))
-                 : Promise.resolve(null),
+    // The starting cursor, from the Activity feed's first page, asked for once (first-events.js).
+    needBaseline ? (ui.firstEvents ? ui.firstEvents(p) : api("GET", "/api/events?limit=1" + (p ? "&project=" + enc(p) : ""))) : Promise.resolve(null),
     p ? api("GET", "/api/squads" + q).catch(function (err) {
       if (err.status === 404) throw err; // project vanished
       return { squads: [] };

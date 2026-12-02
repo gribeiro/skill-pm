@@ -279,7 +279,7 @@ Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart
 
 ### Sprints
 
-<!-- generated: sprints.commands from reference/ by scripts/reference.py, b4b415ed -->
+<!-- generated: sprints.commands from reference/ by scripts/reference.py, 96eff7ae -->
 | command | does |
 |---|---|
 | `pm sprint add NAME [--goal G] [--milestone M]` | add a planned sprint (in milestone `M`) |
@@ -287,6 +287,7 @@ Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart
 | `pm sprint start NAME [--out-of-order]` | make a planned sprint active (at most one per project); refused, naming the next one, when another planned sprint is next in run order and a roadmap goal's sprint is among them (sprints with no goal start in any order); `--out-of-order` starts it anyway (logged; docs/roadmap.md, section 16) |
 | `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint and print its retro; `next_sprint` in `--json`: the sprint to start now |
 | `pm sprint delete NAME [--force]` | delete a planned sprint with no tasks (archived ones count) and no updates; `--force` when a goal request was planned into it (its plan shows it as deleted). Lists the saved views that pick it (left as they are); snoozes waiting on it move to the next planned sprint. Also the strip's "Delete sprint" |
+| `pm sprint rename OLD NEW [--dry-run]` | rename a sprint of any status; everything that names it follows in one transaction (`sprint_rename` event); `NEW` passes `pm sprint add`'s checks; `OLD` may be `'#N'`, its number in `pm sprint list`; `--dry-run` lists what would change. Also the strip's "Rename" |
 | `pm sprint set NAME --milestone M\|-` | put a sprint in milestone `M`, or in none (`-`) |
 | `pm sprint show [NAME]` | a sprint's goal, milestone, counts, latest update and tasks (default: active) |
 | `pm sprint update [NAME] --health H --text T [--author pm\|you]` | post a status update on the active (or named) sprint: `H` is `on-track`, `at-risk` or `off-track`; the text comes from `--text` or stdin |
@@ -485,6 +486,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 - `--apply` resets the last kind: closes the open worker run as `abandoned`, sets owner `pm`, clears a branch name that no longer exists.
 - Left alone: `starting` (no branch yet and a run started under 2 minutes ago), `held` (owner `you`) and `running` (a live [`pm worker`](#workers-on-other-models) process).
 - `--squad` limits it to one squad's tasks (`-`: supervisor-level tasks). An unknown project gives an empty result.
+- It also lists each stuck launch (`stuck_launches` in `--json`): a launch claim held for 5 minutes or more (awake time when it can be told) by a live pm process on this computer, a `pm squad launch|resume|wake` or `pm worker launch` that hangs. The line names the process, its command line as `ps` shows it and the command that stops it (`kill PID`); nothing is changed, also with `--apply`.
 
 **`pm gc`** looks at every worktree of the repo under the worktree root (`--root`, default `~/projects/.pm-worktrees/<project>`) and classifies it: `active` (its task is `in_progress`), `squad` (a squad's integration worktree), `dirty`, `gone` (branch deleted or prunable), `merged` or `unmerged`.
 
@@ -527,8 +529,8 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm prefs unset KEY [--global]` | delete a pref |
 | `pm -p NAME prefs unset board.theme-name` | project NAME follows the board's theme again |
 
-<!-- generated: preferences.notes from reference/ by scripts/reference.py, d7430287 -->
-- Agents can't write two families of keys: `hosts.*` (who is the PM: the user's choice, `pm pm set`) and `launch.*` (pm's own launch claims, written while a squad lead or worker starts; a stuck one is cleared by the user with `pm prefs unset KEY`). `plugins.*` is refused for everyone ([Plugins](#plugins)).
+<!-- generated: preferences.notes from reference/ by scripts/reference.py, 76e05325 -->
+- Agents can't write two families of keys: `hosts.*` (who is the PM: the user's choice, `pm pm set`) and `launch.*` (pm's own launch claims, written while a squad lead or worker starts; a launch's refusal and `pm recover` name the process holding a stuck one and how to stop it). `plugins.*` is refused for everyone ([Plugins](#plugins)).
 - Keys under `squads.` (the squad types you accepted, `squads.accepted.<type>`, and the tools granted to a squad, `squads.grants.<squad>`) are refused to `pm prefs set|unset` and `PUT /api/prefs` for everyone: only `pm squad type accept` and `pm squad grant` write them.
 - Prefs are board preferences, stored in the `prefs` table (see [Storage](#storage)). A key is 1–64 characters of `a-z`, `0-9`, `.`, `_` and `-` (namespace it, e.g. `board.density`); a value is at most 16 KiB of JSON. The board reads and writes them through `GET`/`PUT /api/prefs`.
 - `update.auto` (global only, `true`/`false`; `pm prefs set update.auto false --global`): the automatic update, on unless `false`. On, the board server `pm serve --ensure` started checks about once a day (with jitter; the time is kept in `<home>/auto-update.json`, so a restart does not check again) and, when a newer release exists and no worker, squad lead, merge or request assistant runs, does what `pm update` does; busy, it tries again about every hour. Every refusal of `pm update` (local changes, a development checkout ahead of the release, no origin, no tags, a failed fetch) is a quiet skip until the next day, shown on Settings > Updates. `pm update` keeps the last 5 `pm-before-update-*` backups, and the last 5 taken before a schema migration. Off: no check and no fetch at all. A project value is refused. It installs whatever is tagged on the repository's default branch (docs/releasing.md, "What it trusts").
@@ -903,7 +905,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, faee264e -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 971b40c5 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -925,6 +927,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/runs/<project>?slugs=` | the runs of up to 200 tasks (comma-separated slugs): `{project, runs: {slug: [{run, started, finished, outcome}]}}`, as the task's `runs`; an unknown slug is left out. The board's run chips ask it once per 200 tasks whose counts changed |
 | `GET /api/events?project=&since=&limit=&skip=` | events with id > `since`; `skip` leaves out the comma-separated kinds before `limit` applies (the Activity feed skips quiet kinds); with `project`, global pref writes (`pref_set`/`pref_unset` logged under no project) come too; for a project that was renamed, `renamed_to` names its new name |
 | `DELETE /api/sprints/<project>/<sprint>?force=` | delete an empty planned sprint, as `pm sprint delete`: `{sprint, goal, plans, views: [{id, name}], snoozes: {moved, until, woke}, roadmap}`; 404 for an unknown sprint, 400 when it isn't planned or has tasks or updates, 409 when a goal request was planned into it (`force=1` deletes it anyway) |
+| `POST /api/sprints/<project>/<sprint>/rename` | `{name, dry_run?}`: rename a sprint, as `pm sprint rename`: `{project, from, to, status, number, counts, dry_run}`; 404 for an unknown sprint, 400 with `field: name` for a refused name |
 | `GET /api/sprints?project=` | sprints: active, then planned by position, then closed (latest first); `retro` is an object. Without `project`, every project's, each with its `project` |
 | `GET /api/milestones/<project>` / `POST ...` | the project's milestones with their progress (`{project, milestones}`, open first) / add one as you: `{name, goal?, target?}` (`target` `YYYY-MM-DD` or empty), 201 and the milestone; a bad value: 400 with `field` |
 | `POST /api/milestones/<project>/<id>` / `.../close` / `.../reopen` | `{name?, goal?, target?}`: rename it or change its goal or target (the milestone and `changed`) / `{force?}`: close it (409 while a sprint of it is open, unless `force`) / `{}`: reopen it |
@@ -935,6 +938,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/stats?project=&sprint=` | the `pm stats --json` payload; `sprint` defaults to the active sprint (else all), `all` = every sprint |
 | `GET /api/transcript/<project>/<slug>?run=&after=&limit=&tail=` | a run's agent transcript (default: the latest run with one): `{run, runs, state, message, source, items, next, more, counts, bytes}`; `state` is `live`, `archived` or `missing`; page with `after` = the last `next`. Only the recorded file is read; secrets are masked |
 | `GET /api/themes` | `{default, attribute, themes: [{id, name, author, licence, credit, description, fonts, preview: {light, dark, style}}]}`: the board's themes, the default first (one per file in `pmtool/static/themes/`; one that breaks the contract is left out; [docs/design/themes.md](docs/design/themes.md)) |
+| `GET /api/theme-names` | `{key, projects: {name: id\|null}}`: every project's own theme (its `board.theme-name` pref; null: it follows the board's theme), in one answer; the board asks for it when the project picker is first used, so a switch has the project's theme at hand |
 | `GET /api/transcripts/<project>` | `{tasks: {slug: {run, open}}}`: tasks with a transcript recorded (the cards' Transcript button) |
 | `GET /api/squads?project=&sprint=&archived=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks; archived squads only with `archived=1` (each row has `archived`, `archived_at`); `archived: {count, shown, names}` either way |
 | `GET /api/squads/<project>/<name>` | one such row (an archived squad's too) |

@@ -96,8 +96,9 @@ AGENT_REFUSED = {
               "the board (Settings > Project > Preferred PM)",
     "launch.": "%s is a launch claim pm writes while it starts a squad lead "
                "or a worker (one launch at a time); agents don't change it. "
-               "If a launch looks stuck, tell the user: they can run `pm "
-               "prefs unset KEY` in a terminal",
+               "If a launch looks stuck, a launch's refusal and `pm "
+               "recover` name the process that holds it and, once it has "
+               "held it too long, how to stop it",
 }
 
 

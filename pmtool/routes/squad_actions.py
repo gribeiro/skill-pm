@@ -55,8 +55,8 @@ def _row(req, project, name):
 
 
 def _refused(req, p, name, status, reason, why, action=None, fix=None,
-             act=None):
-    body = sa.failed(reason, why, name, act)
+             act=None, held=None):
+    body = sa.failed(reason, why, name, act, held=held)
     if fix:
         body["fix"] = fix
     body = {"error": body["text"], "reason": reason, "why": body["why"],
@@ -81,9 +81,10 @@ def _act(req, action):
                         act=action)
     except sa.Busy as e:
         return _refused(req, p, name, 409, "busy", str(e), action=e.action,
-                        act=action)
+                        act=action, held=e.held)
     except db.Conflict as e:
-        return _refused(req, p, name, 409, "busy", str(e), act=action)
+        return _refused(req, p, name, 409, "busy", str(e), act=action,
+                        held=getattr(e, "info", None))
     thread.join(WAIT_S)
     row = _row(req, p, name)
     out = (row or {}).get("lead_action") or sa.in_progress(rec)

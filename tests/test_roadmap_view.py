@@ -127,9 +127,11 @@ class RoadmapChrome(unittest.TestCase):
         (roadmap-owner-run's fake, as tests/test_roadmap_run.py sets it)."""
         import os
         import shutil
+        import subprocess
         import sys
         import tempfile
         from unittest import mock
+        from tests import serve_procs
         from tests.test_roadmap import MARKERS
         from tests.test_roadmap_run import FAKE, killpg
         from pmtool import squad_runtime
@@ -147,13 +149,28 @@ class RoadmapChrome(unittest.TestCase):
         for k in MARKERS:
             os.environ.pop(k, None)
 
-        def kill_runs():
+        def end_runs():
+            """Every owner run ends with the class, also when a test or
+            setUpClass failed. This runs after the board server's
+            shutdown, but its request threads are daemons, and one still
+            settling a run can start the next (a nudge, a queued message).
+            So: no run can start any more (the fake is gone from the
+            environment; env.stop puts it back after this), the runs this
+            process started go with their process groups, then every
+            process still naming ``tmp`` or working in it (a wrapper's
+            watchdog, a fake's pm call, a run another process started) is
+            stopped by pid until a look finds none."""
+            os.environ["PM_CLAUDE_BIN"] = os.path.join(tmp, "ended", "claude")
             for pid, proc in list(squad_runtime._CHILDREN.items()):
                 if proc.poll() is None:
                     killpg(pid)
-                proc.wait(timeout=10)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass   # stopped by its folder below
                 squad_runtime._CHILDREN.pop(pid, None)
-        cls.addClassCleanup(kill_runs)
+            serve_procs.stop_in(tmp)
+        cls.addClassCleanup(end_runs)
 
     def conn(self):
         from pmtool import db

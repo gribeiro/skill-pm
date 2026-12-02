@@ -305,10 +305,14 @@ class TestActivityFeed(ServerTestCase):
                      b"isAlert", b"onEvents", b"renderFeed", b"bindFeed"):
             with self.subTest(export=name):
                 self.assertIn(b"export function " + name + b"(", js)
-        # The first page is one fetch of the latest 50; then only the poll.
-        self.assertIn(b'"/api/events?limit=" + LIMIT', js)
+        # The first page is one fetch of the latest 50, shared with the
+        # poll's starting cursor (first-events.js); then only the poll.
+        self.assertIn(b"ui.firstEvents(p).then(", js)
         self.assertIn(b"var LIMIT = 50;", js)
-        self.assertEqual(js.count(b'api("GET"'), 1)
+        self.assertEqual(js.count(b'api("GET"'), 0)
+        _, first = self.request("GET", "/first-events.js")
+        self.assertIn(b'"/api/events?limit=" + FIRST_LIMIT', first)
+        self.assertIn(b"export var FIRST_LIMIT = 50;", first)
         self.assertIn(b'"local-board"', js)
         self.assertIn(b'"Push failed"', js)
 

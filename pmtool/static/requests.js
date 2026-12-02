@@ -101,8 +101,8 @@ export function load() {
   if (timer) clearTimeout(timer);
   timer = null;
   if (!state.ready || !state.projects.length) return;
-  var my = ++seq, names = projects();
-  asking = state.project;
+  var my = ++seq, names = projects(), asked = state.project;
+  asking = asked;
   Promise.all(names.map(function (p) {
     return api("GET", "/api/requests?project=" + enc(p)).then(function (d) {
       return { rows: (d.requests || []).map(function (r) { r.project = p; return r; }),
@@ -111,7 +111,10 @@ export function load() {
   })).then(function (got) {
     if (my !== seq) return;
     asking = null;
-    loadedFor = state.project;
+    // Asked for another project (switched while it was on its way, e.g. by
+    // the poll's rename follow, which doesn't render): ask for this one.
+    if (asked !== state.project) { load(); return; }
+    loadedFor = asked;
     older = { count: 0, need_you: 0 };
     got.forEach(function (g) { older.count += g.older.count; older.need_you += g.older.need_you; });
     var lists = got.map(function (g) { return g.rows; });

@@ -351,6 +351,101 @@ class TestScreenshotSeed(unittest.TestCase):
         self.assertTrue(shots.parse_args(["--out", "x", "--roadmap", "--path", "/roadmap"]).roadmap)
 
 
+class TestOwnerRunsEndWithTheClass(unittest.TestCase):
+    """TestChrome's processes end with it, also when its setUpClass fails
+    after they started (the browser sweep found 5 left in its folder,
+    which it counts by command line and by working directory). The class
+    cleanup of RoadmapChrome.fake_owner stops the runs this process
+    started and then every process naming its folder or working in it:
+    the wrappers' watchdogs, a fake's pm call, a run another process
+    started, all outside squad_runtime._CHILDREN. No Chrome: the error is
+    raised where the browser would start. Each stand-in ends by itself
+    when this test process is gone or after 60 s."""
+
+    STAND_IN = ("import os, sys, time\n"
+                "with open(sys.argv[2], 'w') as f:\n"
+                "    f.write(str(os.getpid()))\n"
+                "owner, end = int(sys.argv[1]), time.monotonic() + 60\n"
+                "while time.monotonic() < end:\n"
+                "    try:\n"
+                "        os.kill(owner, 0)\n"
+                "    except ProcessLookupError:\n"
+                "        break\n"
+                "    time.sleep(0.1)\n")
+
+    def start_stand_ins(self, tmp, pids):
+        """Three processes in fake_owner's folder ``tmp``: one this
+        process started (as a run), one in it started by another process
+        that then ended (as a watchdog or a fake's pm call: command line
+        outside it), one whose command line names it (working elsewhere)."""
+        import subprocess
+        import sys
+        from pmtool import squad_runtime
+        os.makedirs(os.path.join(tmp, "home", "roadmap"), exist_ok=True)
+        script = os.path.join(tmp, "bin", "stand_in.py")
+        with open(script, "w") as f:
+            f.write(self.STAND_IN)
+        me = str(os.getpid())
+        run = subprocess.Popen([sys.executable, script, me, pids[0]], cwd=tmp,
+                               start_new_session=True,
+                               stdin=subprocess.DEVNULL)
+        squad_runtime._CHILDREN[run.pid] = run
+        starter = ("import subprocess, sys; subprocess.Popen(sys.argv[1:-1], "
+                   "cwd=sys.argv[-1], start_new_session=True, "
+                   "stdin=subprocess.DEVNULL)")
+        for argv, cwd in (
+                ([sys.executable, "-c", self.STAND_IN, me, pids[1]],
+                 os.path.join(tmp, "home", "roadmap")),
+                ([sys.executable, script, me, pids[2]], "/")):
+            subprocess.run([sys.executable, "-c", starter] + argv + [cwd],
+                           check=True, timeout=60, stdin=subprocess.DEVNULL)
+        end = time.monotonic() + 30
+        while not all(os.path.exists(p) for p in pids):
+            self.assertLess(time.monotonic(), end, "stand-ins did not start")
+            time.sleep(0.05)
+
+    def test_a_failed_setup_class_leaves_nothing(self):
+        import shutil
+        import tempfile
+        from tests import serve_procs
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out, True)
+        pids = [os.path.join(out, "pid%d" % i) for i in range(3)]
+        seen = {}
+
+        def browser(case_cls, **kw):
+            seen["tmp"] = os.path.dirname(os.environ["PM_HOME"])
+            self.addCleanup(serve_procs.stop_in, seen["tmp"])  # if this fails
+            self.start_stand_ins(seen["tmp"], pids)
+            raise RuntimeError("Chrome did not start")
+
+        class Failing(RoadmapChrome):
+            __unittest_skip__ = False   # the base skips without Chrome
+
+            def test_never_runs(self):
+                pass
+
+        result = unittest.TestResult()
+        with mock.patch.dict(os.environ), \
+                mock.patch("tests.test_roadmap_view.Browser", browser):
+            bin_before = os.environ.get("PM_CLAUDE_BIN")
+            unittest.TestSuite([Failing("test_never_runs")]).run(result)
+            self.assertEqual(os.environ.get("PM_CLAUDE_BIN"), bin_before)
+        self.assertEqual(len(result.errors), 1, result.errors)
+        self.assertIn("Chrome did not start", result.errors[0][1])
+        alive = []
+        for p in pids:
+            with open(p) as f:
+                pid = int(f.read())
+            try:
+                os.kill(pid, 0)
+                alive.append(pid)
+            except ProcessLookupError:
+                pass
+        self.assertEqual(alive, [])
+        self.assertEqual(serve_procs.running_in(seen["tmp"]), [])
+
+
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
 class TestChrome(RoadmapChrome):
     VISION = False
