@@ -1793,6 +1793,10 @@ def delete_task(conn, project, slug):
                            ("favourites", "favourites"),
                            ("inbox_state", "inbox_items"),
                            ("images", "images")):
+            if table == "images" and not conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND"
+                    " name = 'images'").fetchone():
+                continue  # a database from before v21
             n = conn.execute("DELETE FROM %s WHERE task_id = ?" % table,
                              (tid,)).rowcount
             if n:

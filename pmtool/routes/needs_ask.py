@@ -3,7 +3,7 @@ docs/needs-you.md). The board reads and answers as you (the user): what you
 type is stored as typed. Agents never use this API: the PM and leads ask
 with ``pm task ask``."""
 
-from pmtool import db, lan_rules, needs_ask as na, text_mask
+from pmtool import db, images, lan_rules, needs_ask as na, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -72,12 +72,15 @@ def get_needs(req):
 
 @route("POST", "needs/<project>/answer", doc="""{key, answers:
        [{selected: [label], other}], confirm?, seen?: {ask_id, updated},
+       images? (on a task item: ids of its drafts, at most 6, in order),
        rows? (task ids: ``needs`` is then the strip's read, as GET's
        ``rows``)}:
        answer what waits on you; the answer goes to whoever asked. 200
-       {answer: {key, kind, said, reader, choice, lead?, held? (the line
+       {answer: {key, kind, said, reader, choice, images (how many went),
+       lead?, held? (the line
        to show when its squad's lead was stopped by you: stored, not
-       woken)}, needs}; 409 {error,
+       woken)}, needs}; 400 an image that isn't one of the item's drafts,
+       or images with “Keep it”; 409 {error,
        confirm} when the choice throws work away and ``confirm`` isn't
        true, or {error, stale: true} when the question changed""")
 @lan_rules.agent_action("squad_wake", started=lan_rules.answer_started)
@@ -88,11 +91,18 @@ def post_answer(req):
     if not isinstance(key, str) or not key:
         raise HTTPError(400, "key is missing", field="key")
     seen = body.get("seen") if isinstance(body.get("seen"), dict) else None
+    ids = body.get("images")
+    if ids is not None and not (isinstance(ids, list) and all(
+            isinstance(i, str) for i in ids)):
+        raise HTTPError(400, "images must be a list of image ids",
+                        field="images")
     try:
         out = na.answer(req.conn, p, key, body.get("answers"),
                         writer=text_mask.USER,
                         confirm=body.get("confirm") is True, seen=seen,
-                        **_ctx(req))
+                        images=ids or None, **_ctx(req))
+    except images.Refused as e:
+        raise HTTPError(e.status, str(e), field="images") from None
     except na.NeedsConfirm as e:
         return 409, {"error": e.text, "confirm": e.text}, {}
     except na.Stale as e:
@@ -106,13 +116,16 @@ def post_answer(req):
             # Stopped on purpose: stored, not woken (the thread's line).
             out["held"] = squad_reach.HELD_NOTE
     out.pop("task", None)
+    # The board gets how many images went, never their file paths.
+    out["images"] = len(out.get("images") or ())
     return {"answer": out, "needs": _after_write(req, p)}
 
 
 @route("POST", "needs/<project>/undo", doc="""{key: task:SLUG, rows? (as
        the answer's)}: take back
        your last answer on that task while its reader hasn't read it; 200
-       {undo, needs, squad, lead (what it did for that squad's lead, as
+       {undo, images (the answer's images, drafts of the question
+       again), needs, squad, lead (what it did for that squad's lead, as
        the answer's; both null when the PM reads it)}; 400 once it was
        read or the task moved""")
 @lan_rules.agent_action("squad_wake", started=lan_rules.lead_woken)
@@ -127,5 +140,6 @@ def post_undo(req):
         from pmtool import squad_reach
         squad = out["squad"]
         lead = squad_reach.kick(req.conn, p, squad)
-    return {"undo": out["undo"], "needs": _after_write(req, p),
-            "squad": squad, "lead": lead}
+    return {"undo": out["undo"],
+            "images": [images.board_shape(r) for r in out["images"]],
+            "needs": _after_write(req, p), "squad": squad, "lead": lead}
