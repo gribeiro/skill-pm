@@ -189,10 +189,16 @@ def _items_text(items):
 def _project_text(conn, project):
     out = ["## Sprints"]
     sprints = db.list_sprints(conn, project)
+    # The agent reads stored names and goals through the helper every
+    # prompt's quoted text goes through (pmtool.sprint_text.named): a name
+    # stored before 2026-12-01 may hold ESC, a line break or a bidi
+    # control, and one that isn't a single word is quoted.
+    def name(n):
+        return sprint_text.named(n, user=False, quoted=False)
     for s in sprints:
-        out.append("- %s (%s): %s" % (s["name"], s["status"],
-                                      (s.get("goal") or "").replace(
-                                          "\n", " ") or "no goal"))
+        out.append("- %s (%s): %s" % (name(s["name"]), s["status"],
+                                      sprint_text.one_line(s.get("goal"))
+                                      or "no goal"))
     if not sprints:
         out.append("(none yet)")
     tasks = db.list_tasks(conn, project)
@@ -200,8 +206,9 @@ def _project_text(conn, project):
                   key=lambda t: t.get("updated") or "", reverse=True)
     out.append("")
     out.append("## Recent done work (newest first, at most %d)" % DONE_TASKS)
-    out += ["- %s: %s (%s)" % (t["slug"], t["title"], t.get("sprint") or
-                               "no sprint") for t in done[:DONE_TASKS]] \
+    out += ["- %s: %s (%s)" % (t["slug"], t["title"],
+                               name(t.get("sprint")) or "no sprint")
+            for t in done[:DONE_TASKS]] \
         or ["(none yet)"]
     open_ = [t for t in tasks if t["status"] not in ("done", "dropped")]
     out.append("")
@@ -209,7 +216,7 @@ def _project_text(conn, project):
                % OPEN_TASKS)
     out += ["- %s [%s, %s]: %s (%s)" % (
         t["slug"], t.get("priority"), t["status"], t["title"],
-        t.get("sprint") or "no sprint") for t in open_[:OPEN_TASKS]] \
+        name(t.get("sprint")) or "no sprint") for t in open_[:OPEN_TASKS]] \
         or ["(none)"]
     if len(open_) > OPEN_TASKS:
         out.append("(and %d more: pm task list)" % (len(open_) - OPEN_TASKS))

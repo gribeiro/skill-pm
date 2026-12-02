@@ -80,6 +80,25 @@ def full_report_path(sprint_name):
     return "docs/qa/%s-full.md" % db.slugify(sprint_name)
 
 
+def names_of(conn, project, sprint_name):
+    """``sprint_name`` and the names the sprint had before, newest first
+    (``pm sprint rename``: the QA task keeps the slug and the report the
+    path made from the name it had then)."""
+    from pmtool import sprint_rename
+    return [sprint_name] + sprint_rename.earlier_names(conn, project,
+                                                       sprint_name)
+
+
+def existing_slug(conn, project, sprint_name, full=False):
+    """The slug of the sprint's QA task (``full``: its full regression
+    task) under its name or one it had before, or None."""
+    make = full_slug if full else task_slug
+    for n in names_of(conn, project, sprint_name):
+        if db.get_task(conn, project, make(n)) is not None:
+            return make(n)
+    return None
+
+
 # ---------------------------------------------------------------- setting
 
 def settings(conn, project):
@@ -462,7 +481,7 @@ def plan_after_close(conn, project, sprint_name, base=None, repo=None):
                     squads.archived_text(held["name"]),
                     plan_cmd_text(s["name"]))}
     sq, created_squad = ensure_squad(conn, project, cfg["squad"])
-    slug = task_slug(s["name"])
+    slug = existing_slug(conn, project, s["name"]) or task_slug(s["name"])
     out = {"task": None, "squad": sq["name"], "sprint": None,
            "launch_cmd": None, "created": False, "created_sprint": None,
            "created_squad": created_squad, "delivered": [], "reason": None}
@@ -532,7 +551,8 @@ def plan_full(conn, project, sprint_name, base=None, repo=None):
     if s["status"] != "closed":
         raise ValueError("sprint %s is not closed" % sprint_text.named(s["name"]))
     sq, created_squad = ensure_squad(conn, project, cfg["squad"])
-    slug = full_slug(s["name"])
+    slug = existing_slug(conn, project, s["name"], full=True) or \
+        full_slug(s["name"])
     out = {"task": slug, "squad": sq["name"], "sprint": None,
            "launch_cmd": None, "created": False, "created_sprint": None,
            "created_squad": created_squad, "delivered": [], "reason": None,
