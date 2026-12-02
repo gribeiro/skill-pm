@@ -321,22 +321,58 @@ def discover_units(qa=False):
     return units
 
 
+CLASS_PREFIX = "class:"   # a class's own time in the times file
+
+
+def default_jobs(cores=None, load=None):
+    """Test processes to run at once when --jobs isn't given. A test
+    process spends about a third of its time waiting (on the pm and git
+    processes it starts, on servers, on polls), so on a quiet machine
+    the core count leaves cores idle: up to 1.5 times the core count,
+    less the machine's 1-minute load (other suites, the user's apps).
+    Never fewer than the core count, which is what a loaded machine got
+    before."""
+    cores = cores or os.cpu_count() or 1
+    if load is None:
+        try:
+            load = os.getloadavg()[0]
+        except (AttributeError, OSError):
+            load = float(cores)   # can't tell: as before
+    spare = int(cores * 1.5 - load)
+    return max(cores, min(int(cores * 1.5), spare))
+
+
 def plan(units, known, jobs):
     """Work items as (label, [names], estimate), longest first. A class
-    without class or module fixtures that would take much longer than its
-    share is split into chunks of its tests, so one big class doesn't set
-    the wall-clock time."""
+    that would take much longer than its share is split into chunks of its
+    tests, so one big class doesn't set the wall-clock time; a class with
+    class or module fixtures runs them once per chunk (each test of a
+    class must pass on its own, CONTRIBUTING), so it is split only when
+    its tests, not its set-up, are most of its time. Estimates use the
+    class's remembered time with its fixtures when there is one."""
+    def tests_est(name, methods):
+        return sum(known.get(f"{name}.{m}", 0.3) for m in methods)
+
     def est(name, methods):
         if not methods:
             return known.get(name, 1.0)
-        return sum(known.get(f"{name}.{m}", 0.3) for m in methods)
+        return max(tests_est(name, methods),
+                   known.get(CLASS_PREFIX + name, 0.0))
 
     total = sum(est(n, m) for n, m, _ in units)
     target = max(3.0, total / (jobs * 3))
     items = []
     for name, methods, splittable in units:
         e = est(name, methods)
-        k = min(len(methods), int(e // target) + 1) if splittable else 1
+        tests = tests_est(name, methods) if methods else e
+        fixture = max(0.0, e - tests)   # set-up paid by each chunk
+        k = 1
+        if methods:
+            k = min(len(methods), int(e // target) + 1)
+            if not splittable:
+                # Each extra chunk runs the set-up again: at most a
+                # quarter of the class's test time spent on that.
+                k = min(k, 1 + int(0.25 * tests / max(fixture, 0.5)))
         if k <= 1:
             items.append((name, [name], e))
             continue
@@ -347,7 +383,7 @@ def plan(units, known, jobs):
             c[1].append(m)
         for i, (ce, ms) in enumerate(chunks, 1):
             items.append((f"{name}[{i}/{k}]",
-                          [f"{name}.{m}" for m in sorted(ms)], ce))
+                          [f"{name}.{m}" for m in sorted(ms)], ce + fixture))
     # Quick classes share a process, so process start-up doesn't dominate.
     small = sorted((it for it in items if it[2] < 1.0), key=lambda it: it[0])
     items = [it for it in items if it[2] >= 1.0]
@@ -384,7 +420,54 @@ class TimedResult(unittest.TextTestResult):
         t0 = self._t0.pop(id(test), None)
         if t0 is not None:
             key = self.keys.get(id(test), test.id())
-            self.times[key] = time.monotonic() - t0
+            sec = time.monotonic() - t0
+            self.times[key] = sec
+            _class_add(test.__class__, sec)
+
+
+# Seconds per test class in this process ("module.Class"): its tests (with
+# setUp and cleanups) plus its class and module fixtures, which per-test
+# times leave out and which are often most of a class's cost.
+CLASS_TIMES = {}
+
+
+def class_key(cls):
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def _class_add(cls, sec):
+    if cls is not None and isinstance(cls, type):
+        key = class_key(cls)
+        CLASS_TIMES[key] = CLASS_TIMES.get(key, 0.0) + sec
+
+
+def _time_class_fixtures():
+    """Count class and module set-up and tear-down in CLASS_TIMES (set-up
+    to the class about to run, tear-down to the one that ran). Wraps
+    unittest's own fixture steps, in this test process only."""
+    suite = unittest.suite.TestSuite
+    if getattr(suite, "_pm_timed", False):
+        return
+
+    def timed(name, which):
+        orig = getattr(suite, name)
+
+        def wrapper(self, *args):
+            test, result = (args[0], args[1]) if len(args) == 2 else (
+                None, args[0])
+            cls = (test.__class__ if which == "next"
+                   else getattr(result, "_previousTestClass", None))
+            t0 = time.monotonic()
+            try:
+                return orig(self, *args)
+            finally:
+                _class_add(cls, time.monotonic() - t0)
+        setattr(suite, name, wrapper)
+    timed("_handleClassSetUp", "next")
+    timed("_handleModuleFixture", "next")
+    timed("_tearDownPreviousClass", "previous")
+    timed("_handleModuleTearDown", "previous")
+    suite._pm_timed = True
 
 
 def iter_tests(suite):
@@ -420,6 +503,7 @@ def child_main(out_path, names, verbosity):
     else:
         suite = loader.loadTestsFromNames(test_modules())
     TimedResult.keys = keys
+    _time_class_fixtures()
     stream = io.StringIO() if verbosity < 2 else sys.stderr
     runner = unittest.TextTestRunner(stream=stream, verbosity=verbosity,
                                      resultclass=TimedResult)
@@ -432,6 +516,7 @@ def child_main(out_path, names, verbosity):
         "unexpected": [t.id() for t in result.unexpectedSuccesses],
         "skipped": len(result.skipped),
         "times": result.times,
+        "classes": CLASS_TIMES,
         "seconds": time.monotonic() - t0,
     }
     with open(out_path, "w") as f:
@@ -479,7 +564,7 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
         pass
     if data is None:
         data = {"run": 0, "failures": [], "unexpected": [], "skipped": 0,
-                "times": {}, "seconds": elapsed,
+                "times": {}, "classes": {}, "seconds": elapsed,
                 "errors": [(label, f"worker exited with rc {rc} and no "
                                    f"result\n{output[-8000:]}")]}
     data["wall"] = elapsed
@@ -513,14 +598,22 @@ def servers_left(work):
     ended 10 s after the unit (killed). ``reports``: the lines watchdogs
     wrote when they had to stop a helper (Chrome, a stand-in process)
     because its test process ended without stopping it. One ``ps`` call
-    when there is nothing (tests/serve_procs.py). A timed-out unit was
-    killed before its cleanups ran: its helpers are found and stopped here
-    too."""
+    when there is nothing (tests/serve_procs.py): the same listing answers
+    both questions, and only a unit that left something gets the waits. A
+    timed-out unit was killed before its cleanups ran: its helpers are
+    found and stopped here too."""
     try:
         procs = _serve_procs()
-        stuck = procs.wait_watchers([str(work)])
-        left = procs.settle([str(work)], any_command=True)
-        procs.stop([pid for pid, _ in left])
+        folders = [str(work)]
+        rows = procs._ps()
+        if (procs.watchers_under(*folders, rows=rows)
+                or procs.left_under(*folders, rows=rows, any_command=True)
+                or not rows):   # ps failed: take the long way
+            stuck = procs.wait_watchers(folders)
+            left = procs.settle(folders, any_command=True)
+            procs.stop([pid for pid, _ in left])
+        else:
+            stuck, left = [], []
         try:
             with open(work / LEFTOVERS, errors="replace") as f:
                 reports = [l.rstrip() for l in f if l.strip()]
@@ -954,8 +1047,10 @@ def main(argv=None):
     ap.add_argument("names", nargs="*",
                     help="test module, class or test to run (e.g. test_cli, "
                          "test_cli.CLITest.test_version); default: all")
-    ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
-                    help="worker processes (default: core count, %(default)s)")
+    ap.add_argument("-j", "--jobs", type=int, default=None,
+                    help="worker processes (default: the core count, up to "
+                         "half as many again on a quiet machine; see "
+                         "default_jobs())")
     ap.add_argument("--serial", action="store_true",
                     help="run everything in one process, one test at a time")
     ap.add_argument("--qa", action="store_true",
@@ -964,6 +1059,9 @@ def main(argv=None):
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--slowest", type=int, default=10,
                     help="how many of the slowest tests to list (default 10)")
+    ap.add_argument("--slowest-classes", type=int, default=5, metavar="N",
+                    help="how many of the slowest test classes to list, "
+                         "with the suite's wall and CPU time (default 5)")
     ap.add_argument("--retry-failed", type=int, default=0, metavar="N",
                     help="rerun a failed class on its own up to N times; one "
                          "that then passes is reported as flaky (default 0)")
@@ -1025,7 +1123,7 @@ def run_all(args, names, verbosity, t0, progress):
             jobs = 1
             units = [("all", test_modules(args.qa))]
         else:
-            jobs = max(1, args.jobs)
+            jobs = max(1, args.jobs or default_jobs())
             units = [(label, unit_names) for label, unit_names, _ in
                      plan(discover_units(args.qa), load_times(), jobs)]
         progress[:] = [len(units), 0]
@@ -1173,9 +1271,48 @@ def flaky_command(clear):
     return 0
 
 
+# A test class that takes longer than this on a quiet machine is worth a
+# look (CONTRIBUTING, "Writing fast tests"). Reported, not enforced: a
+# class's wall time doubles or triples when other suites run beside it
+# (the landing shares the machine with workers), so a hard limit would
+# fail runs over load, not over the class.
+CLASS_BUDGET_S = 60.0
+
+
+def cpu_seconds():
+    """User + system CPU seconds of every process this one has waited for
+    (the test processes, the fork server and, through them, what they
+    started and waited for): the suite's CPU cost, nearly independent of
+    load."""
+    try:
+        import resource
+        r = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return r.ru_utime + r.ru_stime
+    except (ImportError, OSError):
+        return None
+
+
+def print_slowest_classes(classes, n, wall, jobs):
+    """The suite's wall and CPU time, then the ``n`` slowest test classes
+    (their tests plus their class and module set-up, summed over the
+    chunks of a split class), each over CLASS_BUDGET_S marked."""
+    if not classes or n <= 0:
+        return
+    cpu = cpu_seconds()
+    print("-" * 70)
+    print(f"suite wall time {wall:.1f}s"
+          + (f", CPU {cpu:.0f}s" if cpu is not None else "")
+          + f", {jobs} jobs; slowest {min(n, len(classes))} classes "
+          f"(budget {CLASS_BUDGET_S:.0f}s each, reported, not enforced):")
+    for name, sec in sorted(classes.items(), key=lambda kv: -kv[1])[:n]:
+        over = "  over budget" if sec > CLASS_BUDGET_S else ""
+        print(f"  {sec:6.1f}s  {name}{over}")
+
+
 def report(results, wall, jobs, args, names, flaky=()):
     run = skipped = 0
     failures, errors, unexpected, times = [], [], [], {}
+    classes = {}
     for label, data, output in sorted(results, key=lambda r: r[0]):
         run += data["run"]
         skipped += data["skipped"]
@@ -1183,6 +1320,8 @@ def report(results, wall, jobs, args, names, flaky=()):
         errors += [(label, *e) for e in data["errors"]]
         unexpected += [(label, u) for u in data["unexpected"]]
         times.update(data["times"])
+        for name, sec in data.get("classes", {}).items():
+            classes[name] = classes.get(name, 0.0) + sec   # chunks add up
         if (data["failures"] or data["errors"]) and output.strip():
             print("=" * 70)
             print(f"output of {label} (last 60 lines):")
@@ -1220,6 +1359,7 @@ def report(results, wall, jobs, args, names, flaky=()):
     if not names and not args.serial:
         known = load_times()
         known.update(times)
+        known.update((CLASS_PREFIX + k, v) for k, v in classes.items())
         save_times(known)
     if args.slowest and times:
         print("-" * 70)
@@ -1227,6 +1367,8 @@ def report(results, wall, jobs, args, names, flaky=()):
         for test_id, sec in sorted(times.items(),
                                    key=lambda kv: -kv[1])[:args.slowest]:
             print(f"  {sec:6.2f}s  {test_id}")
+    print_slowest_classes(classes, getattr(args, "slowest_classes", 5),
+                          wall, jobs)
     print("-" * 70)
     ok = not (failures or errors or unexpected)
     bits = []

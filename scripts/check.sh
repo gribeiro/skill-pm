@@ -140,6 +140,9 @@ run_step() {
     # with any FLAKY count), so a passing run can be reported with exact
     # counts without printing the whole log.
     { grep -E '^Ran [0-9]+ tests? in ' "$LOG" || true; } | tail -n 1
+    # The suite's wall and CPU time and its slowest classes, so a class
+    # that grows slow is seen on every run (CONTRIBUTING, fast tests).
+    sed -n '/^suite wall time /,/^---/p' "$LOG" | sed '/^---/d'
   else
     echo "FAIL $name"
     cat "$LOG"
@@ -207,3 +210,4 @@ run_step logo step_logo
 run_step reference step_reference
 run_step tests step_tests
 run_step smoke step_smoke
+echo "check.sh: all steps passed in ${SECONDS} s"

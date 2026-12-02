@@ -1,0 +1,3 @@
+- Test runner: `scripts/run_tests.py` times each test class with its class and module set-up, schedules by that time, and prints the suite's wall and CPU time with its 5 slowest classes (`--slowest-classes N`); a class over 60 s is marked "over budget" (reported, not enforced). `scripts/check.sh` prints that block and its own total time on every run.
+- Test runner: without `--jobs`, runs up to 1.5 times the core count on a quiet machine (less the 1-minute load, never fewer than the core count), and checks what a finished test process left running with one `ps` call instead of two.
+- CONTRIBUTING: a "Writing fast tests" section.
