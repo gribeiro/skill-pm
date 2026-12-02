@@ -187,6 +187,9 @@ export function renderDetail() {
 // The Sprint select: "No sprint" plus each open sprint of the project (the
 // server refuses closed ones). Hidden with no sprints loaded (e.g. "All
 // projects"); returns whether it is shown.
+// A sprint's name or goal as shown: sprint-label.js's sprintText(), inline (node tests load this alone).
+function sprintText(s) { return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000e-\u001b\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u001c-\u001f\u0085]+/g, " ").trim(); }
+
 function renderSprintSelect(t) {
   var wrap = $("detail-sprint-wrap"), sel = $("detail-sprint");
   var show = !!state.sprints.length && "sprint" in t;
@@ -194,8 +197,8 @@ function renderSprintSelect(t) {
   if (!show) return false;
   var opts = [["", "No sprint", false]];
   state.sprints.forEach(function (s) {
-    if (s.status !== "closed") opts.push([s.name, s.name + (s.status === "active" ? " (active)" : ""), false]);
-    else if (s.name === t.sprint) opts.push([s.name, s.name + " (closed)", true]);
+    if (s.status !== "closed") opts.push([s.name, sprintText(s.name) + (s.status === "active" ? " (active)" : ""), false]);
+    else if (s.name === t.sprint) opts.push([s.name, sprintText(s.name) + " (closed)", true]);
   });
   var sig = JSON.stringify(opts);
   if (sel.dataset.sig !== sig) {

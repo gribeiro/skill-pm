@@ -25,7 +25,7 @@ approved. So:
 Standard library only.
 """
 
-from pmtool import roadmap as rm
+from pmtool import roadmap as rm, sprint_text
 
 PLAN_HINT = ("pm roadmap show; plan each as a sprint with pm sprint add NAME "
              "--goal ..., pm task add SLUG TITLE --sprint NAME --roadmap ID, "
@@ -102,7 +102,8 @@ def task_source(conn, project, iid, sprint, environ=None):
     if item["state"] == "planned" and item["sprint"] != sprint:
         raise ValueError("roadmap item #%d is planned as sprint %s: file its "
                          "tasks with --sprint %s" % (
-                             n, item["sprint"], rm._quote(item["sprint"])))
+                             n, sprint_text.named(item["sprint"], quoted=False),
+                             sprint_text.named(item["sprint"])))
     return rm.SOURCE + str(n)
 
 

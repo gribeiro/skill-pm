@@ -10,6 +10,9 @@
 import { $, ALL, LANES, NO_SPRINT, SPRINT_PREFIX, el, feature, state, ui } from "/core.js";
 import { duration, statsPayload } from "/runs.js";
 
+// A sprint's name or goal as shown: sprint-label.js's sprintText(), inline (node tests load this alone).
+function sprintText(s) { return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000e-\u001b\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u001c-\u001f\u0085]+/g, " ").trim(); }
+
 // Bar segments, left to right; backlog (and a closed sprint's carried-over
 // tasks, carriedOver()) is the unfilled rest of the track.
 var SEGMENTS = ["done", "review", "in_progress", "blocked", "backlog", "carried"];
@@ -93,11 +96,11 @@ function scope() {
   if (s) {
     var dates = s.status === "closed" ? (s.closed ? "closed " + day(s.closed) : "closed")
       : s.started ? "started " + day(s.started) : "not started";
-    return { title: s.name, status: s.status, dates: dates, goal: s.goal || "",
+    return { title: sprintText(s.name), status: s.status, dates: dates, goal: sprintText(s.goal),
              stats: "Sprint stats", sprint: s };
   }
   if (ui.missingSprint && ui.missingSprint()) { // a saved view picks a deleted sprint (sprint-gone.js)
-    return { title: ui.missingSprint(), status: "deleted", dates: "this saved view picks a sprint that was deleted",
+    return { title: sprintText(ui.missingSprint()), status: "deleted", dates: "this saved view picks a sprint that was deleted",
              goal: "", stats: false };
   }
   if (state.sprint === NO_SPRINT && state.sprints.length) {

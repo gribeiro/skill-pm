@@ -14,6 +14,9 @@ import { $, SPRINT_PREFIX, ago, api, el, enc, errorText, eventKind, feature, sta
 import { registerCommand } from "/cmdk.js";
 import { announce } from "/keys.js";
 
+// A sprint's name or goal as shown: sprint-label.js's sprintText(), inline (node tests load this alone).
+function sprintText(s) { return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000e-\u001b\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u001c-\u001f\u0085]+/g, " ").trim(); }
+
 export var HEALTH = [["on-track", "On track"], ["at-risk", "At risk"], ["off-track", "Off track"]];
 var LABEL = {};
 HEALTH.forEach(function (h) { LABEL[h[0]] = h[1]; });
@@ -338,7 +341,7 @@ function openPop() {
     var latest = forSprint(name)[0], h = latest ? latest.health : "on-track";
     pop.querySelectorAll('input[name="su-health"]').forEach(function (r) { r.checked = r.value === h; });
   }
-  F.title.textContent = "Updates on " + name;
+  F.title.textContent = "Updates on " + sprintText(name);
   open = true;
   listSig = "";
   confirmId = null;

@@ -8,6 +8,7 @@
 // sprint_milestone event to the Activity feed.
 import { api, el, enc, errorText, feature, state } from "/core.js";
 import { announce } from "/keys.js";
+import { sprintText } from "/sprint-label.js";
 import { load, milestones } from "/milestones.js";
 
 // What a milestone row's sprints part depends on besides the milestone: the
@@ -45,14 +46,14 @@ export function sprintsPart(m, project, row) {
       var rm = el("button", "ms-sprint-remove", "Remove");
       rm.type = "button";
       rm.dataset.action = "remove-sprint:" + s.name;
-      rm.setAttribute("aria-label", "Take " + s.name + " out of " + m.name);
+      rm.setAttribute("aria-label", "Take " + sprintText(s.name) + " out of " + m.name);
       rm.addEventListener("click", function () {
-        assign(project, s.name, "", "Took " + s.name + " out of " + m.name, function () {
+        assign(project, s.name, "", "Took " + sprintText(s.name) + " out of " + m.name, function () {
           var r = row();
           return r && (r.querySelector(".ms-sprint-remove") || r.querySelector("#ms-" + m.id + "-add-sprint"));
         });
       });
-      li.append(el("span", null, s.name + " (" + s.status + ")"), rm);
+      li.append(el("span", null, sprintText(s.name) + " (" + s.status + ")"), rm);
       ul.append(li);
     });
     box.append(ul);
@@ -67,7 +68,7 @@ export function sprintsPart(m, project, row) {
   label.htmlFor = sel.id;
   others.forEach(function (s) {
     var other = inMilestone(s.name);
-    var o = el("option", null, s.name + " (" + (s.status || "planned") + ")" + (other ? ", now in " + other : ""));
+    var o = el("option", null, sprintText(s.name) + " (" + (s.status || "planned") + ")" + (other ? ", now in " + other : ""));
     o.value = s.name;
     sel.append(o);
   });

@@ -357,11 +357,14 @@ export function headSentence(views) {
 var LANES = [["backlog", "not started"], ["in_progress", "in progress"], ["review", "in review"],
              ["blocked", "blocked"], ["done", "done"]];
 
+// A sprint's name or goal as shown: sprint-label.js's sprintText(), inline (node tests load this alone).
+function sprintText(s) { return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000e-\u001b\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u001c-\u001f\u0085]+/g, " ").trim(); }
+
 // {label, text, none, segs: [{lane, n}], aria} of a row's `sprint`.
 export function sprintView(s) {
   s = s || {};
-  var label = s.name || "No active sprint";
-  if (s.empty || !s.total) return { label: label, none: "No tasks in " + (s.name || "this project"), segs: [] };
+  var name = sprintText(s.name), label = name || "No active sprint";
+  if (s.empty || !s.total) return { label: label, none: "No tasks in " + (name || "this project"), segs: [] };
   var counts = Object.assign({}, s.counts || {});
   counts.done = Math.max(0, (counts.done || 0) - (s.duplicates || 0));
   var text = s.done + " of " + s.total + " done";
@@ -373,5 +376,5 @@ export function sprintView(s) {
     if (l[0] !== "done") words.push(k + " " + l[1]);
   });
   return { label: label, text: text, none: "", segs: segs,
-           aria: (s.name ? label : "No active sprint, all tasks") + ": " + words.join(", ") };
+           aria: (name ? label : "No active sprint, all tasks") + ": " + words.join(", ") };
 }

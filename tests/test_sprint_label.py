@@ -52,8 +52,9 @@ class TestBoardSources(unittest.TestCase):
                  "bulk-bar.js": '" to " + sprintLabel(s.name, true)',
                  "triage-forms.js": '"Until " + sprintLabel(sp, true) + " starts"',
                  "cmdk.js": '(/^sprint\\b/i.test(text) ? "" : "sprint ") + text',
-                 "bulk-model.js": '(/^sprint\\b/i.test(sp) ? sp : "sprint " + sp)',
-                 "bulk-write.js": '(/^sprint\\b/i.test(c.sprint) ? " " : " sprint ") + c.sprint',
+                 # and show the name through sprintText() (sprint-names-in-error-text-and-qa-plan)
+                 "bulk-model.js": '(/^sprint\\b/i.test(sprintText(sp)) ? sprintText(sp) : "sprint " + sprintText(sp))',
+                 "bulk-write.js": '(/^sprint\\b/i.test(sprintText(c.sprint)) ? " " : " sprint ") + sprintText(c.sprint)',
                  # the Activity feed's change list (test_feed_board_edit runs it)
                  "feed.js": 'k === "sprint" && pair && /^sprint\\b/i.test('}
         for name, code in sites.items():
@@ -66,7 +67,7 @@ class TestBoardSources(unittest.TestCase):
 
     def test_ask_result_uses_the_helper(self):
         js = board_files.read("ask-view.js")
-        self.assertIn('import { sprintLabel } from "/sprint-label.js";', js)
+        self.assertIn('import { sprintLabel, sprintText } from "/sprint-label.js";', js)
         self.assertIn('t.sprint ? sprintLabel(t.sprint) : "No sprint"', js)
         self.assertIn("sprint-label.js", board_files.MODULES)
 
@@ -102,7 +103,7 @@ class TestBoardHelpers(unittest.TestCase):
 
     def test_label(self):
         self.assertEqual(self.out["label"],
-                         ["Sprint 3", "Sprint S2", "sprint S2", " sprint 4", "Sprint "])
+                         ["Sprint 3", "Sprint S2", "sprint S2", "sprint 4", "Sprint "])
 
     def test_bulk_undo_sentence(self):
         self.assertEqual([p.lower() for p in self.out["phrase"]],

@@ -28,7 +28,7 @@ import os
 import re
 import shlex
 
-from pmtool import db, prefs, ref_fence, squads
+from pmtool import db, prefs, ref_fence, sprint_text, squads
 from pmtool.sprint_label import sprint_label
 
 DEFAULT_SQUAD = "qa"
@@ -391,15 +391,44 @@ def _next_sprint_name(conn, project, closed_name):
     for c in cands:
         if db.slugify(c) not in taken and len(c) <= 64:
             return c
-    raise ValueError("no free sprint name after %r" % closed_name)
+    raise ValueError("no free sprint name after %s"
+                     % sprint_text.named(closed_name))
 
 
 def launch_cmd(sq, slug, sprint_name):
+    """The command line that starts the QA squad's lead on ``slug``.
+
+    A resume's ``--message`` is prose for the lead (the task's slug is
+    what it acts on), so a stored name holding a line break, a control
+    character or a bidi control is shown there on one line without them
+    (:func:`pmtool.sprint_label.sprint_label`), and the whole message is
+    one single-quoted word (:func:`shlex.quote`): pasted, the line runs
+    exactly ``pm squad resume`` with that message, whatever quotes,
+    ``$()`` or backticks the name holds
+    (sprint-names-in-error-text-and-qa-plan)."""
     if sq.get("lead_session"):
         msg = "%s closed: run %s" % (sprint_label(sprint_name), slug)
         return "pm squad resume %s --message %s" % (sq["name"],
                                                      shlex.quote(msg))
     return "pm squad launch %s" % sq["name"]
+
+
+# Said instead of a command line for a sprint pm can't name in one.
+NO_PLAN_CMD = ("pm qa plan with no name while it is the last sprint closed "
+               "(its stored name holds a line break, a control character or "
+               "a bidi control, so pm prints no command line with it)")
+
+
+def plan_cmd_text(name):
+    """``pm qa plan NAME``, ready to paste, for closed sprint ``name``;
+    :data:`NO_PLAN_CMD` when the stored name can't be in a command line:
+    ``pm qa plan`` puts what is typed on one line before it looks the
+    name up, so a line break can't be typed back, and a control
+    character or bidi control would show the user something other than
+    what runs."""
+    if sprint_text.one_line(name) != name:
+        return NO_PLAN_CMD
+    return "pm qa plan %s" % shlex.quote(name)
 
 
 def plan_after_close(conn, project, sprint_name, base=None, repo=None):
@@ -418,9 +447,10 @@ def plan_after_close(conn, project, sprint_name, base=None, repo=None):
         return None
     s = db.get_sprint(conn, project, sprint_name)
     if s is None:
-        raise KeyError("no sprint %r in project %r" % (sprint_name, project))
+        raise KeyError("no sprint %s in project %r"
+                       % (sprint_text.named(sprint_name), project))
     if s["status"] != "closed":
-        raise ValueError("sprint %r is not closed" % s["name"])
+        raise ValueError("sprint %s is not closed" % sprint_text.named(s["name"]))
     held = squads.get_squad(conn, project, cfg["squad"])
     if held is not None and held["archived"]:
         # QA was turned on through the prefs after the squad was archived:
@@ -428,9 +458,9 @@ def plan_after_close(conn, project, sprint_name, base=None, repo=None):
         return {"task": None, "squad": held["name"], "sprint": None,
                 "launch_cmd": None, "created": False, "created_sprint": None,
                 "created_squad": False, "delivered": [],
-                "reason": "%s, then pm qa plan %s" % (
+                "reason": "%s, then %s" % (
                     squads.archived_text(held["name"]),
-                    shlex.quote(s["name"]))}
+                    plan_cmd_text(s["name"]))}
     sq, created_squad = ensure_squad(conn, project, cfg["squad"])
     slug = task_slug(s["name"])
     out = {"task": None, "squad": sq["name"], "sprint": None,
@@ -497,9 +527,10 @@ def plan_full(conn, project, sprint_name, base=None, repo=None):
         return None
     s = db.get_sprint(conn, project, sprint_name)
     if s is None:
-        raise KeyError("no sprint %r in project %r" % (sprint_name, project))
+        raise KeyError("no sprint %s in project %r"
+                       % (sprint_text.named(sprint_name), project))
     if s["status"] != "closed":
-        raise ValueError("sprint %r is not closed" % s["name"])
+        raise ValueError("sprint %s is not closed" % sprint_text.named(s["name"]))
     sq, created_squad = ensure_squad(conn, project, cfg["squad"])
     slug = full_slug(s["name"])
     out = {"task": slug, "squad": sq["name"], "sprint": None,
@@ -551,10 +582,11 @@ def fmt_plan(q):
                                          lower=True))
     if q["created"]:
         lines.append("qa: added %s for squad %s in %s"
-                     % (q["task"], q["squad"], ref_fence.name(q["sprint"])))
+                     % (q["task"], q["squad"],
+                        sprint_text.named(q["sprint"], quoted=False)))
     else:
         lines.append("qa: %s already exists (in %s)"
-                     % (q["task"], ref_fence.name(q["sprint"])
+                     % (q["task"], sprint_text.named(q["sprint"], quoted=False)
                         or "no sprint"))
     lines += fmt_suites(q)
     lines.append("qa: start it with: %s" % q["launch_cmd"])
