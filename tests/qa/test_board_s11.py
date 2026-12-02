@@ -88,10 +88,10 @@ class S11Case(unittest.TestCase):
         self.b.js("document.activeElement && document.activeElement.blur(); true")
 
     def until(self, fn, want, timeout=6):
-        end = time.time() + timeout
+        end = time.monotonic() + timeout
         while True:
             got = fn()
-            if got == want or time.time() > end:
+            if got == want or time.monotonic() > end:
                 return got
             time.sleep(0.15)
 

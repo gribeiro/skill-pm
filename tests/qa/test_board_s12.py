@@ -193,10 +193,10 @@ class S12Case(unittest.TestCase):
         self.b.js("document.activeElement && document.activeElement.blur(); true")
 
     def until(self, fn, want, timeout=6):
-        end = time.time() + timeout
+        end = time.monotonic() + timeout
         while True:
             got = fn()
-            if got == want or time.time() > end:
+            if got == want or time.monotonic() > end:
                 return got
             time.sleep(0.15)
 
@@ -877,8 +877,8 @@ class WritesWithToken(S12Case):
         b.key("p")
         b.wait("!document.getElementById('quick-menu').hidden || !document.getElementById('bulk-menu').hidden")
         b.key("2")
-        end = time.time() + 5
-        while time.time() < end and b.task("checkout-coupon-field")["priority"] != "P1":
+        end = time.monotonic() + 5
+        while time.monotonic() < end and b.task("checkout-coupon-field")["priority"] != "P1":
             time.sleep(0.1)
         self.assertEqual((b.task("checkout-coupon-field")["priority"], b.task("stock-alerts")["priority"]), ("P1", "P1"))
         b.key("Escape")

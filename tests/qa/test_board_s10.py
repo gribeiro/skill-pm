@@ -78,10 +78,10 @@ class S10Case(unittest.TestCase):
 
     def until(self, fn, want, timeout=6):
         """Poll ``fn()`` until it returns ``want``; returns the last value."""
-        end = time.time() + timeout
+        end = time.monotonic() + timeout
         while True:
             got = fn()
-            if got == want or time.time() > end:
+            if got == want or time.monotonic() > end:
                 return got
             time.sleep(0.15)
 

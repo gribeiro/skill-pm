@@ -15,6 +15,7 @@ handlers), so each helper needs a way of its own:
 """
 
 import ast
+import importlib.util
 import json
 import os
 import shutil
@@ -237,6 +238,59 @@ class WatchdogStopsHelpers(unittest.TestCase):
     def test_off_switch(self):
         with mock.patch.dict(os.environ, {"PM_PROC_WATCH": "0"}):
             self.assertIsNone(PW.watch(os.getpid()))
+
+
+def qa_proc_guard():
+    """scripts/qa/proc_guard.py, the QA squad's twin of proc_watch."""
+    path = os.path.join(ROOT, "scripts", "qa", "proc_guard.py")
+    spec = importlib.util.spec_from_file_location("qa_proc_guard", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class QaGuardSurvivesASleep(unittest.TestCase):
+    """scripts/qa/proc_guard.py's deadlines (a watched helper's and a
+    burner's) are counted on the monotonic clock: a 15-minute machine
+    sleep jumps time.time() while every process is frozen (kb
+    machine-sleep-jumps-the-wall-clock) and must not end a QA helper
+    early. Until 2026-12-02 both were epoch deadlines compared with
+    time.time(), as scripts/proc_watch.py's was."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="pm-qaguard-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.pg = qa_proc_guard()
+        self.addCleanup(self.pg._kill_all)
+        self.clock = ClockJump(self.tmp)
+        self.clock.patch(self)
+        # Every process proc_guard starts (watchdog, burners) runs on the
+        # jumped clock.
+        p = mock.patch.object(self.pg.subprocess, "Popen", self.clock.popen)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_sleep_does_not_pass_a_watched_helpers_deadline(self):
+        h = self.pg.popen(["sleep", "30"], deadline_s=60,
+                          stdin=subprocess.DEVNULL)
+        w = h.qa_watchdog
+        self.addCleanup(lambda: w.poll() is None and (w.kill(), w.wait()))
+        self.addCleanup(self.pg.stop, h)
+        self.clock.jump(900)
+        time.sleep(2.0)     # the watchdog looks every 0.5 s
+        self.assertIsNone(h.poll(), "the watchdog stopped the helper")
+        self.assertIsNone(w.poll())
+        self.pg.stop(h)     # the helper's group gone: the watchdog ends
+        self.assertEqual(w.wait(10), 0)
+
+    def test_a_sleep_does_not_pass_a_burners_deadline(self):
+        b = self.pg.Burners(2, seconds=60).start()
+        self.addCleanup(b.stop)
+        self.clock.jump(900)
+        time.sleep(1.0)
+        self.assertEqual([p.poll() for p in b.procs], [None, None],
+                         "a burner ended at the jump")
+        b.stop()
 
 
 def hang_source(fake):
