@@ -1,0 +1,25 @@
+/* The search row's Label filter from 641 px: dressed as the Project, Squad
+   and Sprint comboboxes in the header row above it, as
+   885-phone-label-picker.css does on a phone. It stays a native select
+   (its keys, its list and what a screen reader says are the browser's);
+   only the browser's arrow goes: appearance none, the combobox's padding
+   in the header (450-sprint-combobox.css: --space-2 at the start,
+   --space-1 plus 16 px at the end, so a long label ends before the
+   chevron), its height (--control-h) and its chevron (.combo-chev: 12 px,
+   --muted, --space-2 from the end) drawn over the select's end by the
+   wrap's ::after. Its width caps (610-board-fixes-s12.css,
+   620-leftovers-s13.css, 660-simple-view.css) are untouched, and the box
+   is no wider than the native one, so the row fits as before. Tokens only. */
+/* contrast: muted on card ui: the chevron */
+@media (min-width: 641px) {
+  header.top .filter-row > #filter-label-wrap { position: relative; }
+  header.top .filter-row #filter-label {
+    appearance: none; -webkit-appearance: none;
+    height: var(--control-h); padding-block: 0; padding-inline: var(--space-2) calc(var(--space-1) + 16px);
+  }
+  header.top .filter-row > #filter-label-wrap::after {
+    content: ""; position: absolute; inset-block: 0; inset-inline-end: 0; width: 12px; height: 12px;
+    margin-block: auto; margin-inline-end: var(--space-2); pointer-events: none; background: var(--muted);
+    -webkit-mask: url("/css/icons/chevron-down.svg") center / 12px no-repeat; mask: url("/css/icons/chevron-down.svg") center / 12px no-repeat;
+  }
+}

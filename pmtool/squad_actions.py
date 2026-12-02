@@ -126,18 +126,10 @@ def in_progress(rec):
 
 def _look(conn, project, sq):
     """The squad's launch claim as read before the write lock, with what
-    ``ps`` says of its holder: ``{token: (same, held_info)}`` (empty when
-    there is none). ``ps`` is never asked under the lock."""
-    import socket
-    held = launch_claim._read(conn, project, launch_claim.key("squad",
-                                                              sq["name"]))
-    if held is None or not held.get("token"):
-        return {}
-    same = None
-    if held.get("host") == socket.gethostname() and \
-            launch_claim._past_ttl(held):
-        same = launch_claim._holder_here(held)
-    return {held["token"]: (same, launch_claim.held_info(held, same=same))}
+    ``ps`` says of its holder (:func:`launch_claim.look`). ``ps`` is never
+    asked under the lock."""
+    return launch_claim.look(conn, project, launch_claim.key("squad",
+                                                             sq["name"]))
 
 
 def _other_start(conn, project, sq, look=None):
@@ -149,13 +141,10 @@ def _other_start(conn, project, sq, look=None):
     from pmtool import squad_reach
     held = launch_claim._read(conn, project, launch_claim.key("squad",
                                                               sq["name"]))
-    if held is not None:
-        same, info = (look or {}).get(held.get("token"), (None, None))
-        if launch_claim.fresh(held, same=same):
-            info = info or launch_claim.held_info(held, same=same,
-                                                  ask=False)
-            return launch_claim.busy_text("squad", sq["name"], held,
-                                          info), info
+    # Under the lock: judged with what look saw, never asking ps.
+    info = launch_claim.judged(held, look)
+    if info is not None:
+        return launch_claim.busy_text("squad", sq["name"], held, info), info
     pend = squad_reach.pending(conn, project, sq["name"])
     if pend and squad_reach._pending_open(
             pend, squad_reach._wake_events(conn, project, sq)):

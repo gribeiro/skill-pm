@@ -21,7 +21,7 @@ import unittest
 from unittest import mock
 
 from pmtool import (db, launch_claim, ref_fence, squad_actions as sa,
-                    squad_runtime)
+                    squad_runtime, squads)
 from pmtool.squad_messages import fence
 from tests.test_squad_messages import MARKERS
 from tests.test_squad_actions import BoardActionCase
@@ -401,11 +401,35 @@ class ThreadStuckClaimTest(Holders, WakeCase):
                       % p.pid, n["text"])
         self.assertNotIn("pm prefs", n["text"])
         self.assertEqual(self.view()["lead"], "unreachable")
+        # Another message alone won't wake it while that process holds the
+        # claim: the notice, the thread's top line (retry) and the Squads
+        # row say what will, from one function.
+        retry = launch_claim.retry_text({"pid": p.pid,
+                                         "stop": "kill %d" % p.pid}, "api")
+        self.assertEqual(retry, "once pm process %d has stopped (kill %d), "
+                         "your next message or Start tries again (or pm "
+                         "squad wake api)" % (p.pid, p.pid))
+        self.assertEqual((n["cause"], n["retry"]), ("stuck", retry))
+        self.assertTrue(n["text"].endswith("still unread for it; %s."
+                                           % retry), n["text"])
+        self.assertNotIn("the next message tries again", n["text"])
+        row = [r for r in squads.board_rows(conn, "demo")
+               if r["name"] == "api"][0]
+        self.assertEqual(row["wake_failed"]["cause"], "stuck")
+        self.assertEqual(row["wake_failed"]["why"],
+                         "another start of this lead looks stuck; " + retry)
 
     def test_a_young_claim_is_still_waking(self):
         self.stopped_lead()
         self.hold(db.db_path(), "demo", "squad", "api")
         self.assertEqual(self.view()["lead"], "waking")
+        # Under way, not stuck: no failure is said, and the row isn't
+        # "can't be woken".
+        self.assertEqual(self.failed(), [])
+        row = [r for r in squads.board_rows(self.conn(), "demo")
+               if r["name"] == "api"][0]
+        self.assertIsNone(row["wake_failed"])
+        self.assertNotEqual(row["lead"]["state"], "unreachable")
 
 
 if __name__ == "__main__":

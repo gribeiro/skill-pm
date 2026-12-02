@@ -1062,14 +1062,21 @@ def cmd_sprint_add(ctx, args):
 
 def cmd_sprint_list(ctx, args):
     ctx.require_project()
+    from pmtool import sprint_rename
     rows = []
-    for s in db.list_sprints(ctx.conn, ctx.project):
+    for n, s in enumerate(db.list_sprints(ctx.conn, ctx.project), 1):
         d = dict(s)
         d["counts"], d["duplicates"] = _sprint_counts(ctx, s["name"])
+        d["number"] = n  # pm sprint rename '#N' NEW takes it
         rows.append(d)
-    lines = ["%s  %d task(s), %d done%s" % (
+    lines = ["%s  %d task(s), %d done%s%s" % (
         _fmt_sprint_head(s), sum(s["counts"].values()), s["counts"]["done"],
-        _dups_text(s["duplicates"])) for s in rows]
+        _dups_text(s["duplicates"]),
+        # A name stored with characters no one can type (before the door
+        # refused them): the number is how to name it.
+        "  (#%d: its stored name holds characters you can't type; rename "
+        "it with pm sprint rename '#%d' NEW)" % (s["number"], s["number"])
+        if sprint_rename.hidden(s["name"]) else "") for s in rows]
     unscheduled = [t["slug"] for t in db.list_tasks(ctx.conn, ctx.project)
                    if not t["sprint"]]
     if unscheduled:

@@ -6,7 +6,7 @@
 
 30 | `pm prefs set KEY VALUE [--global]` | set a project pref (`--global`: a global one); VALUE is JSON (`true`, `3`, `"x"`, `[1]`), other text is a string; `board.theme-name` takes only a listed theme's id or `default` |
 
-40 | `pm prefs unset KEY [--global]` | delete a pref |
+40 | `pm prefs unset KEY [--global] [--force]` | delete a pref; a `launch.*` claim is kept while its holder is a confirmed live pm process (same host, pid and start time), for everyone; when `ps` gave no answer about it, only `--force` removes it |
 
 ## preferences.notes
 
