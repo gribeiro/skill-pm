@@ -130,6 +130,7 @@ def take(conn, project, name, by=COMMAND):
                  "upto": msgs[-1]["id"], "again_upto": again_upto}
         _put(conn, project, name, claim)
     again = any(m["id"] <= again_upto for m in msgs)
+    sm.with_images(conn, project, msgs)
     text = sm.render(project, name, msgs)
     if again:
         head, sep, rest = text.partition("\n")

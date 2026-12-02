@@ -118,10 +118,14 @@ export function closePanel(li, b, refocus) {
 function sent(res, item, ctx) {
   openKey.key = null;
   // To a lead stopped by you: stored, not woken (the POST's `held`).
-  announce("Sent: " + (res.choice || "your answer") + ". " + (res.held || res.said || "") +
+  announce("Sent: " + (res.choice || "your answer") + (res.images ? ", " + imageCount(res.images) : "") + ". " +
+           (res.held || res.said || "") +
            (item.task ? " You can take it back under the list until it's read." : ""));
   ctx.afterSend(item);
 }
+
+// "1 image", "2 images": how many went with an answer.
+export function imageCount(n) { return n + (n === 1 ? " image" : " images"); }
 
 export function badgeFor(item, fallback) {
   var text = KIND_BADGE[item.kind];
@@ -138,8 +142,9 @@ function receipt(r, ctx) {
   li.dataset.key = r.key;
   var who = r.reader_label;
   var p = el("p", "needs-sent-text");
-  p.append(el("span", "needs-sent-what", "Sent to " + (who === "The PM" ? "the PM" : who) + ": " + (r.words || r.choice)),
-           " on ", el("span", "needs-sent-task", r.task.title), ". ");
+  p.append(el("span", "needs-sent-what", "Sent to " + (who === "The PM" ? "the PM" : who) + ": " + (r.words || r.choice)));
+  if (r.images) p.append(" ", el("span", "needs-sent-images", "(" + imageCount(r.images) + ")"));
+  p.append(" on ", el("span", "needs-sent-task", r.task.title), ". ");
   // Not read because you stopped its squad's lead: the thread's own line.
   var st = el("span", "needs-sent-state", r.read ? "Read" : r.held || "Not read yet");
   st.dataset.read = r.read ? "1" : "";

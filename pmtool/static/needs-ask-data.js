@@ -13,6 +13,7 @@
 // needs.js draws it. Also the Activity feed's sentences for the four event
 // kinds the answers log.
 import { ALL, api, enc, eventKind, feature, state } from "/core.js";
+import { setDrafts } from "/needs-images-data.js";
 
 export var data = { project: undefined, items: [], answered: [], kept: [], byTask: {}, waiting: {},
                     full: false, loaded: false };
@@ -117,8 +118,10 @@ function withRows(body) {
   return body;
 }
 
-export function sendAnswer(item, answers, confirm) {
+// `images`: the ids of the item's drafts to send with it (needs-images.js).
+export function sendAnswer(item, answers, confirm, images) {
   var body = withRows({ key: item.key, answers: answers, confirm: !!confirm });
+  if (images && images.length) body.images = images;
   if (item.task) body.seen = { ask_id: item.ask_id, updated: item.task.updated };
   return api("POST", "/api/needs/" + enc(projectOf(item)) + "/answer", body).then(function (d) {
     if (want() === "" || want() === projectOf(item)) {
@@ -130,6 +133,8 @@ export function sendAnswer(item, answers, confirm) {
 
 export function undoAnswer(receipt) {
   return api("POST", "/api/needs/" + enc(projectOf(receipt)) + "/undo", withRows({ key: receipt.key })).then(function (d) {
+    // The answer's images are the reopened question's drafts again.
+    if (d.images && d.images.length) setDrafts(projectOf(receipt), receipt.key, d.images);
     if (want() === "") load(); else store(d.needs, want());
     return d;
   });
@@ -144,7 +149,9 @@ function asked(d) {
 }
 eventKind("task_ask", { task: true, sentence: function (d, T) { return asked(d).concat([" (", T, ")"]); } });
 eventKind("task_answer", { task: true, sentence: function (d, T) {
-  return ["You answered on ", T, ": " + (d.words || ((d.choice || "") + (d.text ? ": " + d.text : "")))];
+  var n = (d.images || []).length;
+  return ["You answered on ", T, ": " + (d.words || ((d.choice || "") + (d.text ? ": " + d.text : ""))) +
+          (n ? " (" + n + (n === 1 ? " image)" : " images)") : "")];
 } });
 eventKind("task_answer_undo", { task: true, sentence: function (d, T) { return ["You took back your answer on ", T]; } });
 eventKind("task_answer_read", { task: true, sentence: function (d, T) { return ["The PM read your answer on ", T]; } });

@@ -5,8 +5,10 @@ as questions (:mod:`pmtool.needs_ask`, docs/needs-you.md).
   squad's task): put a question with choices to the user; the task moves
   to them.
 * ``pm task answer SLUG`` (the user): shows the question waiting on task
-  SLUG; with ``--choice``/``--text`` (or ``--data``) answers it;
-  ``--undo`` takes the last answer back while its reader hasn't read it.
+  SLUG; with ``--choice``/``--text`` (or ``--data``) answers it, with
+  ``--image PATH`` (repeatable) attaching image files
+  (:mod:`pmtool.image_delivery`); ``--undo`` takes the last answer back
+  while its reader hasn't read it.
 * ``pm task answers`` (the PM): the user's answers it hasn't read, which
   it then has read (``--no-mark``: only show them).
 """
@@ -120,6 +122,9 @@ def cmd_answer(ctx, args):
                          "Needs you is theirs to give, on the board or in "
                          "a terminal, and this is %s" % c["who"])
     writer = text_mask.cli_writer()
+    files_given = list(args.image or ())
+    if files_given and args.undo:
+        raise ValueError("--image goes with an answer, not with --undo")
     if args.undo:
         out = na.undo(ctx.conn, ctx.project, slug, writer=writer)
         return out, "took back your answer on %s: it waits on you again" \
@@ -127,6 +132,9 @@ def cmd_answer(ctx, args):
     item = na.find(ctx.conn, ctx.project, "task:" + slug, hint=ctx.repo)
     data = _input(args)
     if data is None and not args.choice and args.text is None:
+        if files_given:
+            raise ValueError("--image goes with an answer: give --choice "
+                             "or --text (or --data) too")
         return {"item": item}, _show(item)
     if data is None:
         qs = item["questions"]
@@ -139,13 +147,21 @@ def cmd_answer(ctx, args):
             sel = [_pick(q, picks[i])] if i < len(picks) else []
             other = args.text if i == len(qs) - 1 and args.text else ""
             data.append({"selected": sel, "other": other})
+    from pmtool import image_delivery
+    files = image_delivery.store_user_files(ctx.conn, files_given)
     try:
         out = na.answer(ctx.conn, ctx.project, "task:" + slug, data,
-                        writer=writer, confirm=args.confirm, hint=ctx.repo)
+                        writer=writer, confirm=args.confirm, hint=ctx.repo,
+                        files=files)
     except na.NeedsConfirm as e:
+        image_delivery.discard(files)
         raise ValueError("%s Run it again with --confirm to go ahead."
                          % e.text) from None
-    text = "answered %s: %s. %s" % (slug, out["choice"], out["said"])
+    except BaseException:
+        image_delivery.discard(files)  # rolled back: no row keeps them
+        raise
+    text = "answered %s: %s%s. %s" % (
+        slug, out["choice"], image_delivery.count(len(files)), out["said"])
     if out.get("reader") == na.LEAD:
         from pmtool import squad_reach
         state = squad_reach.kick(ctx.conn, ctx.project, out["squad"],
@@ -172,21 +188,37 @@ def cmd_answers(ctx, args):
            "user's words)%s." % ("" if marked else "; nothing was marked "
                                  "read: only the PM's own pm task answers "
                                  "does"))
-    from pmtool import ref_fence
+    from pmtool import image_delivery as idl, ref_fence
     if ref_fence.for_user():
-        lines = [na.line(a, user=True) for a in rows] + [act]
-        return {"answers": rows, "marked": marked}, "\n".join(lines)
+        lines = []
+        for a in rows:
+            lines.append(na.line(a, user=True))
+            if a.get("images"):
+                lines.append("  images: " + idl.user_paths(a["images"]))
+        return {"answers": rows, "marked": marked}, "\n".join(lines + [act])
     # An agent reads the questions (a worker's, a lead's or its own) and
-    # the user's answers whole, inside a reference-data fence.
-    body = "\n".join(
-        "task %s:\n    question: %s\n    answer: %s" % (
+    # the user's answers whole, inside a reference-data fence, with the
+    # path of each image the user attached (docs/spikes/needs-you-images.md,
+    # section 7).
+    pics = any(a.get("images") for a in rows)
+
+    def one(a):
+        s = "task %s:\n    question: %s\n    answer: %s" % (
             a["task"], str(a["question"]).replace("\n", "\n    "),
-            na.answer_words(a).replace("\n", "\n    ")) for a in rows)
+            na.answer_words(a).replace("\n", "\n    "))
+        imgs = a.get("images") or []
+        if imgs:
+            s += "\n    images (%d):\n" % len(imgs) + "\n".join(
+                "        " + idl.line(i) for i in imgs)
+        return s
+    body = "\n".join(one(a) for a in rows)
     return {"answers": rows, "marked": marked}, ref_fence.wrap(
         "The user's answers to %d question%s" % (
             len(rows), "" if len(rows) == 1 else "s"), body,
+        idl.FENCE_WHAT if pics else
         "the questions as they were asked and the user's answers, which "
-        "say what to do with each task within your rules") + "\n" + act
+        "say what to do with each task within your rules") + "\n" + (
+        idl.SENTENCE + "\n" if pics else "") + act
 
 
 def register(subparsers):
@@ -224,6 +256,10 @@ def register(subparsers):
     w.add_argument("--undo", action="store_true",
                    help="take back your last answer while it hasn't been "
                         "read")
+    w.add_argument("--image", action="append", metavar="PATH",
+                   help="attach an image file to your answer (PNG, JPEG, "
+                        "WebP or GIF; repeat for each, at most 6; never a "
+                        "file in pm's data home)")
     wsrc = w.add_mutually_exclusive_group()
     wsrc.add_argument("--data", metavar="JSON",
                       help='{"answers": [{"selected": [label], "other": '

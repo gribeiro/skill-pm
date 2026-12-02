@@ -7,16 +7,28 @@
 // that has focus, Enter sends, Esc closes it. Under the choices it says
 // what will happen ("The PM merges it.") before you send; a choice that
 // throws work away asks you to confirm first. What you picked and typed is
-// kept per item across polls until it is sent.
-import { el, errorText, feature, ui } from "/core.js";
+// kept per item across polls until it is sent. A task's question also
+// takes images on your answer (needs-images.js): Send waits for them.
+import { el, errorText, feature, state, ui } from "/core.js";
 import { OTHER } from "/ask-view.js";
 import { sendAnswer } from "/needs-ask-data.js";
+import { imageControl } from "/needs-images.js";
+import { KEEP_NO_IMAGES } from "/needs-images-data.js";
+
+// The items whose answer takes images: a task's (not a setup's, a squad
+// round's or a request's yet).
+var IMAGE_KINDS = { ask: 1, review: 1, blocked: 1, escalation: 1, yours: 1 };
 
 var drafts = {}; // item key -> {sel: {qi: [values]}, text: {"qi/value": text}}
 var seq = 0;
+// Kept for the tab's session too, so a reload keeps them (as the images,
+// which are drafts on the server).
+var SAVED = "pm-needs-drafts";
+try { drafts = JSON.parse(window.sessionStorage.getItem(SAVED) || "{}") || {}; } catch (e) { drafts = {}; }
+function save() { try { window.sessionStorage.setItem(SAVED, JSON.stringify(drafts)); } catch (e) { /* ignore */ } }
 
 function draftOf(item) { return drafts[item.key] || (drafts[item.key] = { sel: {}, text: {} }); }
-export function dropDraft(key) { delete drafts[key]; }
+export function dropDraft(key) { delete drafts[key]; save(); }
 
 function optionsOf(q) { return q.options.filter(function (o) { return !o.open; }); }
 
@@ -32,6 +44,9 @@ export function askForm(item, on) {
   var shots = ui.questionImages && ui.questionImages(item); // question-images.js
   if (shots) form.append(shots);
   item.questions.forEach(function (q, i) { form.append(fieldset(item, q, i, id, d)); });
+  var pics = item.task && IMAGE_KINDS[item.kind] ?
+    imageControl({ project: item.project || state.project, key: item.key, zone: form }) : null;
+  if (pics) form.append(pics.node);
   var said = el("p", "needs-said");
   said.id = id + "-said";
   var err = el("p", "field-error");
@@ -56,6 +71,13 @@ export function askForm(item, on) {
   go.setAttribute("aria-describedby", said.id); // "Send answer, The PM merges it."
   row.append(hint, go);
   form.append(said, err, confirm, row);
+  var sending = false;
+  function syncGo() {
+    var wait = !!pics && pics.busy(), text = wait ? "Adding images…" : "Send answer";
+    if (go.textContent !== text) go.textContent = text;
+    go.disabled = wait || sending;
+  }
+  if (pics) pics.onChange(syncGo);
 
   function chosen() {
     var q = item.questions[0], v = (d.sel[0] || [])[0];
@@ -98,14 +120,21 @@ export function askForm(item, on) {
     if (c && c.text === "required" && !got.answers[0].other) {
       return fail("“" + c.label + "” needs your words: write them in the box.", form.querySelector('.needs-opt-text:not([hidden]) input'));
     }
+    var ids = pics ? pics.ids() : [];
+    if (pics && pics.busy()) return;
+    if (c && c.keep && ids.length) return fail(KEEP_NO_IMAGES, pics.node.querySelector(".img-remove") || go);
     if (c && c.confirm && !sure) return ask(c);
     err.hidden = true;
+    sending = true;
     go.disabled = true;
-    sendAnswer(item, got.answers, sure).then(function (res) {
+    sendAnswer(item, got.answers, sure, ids).then(function (res) {
       dropDraft(item.key);
+      if (pics) pics.sent();
       on.sent(res, item);
     }, function (x) {
-      go.disabled = false;
+      sending = false;
+      syncGo();
+      if (pics) pics.refresh();
       confirm.hidden = true;
       row.hidden = false;
       fail(errorText("Couldn't send your answer: ", x), go);
@@ -131,6 +160,7 @@ export function askForm(item, on) {
       var i = Number(inp.name.split("-")[1]);
       d.sel[i] = Array.prototype.filter.call(form.querySelectorAll('input[name="' + inp.name + '"]'), function (x) { return x.checked; })
         .map(function (x) { return x.value; });
+      save();
     }
     err.hidden = true;
     sync();
@@ -139,6 +169,7 @@ export function askForm(item, on) {
     var box = e.target;
     if (!box.dataset.for) return;
     d.text[box.dataset.for] = box.value;
+    save();
     var radio = box.parentNode.previousSibling.querySelector("input");
     if (box.value.trim() && radio && !radio.checked) { radio.checked = true; radio.dispatchEvent(new Event("change", { bubbles: true })); }
   });
