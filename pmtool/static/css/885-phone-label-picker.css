@@ -1,0 +1,30 @@
+/* The phone's open Filters: the Label filter looks like the pickers above
+   it (phone-ask-button-covers-advice-card). It is a native select, as it
+   is at every width, and was the odd one out: the browser's own arrow, and
+   only as wide as its longest label (about 250 of 358 px at 390). Now, as
+   880-phone-filters.css does for Project, Squad and Sprint: its name
+   ("Label") over the control in --muted, the control the whole row wide,
+   and the combobox's chevron (450-sprint-combobox.css .combo-chev: 12 px,
+   --muted, --space-2 from the end) in place of the browser's arrow, with
+   the same end padding so a long label ends before it. The height is the
+   pickers' (40 px, 44 px on touch: 884-phone-pickers-touch.css). Wider
+   screens are not touched. Tokens only. */
+/* contrast: muted on bg text: the filter's name */
+/* contrast: muted on card ui: the chevron */
+@media (max-width: 640px) {
+  header.top.filters-open .filter-row > #filter-label-wrap:not([hidden]) {
+    flex: 1 1 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center;
+    gap: var(--space-1); font-size: var(--text-sm); color: var(--muted);
+  }
+  header.top.filters-open #filter-label-wrap .filter-name { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; }
+  header.top.filters-open #filter-label-wrap #filter-label {
+    grid-area: 2 / 1; width: 100%; max-width: none; color: var(--fg);
+    appearance: none; -webkit-appearance: none; padding-inline: 8px calc(var(--space-2) + 16px);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  header.top.filters-open #filter-label-wrap::after {
+    content: ""; grid-area: 2 / 1; justify-self: end; width: 12px; height: 12px; margin-inline-end: var(--space-2);
+    pointer-events: none; background: var(--muted);
+    -webkit-mask: url("/css/icons/chevron-down.svg") center / 12px no-repeat; mask: url("/css/icons/chevron-down.svg") center / 12px no-repeat;
+  }
+}
