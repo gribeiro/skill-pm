@@ -14,6 +14,9 @@ project's and other workers' test servers are never touched.
   With ``any_command`` it lists every process naming the folder (a fake
   agent copied into it, its wrapper), not only servers; the watchdogs of
   scripts/proc_watch.py are told apart by :func:`is_watch_cmd`.
+* :func:`stop_in` stops every process naming a folder or working in it,
+  until none is left: a test class's last cleanup for a folder only its
+  own helpers use (tests/test_roadmap_view.py's owner runs).
 
 Standard library only, no pmtool import: scripts/run_tests.py loads this
 file by path (importing the ``tests`` package would change its own
@@ -168,6 +171,60 @@ def stop_under(*folders):
     command)]`` of those found. For a test's ``addCleanup``."""
     found = left_under(*folders)
     stop([pid for pid, _ in found])
+    return found
+
+
+def _cwds():
+    """``{pid: working directory}`` of this user's processes (``lsof``),
+    ``{}`` when it can't tell."""
+    try:
+        out = subprocess.run(["lsof", "-a", "-d", "cwd", "-u",
+                              str(os.getuid()), "-Fpn"],
+                             capture_output=True, text=True, timeout=30,
+                             stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    cwds, pid = {}, None
+    for line in out.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            cwds[pid] = line[1:]
+    return cwds
+
+
+def running_in(*folders, rows=None, cwds=None):
+    """``[(pid, command)]`` of every process (watchdogs included) whose
+    command line names one of ``folders`` or whose working directory is
+    inside one: what scripts/browser_sweep.py counts as left behind in a
+    job's folder. Never this process."""
+    spellings = _spellings(folders)
+    if not spellings:
+        return []
+    rows = _ps() if rows is None else rows
+    cwds = _cwds() if cwds is None else cwds
+    me = os.getpid()
+    return [(pid, cmd) for pid, cmd in rows if pid != me and (
+        _names(cmd, spellings) or _names(cwds.get(pid, ""), spellings))]
+
+
+def stop_in(*folders, wait=20.0):
+    """Stop (SIGTERM, then SIGKILL) every process :func:`running_in` lists
+    for ``folders``, again and again until two looks in a row find none or
+    ``wait`` seconds pass: one that was starting while the last was
+    stopped is caught too. For a test class's last cleanup, with a folder
+    only its own helpers use. ``[(pid, command)]`` of those found."""
+    deadline = time.monotonic() + wait
+    found, quiet = [], 0
+    while quiet < 2 and time.monotonic() < deadline:
+        now = running_in(*folders)
+        if now:
+            quiet = 0
+            found += now
+            stop([pid for pid, _ in now], wait=3.0)
+        else:
+            quiet += 1
+            time.sleep(0.2)
     return found
 
 
