@@ -173,9 +173,11 @@ def lead_state(conn, project, sq, events=None, ttl=5):
     (section 12.5). Reads only."""
     if not sq.get("lead_session"):
         return "none"
-    held = launch_claim._read(conn, project, launch_claim.key("squad",
-                                                              sq["name"]))
-    if held is not None and launch_claim.fresh(held):
+    held = launch_claim.counting(launch_claim._read(
+        conn, project, launch_claim.key("squad", sq["name"])))
+    # A claim held past LONG_S by a live process is a stuck launch, not a
+    # wake under way: the wake it refused said so (its notice).
+    if held is not None and not held["long"]:
         return "waking"
     events = _wake_events(conn, project, sq) if events is None else events
     if _pending_open(pending(conn, project, sq["name"]), events):
@@ -973,6 +975,14 @@ def wake(ctx, name, by=None, tries=BUSY_TRIES, sleep=None):
                 "first": first, "upto": upto, "after": after,
                 "run": info.get("pid")})
     except db.Conflict as e:
+        held = getattr(e, "info", None)
+        if held and held.get("long"):
+            # Stuck, not under way: said in the thread with the command
+            # that stops it (launch_claim.LONG_S).
+            why = launch_claim.wake_text(held)
+            _log_failed(ctx, sq, by, first, upto, why, command=held["stop"])
+            return done("another launch of this squad has held its claim "
+                        "for too long: %s" % e)
         return done("another launch of this squad is under way: %s" % e,
                     "waking")
     except Exception as e:  # noqa: BLE001 - any failure is said (12.8)

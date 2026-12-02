@@ -2074,8 +2074,35 @@ def cmd_recover(ctx, args):
         lines.append("no in_progress tasks")
     elif not args.apply and any(r["action"] == "reset" for r in results):
         lines.append("(dry run; pass --apply to move reset tasks to backlog)")
+    stuck = _stuck_launches(ctx, squad)
+    if stuck:
+        from pmtool import launch_claim
+        lines += launch_claim.stuck_lines(stuck)
     return ({"project": ctx.project, "base": base, "apply": bool(args.apply),
-             "squad": squad, "tasks": results}, "\n".join(lines))
+             "squad": squad, "tasks": results, "stuck_launches": stuck},
+            "\n".join(lines))
+
+
+def _stuck_launches(ctx, squad):
+    """Launch claims held too long by a live pm process
+    (:func:`pmtool.launch_claim.stuck_claims`), within ``--squad``'s
+    filter: that squad's own claim and its tasks' workers'. Reads only;
+    never changes them (the line says how to stop the process)."""
+    from pmtool import launch_claim
+    out = []
+    for c in launch_claim.stuck_claims(ctx.conn, ctx.project):
+        if squad is not None:
+            if c["kind"] == "squad":
+                if c["name"] != squad:
+                    continue
+            elif c["kind"] == "worker":
+                t = db.get_task(ctx.conn, ctx.project, c["name"])
+                if t is None or not _in_squad_filter(t, squad):
+                    continue
+            else:
+                continue
+        out.append(c)
+    return out
 
 
 HELD_STATUSES = ("backlog", "blocked")
