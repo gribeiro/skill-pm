@@ -598,24 +598,26 @@ def controls(sq, row, project, may=True):
         # before the click. The routes still refuse it themselves.
         out["can_start"] = out["can_resume"] = False
     cap = row.get("stop_reason") if not alive else None
-    if cap in squad_reach.CAP_FLAG:
-        turns = out["max_turns"]
-        said, flag = "", squad_reach.CAP_FLAG[cap]
-        if cap == "budget" and st.get("budget"):
-            # The stored cap, and twice it as a command Copy can run as it
-            # is (as the turn cap below).
-            said = " (%s)" % sr.budget_text(st.get("budget"))
-            flag = "--budget %s" % sr.budget_text(
-                st.get("budget") * 2).lstrip("$")
+    if cap in squad_reach.CAP_TEXT:
+        turns, budget = out["max_turns"], st.get("budget")
+        said = ""
+        if cap == "budget" and budget:
+            said = " (%s)" % sr.budget_text(budget)
         elif cap == "max_turns" and turns:
-            # The stored cap, and a command Copy can run as it is.
             said = " (%d turns)" % turns
-            flag = "--max-turns %d" % (turns * 2)
+        # The stored cap, doubled, as a command Copy can run as it is; the
+        # thread's failed-wake notice builds it with the same function.
+        fix = squad_reach.raise_cap_command(sq["name"], [cap], budget=budget,
+                                            max_turns=turns)
         out["cap"] = {
             "reason": cap,
-            "text": "The lead %s%s. Raise it from a terminal, then resume."
-                    % (squad_reach.CAP_TEXT[cap], said),
-            "fix": "pm squad resume %s %s" % (sq["name"], flag)}
+            "text": ("The lead %s%s. Raise it from a terminal, then resume."
+                     % (squad_reach.CAP_TEXT[cap], said)) if fix else
+                    # No stored value to double: what to pass, in words.
+                    ("The lead %s. From a terminal, run pm squad resume %s "
+                     "with %s." % (squad_reach.CAP_TEXT[cap], sq["name"],
+                                   squad_reach.raise_cap_words([cap]))),
+            "fix": fix}
     return out
 
 

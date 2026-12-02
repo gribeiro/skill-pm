@@ -39,6 +39,8 @@ PMTOOL = os.path.join(ROOT, "pmtool")
 PS_RUNS = {
     ("squad_runtime.py", "ps_command"): "one pid: ok, gone or unknown",
     ("squad_runtime.py", "ps_commands"): "many pids in one call, the same",
+    ("squad_runtime.py", "ps_started"):
+        "one pid's start time: ok, gone or unknown",
     ("request_wait.py", "_ppid_of"):
         "a parent pid, not a liveness answer: no answer stops the walk up "
         "the ancestors (fewer pids watched), it never ends a wait",
@@ -48,7 +50,7 @@ PS_RUNS = {
 # modules import that module under.
 READERS = {
     "squad_runtime.py": ({"sr", "squad_runtime"}, {
-        "ps_command", "ps_commands", "_lead_judge", "cmdline", "is_claude",
+        "ps_command", "ps_commands", "ps_started", "_lead_judge", "cmdline", "is_claude",
         "lead_check", "lead_alive"}),
     "worker_runtime.py": ({"wr", "worker_runtime"}, {
         "wrapper_check", "wrapper_alive", "running_text"}),
@@ -97,6 +99,12 @@ CALLERS = {
         "keeps the note: the next reader asks again",
     ("squad_reach.py", "wake", "squad_runtime.lead_check"):
         "asks again (tries); then the resume refuses on no answer",
+    # launch claims past their TTL (wall clock: a machine sleep)
+    ("launch_claim.py", "_own_start", "squad_runtime.ps_started"):
+        "the claim has no start time: only the TTL frees it, as before",
+    ("launch_claim.py", "_holder_here", "squad_runtime.ps_started"):
+        "False: a claim past TTL_S stops counting, as before (the TTL "
+        "decides)",
     # pm worker
     ("worker_runtime.py", "wrapper_check", "squad_runtime.ps_command"):
         UNKNOWN,

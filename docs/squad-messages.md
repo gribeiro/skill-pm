@@ -617,7 +617,7 @@ launch web puts it in its first prompt`; `pm squad thread` ends with
 | The lead runs several `pm` commands at once | One claims and shows the messages; the others say they are being shown by another command (12.1). |
 | The lead was stopped on purpose (`pm squad stop`, a signal) | The after-run wake does nothing (the exit record lists the signals). A new message wakes it. |
 | A resumed lead that never really started (the session can't be resumed, `claude` exits at once) | The after-run wake sees no assistant turn in the log since that run began: the messages of its prompt are given back (the lead's mark goes back to just before them, `squad_messages.give_back()`, the one exception to "a mark never moves back") and the thread gets an `unreachable` notice. It doesn't retry by itself (that could loop); the next message, or `pm squad wake NAME`, tries again with all of them. |
-| A resumed lead that stops at its budget or turn cap before its first turn (its log's last `result` is `error_max_budget_usd` or `error_max_turns`) | As above, but the notice names the cap, as `pm squad ps` does: `its session stopped at its budget cap before it took a turn (exit status 0 at T). Message #1 is still unread for it; pm squad resume web --budget USD resumes it with a higher cap, and it reads them at its first pm command.` (`--max-turns N` for the turn cap; the notice's `cause` is `budget` or `max_turns`, and the board says another message won't wake it). |
+| A resumed lead that stops at its budget or turn cap before its first turn (its log's last `result` is `error_max_budget_usd` or `error_max_turns`) | As above, but the notice names the cap, as `pm squad ps` does: `its session stopped at its budget cap before it took a turn (exit status 0 at T). Message #1 is still unread for it; pm squad resume web --budget 40 resumes it with a higher cap, and it reads them at its first pm command.` for a $20 cap (`--max-turns 800` for a 400-turn cap: twice the stored cap, from `squad_reach.raise_cap_command()`, as the Squads row's cap note; the notice's `command` holds it and the board draws it with Copy; with no stored value, `pm squad resume web with a higher --budget resumes it` and no `command`). The notice's `cause` is `budget` or `max_turns`, and the board says another message won't wake it. |
 | A resumed lead that ends before the wake (or launch, or resume) that started it has recorded it (a cap at once, a loaded machine) | The run, the lead's pid and the moved mark are written after the spawn, under the squad's launch claim. The after-run wake first waits while another live `pm` process holds that claim (`squad_reach.wait_recorded()`; a dead holder or one older than the claim's TTL doesn't count), then judges the run on those records: the notice is said and the messages are given back, instead of finding no run, or a mark not yet moved, and saying nothing. |
 | The lead can't be resumed at all (no `claude`, `ps` failing, the resume refused, its folder gone, any error while starting it) | Nothing is marked read and the thread gets a notice: `The lead could not be woken: <why>`. |
 | The detached `pm squad wake` never gets to say anything (it can't be spawned, `pm` exits at startup, it is killed) | 12.8: the thread still gets one notice. |
@@ -635,7 +635,10 @@ launch web puts it in its first prompt`; `pm squad thread` ends with
   mark, not counted in `total` or `unread`):
   `{id (the event's), after (the id of the newest message when it
   happened: show it after that message), kind: "woken" | "wake_failed",
-  text, messages: [first, upto], created}`. Texts:
+  text, cause, command, messages: [first, upto], created}` (`command`:
+  the runnable command in `text`, a failed wake at a cap's
+  `pm squad resume web --budget 40`, which the board draws with Copy;
+  null otherwise). Texts:
   `Woke the lead with messages #3 to #4.` /
   `The lead could not be woken: <why>. Messages #3 to #4 are still unread
   for it; the next message tries again (or pm squad wake web).`
