@@ -1,2 +1,0 @@
-section: Changed
-- The board's first load asks for less: on a 300-task board, 34 API requests and 449 KB instead of 37 and 629 KB, and each poll that brings a task event 137 KB instead of 265 KB. The Inbox's items are fetched only while the Inbox shows (or when its header button is pointed at or focused); elsewhere the board asks for its counts alone. A second `/api/stats` and `/api/transcripts/<project>` at start are gone. `GET /api/inbox` (and `pm inbox --json`) gains `readable`: the unread items "Mark all read" reads.
