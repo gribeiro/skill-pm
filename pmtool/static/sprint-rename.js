@@ -17,6 +17,7 @@ import { $, ALL, SPRINT_PREFIX, api, el, enc, errorText, eventKind, feature, ref
 import { announce } from "/keys.js";
 import { registerCommand } from "/cmdk.js";
 import { sprintLabel, sprintText } from "/sprint-label.js";
+import { loadViews } from "/views.js";
 
 var btn = null, form = null, input = null, err = null, save = null;
 var editing = null, busy = false; // editing: the stored name being renamed
@@ -123,12 +124,16 @@ function submit() {
 
 // Another tab (or the CLI) renamed the sprint this tab has selected: keep
 // it selected under its new name (runs before the poll's refetch).
+// Saved views that pick it were renamed with it: reload them.
 function onEvents(events) {
+  var renamed = false;
   events.forEach(function (e) {
     if (e.kind !== "sprint_rename" || e.project !== state.project || !e.data) return;
+    renamed = true;
     if (state.sprint === SPRINT_PREFIX + e.data.from) state.sprint = SPRINT_PREFIX + e.data.to;
     if (editing === e.data.from) close(false);
   });
+  if (renamed) loadViews();
 }
 
 function render() {

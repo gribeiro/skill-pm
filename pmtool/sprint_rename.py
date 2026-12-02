@@ -65,6 +65,11 @@ PREFIX_KEYS = {"until": "sprint:", "snoozed_until": "sprint:"}
 # Keys whose value is a dict keyed by sprint names (an Insights stat
 # receipt's ``values``).
 MAP_KEYS = frozenset(("values",))
+# The columns that hold a sprint's name: a new one must be renamed here
+# too (tests/test_sprint_rename.py walks the schema for columns named
+# *sprint*).
+COLUMNS = ("tasks.sprint", "sprint_updates.sprint", "roadmap_items.sprint",
+           "insight_runs.sprint")
 # Text pm generated around a sprint's name (pmtool.qa).
 GENERATED_TITLES = ("QA of %s", "Full QA regression after %s")
 GENERATED_GOAL = "QA of %s, then the next increment"
@@ -351,7 +356,6 @@ def rename(conn, project, given, new, by="pm"):
     transaction with its ``sprint_rename`` event; returns :func:`plan`'s
     dict with ``dry_run`` False. ``by``: ``you`` (the board, the user at
     a terminal) or ``pm``."""
-    from pmtool import inbox_feed  # noqa: F401 - imported before the write
     with db.write_tx(conn):
         s = resolve(conn, project, given)
         name = check_new(conn, project, s, new)
@@ -408,10 +412,9 @@ def _verify(conn, project, sid, old, new):
                        (sid,)).fetchone()
     if row is None or row[0] != new:
         raise ValueError("rename rolled back: the sprint row did not change")
-    left = [t for t in ("tasks", "sprint_updates", "roadmap_items",
-                        "insight_runs")
+    left = [c for c in COLUMNS
             if conn.execute('SELECT 1 FROM "%s" WHERE project = ? AND'
-                            ' sprint = ? LIMIT 1' % t,
+                            ' "%s" = ? LIMIT 1' % tuple(c.split(".")),
                             (project, old)).fetchone()]
     if left:
         raise ValueError("rename rolled back: %s still name the old sprint"

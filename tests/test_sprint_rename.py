@@ -207,6 +207,20 @@ class RenameEverywhere(RenameCase):
         self.assertIn(("sprint_add", "Kept"), kinds)
 
 
+class EveryNameColumnIsKnown(RenameCase):
+    def test_schema_walk(self):
+        """A column named *sprint* that sprint_rename doesn't rename would
+        keep the old name: add it to COLUMNS (and to the rename)."""
+        c = self.conn()
+        found = set()
+        for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type ="
+                              " 'table'"):
+            for col in c.execute('PRAGMA table_info("%s")' % t):
+                if "sprint" in col[1].lower() and t != "sprints":
+                    found.add("%s.%s" % (t, col[1]))
+        self.assertEqual(found, set(sprint_rename.COLUMNS))
+
+
 class RenameStoredBadName(RenameCase):
     """A name stored before the door refused ESC and bidi controls: named
     by its number in pm sprint list, or by its one-line form."""
@@ -453,6 +467,14 @@ class SprintRenameInChrome(unittest.TestCase):
         # The Activity feed says it (the next poll brings the event).
         b.wait("document.body.textContent.indexOf('Later renamed to Next up') >= 0", 10)
         self.shot("sprint-rename-done-1440-light")
+        # Renamed elsewhere (another tab, the CLI): the poll's event keeps
+        # it selected under the newer name.
+        b.js("fetch('/api/sprints/demo/Next%20up/rename', {method: 'POST', headers:"
+             " {'Content-Type': 'application/json', 'X-PM-Token':"
+             " document.querySelector('meta[name=pm-write-token]').content},"
+             " body: JSON.stringify({name: 'Final'})}).then(r => r.status)")
+        b.wait("document.getElementById('sprint').value === 's:Final'", 10)
+        b.wait("document.getElementById('sprint-name').textContent === 'Final'")
 
     def test_phone_sizes(self):
         b = self.b

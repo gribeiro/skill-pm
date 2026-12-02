@@ -19,7 +19,9 @@ button.link.sprint-rename-btn { min-height: 24px; min-width: 24px; color: var(--
   .sprint-rename-actions { grid-column: 1; grid-row: auto; justify-content: flex-end; }
 }
 /* On a phone the folded strip shows only the name and the band. */
-.sprint-strip.compact .sprint-rename-btn { display: none; }
+@media (max-width: 640px) {
+  .sprint-strip.compact .sprint-rename-btn { display: none; }
+}
 @media (pointer: coarse) {
   button.link.sprint-rename-btn, .sprint-rename-actions button, .sprint-rename-field input { min-height: 44px; }
   button.link.sprint-rename-btn { min-width: 44px; }
