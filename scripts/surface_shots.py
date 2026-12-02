@@ -56,8 +56,7 @@ ta.seed_extras = seed_more
 
 
 def _empty(pg):
-    pg.cdp.call("Page.navigate", url=pg.base + "/?project=empty")
-    time.sleep(0.3)
+    pg.cdp.navigate(pg.base + "/?project=empty")
     bs.wait_rendered(pg.cdp)
     time.sleep(0.3)
 

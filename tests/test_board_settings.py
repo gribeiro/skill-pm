@@ -188,7 +188,7 @@ class _CDP(SHOTS.CDP):
         super().__init__(ws)
         self.events = []
 
-    def call(self, method, **params):
+    def call(self, method, reply_within=None, **params):
         self.next_id += 1
         mid = self.next_id
         self.ws.send_text(json.dumps({"id": mid, "method": method,

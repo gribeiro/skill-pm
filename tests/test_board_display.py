@@ -399,7 +399,7 @@ class TestDefaultDomInChrome(unittest.TestCase):
         self.addCleanup(ws.close)
         cdp = shots.CDP(ws)
         cdp.call("Page.enable")
-        cdp.call("Page.navigate", url=srv.url)
+        cdp.navigate(srv.url)
         shots.wait_rendered(cdp)
         grab = ("document.getElementById('board').outerHTML.replace(/card-[td]\\d+/g, 'X')"
                 ".replace(/lane-(\\w+)-\\d+/g, 'lane-$1')")

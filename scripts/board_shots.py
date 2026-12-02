@@ -478,23 +478,49 @@ class CDP:
     def __init__(self, ws):
         self.ws = ws
         self.next_id = 0
+        self.page_on = False
 
-    def call(self, method, **params):
+    def call(self, method, reply_within=None, **params):
+        """Send ``method``; its result. ``reply_within`` (seconds) bounds
+        the wait for the reply (a ShotError then), else the socket's own
+        timeout does."""
         self.next_id += 1
         mid = self.next_id
+        if method == "Page.enable":
+            self.page_on = True
         self.ws.send_text(json.dumps({"id": mid, "method": method,
                                       "params": params}))
-        while True:
-            msg = json.loads(self.ws.recv_text())
-            if msg.get("id") != mid:
-                continue  # an event, or a stale reply
-            if "error" in msg:
-                raise ShotError("%s: %s" % (method, msg["error"]))
-            return msg.get("result", {})
+        end = None if reply_within is None else \
+            time.monotonic() + reply_within
+        was = self.ws.sock.gettimeout()
+        try:
+            while True:
+                try:
+                    if end is not None:
+                        left = end - time.monotonic()
+                        if left <= 0:
+                            raise socket.timeout()
+                        self.ws.sock.settimeout(left)
+                    msg = json.loads(self.ws.recv_text())
+                except socket.timeout:
+                    if end is None:
+                        raise
+                    raise ShotError("%s: no reply within %.0f s"
+                                    % (method, reply_within)) from None
+                if msg.get("id") != mid:
+                    continue  # an event, or a stale reply
+                if "error" in msg:
+                    raise ShotError("%s: %s" % (method, msg["error"]))
+                return msg.get("result", {})
+        finally:
+            if end is not None:
+                self.ws.sock.settimeout(was)
 
-    def evaluate(self, expr):
+    def evaluate(self, expr, reply_within=None):
+        bound = {} if reply_within is None else \
+            {"reply_within": reply_within}  # (a subclass's call may not take it)
         r = self.call("Runtime.evaluate", expression=expr,
-                      returnByValue=True, awaitPromise=True)
+                      returnByValue=True, awaitPromise=True, **bound)
         if "exceptionDetails" in r:
             # "text" is only "Uncaught": the error and its stack are in
             # the exception's description.
@@ -503,6 +529,48 @@ class CDP:
             raise ShotError("page script failed: %s%s"
                             % (d.get("text"), " " + exc if exc else ""))
         return r.get("result", {}).get("value")
+
+    def navigate(self, url, timeout=90.0):
+        """Page.navigate to ``url`` and wait for the new document's
+        Page.loadEventFired (Page.enable is turned on first if it is not):
+        a Runtime.evaluate sent while Chrome swaps the documents can go
+        unanswered (the socket's 30 s TimeoutError) or read the old page.
+        Events come in order, so the first load event after the reply is
+        this navigation's. No loaderId in the reply: a same-document
+        navigation (only the #hash differs), done once Chrome replies.
+        The load gets its own deadline: under heavy load a page load took
+        longer than the socket's 30 s."""
+        if not self.page_on:
+            self.call("Page.enable")
+        self.next_id += 1
+        mid = self.next_id
+        self.ws.send_text(json.dumps({"id": mid, "method": "Page.navigate",
+                                      "params": {"url": url}}))
+        replied = False
+        end = time.monotonic() + timeout
+        was = self.ws.sock.gettimeout()
+        try:
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise socket.timeout()
+                self.ws.sock.settimeout(left)
+                msg = json.loads(self.ws.recv_text())
+                if msg.get("id") == mid:
+                    err = msg.get("error") or \
+                        msg.get("result", {}).get("errorText")
+                    if err:
+                        raise ShotError("navigating to %s: %s" % (url, err))
+                    replied = True
+                    if "loaderId" not in msg.get("result", {}):
+                        return
+                elif replied and msg.get("method") == "Page.loadEventFired":
+                    return
+        except socket.timeout:
+            raise ShotError("%s did not load within %d s"
+                            % (url, timeout)) from None
+        finally:
+            self.ws.sock.settimeout(was)
 
 
 # ---------------------------------------------------------------- data
@@ -765,10 +833,15 @@ def page_url(base, path, project=None):
 
 
 # Ready when the page has loaded, fonts are in, the board (if this page has
-# one) has its lanes and cards, and the DOM has stopped changing.
+# one) has its lanes and cards, and the DOM has stopped changing. The wait
+# for the fonts is bounded (%d: milliseconds, what is left of
+# wait_rendered's deadline): document.fonts.ready that never settles used
+# to hold the evaluate, and the run, past it.
 READY_JS = """(async () => {
   if (document.readyState !== 'complete') return null;
-  await document.fonts.ready;
+  const fonts = await Promise.race([document.fonts.ready.then(() => true),
+    new Promise(done => setTimeout(() => done(false), %d))]);
+  if (!fonts) return null;
   const board = document.getElementById('board');
   if (board && !board.hidden) {
     if (!board.querySelector('.lane')) return null;
@@ -777,16 +850,34 @@ READY_JS = """(async () => {
   return [document.body.innerHTML.length, document.body.getElementsByTagName('*').length];
 })()"""
 
+# Errors of an evaluate that reached a document being replaced: not ready.
+NAVIGATING = ("Execution context was destroyed", "Cannot find context",
+              "Inspected target navigated or closed")
+
 
 def wait_rendered(cdp, timeout=20.0, settle=3, settle_elements=8):
     """Until the markup has read the same ``settle`` times in a row, or,
     failing that, the element count ``settle_elements`` times: a ticking
     clock ("3m 38s so far", "running 1m") changes text every second, and on
-    a loaded machine (slow evaluates) the markup never read the same twice."""
+    a loaded machine (slow evaluates) the markup never read the same twice.
+    Every wait in it, the fonts' and each evaluate's reply, ends by the
+    same deadline. A caller that navigates first should use
+    :meth:`CDP.navigate`, which waits for the new document."""
     end = time.monotonic() + timeout
     last, same, same_n = None, 0, 0
-    while time.monotonic() < end:
-        got = cdp.evaluate(READY_JS)
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            break
+        try:
+            got = cdp.evaluate(READY_JS % (max(1, int(left * 1000 - 200)),),
+                               reply_within=left)
+        except ShotError as e:
+            if "no reply within" in str(e):
+                break
+            if not any(n in str(e) for n in NAVIGATING):
+                raise
+            got = None
         if got is not None and last is not None:
             same = same + 1 if got[0] == last[0] else 0
             same_n = same_n + 1 if got[1] == last[1] else 0
@@ -827,7 +918,7 @@ def take_shots(cdp, base, paths, out, project=None, log=print):
     cdp.call("Page.enable")
     cdp.call("Runtime.enable")
     if project:
-        cdp.call("Page.navigate", url=base)
+        cdp.navigate(base)
         wait_rendered(cdp)
         cdp.evaluate("fetch('/api/prefs', {method: 'PUT', headers: "
                      "{'Content-Type': 'application/json', 'X-PM-Token': "
@@ -846,7 +937,7 @@ def take_shots(cdp, base, paths, out, project=None, log=print):
             for theme in THEMES:
                 cdp.call("Emulation.setEmulatedMedia", features=[
                     {"name": "prefers-color-scheme", "value": theme}])
-                cdp.call("Page.navigate", url=url)
+                cdp.navigate(url)
                 wait_rendered(cdp)
                 data = cdp.call("Page.captureScreenshot", format="png",
                                 fromSurface=True)["data"]
@@ -880,7 +971,7 @@ def take_readme_shots(cdp, base, root, log=print):
     for path, rel, grow in README_SHOTS:
         cdp.call("Emulation.setDeviceMetricsOverride", width=w, height=h,
                  deviceScaleFactor=scale, mobile=mobile)
-        cdp.call("Page.navigate", url=page_url(base, path))
+        cdp.navigate(page_url(base, path))
         wait_rendered(cdp)
         if grow:
             need = cdp.evaluate("document.documentElement.scrollHeight")
@@ -947,7 +1038,7 @@ def take_theme_shots(cdp, base, out, theme_ids, pages, project=DEMO_PROJECT,
     cdp.call("Page.enable")
     cdp.call("Runtime.enable")
     cdp.call("Page.addScriptToEvaluateOnNewDocument", source=PICK_THEME_JS)
-    cdp.call("Page.navigate", url=base)
+    cdp.navigate(base)
     wait_rendered(cdp)
     written = []
     for tid in theme_ids:
@@ -964,7 +1055,7 @@ def take_theme_shots(cdp, base, out, theme_ids, pages, project=DEMO_PROJECT,
                 for mode in THEMES:
                     cdp.call("Emulation.setEmulatedMedia", features=[
                         {"name": "prefers-color-scheme", "value": mode}])
-                    cdp.call("Page.navigate", url=url)
+                    cdp.navigate(url)
                     wait_rendered(cdp)
                     got = cdp.evaluate("document.documentElement.getAttribute('data-theme-name') || 'default'")
                     if got != tid:
@@ -1031,7 +1122,7 @@ def compose_sheets(cdp, out, theme_ids, pages, fmt="png", log=print):
             src.write_text(page_html, encoding="utf-8")
             cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=200,
                      deviceScaleFactor=1, mobile=False)
-            cdp.call("Page.navigate", url=src.resolve().as_uri())
+            cdp.navigate(src.resolve().as_uri())
             end = time.monotonic() + 30
             while not cdp.evaluate("document.readyState === 'complete' && [...document.images].every(i => i.complete)"):
                 if time.monotonic() > end:

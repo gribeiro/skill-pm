@@ -285,7 +285,7 @@ if os.environ.get("PM_BROWSER_TESTS") == "1":
     def open_board(width):
         cdp = H["cdp"]
         cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False)
-        cdp.call("Page.navigate", url=H["srv"].url + "/?project=" + shots.DEMO_PROJECT)
+        cdp.navigate(H["srv"].url + "/?project=" + shots.DEMO_PROJECT)
         shots.wait_rendered(cdp)
 
     def check(tag, out):

@@ -5,8 +5,8 @@ rest on, rebuilt in a temp database and a temp git repository.
 - The repository holds the real files the receipts quote (QA reports,
   scripts/check.sh, docs/insights.md, CONTRIBUTING.md, the request-wait
   spike, tests/fake_owner.py, tests/qa/README.md), copied from commit
-  PINNED of this repository (from the checkout when that commit is not
-  there), in one commit.
+  PINNED of this repository (the ones changed since are kept in
+  tests/fixtures/insights_check/pinned/), in one commit.
 - The knowledge base is docs/kb/seed/servicepm.json (the real export),
   imported; the five problems the findings engine reports get the
   attempts of the engine's real output on 29 Nov 2026
@@ -188,8 +188,19 @@ def git(repo, *args, **kw):
     return p.stdout
 
 
+# Copies of the FILES that changed since PINNED: a checkout without that
+# commit (a fresh `git init` of an export, a shallow clone) would quote
+# today's text at the mock's line numbers and refuse the mock's receipts.
+PINNED_COPIES = os.path.join(HERE, "fixtures", "insights_check", "pinned")
+
+
 def source(path):
-    """A file as it is at PINNED (bytes), else the checkout's."""
+    """A file as it is at PINNED (bytes): its copy in PINNED_COPIES, else
+    from git, else the checkout's (unchanged since PINNED)."""
+    copy = os.path.join(PINNED_COPIES, path + ".pinned")
+    if os.path.exists(copy):
+        with open(copy, "rb") as f:
+            return f.read()
     p = subprocess.run(["git", "-C", ROOT, "show", "%s:%s" % (PINNED, path)],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode == 0:

@@ -310,8 +310,7 @@ class Page:
     def open(self, path):
         sep = "&" if "?" in path.split("#")[0] else "?"
         p, _, h = path.partition("#")
-        self.cdp.call("Page.navigate", url=self.base + p + sep + "project=demo" + ("#" + h if h else ""))
-        time.sleep(0.15)
+        self.cdp.navigate(self.base + p + sep + "project=demo" + ("#" + h if h else ""))
         try:
             bs.wait_rendered(self.cdp)
         except bs.ShotError:
