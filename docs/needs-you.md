@@ -210,8 +210,9 @@ can't be taken back (their threads are append-only).
 ## 5. API
 
 `GET /api/needs?project=` (no project: all), `POST
-/api/needs/<project>/answer` `{key, answers, confirm?, seen?}`, `POST
-/api/needs/<project>/undo` `{key}`; shapes in README_AGENTS.md, JSON API.
+/api/needs/<project>/answer` `{key, answers, confirm?, seen?, rows?}`,
+`POST /api/needs/<project>/undo` `{key, rows?}`; shapes in
+README_AGENTS.md, JSON API.
 
 `GET /api/needs?project=&rows=ID,ID` is the board strip's read
 (`needs_ask.strip_view`): the whole question only for the tasks named in
@@ -227,8 +228,23 @@ event can change what waits on you (`NEEDS_KINDS` in
 `needs-ask-data.js`): a task added, moved, edited or deleted, asked,
 answered, an answer taken back or read, a review, a merge, a finished run,
 a request's or a squad's events, a renamed project; not comments, run
-heartbeats and the other kinds. A squad lead reading your answer logs no
-event, so "Read" shows on the next read.
+heartbeats and the other kinds.
+
+An answer and an undo send back the needs list (`needs`); the board names
+the same `rows` in their body, so `needs` is that brief read (12 KB
+instead of 125 KB on the same board; none of the task questions when every
+project is shown, as that view reads again). Without `rows` it is the full
+read.
+
+A squad lead reading your answer logs no event, so "Read" shows on the
+next read (a poll that brings any `NEEDS_KINDS` event, a project switch, a
+reload), not on the next poll. Left so on purpose: the lead's read mark
+is `squad_messages.mark_read`, which every reader of a thread (the lead,
+the PM, you) moves many times a session, written from three places
+(`for_prompt`, `pm squad read`, the claim's confirm), and documented as
+logging no event; an event there would wake every board's poll for each
+read of every thread. When the lead then writes in its thread (a
+`squad_message` event, in `NEEDS_KINDS`), "Read" comes with that read.
 
 ## 6. Not done here
 

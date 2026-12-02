@@ -510,9 +510,14 @@ class TestSprintPickerRoomInChrome(unittest.TestCase):
 
 FAB = """(() => { const f = document.getElementById('new-task-fab'), r = f.getBoundingClientRect();
   const under = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  const s = document.getElementById('needs-strip').getBoundingClientRect();
+  // strip: a banner above the lanes (the Needs you strip, the sprint strip,
+  // the PM's advice card...) reaches into the button's band (fab-room.js
+  // banners(); tests/test_fab_room_banners.py).
+  const inBand = n => { const s = n.getBoundingClientRect(); return s.bottom > innerHeight - 72 && s.top < innerHeight; };
+  const banners = []; let n = document.querySelector('main > .wrap > .board-layout');
+  while (n && (n = n.previousElementSibling)) if (n.getClientRects().length) banners.push(n);
   return { aside: f.classList.contains('is-aside'), seen: getComputedStyle(f).visibility === 'visible',
-           onTop: !!under && f.contains(under), strip: s.bottom > innerHeight - 72 && s.top < innerHeight }; })()"""
+           onTop: !!under && f.contains(under), strip: banners.some(inBand) }; })()"""
 
 
 class TestFabRoomStatic(unittest.TestCase):

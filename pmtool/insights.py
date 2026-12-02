@@ -42,7 +42,7 @@ session's last stop". Standard library only.
 import json
 import statistics
 
-from pmtool import db, runs, task_templates
+from pmtool import db, runs, sprint_text, task_templates
 
 GROUPINGS = ("label", "priority", "model", "squad", "template")
 CHART_MIN = 3        # below this many values, show numbers, not a chart
@@ -369,7 +369,8 @@ def pick_sprints(conn, project, sprint=None, last=None):
     if sprint is not None:
         s = db.get_sprint(conn, project, sprint)
         if s is None:
-            raise KeyError("no sprint %r in project %r" % (sprint, project))
+            raise KeyError("no sprint %s in project %r"
+                           % (sprint_text.named(sprint), project))
         return [s], "sprint"
     closed = [s for s in all_sprints if s["status"] == "closed"]
     closed.sort(key=lambda s: (s.get("closed") or "", s["position"],

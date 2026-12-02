@@ -28,7 +28,7 @@ What else names the sprint (leftovers-s15):
 
 import json
 
-from pmtool import db, ref_fence
+from pmtool import db, sprint_text
 
 
 class PlannedInto(ValueError):
@@ -118,11 +118,12 @@ def delete_sprint(conn, project, name, force=False, plans_ok=(), by="pm"):
     clean = " ".join(str(name or "").split())
     s = db.get_sprint(conn, project, clean)
     if s is None:
-        raise KeyError("no sprint %r in project %r" % (clean, project))
+        raise KeyError("no sprint %s in project %r"
+                       % (sprint_text.named(clean), project))
     why = why_not(conn, project, s)
     if why:
         raise ValueError("can't delete sprint %s: %s"
-                         % (ref_fence.named(s["name"]), why))
+                         % (sprint_text.named(s["name"]), why))
     plans = plans_naming(conn, project, s["name"])
     others = [r for r in plans if r not in set(plans_ok)]
     if others and not force:
@@ -130,7 +131,7 @@ def delete_sprint(conn, project, name, force=False, plans_ok=(), by="pm"):
             "can't delete sprint %s: request%s %s %s planned into it; use "
             "--force to delete it anyway (the plan keeps the name and shows "
             "it as deleted)" % (
-                ref_fence.named(s["name"]), "" if len(others) == 1 else "s",
+                sprint_text.named(s["name"]), "" if len(others) == 1 else "s",
                 ", ".join("#%d" % r for r in others),
                 "was" if len(others) == 1 else "were"), others)
     data = {"sprint": s["name"], "goal": s["goal"] or "",

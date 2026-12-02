@@ -30,6 +30,18 @@ def _all(req, project):
     return out
 
 
+def _after_write(req, project):
+    """The needs list an answer or undo sends back: with ``rows`` in the
+    body (task ids, may be empty) the strip's brief read, as ``GET
+    /api/needs?rows=`` gives it (12 KB instead of 125 KB on a 300-task
+    board); without it the full read."""
+    out = _all(req, project)
+    rows = req.body.get("rows")
+    if isinstance(rows, list):
+        out = na.strip_view(out, [r for r in rows if isinstance(r, str) and r])
+    return out
+
+
 @route("GET", "needs", query="project=&rows=", doc="""Needs you as questions:
        {project, items: [{key (task:SLUG, squad:NAME, request:ID or
        setup:NAME), kind (review, blocked, escalation, yours, ask, squad,
@@ -59,7 +71,9 @@ def get_needs(req):
 
 
 @route("POST", "needs/<project>/answer", doc="""{key, answers:
-       [{selected: [label], other}], confirm?, seen?: {ask_id, updated}}:
+       [{selected: [label], other}], confirm?, seen?: {ask_id, updated},
+       rows? (task ids: ``needs`` is then the strip's read, as GET's
+       ``rows``)}:
        answer what waits on you; the answer goes to whoever asked. 200
        {answer: {key, kind, said, reader, choice, lead?, held? (the line
        to show when its squad's lead was stopped by you: stored, not
@@ -92,10 +106,11 @@ def post_answer(req):
             # Stopped on purpose: stored, not woken (the thread's line).
             out["held"] = squad_reach.HELD_NOTE
     out.pop("task", None)
-    return {"answer": out, "needs": _all(req, p)}
+    return {"answer": out, "needs": _after_write(req, p)}
 
 
-@route("POST", "needs/<project>/undo", doc="""{key: task:SLUG}: take back
+@route("POST", "needs/<project>/undo", doc="""{key: task:SLUG, rows? (as
+       the answer's)}: take back
        your last answer on that task while its reader hasn't read it; 200
        {undo, needs, squad, lead (what it did for that squad's lead, as
        the answer's; both null when the PM reads it)}; 400 once it was
@@ -112,5 +127,5 @@ def post_undo(req):
         from pmtool import squad_reach
         squad = out["squad"]
         lead = squad_reach.kick(req.conn, p, squad)
-    return {"undo": out["undo"], "needs": _all(req, p), "squad": squad,
-            "lead": lead}
+    return {"undo": out["undo"], "needs": _after_write(req, p),
+            "squad": squad, "lead": lead}

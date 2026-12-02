@@ -12,6 +12,11 @@ response counted on the server; scratch script, not in the repo), GET
     a sprint switch                   none       ->  1, 12.6 KB
     "Show all" pointed at, pressed    none       ->  1, 15 KB, then none
 
+And the answer and undo POSTs (task
+needs-answer-and-undo-responses-still-return-the), whose ``needs`` is the
+same brief read when the body names ``rows``: answer 124.2 KB -> 12.2 KB,
+undo 125.3 KB -> 11.7 KB.
+
 The strip asks for the questions of the rows it shows (``rows=``, its first
 3 task rows and 2 more in case some turn out kept) plus ``waiting``, every
 waiting task's id and ``updated``, which the counts and the freshness check
@@ -33,6 +38,7 @@ from tests.test_board_leftovers_4 import Browser
 from tests.test_needs_ask import LAYOUT, P, Base
 
 STRIP_MAX = 15000  # bytes of the strip's /api/needs on the 300-task board
+WRITE_MAX = 20000  # bytes of an answer's or undo's response there
 
 
 class NeedsStripViewRoute(Base):
@@ -56,6 +62,30 @@ class NeedsStripViewRoute(Base):
         self.assertEqual([i["key"] for i in none["items"]], ["squad:web"])
         self.assertEqual(none["count"], 7)
         self.assertEqual(na.strip_view(na.items(self.c, P), [])["waiting"], brief["waiting"])
+
+
+    def test_answer_and_undo_send_back_the_rows_asked_for(self):
+        sm.ask(self.c, P, "web", LAYOUT)
+        na.ask(self.c, P, "mine", LAYOUT)
+        plain = db.task_id(P, "plain")
+        d = self.post("/api/needs/%s/answer" % P, {
+            "key": "task:mine", "answers": [{"selected": ["Cards"]}], "rows": [plain, ""]})
+        full = self.get("/api/needs?project=" + P)
+        self.assertEqual(d["answer"]["key"], "task:mine")
+        self.assertTrue(d["needs"]["brief"])
+        self.assertEqual([i["key"] for i in d["needs"]["items"]], ["task:plain", "squad:web"])
+        self.assertEqual(d["needs"], na.strip_view(full, [plain]))
+        self.assertEqual(d["needs"]["answered"][0]["key"], "task:mine")
+        # Undo with no rows: the counts and the answers, no task's question.
+        u = self.post("/api/needs/%s/undo" % P, {"key": "task:mine", "rows": []})
+        self.assertEqual([i["key"] for i in u["needs"]["items"]], ["squad:web"])
+        self.assertEqual(u["needs"]["answered"], [])
+        self.assertIn(db.task_id(P, "mine"), u["needs"]["waiting"])
+        # Without rows (an older page, an agent): the full read, as before.
+        na.answer(self.c, P, "task:mine", [{"selected": ["Cards"]}])
+        u = self.post("/api/needs/%s/undo" % P, {"key": "task:mine"})
+        self.assertNotIn("brief", u["needs"])
+        self.assertEqual(u["needs"], self.get("/api/needs?project=" + P))
 
 
 def needs_kinds():
@@ -87,6 +117,9 @@ class NeedsStripSource(unittest.TestCase):
         self.assertIn('more.addEventListener("focus", soon)', js)
         data = board_files.read("needs-ask-data.js")
         self.assertIn('q.push("rows=" + rows.map(enc).join(","))', data)
+        # The answer and the undo name the same rows.
+        self.assertIn('withRows({ key: item.key, answers: answers', data)
+        self.assertIn('"/undo", withRows({ key: receipt.key })', data)
 
 
 def visible_questions(b):
@@ -183,6 +216,32 @@ class NeedsStripReadsInChrome(unittest.TestCase):
         self.assertFalse(b.js("document.documentElement.scrollWidth > innerWidth"))
         b.shot("needs-strip-open-390")
         b.click(*b.center("#needs-more"))
+
+    def test_an_answer_and_its_undo_send_back_the_strip_rows(self):
+        b = self.b
+        b.size(1440, 900)
+        b.open("/?project=demo")
+        b.js("sessionStorage.removeItem('pm-needs-expanded'), 1")
+        b.open("/?project=demo")
+        b.wait("document.querySelectorAll('#needs-list > li:not([hidden]) .needs-q').length === 3", 20)
+        self.settle()
+        mark = self.seen()
+        # As the row's Send answer does (the flow itself: test_board_needs).
+        b.js("import('/needs-ask-data.js').then(m => { var it = m.data.items.find(i => i.task);"
+             " window.__key = it.key; return m.sendAnswer(it, [{selected: [it.questions[0].options[1].label],"
+             " other: ''}]).then(a => { window.__ans = a; }); }), 1")
+        b.wait("!!window.__ans", 10)
+        b.wait("document.querySelectorAll('#needs-list > li:not([hidden]) .needs-q').length === 3", 10)
+        b.js("import('/needs-ask-data.js').then(m => m.undoAnswer(m.data.answered.find("
+             "r => r.key === window.__key)).then(d => { window.__undo = d; })), 1")
+        b.wait("!!window.__undo", 10)
+        b.wait("document.querySelectorAll('#needs-list > li:not([hidden]) .needs-q').length === 3", 10)
+        self.settle(1)
+        posts = [(u, n) for u, n in self.needs(mark) if u.endswith(("/answer", "/undo"))]
+        self.assertEqual([u.rsplit("/", 1)[1] for u, n in posts], ["answer", "undo"], posts)
+        for u, n in posts:
+            self.assertLess(n, WRITE_MAX, posts)
+        self.assertTrue(all("The PM asks:" in q for q in visible_questions(b)), visible_questions(b))
 
 
 if __name__ == "__main__":

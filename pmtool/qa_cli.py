@@ -6,7 +6,7 @@ the QA task ``pm sprint close`` generates.
 
 import os
 
-from pmtool import cli, db, gitops, qa, ref_fence
+from pmtool import cli, db, gitops, qa, ref_fence, sprint_text
 
 
 def cmd_qa_checklist(ctx, args):
@@ -55,7 +55,8 @@ def cmd_qa_status(ctx, args):
         if r["full_task"]:
             state += "; full regression %s %s" % (r["full_task"],
                                                   r["full_task_status"])
-        lines.append("  %s (%s): %s" % (ref_fence.name(r["sprint"]),
+        lines.append("  %s (%s): %s" % (sprint_text.named(r["sprint"],
+                                                          quoted=False),
                                         r["sprint_status"], state))
     ob, cb = data["bugs"]["open"], data["bugs"]["closed"]
     lines.append("bugs (qa + bug): %d open, %d closed" % (len(ob), len(cb)))
@@ -69,8 +70,8 @@ def cmd_qa_report(ctx, args):
     ctx.require_project()
     s = db.get_sprint(ctx.conn, ctx.project, " ".join(args.sprint.split()))
     if s is None:
-        raise KeyError("no sprint %r in project %r"
-                       % (args.sprint, ctx.project))
+        raise KeyError("no sprint %s in project %r"
+                       % (sprint_text.named(args.sprint), ctx.project))
     rel = qa.report_path(s["name"])
     path = os.path.join(ctx.repo_root(), rel)
     exists = os.path.isfile(path)

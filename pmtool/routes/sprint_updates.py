@@ -9,7 +9,7 @@ as ``you`` and can delete only updates by ``you`` (403 otherwise); a body is
 1..16 KiB of text (``storage.MAX_BODY``, 400 otherwise).
 """
 
-from pmtool import db, sprint_updates, text_mask
+from pmtool import db, sprint_text, sprint_updates, text_mask
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_project
 
@@ -22,7 +22,8 @@ def _sprint(req):
     name = " ".join(req.params["sprint"].split())
     s = db.get_sprint(req.conn, project, name)
     if s is None:
-        raise HTTPError(404, "no sprint %r in project %r" % (name, project))
+        raise HTTPError(404, "no sprint %s in project %r"
+                        % (sprint_text.named(name), project))
     return project, s["name"]
 
 
@@ -81,7 +82,8 @@ def delete_update(req):
             from None
     u = sprint_updates.get_sprint_update(req.conn, project, uid)
     if u["sprint"] != name:
-        raise HTTPError(404, "no update %d on sprint %r" % (uid, name))
+        raise HTTPError(404, "no update %d on sprint %s"
+                        % (uid, sprint_text.named(name)))
     if u["author"] != "you":
         raise HTTPError(403, "only your own updates can be deleted here "
                         "(this one is by the %s)" % u["author"])
