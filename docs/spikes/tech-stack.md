@@ -101,11 +101,11 @@ Test-to-code lines: 94.7k against 101.9k of product code (0.93), 1.24 with the Q
 
 ### Merge conflicts and chores (git history)
 
-`merges.py`: a merge whose result differs from both parents (`git show --cc` lists files) is a hand-resolved merge (the same proxy `kb-docs-seed` used). The repo has 1,433 commits in 5 days (Nov 25 to 29), 645 of them merges.
+`merges.py`: a merge whose result differs from both parents (`git show --cc` lists files) is a hand-resolved merge (the same proxy `kb-docs-seed` used). The repo has 1,433 commits in 5 days (Nov 25 to 29), 645 of them merges. Where each was resolved (re-derived on 2026-12-02 with a small read-only script over `git rev-list --merges -n 300`): a hand-resolved merge on main's first-parent line (`git rev-list --first-parent`) counts as into `main`; one off that line whose subject is `Merge branch 'main' into ...` or `Merge main into ...` counts as `main` into a branch; the rest are other merges. The history was rewritten to a new identity on 2026-12-01, so 47bbb35 is no longer on `main`: the same commit is now 4f303da (same tree, date and subject), and both give the same counts.
 
 | Last 300 merges | Count |
 | --- | ---: |
-| Hand-resolved | 117 (39%): 56 into `main`, 61 of `main` into a worker branch |
+| Hand-resolved | 117 (39%): 3 into `main`, 111 of `main` into a worker branch, 3 other (two of `squad/qa` into worker branches, one CLI-index rewrite) |
 | ... touching `README_AGENTS.md` | **96** |
 | ... touching `README.md` | 22 |
 | ... touching `pmtool/cli_index.json` (generated) | 20 |
@@ -116,6 +116,8 @@ Test-to-code lines: 94.7k against 101.9k of product code (0.93), 1.24 with the Q
 | ... touching `server.py` | 1 |
 | ... touching any file under `pmtool/static/` | 1 |
 | Hand-resolved merges that do not touch `README_AGENTS.md` | 21 |
+
+The first version of this table said "56 into `main`, 61 of `main` into a worker branch": it counted the 50 `Merge main into pm/...` merges as merges into `main`. With the corrected split, almost every conflict is resolved by a worker or lead bringing `main` into a branch, which confirms task 1 rather than changing it: a conflict-free reference document removes the conflicts where they are actually resolved, before review.
 
 In the last 788 non-merge commits, 22 touch only `README.md`, `README_AGENTS.md` or `cli_index.json` ("keep the API table cell under 300 characters", "Rewrite the CLI index after merging main"), and 31 touch `cli_index.json`. The new-file convention works for code: the server dispatch, `app.js`, the CSS and the changelog have nearly left the conflict list. The cost moved to the reference document.
 
