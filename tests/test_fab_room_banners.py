@@ -15,7 +15,9 @@ Label filter looks like the other pickers (phone-ask-button-covers-advice-card).
    browser's arrow. css/885-phone-label-picker.css gives it their width,
    height (44 px on touch, 40 px with a mouse), look, name over it and
    chevron. At 1024 and 1440 px the header and the board measure the same
-   with that stylesheet taken out.
+   with that stylesheet taken out (the wide look is
+   css/886-label-picker-wide.css's, which stays on here; it is checked by
+   tests/test_label_picker_wide.py).
 
 The static checks always run; the Chrome checks need PM_BROWSER_TESTS=1
 (and Chrome) and run on the demo story (scripts/demo_story.py, project
