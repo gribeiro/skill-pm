@@ -5,7 +5,9 @@
 #   CHECK_QA=1 to also run the QA squad's slow tests/qa suites,
 #   CHECK_RETRY=N to rerun a failed test class on its own up to N times,
 #   default 1, 0 for none: one that then passes is reported as FLAKY,
-#   CHECK_MAX_S=N to stop the whole check after N seconds)
+#   CHECK_MAX_S=N to stop the whole check after N seconds,
+#   PM_TEST_ONLY="NAME ..." to compile and run only those test modules,
+#   classes or tests: what `pm test --only NAME` passes, pmtool/test_only.py)
 #
 # Stopping it: TERM, INT or HUP (and so `timeout N scripts/check.sh`, no
 # extra option needed) stops the running step and everything it started
@@ -85,6 +87,28 @@ export PM_DB="$TMPDIR_CHECK/default.db"
 # Lets tests/test_check_script.py skip itself to avoid recursion.
 export PM_CHECK_RUNNING=1
 
+# `pm test --only NAME` (pmtool/test_only.py): only these tests. Each name
+# is checked again here and handed to the test runner as one argument of
+# its own; nothing in it is ever run as shell text.
+ONLY=()
+ONLY_N=0
+if [[ -n "${PM_TEST_ONLY:-}" ]]; then
+  if [[ "$PM_TEST_ONLY" == *$'\n'* ]]; then
+    echo "check.sh: PM_TEST_ONLY must be one line of test names" >&2
+    exit 2
+  fi
+  read -r -a ONLY <<< "$PM_TEST_ONLY"
+  for n in ${ONLY[@]+"${ONLY[@]}"}; do
+    if [[ ! "$n" =~ ^[A-Za-z0-9_][A-Za-z0-9_./]*$ || "$n" == *..* \
+          || "$n" == *//* || ${#n} -gt 200 ]]; then
+      echo "check.sh: PM_TEST_ONLY: not a test name: '$n'" >&2
+      exit 2
+    fi
+    ONLY_N=$((ONLY_N + 1))
+  done
+fi
+unset PM_TEST_ONLY
+
 run_step() {
   local name="$1"; shift
   local rc=0
@@ -148,6 +172,7 @@ step_tests() {
   if [[ "${CHECK_QA:-0}" == "1" ]]; then args+=(--qa); fi
   if [[ -n "${CHECK_JOBS:-}" ]]; then args+=(--jobs "$CHECK_JOBS"); fi
   args+=(--retry-failed "${CHECK_RETRY:-1}")
+  if [[ $ONLY_N -gt 0 ]]; then args+=(-- "${ONLY[@]}"); fi
   # exec: the runner's parent is check.sh itself, so it sees check.sh go.
   exec python3 scripts/run_tests.py ${args[@]+"${args[@]}"}
 }
@@ -168,6 +193,13 @@ if "a" not in slugs:
     sys.exit(f"smoke: task 'a' not in next output (got {slugs!r})")
 PY
 }
+
+if [[ $ONLY_N -gt 0 ]]; then
+  echo "check.sh: only ${ONLY[*]} (PM_TEST_ONLY): compile, then those tests"
+  run_step compile step_compile
+  run_step tests step_tests
+  exit 0
+fi
 
 run_step compile step_compile
 run_step changelog step_changelog

@@ -29,7 +29,7 @@ import uuid
 from pmtool import assistant, db, gitlinks, launch_claim
 from pmtool import roadmap as rm, state_file
 from pmtool import squad_runtime as sr
-from pmtool import text_mask, transcript_mask
+from pmtool import sprint_text, text_mask, transcript_mask
 from pmtool import worker_runtime as wr
 
 PROMPT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -164,7 +164,9 @@ def _fmt_message(m):
 def _fmt_item(i):
     pos = "removed" if i["state"] == "removed" else "position %d" % (
         i["position"] or 0)
-    state = i["state"] + (" as %s" % i["sprint"] if i["sprint"] else "")
+    # The roadmap run's agent reads it (pmtool.sprint_text.named).
+    state = i["state"] + (" as %s" % sprint_text.named(
+        i["sprint"], user=False, quoted=False) if i["sprint"] else "")
     out = ["#%d (%s, %s, proposed by %s): %s" % (
         i["id"], pos, state, "the user" if i["proposed_by"] == rm.YOU
         else "the product owner", i["title"])]

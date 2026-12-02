@@ -42,7 +42,7 @@ import json
 import os
 import re
 
-from pmtool import db, hosts, text_mask
+from pmtool import db, hosts, sprint_text, text_mask
 from pmtool.storage import (check_id, clean_body, clean_name, dump_json,
                             load_json, preview, require_project)
 
@@ -311,7 +311,8 @@ def start_run(conn, project, kind="manual", sprint=None, by=YOU,
     if sprint is not None:
         s = db.get_sprint(conn, project, db._clean_sprint_name(sprint))
         if s is None:
-            raise KeyError("no sprint %r in project %r" % (sprint, project))
+            raise KeyError("no sprint %s in project %r"
+                           % (sprint_text.named(sprint), project))
         sprint = s["name"]
     elif kind == "close":
         raise ValueError("a run started by a sprint close names the sprint")

@@ -16,6 +16,7 @@ import { badge, escalationBadge, needsReason, reasonKey, renderNeedsStrip } from
 import { notifyBoard, syncChildren } from "/reconcile.js";
 import { runChips, runKey, runLabel, syncRuns } from "/runs.js";
 import { renderSquadPicker, renderSquads } from "/squads.js";
+import { sprintText } from "/sprint-label.js";
 import { boardLayout, laneOrder } from "/display.js";
 
 var DONE_SHOWN = 10, DONE_KEY = "pm-local-board:done-expanded", MORE_ID = "done-more";
@@ -51,14 +52,14 @@ export function renderSprintPicker() {
   // Closed sprints only with "Show closed" on (closed.js).
   state.sprints.filter(sprintListed).forEach(function (s) {
     names[SPRINT_PREFIX + s.name] = true;
-    var label = String(s.name) + (s.status && s.status !== "planned" ? " (" + s.status + ")" : "");
+    var label = sprintText(s.name) + (s.status && s.status !== "planned" ? " (" + s.status + ")" : "");
     sprintSel.append(new Option(label, SPRINT_PREFIX + s.name));
   });
   sprintSel.append(new Option("No sprint", NO_SPRINT));
   if (state.sprint !== ALL && state.sprint !== NO_SPRINT && !names[state.sprint]) {
     var gone = state.sprint.slice(SPRINT_PREFIX.length);
     // A saved view that picks a deleted sprint shows it as such (sprint-gone.js).
-    if (ui.keepMissingSprint && ui.keepMissingSprint(gone)) sprintSel.append(new Option(gone + " (deleted)", state.sprint));
+    if (ui.keepMissingSprint && ui.keepMissingSprint(gone)) sprintSel.append(new Option(sprintText(gone) + " (deleted)", state.sprint));
     else state.sprint = fallbackSprint(); // e.g. a closed sprint, now hidden
   }
   sprintSel.value = state.sprint;
@@ -341,7 +342,7 @@ function card(t, waits) {
       return d[0] + (d[1] === "blocked" ? " (blocked)" : "");
     }).join(", ")));
   }
-  if (t.sprint && state.sprint === ALL && state.sprints.length) meta.append(el("span", "sprint-tag", t.sprint));
+  if (t.sprint && state.sprint === ALL && state.sprints.length) meta.append(el("span", "sprint-tag", sprintText(t.sprint)));
   if (t.squad && state.squad === ALL && hasSquads()) meta.append(el("span", "squad-tag", t.squad));
   if (t.updated) {
     var u = el("span", null, ago(t.updated));

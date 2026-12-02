@@ -311,10 +311,11 @@ class Chrome:
         # are not reaped yet as left behind.
         with contextlib.suppress(Exception):
             proc_watch().release(getattr(self, "watchdog", None))
-        # Anything else still naming this profile (it is unique to us).
+        # Anything else still naming this profile (it is unique to us); the
+        # profile is removed once ps shows nothing uses it, else kept for
+        # the sweep after this process (its owner) is gone.
         with contextlib.suppress(Exception):
-            cp.stop_profile_procs(str(self.profile_dir), wait=2.0)
-        cp.remove_profile(str(self.profile_dir))
+            cp.stop_and_remove(str(self.profile_dir), wait=2.0)
 
 
 def http_json(host, port, path, timeout=5):

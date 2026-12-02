@@ -197,6 +197,9 @@ export function summary(entries) {
 
 // A value of null means the tasks got different values (an undo of tasks
 // that had different priorities): "Changed priority of 4 tasks back".
+// A sprint's name or goal as shown: sprint-label.js's sprintText(), inline; bulk-write.js imports it (node tests load this alone).
+export function sprintText(s) { return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000e-\u001b\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u001c-\u001f\u0085]+/g, " ").trim(); }
+
 export function phrase(changes, who, laneLabel, back) {
   var b = back ? " back" : "", out = [];
   function to(v, text, theirs) { return v === null ? (theirs ? " to their " + theirs : "") : " to " + text; }
@@ -205,7 +208,7 @@ export function phrase(changes, who, laneLabel, back) {
   if ("owner" in changes) out.push("assigned " + who + b + to(changes.owner, changes.owner, "owners"));
   if ("sprint" in changes) {
     var sp = changes.sprint;
-    out.push(sp === null ? "moved " + who + b + " to their sprints" : sp ? "moved " + who + b + " to " + (/^sprint\b/i.test(sp) ? sp : "sprint " + sp) : "took " + who + " out of their sprint");
+    out.push(sp === null ? "moved " + who + b + " to their sprints" : sp ? "moved " + who + b + " to " + (/^sprint\b/i.test(sprintText(sp)) ? sprintText(sp) : "sprint " + sprintText(sp)) : "took " + who + " out of their sprint");
   }
   // Model and size (task-model.js): "" routes by the rules / clears the size.
   if ("model" in changes) out.push(changes.model === null ? "set the model of " + who + b + " to their own" : changes.model ? "set the model of " + who + b + " to " + changes.model : "routed " + who + b + " by the rules");
