@@ -40,7 +40,16 @@ _COPIES = {}
 
 
 def _copy(name, changed=False):
-    """A copy of this checkout's ``pmtool`` and ``bin`` (once per run)."""
+    """A copy of this checkout's ``pmtool`` and ``bin`` (once per run),
+    its bytecode compiled from the copied sources.
+
+    The bytecode is the copy's own (compiled here, in the copy's
+    ``__pycache__``, from the copy's files), so the code a ``pm`` from the
+    copy runs is the same; without it every one of the sweeps' hundreds of
+    processes compiled each module it imports (``PYTHONDONTWRITEBYTECODE``
+    keeps them from saving it), about 60% of each one's CPU. The guard
+    judges paths, never bytecode, and the board's code fingerprint and
+    the plugin checks skip ``__pycache__``."""
     if name not in _COPIES:
         d = os.path.realpath(tempfile.mkdtemp(prefix="pm-home-guard-%s-"
                                               % name))
@@ -51,6 +60,9 @@ def _copy(name, changed=False):
             with open(os.path.join(d, "pmtool", "static",
                                    "unmerged-test.txt"), "w") as f:
                 f.write("not on main\n")
+        subprocess.run([sys.executable, "-m", "compileall", "-q",
+                        os.path.join(d, "pmtool")], check=True,
+                       stdin=subprocess.DEVNULL, timeout=300)
         _COPIES[name] = d
     return _COPIES[name]
 
