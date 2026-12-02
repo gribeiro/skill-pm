@@ -628,9 +628,9 @@ def register_project(sub):
                         "docs/qa/** scripts/qa/**)")
     s.add_argument("--qa-budget", dest="qa_budget", metavar="USD",
                    help="cost cap of each launch and resume of the QA "
-                        "squad's lead, unless one passes --budget or "
-                        "--no-budget (default none; - clears it); only "
-                        "the user, in a terminal, may change it")
+                        "squad's lead; only the user, in a terminal, may "
+                        "change it or pass a budget flag past it (default "
+                        "none; - clears it)")
     add_command(psub, "show", cmd_project_show, "show the project brief")
     add_command(psub, "list", cmd_project_list, "list all projects")
 
