@@ -13,6 +13,8 @@ import re
 import sqlite3
 import threading
 import time
+
+from pmtool import sprint_text
 from datetime import datetime, timezone
 
 # The secret masker (pmtool.text_mask) is imported by the writes that use
@@ -1887,10 +1889,11 @@ def _clean_sprint_name(name):
     if not name:
         raise ValueError("sprint name must not be empty")
     if name.lower() in RESERVED_SPRINT_NAMES:
-        raise ValueError("sprint name %r is reserved" % name)
+        raise ValueError("sprint name %s is reserved"
+                         % sprint_text.named(name))
     if not slugify(name):
-        raise ValueError("invalid sprint name %r (needs a letter or digit)"
-                         % name)
+        raise ValueError("invalid sprint name %s (needs a letter or digit)"
+                         % sprint_text.named(name))
     return text_mask.check_identifier("sprint name", name)
 
 
@@ -1908,7 +1911,8 @@ def _sprint_dict(row):
 def _require_sprint(conn, project, name):
     s = get_sprint(conn, project, name)
     if s is None:
-        raise KeyError("no sprint %r in project %r" % (name, project))
+        raise KeyError("no sprint %s in project %r"
+                       % (sprint_text.named(name), project))
     return s
 
 
@@ -1918,7 +1922,7 @@ def _check_task_sprint(conn, project, sprint):
         return None
     s = _require_sprint(conn, project, " ".join(str(sprint).split()))
     if s["status"] == "closed":
-        raise ValueError("sprint %r is closed" % s["name"])
+        raise ValueError("sprint %s is closed" % sprint_text.named(s["name"]))
     return s["name"]
 
 
@@ -1961,12 +1965,13 @@ def add_sprint(conn, project, name, goal="", position=None, writer=None):
     if get_project(conn, project) is None:
         raise ValueError("unknown project %r" % (project,))
     if get_sprint(conn, project, name) is not None:
-        raise ValueError("sprint %r already exists in project %r"
-                         % (name, project))
+        raise ValueError("sprint %s already exists in project %r"
+                         % (sprint_text.named(name), project))
     for s in list_sprints(conn, project):
         if slugify(s["name"]) == slugify(name):
-            raise ValueError("sprint %r clashes with existing sprint %r"
-                             % (name, s["name"]))
+            raise ValueError("sprint %s clashes with existing sprint %s"
+                             % (sprint_text.named(name),
+                                sprint_text.named(s["name"])))
     if position is None:
         position = conn.execute(
             "SELECT COALESCE(MAX(position), 0) + 1 FROM sprints"
@@ -2010,12 +2015,13 @@ def start_sprint(conn, project, name, extra=None):
     if s["status"] == "active":
         return s
     if s["status"] == "closed":
-        raise ValueError("sprint %r is closed and cannot be restarted"
-                         % s["name"])
+        raise ValueError("sprint %s is closed and cannot be restarted"
+                         % sprint_text.named(s["name"]))
     cur = active_sprint(conn, project)
     if cur is not None:
-        raise ValueError("sprint %r is already active in project %r; close "
-                         "it first (pm sprint close)" % (cur["name"], project))
+        raise ValueError("sprint %s is already active in project %r; close "
+                         "it first (pm sprint close)"
+                         % (sprint_text.named(cur["name"]), project))
     ts = now()
     with conn:
         conn.execute("UPDATE sprints SET status = 'active', started = ?,"
@@ -2210,7 +2216,8 @@ def close_sprint(conn, project, name, carry_to=None):
     """
     s = _require_sprint(conn, project, name)
     if s["status"] == "closed":
-        raise ValueError("sprint %r is already closed" % s["name"])
+        raise ValueError("sprint %s is already closed"
+                         % sprint_text.named(s["name"]))
     if carry_to is None:
         nxt = next_planned_sprint(conn, project, exclude=s["name"])
         target = nxt["name"] if nxt else None
@@ -2219,11 +2226,11 @@ def close_sprint(conn, project, name, carry_to=None):
     else:
         t = _require_sprint(conn, project, " ".join(str(carry_to).split()))
         if t["id"] == s["id"]:
-            raise ValueError("cannot carry sprint %r over to itself"
-                             % s["name"])
+            raise ValueError("cannot carry sprint %s over to itself"
+                             % sprint_text.named(s["name"]))
         if t["status"] == "closed":
-            raise ValueError("cannot carry over to closed sprint %r"
-                             % t["name"])
+            raise ValueError("cannot carry over to closed sprint %s"
+                             % sprint_text.named(t["name"]))
         target = t["name"]
     tasks = [t for t in list_tasks(conn, project) if t["sprint"] == s["name"]]
     retro = _retro(conn, project, s, tasks)

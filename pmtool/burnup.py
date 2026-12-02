@@ -41,7 +41,7 @@ import json
 import math
 from datetime import datetime, timezone
 
-from pmtool import db
+from pmtool import db, sprint_text
 
 MAX_POINTS = 48
 # Candidate steps in seconds, smallest first; past the last one the step
@@ -327,8 +327,9 @@ def burnup(conn, project, sprint=None, now=None):
 
 
 def fmt_text(data):
-    head = "burn-up for %s / %s (%s" % (data["project"], data["sprint"],
-                                       data["status"])
+    head = "burn-up for %s / %s (%s" % (
+        data["project"], sprint_text.named(data["sprint"], quoted=False),
+        data["status"])
     if not data["points"]:
         return head + ")\nnot started yet: no points"
     step = data["step_seconds"]

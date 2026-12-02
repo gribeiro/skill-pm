@@ -17,6 +17,7 @@ import {
   cssEscape, enc, errorText, feature, findTask, showNotice, state, ui
 } from "/core.js";
 import { announce } from "/keys.js";
+import { sprintText } from "/sprint-label.js";
 
 var dialog = $("create"), form = $("create-form");
 var F = {
@@ -83,7 +84,7 @@ function fillSprints(sprints, mine) {
   wrap.hidden = !open.length;
   if (!open.length) return;
   open.forEach(function (s) {
-    sel.append(new Option(s.name + (s.status === "active" ? " (active)" : ""), s.name));
+    sel.append(new Option(sprintText(s.name) + (s.status === "active" ? " (active)" : ""), s.name));
   });
   sel.append(new Option("No sprint", ""));
   var active = open.filter(function (s) { return s.status === "active"; })[0];

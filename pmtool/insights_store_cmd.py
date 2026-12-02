@@ -22,7 +22,7 @@ command takes ``--json``. Standard library only.
 import re
 import sys
 
-from pmtool import cli, insights_store as st, ref_fence
+from pmtool import cli, insights_store as st, ref_fence, sprint_text
 
 Q = ref_fence.quote  # an agent reads the analyst's words quoted
 
@@ -79,7 +79,7 @@ def _rests_on(prov):
 
 def fmt_run(r):
     head = "run #%d [%s] %s, started %s by %s" % (
-        r["id"], r["state"], "at a sprint close (%s)" % r["sprint"]
+        r["id"], r["state"], "at a sprint close (%s)" % sprint_text.named(r["sprint"], quoted=False)
         if r["kind"] == "close" else "by hand", r["started"], r["by"])
     bits = ["%d insight%s" % (r["insights"], "" if r["insights"] == 1
                               else "s")]

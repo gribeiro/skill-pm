@@ -5,6 +5,7 @@
 import { ALL, el, feature, state, when } from "/core.js";
 import { isOpen } from "/triage.js";
 import { keepFitting } from "/word-fit.js";
+import { sprintText } from "/sprint-label.js";
 
 export var SOURCE = { worker: "A worker", pm: "The PM", you: "You", qa: "QA", assistant: "The PM assistant" };
 var paneSig = "";
@@ -34,7 +35,7 @@ export function statusText(it) {
 
 export function untilText(it) {
   var u = it.snoozed_until || "";
-  if (u.indexOf("sprint:") === 0) return u.slice(7) + " starts";
+  if (u.indexOf("sprint:") === 0) return sprintText(u.slice(7)) + " starts";
   return when(u);
 }
 

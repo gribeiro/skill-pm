@@ -19,7 +19,7 @@
 import { api, el, enc, state } from "/core.js";
 import { sprintButton } from "/request-goal.js";
 import { since, waitLines } from "/request-wait.js";
-import { sprintLabel } from "/sprint-label.js";
+import { sprintLabel, sprintText } from "/sprint-label.js";
 import { who } from "/roadmap-data.js";
 import { fillMeta } from "/meta-line.js";
 import { countTasks } from "/sprint.js";
@@ -156,7 +156,7 @@ export function plannedRow(e, n, nextName) {
   var li = el("li", "rm-item is-planned"), card = el("div", "rm-card"), it = e.item, s = e.sprint;
   li.dataset.key = e.key;
   var head = el("div", "rm-card-head"), now = s.status === "active";
-  head.append(el("span", "rm-title", it ? it.title : s.goal || sprintLabel(s.name)));
+  head.append(el("span", "rm-title", it ? it.title : sprintText(s.goal) || sprintLabel(s.name)));
   // The group says "Planned"; only the sprint under way gets a word.
   if (now) head.append(tone(el("span", "badge rm-state", "Now"), "accent"));
   var tasks = taskDone(it, s), bits = [sprintLabel(s.name)], acts = el("div", "rm-acts");

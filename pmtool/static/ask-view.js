@@ -13,7 +13,7 @@
 //   - a failure, said plainly, with the assistant's own text if any.
 // Every value is rendered with textContent.
 import { LANE_LABEL, ago, el } from "/core.js";
-import { sprintLabel } from "/sprint-label.js";
+import { sprintLabel, sprintText } from "/sprint-label.js";
 import { goalSections, planLine } from "/request-goal.js";
 import { isWaiting, replyText, waitLines } from "/request-wait.js";
 import { fillMeta } from "/meta-line.js";
@@ -242,7 +242,7 @@ export function undoText(u) {
   if (u.withdrawn) bits.push("You withdrew the goal “" + u.withdrawn + "”.");
   if (u.removed.length) bits.push("Removed " + u.removed.map(function (t) { return "“" + t.title + "”"; }).join(", ") + ".");
   u.kept.forEach(function (t) { bits.push("Couldn't undo “" + t.title + "”: " + t.why + "."); });
-  if (u.sprint_deleted) bits.push("Deleted the empty sprint “" + u.sprint_deleted + "” made for the plan.");
+  if (u.sprint_deleted) bits.push("Deleted the empty sprint “" + sprintText(u.sprint_deleted) + "” made for the plan.");
   return bits.join(" ");
 }
 

@@ -192,7 +192,11 @@ class GateEntryProcesses(Base):
                     rc, err = self.run_proc(way, who,
                                             ["sprint", "start", "S9"])
                     self.assertFalse(refused(err), err)
-                    self.assertIn("no sprint 'S9'", err)
+                    # The sprint's name as its reader gets it
+                    # (pmtool.sprint_text.named): repr for the user, an
+                    # identifier as it is for the PM (an agent).
+                    self.assertIn("no sprint 'S9'" if who == "user"
+                                  else "no sprint S9 ", err)
 
 
 if __name__ == "__main__":

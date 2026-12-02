@@ -12,7 +12,7 @@
 // survives. POST /api/triage/<project>/<id>/<action>; the board acts as you.
 import { $, PRIORITIES, api, el, enc, errorText, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
-import { sprintLabel } from "/sprint-label.js";
+import { sprintLabel, sprintText } from "/sprint-label.js";
 import { closePicker, openPicker, pickerOpen } from "/relation-picker.js";
 import { decided, isOpen, nextSprintOf } from "/triage.js";
 
@@ -156,7 +156,7 @@ function accept(it, slot, opener) {
                  parent: parent.value.trim(), slug: slug.value.trim() };
     post(it, "accept", body, form).then(function (res) {
       decided(it, "Accepted “" + it.title + "” as task " + res.task.slug +
-              (res.task.sprint ? " in " + res.task.sprint : ", not in a sprint yet"));
+              (res.task.sprint ? " in " + sprintText(res.task.sprint) : ", not in a sprint yet"));
     }, function () {});
   });
   title.focus();
