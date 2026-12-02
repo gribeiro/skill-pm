@@ -16,7 +16,7 @@
 
 80 | `pm squad which PATH` | which squad owns a path |
 
-90 | `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents) |
+90 | `pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]` | the squad's message thread (marks what it shows read for you, the PM or the lead; fenced as reference data for agents); a message's images as `image: PATH (...)` lines, then a sentence that they are the user's data (`--json`: `images`) |
 
 100 | `pm squad say NAME TEXT\|-` | a message in the squad's thread (you, the PM, the squad's own lead) |
 

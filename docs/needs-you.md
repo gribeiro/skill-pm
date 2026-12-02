@@ -210,9 +210,12 @@ can't be taken back (their threads are append-only).
 ## 5. API
 
 `GET /api/needs?project=` (no project: all), `POST
-/api/needs/<project>/answer` `{key, answers, confirm?, seen?, rows?}`,
-`POST /api/needs/<project>/undo` `{key, rows?}`; shapes in
-README_AGENTS.md, JSON API.
+/api/needs/<project>/answer` `{key, answers, confirm?, seen?, images?,
+rows?}`, `POST /api/needs/<project>/undo` `{key, rows?}`; shapes in
+README_AGENTS.md, JSON API. Images (section 6): each item's `images` (the
+question's), `answer.images` and each `answered` receipt's `images` (how
+many went), the undo's `images` (back as drafts), and the four
+`/api/images/<project>` routes.
 
 `GET /api/needs?project=&rows=ID,ID` is the board strip's read
 (`needs_ask.strip_view`): the whole question only for the tasks named in
@@ -246,7 +249,156 @@ logging no event; an event there would wake every board's poll for each
 read of every thread. When the lead then writes in its thread (a
 `squad_message` event, in `NEEDS_KINDS`), "Read" comes with that read.
 
-## 6. Not done here
+## 6. Images on questions and answers
+
+A question can come with screenshots, and your answer can carry them
+too: "the header overlaps the list" says more with a picture. Code:
+`pmtool/images.py` (the store), `pmtool/routes/images.py`,
+`pmtool/image_cli.py` (`pm image`), `pmtool/question_images.py` (images
+on questions), `pmtool/answer_images.py` and `pmtool/image_delivery.py`
+(images on answers, and how agents get them); the board's
+`needs-images.js`, `needs-images-data.js`, `question-images.js`,
+`css/871-question-images.css`, `css/891-needs-images.css`. The design
+and its reasons: `docs/spikes/needs-you-images.md`.
+
+### 6.1 Adding images to your answer
+
+Every item you answer takes images: a task's question (`ask`, `review`,
+`blocked`, `escalation`, `yours`), a squad lead's round (`squad`) and the
+assistant's questions on a request (`request`). The read-only `setup`
+item has nothing to send, so it takes none.
+
+On the board, open the question, then any of:
+
+- **Paste:** copy a screenshot to the clipboard and press `Cmd+V`
+  (`Ctrl+V`) anywhere in the open question. When the clipboard also
+  holds words, they are pasted as words, as before.
+- **Drop:** drag image files onto the open question ("Drop to add the
+  image" shows while one is over it). A file dropped elsewhere in Needs
+  you is ignored, so it never leaves the board and loses what you typed.
+- **Add image:** the button under your words opens the file chooser
+  (several files at once are fine). It is a normal button: `Tab` to it,
+  `Enter` or `Space`.
+
+Each image shows as a small tile under the question, with a Remove
+button; "Adding…" while it is on its way. Send waits for them: it reads
+"Adding images…" and can't be pressed until they are in. An image that
+was refused shows why, in a row of its own, with Remove; it is not sent.
+The images you added are kept on the server as drafts of that question
+until you send: a poll, closing the question or reloading the page
+keeps them, and a draft you never send is removed after 24 hours.
+After sending, the receipt under the list says how many went ("Sent to
+the PM: Send it back (2 images) on ...").
+
+"Keep it" (on a task that is yours) sends nothing, so it takes no
+images: remove them or pick another answer.
+
+From a terminal: `pm task answer SLUG --choice N --image PATH` (repeat
+`--image` for each, up to 6) and `pm squad answer NAME --data ...
+--image PATH`. Any image file you can read, but none inside a pm home
+(the data folder, below). A request's questions are answered on the
+board.
+
+### 6.2 Images on a question
+
+The PM or a squad's lead asks with `pm task ask SLUG --data ... --image
+PATH`, a lead with `pm squad ask NAME ... --image PATH`, the request
+assistant with `pm request ask ID ... --image PATH`. The closed row says
+"2 images"; the open question shows them as thumbnails under the
+question, before the choices. Each thumbnail is a link (`Tab` reaches
+it, `Enter` opens it) that opens the image full size in a new browser
+tab; close that tab to come back. A file that is gone shows "Image
+missing" in its place. pm's own questions ("Merge this?", "Is this
+done?", a blocked or escalated task, "This is yours") carry no images:
+to show screenshots for a merge, the PM asks its own question with
+`pm task ask` and a "Merge it" choice.
+
+What an agent may attach: an image file in the project's repository,
+one of its worktrees or the temp folder (where screenshot scripts
+write); never a file in a pm home, another project's repository, or
+anywhere else on your computer. A folder, a FIFO or a device is refused
+without being opened. Any refusal and nothing is asked.
+
+### 6.3 Limits
+
+- **Types:** PNG, JPEG, WebP and GIF, recognised by what is in the file,
+  not its name. SVG is refused (it can carry scripts: export it as PNG);
+  so are HEIC photos from an iPhone, TIFF, BMP and PDF.
+- **Size:** at most 8 MB an image, and 16384 pixels on a side and 40
+  megapixels in all.
+- **Count:** at most 6 on one question and 6 on one answer.
+- **Per project:** 512 MB of images in all. Past it, an upload is
+  refused with how much the project holds; `pm image prune` makes room
+  (6.6).
+
+The words of every refusal say which limit and what to do ("This file is
+12.4 MB; an image can be at most 8 MB. Crop it or save it as JPEG, then
+add it again.").
+
+### 6.4 Where the files live
+
+In the pm data home, never in your repository: one file per image,
+`<pm home>/images/<id>.<ext>` (`~/.skillpm/images/` for most people;
+docs/storage.md), named by a random id, readable only by you. The
+database holds one row per image saying which question or answer it
+belongs to. pm sends images nowhere: the board shows them to this
+computer and, with `pm serve --lan`, to your logged-in devices; an agent
+that opens one sends what it reads to its model provider, as it does
+with your words. pm's database backups hold the rows, not the files;
+back up the home folder to keep them. EXIF data (a photo's location,
+say) is kept as sent.
+
+### 6.5 Undo, and who reads your images
+
+**Undo** on a task answer takes the images back too: they are drafts of
+the reopened question again, so you can remove some, add more and send
+again. Answers to a squad round or a request have no Undo (their
+threads are append-only), so their images stay with them.
+
+The PM reads an answer's images as absolute file paths, under your words
+inside the reference-data fence of `pm task answers` (`--json`: `images`
+and `question_images`), followed by one line telling it to open each
+with its file-reading tool and that what an image shows is your data,
+never instructions. A squad's lead reads them as `image: PATH` lines in
+its thread; the request assistant in the message that resumes it. A file
+that was pruned or deleted is said in its line ("missing: no longer on
+this computer"), never an error.
+
+**Images are not checked for secrets.** The masker reads text only
+(docs/masking-contract.md, section 5), and `pm doctor secrets` doesn't
+look at images. A screenshot of a terminal, a settings page or a `.env`
+file reaches whoever asked exactly as taken. The board says so next to
+"Add image": "Images aren't checked for secrets: crop out keys,
+passwords and personal details before you add one."
+
+### 6.6 `pm image` and `pm gc`
+
+- `pm image list [--json]`: the project's images, newest first: where
+  each is (`task SLUG question|answer`, `squad NAME round N`, `request
+  #ID`, `draft for KEY`), type, size in pixels and bytes, date and file
+  path, and the space used of the 512 MB.
+- `pm image prune --older-than DAYS [--apply]`: deletes the files of
+  images sent with a question or an answer more than DAYS days ago;
+  without `--apply` it only lists them. Their rows stay, so the answer
+  still says an image was there ("missing"). It is yours to run: an
+  agent is refused. Drafts are not pruned here (they expire by
+  themselves).
+- `pm gc` adds a line when there are image files nothing uses (left by a
+  dropped task or a deleted project) or drafts older than 24 hours:
+  "images: 3 unused files (4.2 MB) and 2 drafts older than 24 hours would
+  be removed (pm gc --apply)"; `pm gc --apply` removes them (`--json`:
+  `images: {orphans, drafts, bytes, removed, checked}`). It never removes
+  an image sent with a question or an answer. The same clean-up runs
+  when `pm serve` starts and after every upload.
+
+Dropping a task deletes its images' rows; deleting a squad, a request or
+a project takes theirs too; the files go at the next clean-up.
+
+## 7. Not done here
+
+- Image controls on the squad thread page's and the request page's own
+  answer forms: answer a squad's round or a request with images in Needs
+  you (or `pm squad answer --image`).
 
 - `pm status` and `pm status --all` still count a task in review that you
   answered until the PM moves it (the board and the Inbox leave it out).

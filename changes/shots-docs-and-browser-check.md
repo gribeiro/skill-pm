@@ -1,0 +1,2 @@
+section: Docs
+- Needs you: docs/needs-you.md has a section on images (adding them to an answer by paste, drop, "Add image" or `--image PATH`; seeing a question's images; the limits; where the files live; Undo; what agents may attach and how they read them; that images aren't checked for secrets; `pm image list|prune` and `pm gc`). docs/storage.md, docs/squad-messages.md, docs/masking-contract.md, the README, the agent reference and the /pm skill say the same.

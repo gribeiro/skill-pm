@@ -12,4 +12,4 @@
 
 60 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
 
-70 | `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone |
+70 | `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone; also image files nothing uses and image drafts over 24 hours old (an `images:` line; `--json`: `images`), never an attached image |

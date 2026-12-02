@@ -240,7 +240,10 @@ is the one list the masker has.
 
 ## 5. Out of scope
 
-- Secrets in images, PDFs or any binary file.
+- Secrets in images, PDFs or any binary file. This includes the images
+  on Needs-you questions and answers (docs/needs-you.md, section 6): pm
+  stores and hands them on exactly as sent, and `pm doctor secrets`
+  doesn't scan them.
 - Secrets the user types on the board, or into `pm` at a terminal
   (warned, stored as typed).
 - A secret split across messages, fields, writes or commits.
