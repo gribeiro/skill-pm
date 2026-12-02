@@ -110,17 +110,32 @@ def post_message(req):
 
 
 @route("POST", "squads/<project>/<name>/answers", doc="""{answers:
-       [{selected: [label], other}]}, one per question of the lead's open
-       round; 201 + {message, thread, lead (what the write did
+       [{selected: [label], other}], images?}, one answer per question of
+       the lead's open round; ``images``: ids of the round's drafts
+       (``squad:NAME``, at most 6, in order), tied to the answer; 201 +
+       {message, thread, images (how many went), lead (what the write did
        for the lead: none, running, waking, stopped, unreachable, held,
        or null), held (the line to show when the lead was stopped on
-       purpose: stored, not woken)}""")
+       purpose: stored, not woken)}; 400 an image that isn't one of the
+       round's drafts (nothing is answered)""")
 @lan_rules.agent_action("squad_wake", started=lan_rules.lead_woken)
 def post_answers(req):
+    from pmtool import answer_images, images
     p, name = _squad(req)
-    body = _fields(req.body, ("answers",))
-    return 201, _do(req, p, name, "message", sm.answer, body.get("answers"),
-                    by=sm.YOU, writer=text_mask.USER, kick=True), None
+    body = _fields(req.body, ("answers", "images"))
+    try:
+        ids = answer_images.ids_of(body.get("images"))
+    except ValueError as e:
+        raise HTTPError(400, str(e), field="images") from None
+    try:
+        out = _do(req, p, name, "message", sm.answer, body.get("answers"),
+                  by=sm.YOU, writer=text_mask.USER, images=ids, kick=True)
+    except images.Refused as e:
+        raise HTTPError(e.status, str(e), field="images") from None
+    # The board gets how many images went, never their file paths.
+    out["images"] = len(images.of_squad_message(
+        req.conn, out["message"]["id"])) if ids else 0
+    return 201, out, None
 
 
 @route("POST", "squads/<project>/<name>/read", doc="""{upto?}: you have

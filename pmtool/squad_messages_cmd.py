@@ -5,7 +5,7 @@ thread (:mod:`pmtool.squad_messages`, contract in
     pm squad thread NAME [--unread] [--after ID] [--limit N] [--no-mark]
     pm squad say NAME TEXT|- [--no-wake]   (you, the PM, the squad's lead)
     pm squad ask NAME --file F|--data JSON (the squad's lead)
-    pm squad answer NAME --file F|--data JSON   (you)
+    pm squad answer NAME --file F|--data JSON [--image PATH]...   (you)
     pm squad read NAME [--upto ID]         (you, the PM, the squad's lead)
     pm squad threads                       (every squad's thread in brief)
 
@@ -255,11 +255,24 @@ def cmd_ask(ctx, args):
 
 def cmd_answer(ctx, args):
     name, by = _caller(ctx, args.name, "answer")
-    m = sm.answer(ctx.conn, ctx.project, name, _input(args), by=by,
-                  writer=_writer(by))
+    answers = _input(args)
+    # --image: the user's files, with pm task answer --image's path rules
+    # (pmtool/image_delivery.py), tied to the answer message.
+    from pmtool import image_delivery
+    files = image_delivery.store_user_files(ctx.conn, args.image)
+    try:
+        m = sm.answer(ctx.conn, ctx.project, name, answers, by=by,
+                      writer=_writer(by), files=files)
+    except BaseException:
+        image_delivery.discard(files)  # rolled back: no row keeps them
+        raise
+    shots = sm.with_images(ctx.conn, ctx.project, [dict(m)])[0].get(
+        "images", [])
     data, out = _with(ctx, name, "message", m,
                       "answered round %d of squad %s's questions (message "
-                      "%d)" % (m["data"]["round"], name, m["id"]))
+                      "%d)%s" % (m["data"]["round"], name, m["id"],
+                                 image_delivery.count(len(shots))))
+    data["images"] = shots
     return _kick(ctx, name, by, data, out)
 
 
@@ -339,6 +352,10 @@ def register(ssub):
                          "you: answer the lead's open questions")
     an.add_argument("name")
     _json_args(an)
+    an.add_argument("--image", action="append", default=[], metavar="PATH",
+                    help="attach an image file to your answer (PNG, JPEG, "
+                         "WebP or GIF; repeat for each, at most 6; never a "
+                         "file in pm's data home)")
     r = cli.add_command(ssub, "read", cmd_read,
                         "mark a squad's thread read (up to --upto ID)")
     r.add_argument("name")

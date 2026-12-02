@@ -7,17 +7,18 @@
 // that has focus, Enter sends, Esc closes it. Under the choices it says
 // what will happen ("The PM merges it.") before you send; a choice that
 // throws work away asks you to confirm first. What you picked and typed is
-// kept per item across polls until it is sent. A task's question also
-// takes images on your answer (needs-images.js): Send waits for them.
+// kept per item across polls until it is sent. Your answer also takes
+// images (needs-images.js) on a task's question, a squad lead's round and
+// the assistant's questions on a request: Send waits for them.
 import { el, errorText, feature, state, ui } from "/core.js";
 import { OTHER } from "/ask-view.js";
 import { sendAnswer } from "/needs-ask-data.js";
 import { imageControl } from "/needs-images.js";
 import { KEEP_NO_IMAGES } from "/needs-images-data.js";
 
-// The items whose answer takes images: a task's (not a setup's, a squad
-// round's or a request's yet).
-var IMAGE_KINDS = { ask: 1, review: 1, blocked: 1, escalation: 1, yours: 1 };
+// The items whose answer takes images: a task's, a squad round's and a
+// request's (never a setup's: it is done in a terminal, not answered).
+var IMAGE_KINDS = { ask: 1, review: 1, blocked: 1, escalation: 1, yours: 1, squad: 1, request: 1 };
 
 var drafts = {}; // item key -> {sel: {qi: [values]}, text: {"qi/value": text}}
 var seq = 0;
@@ -44,7 +45,7 @@ export function askForm(item, on) {
   var shots = ui.questionImages && ui.questionImages(item); // question-images.js
   if (shots) form.append(shots);
   item.questions.forEach(function (q, i) { form.append(fieldset(item, q, i, id, d)); });
-  var pics = item.task && IMAGE_KINDS[item.kind] ?
+  var pics = IMAGE_KINDS[item.kind] && !item.read_only ?
     imageControl({ project: item.project || state.project, key: item.key, zone: form }) : null;
   if (pics) form.append(pics.node);
   var said = el("p", "needs-said");

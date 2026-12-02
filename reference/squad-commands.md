@@ -22,7 +22,7 @@
 
 110 | `pm squad ask NAME --file F\|--data JSON [--image PATH]...` | the squad's lead only: multiple-choice questions for the user (one round open at a time), with up to 6 images |
 
-120 | `pm squad answer NAME --file F\|--data JSON` | you: answer the lead's open questions |
+120 | `pm squad answer NAME --file F\|--data JSON [--image PATH ...]` | you: answer the lead's open questions (`--image`: up to 6 PNG, JPEG, WebP or GIF files, none in a pm home, as `pm task answer --image`; the lead reads their paths in its thread) |
 
 130 | `pm squad read NAME [--upto ID]` | mark the thread read (you, the PM, the squad's own lead) |
 

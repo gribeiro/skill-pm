@@ -63,8 +63,6 @@ ASK_HELP = ('pm task ask needs a question with 2 to 4 choices: --data '
 # Images on an answer (docs/spikes/needs-you-images.md, section 5.1).
 KEEP_NO_IMAGES = ("“Keep it” sends nothing, so it takes no images: "
                   "remove them or pick another answer.")
-NO_IMAGES_HERE = ("This answer can't carry images yet: remove them to "
-                  "send it.")
 
 
 class NeedsConfirm(ValueError):
@@ -830,12 +828,15 @@ def answer(conn, project, key, answers, writer=_USER,
            images=None):
     """Answer the item ``key`` (``task:SLUG``, ``squad:NAME`` or
     ``request:ID``) with ``answers`` (``[{selected: [label], other}]``, one
-    per question) and, on a task item, its images: ``images`` (the ids of
-    its drafts, in order, from the board) and ``files`` (images stored for
-    a terminal answer, :func:`pmtool.image_delivery.store_user_files`; the
-    caller discards them when this raises). Returns ``{key, kind, said,
-    reader, images (the answer's images, agent shape; a task item only),
-    ...}``. Raises KeyError (nothing waits as ``key``), ValueError (a bad
+    per question) and its images: ``images`` (the ids of the item's
+    drafts, in order, from the board) and ``files`` (images stored for a
+    terminal answer, :func:`pmtool.image_delivery.store_user_files`; the
+    caller discards them when this raises). A squad round's images tie to
+    its answer message, a request's to its ``answers`` message
+    (:mod:`pmtool.answer_images`); a read-only setup item takes none (it
+    can't be answered). Returns ``{key, kind, said, reader, images (the
+    answer's images, agent shape), ...}``. Raises KeyError (nothing waits
+    as ``key``), ValueError (a bad
     answer; :class:`pmtool.images.Refused` for an image that isn't one of
     the item's drafts) or :class:`NeedsConfirm`."""
     from pmtool import text_mask
@@ -850,24 +851,26 @@ def answer(conn, project, key, answers, writer=_USER,
         raise Stale("the question on %s changed since you saw it: look at "
                     "it again" % item["task"]["slug"])
     clean = _check_answers(item, answers)
-    if images and item["kind"] not in TASK_KINDS:
-        from pmtool import images as store
-        raise store.Refused(NO_IMAGES_HERE)
-    if files and item["kind"] not in TASK_KINDS:
-        raise ValueError("--image goes with an answer about a task")
     if item["kind"] == "squad":
-        from pmtool import squad_messages as sm
+        # The images tie to the answer message (pmtool/answer_images.py).
+        from pmtool import image_delivery, squad_messages as sm
+        from pmtool import images as store
         m = sm.answer(conn, project, item["squad"], clean_for(clean),
-                      by=sm.YOU, writer=writer)
+                      by=sm.YOU, writer=writer, images=images, files=files)
+        shots = [image_delivery.shape(r)
+                 for r in store.of_squad_message(conn, m["id"])] \
+            if images or files else []
         return {"key": key, "kind": "squad", "said": item["other_said"],
                 "reader": LEAD, "squad": item["squad"], "message": m["id"],
-                "choice": _words(clean)}
+                "choice": _words(clean), "images": shots}
     if item["kind"] == "request":
         from pmtool import assistant
-        assistant.answer(conn, project, item["request"], clean_for(clean),
-                         hint, db_path)
+        got = assistant.answer(conn, project, item["request"],
+                               clean_for(clean), hint, db_path,
+                               images=images, files=files)
         return {"key": key, "kind": "request", "said": item["other_said"],
-                "reader": "assistant", "choice": _words(clean)}
+                "reader": "assistant", "choice": _words(clean),
+                "message": got["message"], "images": got["images"]}
     out = _answer_task(conn, project, item, clean, writer, confirm, hint,
                        files=files, image_ids=images)
     out.update(key=key, kind=item["kind"])

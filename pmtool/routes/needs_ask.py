@@ -73,7 +73,8 @@ def get_needs(req):
 
 @route("POST", "needs/<project>/answer", doc="""{key, answers:
        [{selected: [label], other}], confirm?, seen?: {ask_id, updated},
-       images? (on a task item: ids of its drafts, at most 6, in order),
+       images? (ids of the item's drafts, at most 6, in order: a task's,
+       a squad round's or a request's; never a setup item's),
        rows? (task ids: ``needs`` is then the strip's read, as GET's
        ``rows``)}:
        answer what waits on you; the answer goes to whoever asked. 200
