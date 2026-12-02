@@ -70,6 +70,9 @@ def _template(tmp, env):
     sh(src, *g, "commit", "-q", "-m", "Release v70.3.0", env=env)
     sh(src, *g, "tag", "-a", "v70.3.0", "-m", "## [70.3.0] - 2026-11-29\n\n"
        "### Added\n\n- The first release.", env=env)
+    # One pack instead of about 700 loose objects: the clones made from
+    # here (hard links) and each test's copy of them hold 30 files, not 700.
+    sh(src, *g, "repack", "-a", "-d", "-q", env=env)
     # Build the CLI index once (pmtool/__pycache__, ignored by git): each
     # install clone gets a copy, so its first pm command doesn't rebuild it.
     sh(src, sys.executable, os.path.join(src, "bin", "pm"), "--help",
@@ -83,10 +86,33 @@ def set_version(repo, version):
         f.write('__version__ = "%s"\n' % version)
 
 
+def _clonefile():
+    """macOS's clonefile(2) (one call clones a whole folder on APFS), or
+    None where there is none."""
+    try:
+        import ctypes
+        f = ctypes.CDLL(None, use_errno=True).clonefile
+    except (ImportError, OSError, AttributeError):
+        return None
+    f.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32]
+    f.restype = ctypes.c_int
+    return f
+
+
+_CLONEFILE = _clonefile() if sys.platform == "darwin" else None
+
+
 def _copy_tree(names, dest):
     """Copy the folders ``names`` into ``dest`` keeping modification times
-    (so the install's bytecode stays current): one ``cp``, with APFS
-    clones where the file system has them."""
+    (so the install's bytecode stays current): one clonefile(2) per folder
+    on APFS (a few milliseconds for a thousand files, where ``cp -cR``
+    clones file by file), else one ``cp``."""
+    if _CLONEFILE is not None:
+        if all(_CLONEFILE(os.fsencode(n), os.fsencode(os.path.join(
+                dest, os.path.basename(n))), 0) == 0 for n in names):
+            return
+        for n in names:   # not APFS, say: copy them all below
+            shutil.rmtree(os.path.join(dest, os.path.basename(n)), True)
     for flags in ("-cpR", "-pR"):
         p = subprocess.run(["cp", flags] + list(names) + [dest],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -101,8 +127,9 @@ def _copy_tree(names, dest):
 class UpdateWorld(unittest.TestCase):
     """The world described in the module docstring, one per test: built
     once per class (the origin, the source repository and the install
-    cloned from the template, the install's bytecode compiled) and copied
-    into each test's own folder, its remotes pointed at the copy."""
+    cloned from the packed template, the install's bytecode compiled, the
+    indexes refreshed) and copied into each test's own folder, its remotes
+    pointed at the copy."""
 
     WORLD = ("origin.git", "src", "install")
 
@@ -121,10 +148,31 @@ class UpdateWorld(unittest.TestCase):
         sh(cls.world, "git", "clone", "-q", bare, co, env=env)
         shutil.copytree(os.path.join(cls.template, "pmtool", "__pycache__"),
                         os.path.join(co, "pmtool", "__pycache__"))
+        # The checked-out files a minute old: written in the same second as
+        # the index, git would take each as possibly changed ("racily
+        # clean") and hash it again at every git status or add.
+        past = time.time() - 60
+        for repo in (src, co):
+            for d, dirs, names in os.walk(repo):
+                dirs[:] = [x for x in dirs if x not in (".git", "__pycache__")]
+                for n in names:
+                    os.utime(os.path.join(d, n), (past, past),
+                             follow_symlinks=False)
         # The install's bytecode, current for its checkout: each test's
         # first pm command then doesn't compile every module it imports.
         sh(cls.world, sys.executable, "-m", "compileall", "-q",
            os.path.join(co, "pmtool"), env=env)
+        # A copy has new inode numbers and change times, so git's index
+        # would take every file as possibly changed and hash it again at
+        # each test's first git status or add (0.1 s each, twice a test).
+        # Compare modification time and size only (both kept by the copy;
+        # file contents and what git reports are the same), with the index
+        # refreshed once here.
+        for repo in (src, co):
+            sh(repo, "git", "-C", repo, "config", "core.checkStat", "minimal",
+               env=env)
+            sh(repo, "git", "-C", repo, "update-index", "-q", "--refresh",
+               env=env)
 
     @classmethod
     def tearDownClass(cls):
@@ -706,9 +754,20 @@ class StrayTagTest(UpdateWorld):
         the newest) don't make --check slow: git runs a fixed number of
         times whatever the count (one batch for which commits are here,
         then one ancestry check), never once per tag."""
-        script = ("set -e; c=$(git rev-parse HEAD); i=0; while [ $i -lt 290 ]; "
-                  "do git tag -a v1.$i.0 -m r $c; i=$((i+1)); done")
-        sh(self.src, "sh", "-c", script, env=self.env)
+        # 290 annotated tags on HEAD, as `git tag -a v1.N.0 -m r` makes
+        # them, written by one git process instead of 290.
+        head = self.out(self.src, "rev-parse", "HEAD")
+        stream = "".join("tag v1.%d.0\nfrom %s\ntagger T <t@example.com> "
+                         "1764547200 +0000\ndata 2\nr\n\n" % (i, head)
+                         for i in range(290))
+        p = subprocess.run(["git", "-C", self.src, "fast-import", "--quiet"],
+                           input=stream, env=self.env, text=True,
+                           capture_output=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(len(self.out(self.src, "for-each-ref", "--format=x",
+                                      "refs/tags/v1.*").split()), 290)
+        self.assertEqual(self.out(self.src, "cat-file", "-t", "v1.289.0"),
+                         "tag")
         self.git(self.src, "push", "-q", "origin", "--tags")
         self.git(self.src, "checkout", "-q", "-b", "side")
         for v in range(1, 11):
