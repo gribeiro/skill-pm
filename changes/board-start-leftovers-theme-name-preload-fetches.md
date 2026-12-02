@@ -1,0 +1,3 @@
+section: Changed
+- The board's first load asks for less with many projects: with 20 projects, 28 API requests instead of 48 (2 preference requests instead of 21). Every project's own theme comes in one new `GET /api/theme-names` answer, asked for when the project picker is first pointed at, touched, focused or typed in, instead of one `/api/prefs?project=` per project at start. The events poll's starting point and the Activity feed's first 50 rows now share one `/api/events?limit=50` request; an event that comes in between still reaches the feed through the poll.
+- The Requests panel no longer shows another project's requests when the project changes while its list is on its way: the list asked for the old project is dropped and the shown project's is asked for.

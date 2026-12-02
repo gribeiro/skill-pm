@@ -19,6 +19,10 @@
 //       gave them on this page, asking only if nobody did yet (it shares
 //       the request on its way); resolves to true once they came, false
 //       when they didn't (offline: getPref() then gives the cached ones);
+//   seedPref(key, byProject)         one key's value for projects whose
+//       prefs weren't asked for on this page ({project: value, null: none},
+//       e.g. GET /api/theme-names): cached as if their answer had come, so
+//       a switch and the next first paint have it; a loaded one is kept;
 //   readLocal / writeLocal           first-paint caches of server data
 //       (display.js, views.js): JSON in localStorage, memory when blocked.
 // Every value is also cached in localStorage ("pm-prefs"), used only for the
@@ -212,6 +216,18 @@ export function loadPrefs(p) {
   p = p || "";
   var req = loading[p] || (loaded[p] ? Promise.resolve() : loadLayer(p));
   return req.then(function () { return !!answered[p]; });
+}
+
+export function seedPref(key, byProject) {
+  var changed = [];
+  Object.keys(byProject || {}).forEach(function (p) {
+    var v = byProject[p];
+    if (!p || loaded[p] || busy(p, key) || ((v === null || v === undefined) && !layers[p])) return;
+    if (put(p, key, v)) changed.push(p);
+  });
+  if (!changed.length) return;
+  saveCache();
+  changed.forEach(function (p) { fire(key, has(layers[p], key) ? layers[p][key] : null, p); });
 }
 
 export function refreshPrefs(p) {

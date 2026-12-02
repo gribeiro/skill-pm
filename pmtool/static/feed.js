@@ -1,14 +1,15 @@
 // PM local board: the Activity feed, and describeEvent(), the one place that
 // turns an event into a sentence (the detail sheet's "Recent events" uses it
 // too). The feed is a right rail at >= 1280 px and a drawer below that.
-// Its first 50 events come from one /api/events?limit=50 fetch per project;
-// after that it only takes what core.js's poll hands to onEvents(). Quiet
+// Its first 50 events come from the one /api/events?limit=50 per project
+// that the poll's cursor uses too (first-events.js); after that it only
+// takes what core.js's poll hands to onEvents(). Quiet
 // kinds (eventKind(k, { quiet: true })) never show: the server skips them
 // (ui.quietKinds, from feed-quiet.js). A kind's feed(data, ev) returning
 // false leaves that one event out of the feed only (one row per relation,
 // no request bookkeeping rows); the task sheet still lists it.
 import {
-  $, ALL, LANE_LABEL, ago, api, el, enc, eventKindSpec, feature, findTask, state, ui, when
+  $, ALL, LANE_LABEL, ago, el, eventKindSpec, feature, findTask, state, ui, when
 } from "/core.js";
 import { duration } from "/runs.js";
 
@@ -291,9 +292,7 @@ function load() {
   loadedFor = p;
   items = [];
   rows = {};
-  var skip = ui.quietKinds ? ui.quietKinds().join(",") : "";
-  api("GET", "/api/events?limit=" + LIMIT + (p ? "&project=" + enc(p) : "") +
-      (skip ? "&skip=" + enc(skip) : "")).then(function (data) {
+  ui.firstEvents(p).then(function (data) {
     if (loadedFor !== p) return;
     merge((data && data.events) || []);
     renderFeed();
