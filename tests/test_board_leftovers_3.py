@@ -183,48 +183,12 @@ class Browser:
         # No Runtime.evaluate until the new page has loaded: one sent while
         # Chrome swaps the documents can go unanswered (the socket's 30 s
         # TimeoutError in TestGalleryFontSwapInChrome and
-        # TestGalleryWordsInChrome under load). A fixed 0.2 s sleep used to
-        # stand in for the load; on a loaded machine wait_rendered's checks
-        # then ran mid-navigation. Wait for Page.navigate's reply, then for
-        # the new document's Page.loadEventFired (Page.enable is on; events
-        # come in order, so one after the reply is this navigation's).
-        # That wait is on the load itself, so it gets its own deadline: at a
-        # load average of 200 on a shared machine a page load took over the
-        # socket's 30 s.
-        import json
-        import socket
+        # TestGalleryWordsInChrome under load). CDP.navigate waits for
+        # Page.navigate's reply, then the new document's load event, with a
+        # deadline of its own (a load took over 30 s at a load average of
+        # 200).
         cdp = self.cdp
-        cdp.next_id += 1
-        mid = cdp.next_id
-        cdp.ws.send_text(json.dumps({"id": mid, "method": "Page.navigate",
-                                     "params": {"url": self.url.rstrip("/") + path}}))
-        replied = False
-        end = time.monotonic() + self.LOAD_S
-        was = cdp.ws.sock.gettimeout()
-        try:
-            while True:
-                left = end - time.monotonic()
-                if left <= 0:
-                    raise AssertionError("%s did not load within %d s" % (path, self.LOAD_S))
-                cdp.ws.sock.settimeout(left)
-                try:
-                    msg = json.loads(cdp.ws.recv_text())
-                except socket.timeout:
-                    raise AssertionError("%s did not load within %d s" % (path, self.LOAD_S)) from None
-                if msg.get("id") == mid:
-                    err = msg.get("error") or msg.get("result", {}).get("errorText")
-                    if err:
-                        raise AssertionError("navigating to %s: %s" % (path, err))
-                    replied = True
-                    # No loaderId: a same-document navigation (only the
-                    # #hash differs from the page's address), which fires
-                    # no load event; it is done once Chrome replies.
-                    if "loaderId" not in msg.get("result", {}):
-                        break
-                elif replied and msg.get("method") == "Page.loadEventFired":
-                    break
-        finally:
-            cdp.ws.sock.settimeout(was)
+        cdp.navigate(self.url.rstrip("/") + path, timeout=self.LOAD_S)
         if rendered:
             self.shots.wait_rendered(cdp)
 

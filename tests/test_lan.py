@@ -788,7 +788,7 @@ class TestPhoneInChrome(LanCase):
                 self.cdp.call("Network.clearBrowserCookies")
                 self.cdp.call("Emulation.setEmulatedMedia", features=[
                     {"name": "prefers-color-scheme", "value": theme}])
-                self.cdp.call("Page.navigate", url=base + "/settings")
+                self.cdp.navigate(base + "/settings")
                 self.wait("!!document.querySelector('#passcode')")
                 self.no_overflow("login page")
                 self.assertEqual(self.cdp.evaluate(
@@ -799,11 +799,11 @@ class TestPhoneInChrome(LanCase):
                 self.enter(PASSCODE)
                 self.wait("location.pathname === '/settings' && "
                           "!!document.querySelector('meta[name=pm-write-token]')")
-                self.cdp.call("Page.navigate", url=base + "/")
+                self.cdp.navigate(base + "/")
                 self.wait("document.body.innerText.indexOf(%s) >= 0"
                           % json.dumps(SECRET_TEXT))
                 self.no_overflow("board")
-                self.cdp.call("Page.navigate", url=base + "/settings/network")
+                self.cdp.navigate(base + "/settings/network")
                 self.wait("document.body.innerText.indexOf("
                           "'Log out this device') >= 0")
                 self.no_overflow("settings")
