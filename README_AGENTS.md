@@ -903,7 +903,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, faee264e -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, ae81ccf3 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -935,6 +935,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/stats?project=&sprint=` | the `pm stats --json` payload; `sprint` defaults to the active sprint (else all), `all` = every sprint |
 | `GET /api/transcript/<project>/<slug>?run=&after=&limit=&tail=` | a run's agent transcript (default: the latest run with one): `{run, runs, state, message, source, items, next, more, counts, bytes}`; `state` is `live`, `archived` or `missing`; page with `after` = the last `next`. Only the recorded file is read; secrets are masked |
 | `GET /api/themes` | `{default, attribute, themes: [{id, name, author, licence, credit, description, fonts, preview: {light, dark, style}}]}`: the board's themes, the default first (one per file in `pmtool/static/themes/`; one that breaks the contract is left out; [docs/design/themes.md](docs/design/themes.md)) |
+| `GET /api/theme-names` | `{key, projects: {name: id\|null}}`: every project's own theme (its `board.theme-name` pref; null: it follows the board's theme), in one answer; the board asks for it when the project picker is first used, so a switch has the project's theme at hand |
 | `GET /api/transcripts/<project>` | `{tasks: {slug: {run, open}}}`: tasks with a transcript recorded (the cards' Transcript button) |
 | `GET /api/squads?project=&sprint=&archived=` | one row per squad plus the `(supervisor)` bucket: counts, needs-you, escalations, in-progress tasks; archived squads only with `archived=1` (each row has `archived`, `archived_at`); `archived: {count, shown, names}` either way |
 | `GET /api/squads/<project>/<name>` | one such row (an archived squad's too) |

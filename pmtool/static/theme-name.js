@@ -28,7 +28,7 @@
 import { api } from "/api.js";
 import { $, feature, state } from "/core.js";
 import { announce } from "/keys.js";
-import { getPref, onPref, prefsReady, refreshPrefs, setPref } from "/prefs.js";
+import { getPref, onPref, prefsReady, refreshPrefs, seedPref, setPref } from "/prefs.js";
 
 export var THEME_NAME_PREF = "board.theme-name";
 export var DEFAULT_THEME = "default";
@@ -124,21 +124,25 @@ function nameOf(id) {
 
 // The project shown and its own pick, as theme.js last applied them: a
 // poll or render that brings the same pair changes nothing.
-var followed = null, followedProject = null, preloaded = false;
-var PRELOAD_MAX = 50;
+var followed = null, followedProject = null, preloaded = null;
 
-// Every project's prefs, once: a switch to a project not shown yet then
-// has its pick at hand (prefs.js caches it for the next first paint too).
+// Every project's own pick in one answer (GET /api/theme-names), asked for
+// once when the header's project picker is pointed at, touched or focused:
+// a switch to a project not shown yet then has its pick at hand (prefs.js
+// caches it for the next first paint too). Not at start: it asked for each
+// project's prefs there (up to 50 requests). A switch made elsewhere (the
+// command menu, a link) applies the cached pick, and the server's answer
+// for that project corrects it, as for any switch.
 function preload() {
-  if (preloaded || !state.projects.length) return;
-  preloaded = true;
-  state.projects.slice(0, PRELOAD_MAX).forEach(function (r) { getPref(THEME_NAME_PREF, null, r.name); });
+  if (preloaded) return;
+  preloaded = api("GET", "/api/theme-names").then(function (res) {
+    if (res && res.projects) seedPref(THEME_NAME_PREF, res.projects);
+  }, function () { preloaded = null; /* asked again next time */ });
 }
 
 function follow() {
   var t = T();
   if (!t || (!state.ready && !state.projects.length)) return;
-  preload();
   var p = shownProject(), pick = p ? getPref(THEME_NAME_PREF, null, p) : null;
   pick = typeof pick === "string" ? pick : "";
   var key = p + "\n" + pick;
@@ -187,6 +191,14 @@ function bindThemeName() {
   // arrive (board.js switches state.project first; this listener is later).
   var sel = $("project");
   if (sel) sel.addEventListener("change", follow);
+  // The picker (project-picker.js's combobox, or the select it stands for)
+  // pointed at, touched, focused or typed in: every project's pick, once.
+  ["pointerover", "pointerdown", "focusin", "keydown"].forEach(function (k) {
+    document.addEventListener(k, function (e) {
+      var n = e.target;
+      if (!preloaded && n && (n.id === "project-combo" || n.id === "project")) preload();
+    }, true);
+  });
   prefsReady().then(function () {
     var mine = t.ownName(), saved = getPref(THEME_NAME_PREF, null);
     if (mine && saved === null) setPref(THEME_NAME_PREF, mine);

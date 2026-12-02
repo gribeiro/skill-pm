@@ -56,10 +56,12 @@ class TestPerProjectWiring(unittest.TestCase):
         self.assertIn('announce("Theme: " + nameOf(now) + ", for " + (p ? "project " + p : "all projects"));', js)
         # A project's own pref never lands in the board-wide default.
         self.assertIn("if (!p) { t.sharedName(v); dropUnknown(); return; }", js)
-        # Every project's pick is asked for once, so a switch to a project
-        # not shown yet has it at hand; a switch asks again (a stale cached
-        # pick) and announces after that answer, once.
-        self.assertIn("state.projects.slice(0, PRELOAD_MAX).forEach(function (r) { getPref(THEME_NAME_PREF, null, r.name); });", js)
+        # Every project's pick is asked for once (GET /api/theme-names, when
+        # the project picker is pointed at, touched, focused or typed in), so
+        # a switch to a project not shown yet has it at hand; a switch asks
+        # again (a stale cached pick) and announces after that answer, once.
+        self.assertIn('api("GET", "/api/theme-names")', js)
+        self.assertIn('n.id === "project-combo"', js)
         self.assertIn("(p ? refreshPrefs(p) : Promise.resolve())", js)
         self.assertLess(js.index("refreshPrefs(p)"), js.index('announce("Theme: "'))
 
@@ -290,6 +292,11 @@ class TestThemePerProjectInChrome(unittest.TestCase):
         b.js("document.getElementById('project-combo').select(), 1")
         for ch in project:
             b.key(ch)
+        # Typing in the picker asked for every project's pick (once per
+        # page): alpha's is cached before the switch (a person takes longer
+        # than these keys).
+        b.wait("!!((JSON.parse(localStorage.getItem('pm-prefs') || '{}').layers || {})[%r] || {})"
+               "['board.theme-name']" % B, 10)
         b.key("Enter")
         b.wait("document.getElementById('project').value === %r" % project)
 
@@ -381,7 +388,7 @@ class TestThemePerProjectInChrome(unittest.TestCase):
         b = self.b
         b.open("/?project=%s" % A)
         b.wait("%s === 'nord'" % NAME, 10)
-        time.sleep(0.5)   # every project's pick asked for once
+        time.sleep(0.5)
         conn = db.connect(b.db_path)
         try:
             prefs.set_pref(conn, "project", "board.theme-name", "floe", B)

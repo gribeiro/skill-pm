@@ -28,12 +28,19 @@ from tests.test_board_leftovers_4 import Browser
 from tests.test_inbox import FeedTestCase, P
 from tests.test_server import ServerTestCase
 
-# API requests on first load of the 300-task board below, the events poll
-# left out: 31 when the machine is quiet, 33 at a load average of 140
-# (requests.js and the gitlinks plugin then ask twice: a render while their
-# first ask is on its way; not fixed here). 34 to 36 before this task. A
-# feature that adds a request at start raises it on purpose, with its reason.
-FIRST_LOAD_MAX = 29
+# API requests on first load of the 300-task board below, the events
+# polls (/api/events?since=) left out: 28, measured on 2026-12-01 at a load
+# average of 13 to 25 (nothing at start is known to ask twice under load any
+# more). History: 34 to 36 before board-first-load-reads-too-much (Inbox
+# items, a second /api/stats and /api/transcripts); 31 to 33 after it, when
+# requests.js and the gitlinks plugin asked again on a render while their
+# first ask was on its way and /api/prefs?project= was asked by display.js
+# and prefs.js each; 29 after board-start-small-duplicate-fetches-prefs-twice
+# fixed those; 28 since board-start-leftovers-theme-name-preload-fetches,
+# where the poll's starting cursor and the Activity feed share one
+# /api/events?limit=50 (first-events.js). A feature that adds a request at
+# start raises it on purpose, with its reason.
+FIRST_LOAD_MAX = 28
 INBOX_OFF_PAGE_MAX = 10000   # bytes of one /api/inbox while it doesn't show
 
 
