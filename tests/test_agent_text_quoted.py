@@ -87,6 +87,8 @@ COMMANDS = {
     ("sprint", "show"): [["sprint", "show"], ["sprint", "show", S2]],
     ("sprint", "set"): ["sprint", "set", S2, "--milestone", MS],
     ("sprint", "delete"): ["sprint", "delete", S2],
+    ("sprint", "rename"): [["sprint", "rename", S2, "S2b", "--dry-run"],
+                           ["sprint", "rename", S2, "S2b"]],
     ("sprint", "update"): ["sprint", "update", "S21", "--health",
                            "on-track", "--text", H("MKARGSUPD")],
     ("sprint", "updates"): [["sprint", "updates"],

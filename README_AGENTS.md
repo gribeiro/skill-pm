@@ -279,7 +279,7 @@ Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart
 
 ### Sprints
 
-<!-- generated: sprints.commands from reference/ by scripts/reference.py, b4b415ed -->
+<!-- generated: sprints.commands from reference/ by scripts/reference.py, 96eff7ae -->
 | command | does |
 |---|---|
 | `pm sprint add NAME [--goal G] [--milestone M]` | add a planned sprint (in milestone `M`) |
@@ -287,6 +287,7 @@ Branch names (`pm/<slug>`) and the repo folder don't change. Afterwards, restart
 | `pm sprint start NAME [--out-of-order]` | make a planned sprint active (at most one per project); refused, naming the next one, when another planned sprint is next in run order and a roadmap goal's sprint is among them (sprints with no goal start in any order); `--out-of-order` starts it anyway (logged; docs/roadmap.md, section 16) |
 | `pm sprint close [NAME] [--carry-to NAME]` | close the active (or named) sprint and print its retro; `next_sprint` in `--json`: the sprint to start now |
 | `pm sprint delete NAME [--force]` | delete a planned sprint with no tasks (archived ones count) and no updates; `--force` when a goal request was planned into it (its plan shows it as deleted). Lists the saved views that pick it (left as they are); snoozes waiting on it move to the next planned sprint. Also the strip's "Delete sprint" |
+| `pm sprint rename OLD NEW [--dry-run]` | rename a sprint of any status; everything that names it follows in one transaction (`sprint_rename` event); `NEW` passes `pm sprint add`'s checks; `OLD` may be `'#N'`, its number in `pm sprint list`; `--dry-run` lists what would change. Also the strip's "Rename" |
 | `pm sprint set NAME --milestone M\|-` | put a sprint in milestone `M`, or in none (`-`) |
 | `pm sprint show [NAME]` | a sprint's goal, milestone, counts, latest update and tasks (default: active) |
 | `pm sprint update [NAME] --health H --text T [--author pm\|you]` | post a status update on the active (or named) sprint: `H` is `on-track`, `at-risk` or `off-track`; the text comes from `--text` or stdin |
@@ -904,7 +905,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, ae81ccf3 -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 971b40c5 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -926,6 +927,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/runs/<project>?slugs=` | the runs of up to 200 tasks (comma-separated slugs): `{project, runs: {slug: [{run, started, finished, outcome}]}}`, as the task's `runs`; an unknown slug is left out. The board's run chips ask it once per 200 tasks whose counts changed |
 | `GET /api/events?project=&since=&limit=&skip=` | events with id > `since`; `skip` leaves out the comma-separated kinds before `limit` applies (the Activity feed skips quiet kinds); with `project`, global pref writes (`pref_set`/`pref_unset` logged under no project) come too; for a project that was renamed, `renamed_to` names its new name |
 | `DELETE /api/sprints/<project>/<sprint>?force=` | delete an empty planned sprint, as `pm sprint delete`: `{sprint, goal, plans, views: [{id, name}], snoozes: {moved, until, woke}, roadmap}`; 404 for an unknown sprint, 400 when it isn't planned or has tasks or updates, 409 when a goal request was planned into it (`force=1` deletes it anyway) |
+| `POST /api/sprints/<project>/<sprint>/rename` | `{name, dry_run?}`: rename a sprint, as `pm sprint rename`: `{project, from, to, status, number, counts, dry_run}`; 404 for an unknown sprint, 400 with `field: name` for a refused name |
 | `GET /api/sprints?project=` | sprints: active, then planned by position, then closed (latest first); `retro` is an object. Without `project`, every project's, each with its `project` |
 | `GET /api/milestones/<project>` / `POST ...` | the project's milestones with their progress (`{project, milestones}`, open first) / add one as you: `{name, goal?, target?}` (`target` `YYYY-MM-DD` or empty), 201 and the milestone; a bad value: 400 with `field` |
 | `POST /api/milestones/<project>/<id>` / `.../close` / `.../reopen` | `{name?, goal?, target?}`: rename it or change its goal or target (the milestone and `changed`) / `{force?}`: close it (409 while a sprint of it is open, unless `force`) / `{}`: reopen it |
