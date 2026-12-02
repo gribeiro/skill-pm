@@ -26,11 +26,13 @@ NODE = shutil.which("node")
 
 
 def declared(flag):
-    """Kinds some module registers with eventKind("kind", { <flag> })."""
+    """Kinds some module registers with eventKind("kind", { ..., <flag> }):
+    the flag anywhere among the options (a kind can be task-scoped and
+    quiet: image_add)."""
     out = set()
     for name in board_files.MODULES:
         code = re.sub(r"(?m)^\s*//.*$", "", board_files.read(name))
-        out.update(re.findall(r'eventKind\("([a-z_]+)",\s*\{\s*' + re.escape(flag) + r"\b", code))
+        out.update(re.findall(r'eventKind\("([a-z_]+)",\s*\{[^{}]*?\b' + re.escape(flag) + r"\b", code))
     return out
 
 

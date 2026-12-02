@@ -33,6 +33,7 @@ PLUGIN_STATIC = os.path.join(os.path.dirname(board_assets.PKG_DIR), "pmtool", "p
 LOCAL_USERS = {"prefs.js", "theme.js", "stale.js"}
 # Per-tab state that must not follow the user to another browser or tab.
 SESSION_USERS = {
+    "needs-ask.js",  # a Needs-you answer's picked choice and typed words, across a reload
     "archive.js",    # "Show archived" in the Done lane, for this tab
     "ask.js",        # the Ask box's unsent draft
     "board.js",      # the Done lane's "Show N more"
