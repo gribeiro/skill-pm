@@ -1104,14 +1104,54 @@ def retry_failed(results, names_of, tries, verbosity, base_tmp):
     return flaky
 
 
-def first_line(tb):
-    """The assertion or error line of a traceback (its last non-blank
-    line that isn't a diff marker), shortened."""
-    lines = [l.strip() for l in tb.strip().splitlines() if l.strip()]
-    for l in lines:
-        if l.startswith(("AssertionError", "worker exited")) or "Error:" in l:
-            return l[:200]
-    return (lines[-1] if lines else "")[:200]
+# pmtool/flaky.py keeps this much of a FLAKY: line's error.
+ERROR_MAX = 300
+CHAINED = ("During handling of the above exception, another exception "
+           "occurred:", "The above exception was the direct cause of the "
+           "following exception:")
+
+
+def error_line(tb, cap=ERROR_MAX):
+    """One line for a failed test's traceback: its exception (the last of a
+    chain), ``Type: message``. A message of several lines (an assertion's
+    msg carrying a process's stderr, whose first line is often a notice
+    such as pm's "plugins are off") keeps the start of its first line and
+    its last line, where the cause is: the first line alone hid it. Text
+    that is not a traceback ("worker exited ...") keeps its first and last
+    lines the same way."""
+    lines = tb.strip().splitlines()
+    i = 0
+    while lines and lines[0].startswith("Traceback"):
+        starts = [n for n in range(i, len(lines))
+                  if lines[n].startswith("Traceback")]
+        if not starts:
+            block = lines[i:]
+            break
+        j = starts[0] + 1
+        while j < len(lines) and (not lines[j].strip()
+                                  or lines[j][:1].isspace()):
+            j += 1  # the frames and their source lines, indented
+        nxt = [n for n in range(j, len(lines) - 2) if lines[n] in CHAINED
+               and lines[n + 2].startswith("Traceback")]
+        if not nxt:
+            block = lines[j:]
+            break
+        i = nxt[0] + 1
+    else:
+        block = lines
+    block = [" ".join(line.split()) for line in block if line.strip()]
+    while len(block) > 1 and block[-1].startswith("? "):
+        block.pop()  # difflib's markers under a changed line
+    if not block:
+        return ""
+    head, last = block[0], block[-1]
+    if len(block) == 1:
+        return head[:cap]
+    if len(head) + len(last) + 5 <= cap:
+        return head + " ... " + last
+    keep = max(cap - 5 - min(len(head), cap // 3), cap // 2)
+    last = last[:keep]
+    return head[:cap - 5 - len(last)] + " ... " + last
 
 
 def flaky_entries(flaky):
@@ -1120,7 +1160,7 @@ def flaky_entries(flaky):
     out = []
     for label, data, _ in flaky:
         for test_id, tb in data["failures"] + data["errors"]:
-            out.append((test_id, first_line(tb), tb))
+            out.append((test_id, error_line(tb), tb))
         for test_id in data["unexpected"]:
             out.append((test_id, "unexpected success", ""))
     return out

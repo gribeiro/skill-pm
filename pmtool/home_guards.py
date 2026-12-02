@@ -6,7 +6,8 @@ Sprint 15 (docs/qa/sprint-15/standalone.md):
   (:mod:`pmtool.serve_presence`).
 - :func:`leftover_tmp` / :func:`remove_leftover_tmp`: the temp file a
   killed ``write_json_atomic`` leaves (``migration.json.tmp-<pid>``) does
-  not make the destination "not empty".
+  not make the destination "not empty"; :func:`live_writer`: one a
+  running migration is writing means that migration is running.
 - :func:`rollback_changes`: what a rollback of a finished migration would
   lose, also writes that log no event. The rule (docs/storage.md, "Moving
   to the SkillPM home"): a rollback refuses over any change in the new
@@ -43,6 +44,35 @@ def leftover_tmp(name):
     m = _TMP_RE.match(name)
     return bool(m) and int(m.group(2)) != os.getpid() \
         and not _pid_alive(int(m.group(2)))
+
+
+def live_writer(folder):
+    """The pid of another live process writing one of the migration's JSON
+    files in ``folder`` (its temp file is there), or None. Such a file is
+    a running ``pm home migrate``'s, not something making the folder "not
+    empty"."""
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return None
+    for n in names:
+        m = _TMP_RE.match(n)
+        if m and int(m.group(2)) != os.getpid() \
+                and _pid_alive(int(m.group(2))):
+            return int(m.group(2))
+    return None
+
+
+def lock_pid(path):
+    """The pid the migration lock's holder wrote in ``path``, when it is a
+    live process other than this one; else None."""
+    try:
+        with open(path) as f:
+            pid = int(f.read(32).strip() or 0)
+    except (OSError, ValueError):
+        return None
+    return pid if pid > 0 and pid != os.getpid() and _pid_alive(pid) \
+        else None
 
 
 def remove_leftover_tmp(folder):

@@ -316,7 +316,7 @@ class RealChromeCleanup(ChromeCleanupCase):
             try:
                 cdp = self.shots.CDP(ws)
                 cdp.call("Page.enable")
-                cdp.call("Page.navigate", url="data:text/html,<title>ok</title><p>hi")
+                cdp.navigate("data:text/html,<title>ok</title><p>hi")
                 end = time.monotonic() + 30
                 while time.monotonic() < end and cdp.evaluate("document.title") != "ok":
                     time.sleep(0.05)
