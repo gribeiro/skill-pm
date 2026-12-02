@@ -270,10 +270,19 @@ def _input(args):
 def cmd_ask(ctx, args):
     rid = _id(args.id)
     ctx.require_project()
-    out = assistant.record_questions(ctx.conn, ctx.project, rid,
-                                     _input(args))
-    return out, ("recorded round %d of questions on request #%d; end your "
-                 "turn now" % (out["round"], rid))
+    from pmtool import question_images as qi
+    data = _input(args)
+    out, shots = qi.ask_with(
+        ctx.conn, ctx.project, args.image, "assistant", "request_question",
+        lambda: assistant.record_questions(ctx.conn, ctx.project, rid, data),
+        lambda o: {"request_message_id": o["message"],
+                   "event": qi.message_event(ctx.conn, ctx.project,
+                                             "request_message",
+                                             o["message"])},
+        hint=ctx.repo)
+    out["images"] = shots
+    return out, ("recorded round %d of questions on request #%d%s; end your "
+                 "turn now" % (out["round"], rid, qi.with_words(len(shots))))
 
 
 def cmd_result(ctx, args):
@@ -342,6 +351,11 @@ def register(sub):
                                               "multiple-choice questions")
     k.add_argument("id")
     _json_args(k)
+    k.add_argument("--image", action="append", default=[], metavar="PATH",
+                   help="an image to show with the questions (PNG, JPEG, "
+                        "WebP or GIF; repeat for up to 6): from the "
+                        "project's repository, a worktree or the temp "
+                        "folder, never from a pm home")
     t = cli.add_command(rsub, "result", cmd_result,
                         "assistant only: record what it did")
     t.add_argument("id")

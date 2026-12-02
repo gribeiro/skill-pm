@@ -50,7 +50,8 @@ def _after_write(req, project):
        asker: {who, squad, label}, task, header, question, context,
        questions: [{header, question, multi_select, other, options:
        [{label, description, said, text, confirm?, open?, keep?}]}],
-       ask_id, since}], answered: [{key, task, choice, text, said,
+       ask_id, since, images: [image] (the question's, asked with
+       --image; [] if none)}], answered: [{key, task, choice, text, said,
        reader_label, read, can_undo, held (the line to show while its
        squad's lead, stopped by you, hasn't read it, else null)}], kept:
        [task id], count}; no

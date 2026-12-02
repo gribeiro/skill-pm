@@ -8,7 +8,7 @@
 // what will happen ("The PM merges it.") before you send; a choice that
 // throws work away asks you to confirm first. What you picked and typed is
 // kept per item across polls until it is sent.
-import { el, errorText, feature } from "/core.js";
+import { el, errorText, feature, ui } from "/core.js";
 import { OTHER } from "/ask-view.js";
 import { sendAnswer } from "/needs-ask-data.js";
 
@@ -29,6 +29,8 @@ export function askForm(item, on) {
   // readers only (it still names the group of choices).
   if (item.questions.length === 1) form.classList.add("needs-one");
   if (item.context) form.append(el("p", "needs-context", item.context));
+  var shots = ui.questionImages && ui.questionImages(item); // question-images.js
+  if (shots) form.append(shots);
   item.questions.forEach(function (q, i) { form.append(fieldset(item, q, i, id, d)); });
   var said = el("p", "needs-said");
   said.id = id + "-said";

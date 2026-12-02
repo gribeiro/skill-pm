@@ -501,7 +501,8 @@ def request_items(conn, project, hint=None, db_path=None):
 
 def items(conn, project, hint=None, db_path=None):
     """Everything waiting on you in ``project``, as questions: ``{project,
-    items, answered, kept, count}`` (``count`` = len(items))."""
+    items, answered, kept, count}`` (``count`` = len(items)); each item
+    has ``images``, its question's (:mod:`pmtool.question_images`)."""
     tasks, answered, kept = task_items(conn, project, hint)
     rest = squad_items(conn, project)
     try:
@@ -514,6 +515,9 @@ def items(conn, project, hint=None, db_path=None):
     except Exception:  # noqa: BLE001 - the questions still show
         pass
     out = tasks + rest
+    # Each item's question images (``images``, the board's shape).
+    from pmtool import question_images
+    question_images.decorate(conn, out)
     return {"project": project, "items": out, "answered": answered,
             "kept": kept, "count": len(out)}
 
