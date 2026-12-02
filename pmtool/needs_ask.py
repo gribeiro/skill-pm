@@ -60,6 +60,11 @@ ASK_HELP = ('pm task ask needs a question with 2 to 4 choices: --data '
             'layout?", "options": [{"label": "Cards", "description": '
             '"one line on what it does"}, {"label": "List"}]}]}\' (up to 3 '
             'questions; the board adds a free-text "Other")')
+# Images on an answer (docs/spikes/needs-you-images.md, section 5.1).
+KEEP_NO_IMAGES = ("“Keep it” sends nothing, so it takes no images: "
+                  "remove them or pick another answer.")
+NO_IMAGES_HERE = ("This answer can't carry images yet: remove them to "
+                  "send it.")
 
 
 class NeedsConfirm(ValueError):
@@ -365,7 +370,8 @@ def _receipt(project, t, ans, now):
             "reader_label": asker_label(d.get("reader") or PM,
                                         d.get("squad")),
             "read": ans["read"] or ans["acted"], "can_undo": not ans["acted"]
-            and not ans["read"], "keep": bool(d.get("keep"))}
+            and not ans["read"], "keep": bool(d.get("keep")),
+            "images": len(d.get("images") or ())}
 
 
 def _lead_read(conn, project, d, marks):
@@ -723,7 +729,8 @@ def merge_answered(conn, project, t, ans, now, hint=None):
 
 
 @db.atomic
-def _answer_task(conn, project, item, clean, writer, confirm, hint=None):
+def _answer_task(conn, project, item, clean, writer, confirm, hint=None,
+                 image_ids=None):
     t = db.get_task(conn, project, item["task"]["slug"])
     if t is None or t["updated"] != item["task"]["updated"]:
         raise Stale("task %s changed while you answered: look at it "
@@ -743,6 +750,9 @@ def _answer_task(conn, project, item, clean, writer, confirm, hint=None):
                 bool(opt.get("keep"))
             if opt.get("confirm") and not confirm:
                 raise NeedsConfirm(opt["confirm"])
+    if keep and image_ids:
+        from pmtool import images
+        raise images.Refused(KEEP_NO_IMAGES)
     if t["status"] == "blocked" and eff.get("owner") == PM and \
             "status" not in eff:
         eff["status"] = "backlog"  # never left blocked by the PM: unblocked
@@ -780,17 +790,29 @@ def _answer_task(conn, project, item, clean, writer, confirm, hint=None):
         "answers": clean, "choice": choice, "text": text, "words": words,
         "said": said,
         "keep": keep, "effect": eff, "prev": prev, "message": msg,
-        "merge": merge, "branch": branch if merge else None, "head": head})
+        "merge": merge, "branch": branch if merge else None, "head": head,
+        **({"images": list(image_ids)} if image_ids else {})})
+    if image_ids:
+        # The drafts of this item become the answer's, in this transaction
+        # (a refused id rolls the whole answer back).
+        from pmtool import images
+        images.attach_drafts(conn, project, item["key"], image_ids,
+                             "task_answer", task_id=t["id"], event_id=eid,
+                             squad_message_id=msg)
     return {"task": t2, "answer": eid, "said": said, "reader": reader,
-            "squad": squad, "message": msg, "choice": words}
+            "squad": squad, "message": msg, "choice": words,
+            "images": len(image_ids or ())}
 
 
 def answer(conn, project, key, answers, writer=_USER,
-           confirm=False, hint=None, db_path=None, seen=None):
+           confirm=False, hint=None, db_path=None, seen=None, images=None):
     """Answer the item ``key`` (``task:SLUG``, ``squad:NAME`` or
     ``request:ID``) with ``answers`` (``[{selected: [label], other}]``, one
-    per question). Returns ``{key, kind, said, reader, ...}``. Raises
-    KeyError (nothing waits as ``key``), ValueError (a bad answer) or
+    per question) and, on a task item, ``images`` (the ids of its drafts,
+    in order: they become the answer's). Returns ``{key, kind, said,
+    reader, images (how many), ...}``. Raises KeyError (nothing waits as
+    ``key``), ValueError (a bad answer; :class:`pmtool.images.Refused` for
+    an image that isn't one of the item's drafts) or
     :class:`NeedsConfirm`."""
     from pmtool import text_mask
     item = find(conn, project, key, hint, db_path)
@@ -804,6 +826,9 @@ def answer(conn, project, key, answers, writer=_USER,
         raise Stale("the question on %s changed since you saw it: look at "
                     "it again" % item["task"]["slug"])
     clean = _check_answers(item, answers)
+    if images and item["kind"] not in TASK_KINDS:
+        from pmtool import images as store
+        raise store.Refused(NO_IMAGES_HERE)
     if item["kind"] == "squad":
         from pmtool import squad_messages as sm
         m = sm.answer(conn, project, item["squad"], clean_for(clean),
@@ -817,7 +842,8 @@ def answer(conn, project, key, answers, writer=_USER,
                          hint, db_path)
         return {"key": key, "kind": "request", "said": item["other_said"],
                 "reader": "assistant", "choice": _words(clean)}
-    out = _answer_task(conn, project, item, clean, writer, confirm, hint)
+    out = _answer_task(conn, project, item, clean, writer, confirm, hint,
+                       image_ids=images)
     out.update(key=key, kind=item["kind"])
     return out
 
@@ -861,11 +887,17 @@ def undo(conn, project, slug, writer=_USER):
         sm.say(conn, project, d["squad"], "Ignore my answer about task %s: "
                "I took it back, and the question is open again." % slug,
                by=sm.YOU, writer=writer)
-    eid = db._log(conn, project, "task_answer_undo", t["id"], {
-        "answer": ans["id"], "choice": d.get("choice")})
+    back = []
+    if d.get("images"):
+        # The answer's images are drafts of the open question again.
+        from pmtool import images
+        back = images.to_drafts(conn, project, ans["id"], "task:" + slug)
+    eid = db._log(conn, project, "task_answer_undo", t["id"], dict({
+        "answer": ans["id"], "choice": d.get("choice")},
+        **({"images": len(back)} if back else {})))
     return {"task": db.get_task(conn, project, slug), "undo": eid,
             "answer": ans["id"], "reader": d.get("reader"),
-            "squad": d.get("squad")}
+            "squad": d.get("squad"), "images": back}
 
 
 # ---------------------------------------------------------------- the PM's side
