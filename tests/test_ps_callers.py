@@ -54,7 +54,7 @@ READERS = {
         "wrapper_check", "wrapper_alive", "running_text"}),
     "server.py": ({"server"}, {"_serve_check", "_is_serve_process"}),
     "assistant.py": ({"assistant"}, {"_wrapper_alive"}),
-    "squad_reach.py": (set(), {"_waker"}),
+    "squad_reach.py": (set(), {"_waker", "_lead_now"}),
     "request_wait.py": (set(), {"_ppid_of"}),
 }
 
@@ -88,9 +88,13 @@ CALLERS = {
         "the wake is still going (until WAKE_MAX_S)",
     ("squad_reach.py", "settle", "squad_runtime.lead_check"):
         "nothing recorded: the next reader asks again",
-    ("squad_reach.py", "kick", "squad_runtime.lead_check"):
-        "starts the wake, which asks again and refuses to start a second "
-        "lead on no answer",
+    ("squad_reach.py", "_lead_now", "squad_runtime.lead_check"): UNKNOWN,
+    ("squad_reach.py", "kick", "squad_reach._lead_now"):
+        "asks again (_ask_again); still no answer starts no wake: a "
+        "lead_unknown note, not a failed wake (ps-rule-leftovers)",
+    ("squad_reach.py", "_ask_again", "squad_reach._lead_now"): UNKNOWN,
+    ("squad_reach.py", "recheck_unknown", "squad_reach._lead_now"):
+        "keeps the note: the next reader asks again",
     ("squad_reach.py", "wake", "squad_runtime.lead_check"):
         "asks again (tries); then the resume refuses on no answer",
     # pm worker

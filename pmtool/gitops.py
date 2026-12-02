@@ -464,8 +464,9 @@ def run_tests_in_worktree(repo, branch, cmd, timeout=DEFAULT_TEST_TIMEOUT):
         popen_kw = {}
         if os.name == "posix":
             popen_kw["start_new_session"] = True
+        from pmtool import test_only  # never an inherited PM_TEST_ONLY
         proc = subprocess.Popen(
-            cmd, shell=True, cwd=wt,
+            cmd, shell=True, cwd=wt, env=test_only.env(),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL, **popen_kw)
         try:
@@ -841,17 +842,20 @@ def _timeout_note(timeout, hint):
 
 
 def _run_cmd(cwd, cmd, timeout=DEFAULT_TEST_TIMEOUT, start=None,
-             hint=TIMEOUT_HINT):
+             hint=TIMEOUT_HINT, only=None):
     """Run shell ``cmd`` in ``cwd``; ``{returncode, output, seconds}``.
     On timeout the output ends with :func:`_timeout_note` (``hint``: how
-    to allow longer)."""
+    to allow longer). ``only``: checked test names for ``pm test --only``,
+    in ``$PM_TEST_ONLY`` (:mod:`pmtool.test_only`); without it the
+    variable is never set, even when pm's own environment has it."""
+    from pmtool import test_only
     if start is None:
         start = time.monotonic()
     popen_kw = {}
     if os.name == "posix":
         popen_kw["start_new_session"] = True
     proc = subprocess.Popen(
-        cmd, shell=True, cwd=cwd,
+        cmd, shell=True, cwd=cwd, env=test_only.env(only),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL, **popen_kw)
     try:
