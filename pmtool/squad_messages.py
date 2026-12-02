@@ -455,8 +455,40 @@ def _indent(text, pad="    "):
     return pad + str(text).replace("\n", "\n" + pad)
 
 
+def with_images(conn, project, msgs):
+    """``msgs`` with ``images`` (:func:`pmtool.image_delivery.shape`:
+    absolute paths, for an agent or the user at a terminal, never the
+    board) on each message that has any; no key on the others. Returns
+    ``msgs``."""
+    from pmtool import image_delivery
+    if not msgs:
+        return msgs
+    got = image_delivery.of_squad_messages(conn, project,
+                                           [m["id"] for m in msgs])
+    for m in msgs:
+        if got.get(m["id"]):
+            m["images"] = got[m["id"]]
+    return msgs
+
+
+def has_images(msgs):
+    return any(m.get("images") for m in msgs or ())
+
+
+def image_lines(m, pad="    "):
+    """``    image: PATH (PNG, 1440 x 900, 402.7 KB)`` for each image on
+    ``m`` (:func:`with_images`)."""
+    from pmtool import image_delivery
+    return [pad + "image: " + image_delivery.line(i)
+            for i in m.get("images") or ()]
+
+
 def fmt_for_prompt(m):
     """One message as lines of plain text (inside a fence)."""
+    return _fmt_for_prompt(m) + image_lines(m)
+
+
+def _fmt_for_prompt(m):
     head = "[message %d, %s, %s]" % (m["id"], _LABEL[m["author"]],
                                      m["created"])
     d = m["data"] or {}
@@ -501,6 +533,9 @@ def render(project, squad, msgs):
     f = fence(body)
     head = PROMPT_HEAD.format(squad=squad, n=len(msgs), first=msgs[0]["id"],
                               last=msgs[-1]["id"], fence_len=len(f))
+    if has_images(msgs):
+        from pmtool import image_delivery
+        head += " " + image_delivery.SENTENCE
     tail = PROMPT_TAIL.format(project=project, squad=squad)
     return "%s\n\n%stext\n%s\n%s\n\n%s" % (head, f, body, f, tail)
 
@@ -515,7 +550,8 @@ def for_prompt(conn, project, name, mark=True):
     ``mark=False`` and call :func:`mark_read` (reader ``lead``) once the
     prompt was delivered, when delivery can fail."""
     sq = get(conn, project, name)
-    msgs = unread(conn, project, sq["name"], LEAD)
+    msgs = with_images(conn, project, unread(conn, project, sq["name"],
+                                             LEAD))
     upto = msgs[-1]["id"] if msgs else 0
     if mark and msgs:
         mark_read(conn, project, sq["name"], LEAD, upto)

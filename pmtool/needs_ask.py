@@ -723,7 +723,11 @@ def merge_answered(conn, project, t, ans, now, hint=None):
 
 
 @db.atomic
-def _answer_task(conn, project, item, clean, writer, confirm, hint=None):
+def _answer_task(conn, project, item, clean, writer, confirm, hint=None,
+                 files=()):
+    """``files``: images the user attached at a terminal (``pm task answer
+    --image``, :func:`pmtool.image_delivery.store_user_files`), attached to
+    the answer's event (and the lead's message) in this transaction."""
     t = db.get_task(conn, project, item["task"]["slug"])
     if t is None or t["updated"] != item["task"]["updated"]:
         raise Stale("task %s changed while you answered: look at it "
@@ -743,6 +747,9 @@ def _answer_task(conn, project, item, clean, writer, confirm, hint=None):
                 bool(opt.get("keep"))
             if opt.get("confirm") and not confirm:
                 raise NeedsConfirm(opt["confirm"])
+    if files and keep:
+        from pmtool import image_delivery
+        raise ValueError(image_delivery.KEEP)
     if t["status"] == "blocked" and eff.get("owner") == PM and \
             "status" not in eff:
         eff["status"] = "backlog"  # never left blocked by the PM: unblocked
@@ -774,24 +781,36 @@ def _answer_task(conn, project, item, clean, writer, confirm, hint=None):
         from pmtool import squad_messages as sm
         msg = sm.say(conn, project, squad, _lead_message(t, item, clean),
                      by=sm.YOU, writer=writer)["id"]
-    eid = db._log(conn, project, "task_answer", t["id"], {
+    data = {
         "ask": item.get("ask_id"), "kind": item["kind"], "by": by,
         "squad": squad, "reader": reader, "question": item["question"],
         "answers": clean, "choice": choice, "text": text, "words": words,
         "said": said,
         "keep": keep, "effect": eff, "prev": prev, "message": msg,
-        "merge": merge, "branch": branch if merge else None, "head": head})
-    return {"task": t2, "answer": eid, "said": said, "reader": reader,
-            "squad": squad, "message": msg, "choice": words}
+        "merge": merge, "branch": branch if merge else None, "head": head}
+    if files:
+        data["images"] = [f["id"] for f in files]
+    eid = db._log(conn, project, "task_answer", t["id"], data)
+    out = {"task": t2, "answer": eid, "said": said, "reader": reader,
+           "squad": squad, "message": msg, "choice": words}
+    if files:
+        from pmtool import image_delivery, images
+        out["images"] = [image_delivery.shape(images.add_attached(
+            conn, project, f, "you", "task_answer", position=pos,
+            task_id=t["id"], event_id=eid, squad_message_id=msg))
+            for pos, f in enumerate(files)]
+    return out
 
 
 def answer(conn, project, key, answers, writer=_USER,
-           confirm=False, hint=None, db_path=None, seen=None):
+           confirm=False, hint=None, db_path=None, seen=None, files=()):
     """Answer the item ``key`` (``task:SLUG``, ``squad:NAME`` or
     ``request:ID``) with ``answers`` (``[{selected: [label], other}]``, one
     per question). Returns ``{key, kind, said, reader, ...}``. Raises
     KeyError (nothing waits as ``key``), ValueError (a bad answer) or
-    :class:`NeedsConfirm`."""
+    :class:`NeedsConfirm`. ``files``: images stored for a task item's
+    answer (:func:`pmtool.image_delivery.store_user_files`); the caller
+    discards them when this raises."""
     from pmtool import text_mask
     item = find(conn, project, key, hint, db_path)
     if item.get("read_only"):
@@ -804,6 +823,8 @@ def answer(conn, project, key, answers, writer=_USER,
         raise Stale("the question on %s changed since you saw it: look at "
                     "it again" % item["task"]["slug"])
     clean = _check_answers(item, answers)
+    if files and item["kind"] not in TASK_KINDS:
+        raise ValueError("--image goes with an answer about a task")
     if item["kind"] == "squad":
         from pmtool import squad_messages as sm
         m = sm.answer(conn, project, item["squad"], clean_for(clean),
@@ -817,7 +838,8 @@ def answer(conn, project, key, answers, writer=_USER,
                          hint, db_path)
         return {"key": key, "kind": "request", "said": item["other_said"],
                 "reader": "assistant", "choice": _words(clean)}
-    out = _answer_task(conn, project, item, clean, writer, confirm, hint)
+    out = _answer_task(conn, project, item, clean, writer, confirm, hint,
+                       files=files)
     out.update(key=key, kind=item["kind"])
     return out
 
@@ -872,14 +894,16 @@ def undo(conn, project, slug, writer=_USER):
 
 def unread_for_pm(conn, project):
     """The answers waiting on the PM: ``[{task, title, answer, choice,
-    text, question, since, said}]``, oldest first. One statement when no
+    text, question, since, said, images, question_images}]``, oldest
+    first (``images``: the answer's, ``question_images``: the question's,
+    each :func:`pmtool.image_delivery.shape`). One statement when no
     answer was ever given."""
     if conn.execute("SELECT 1 FROM events WHERE project = ? AND kind = ?"
                     " LIMIT 1", (project, ANSWER)).fetchone() is None:
         return []
     evs = _task_events(conn, project)
     tasks = {t["id"]: t for t in db.list_tasks(conn, project)}
-    out = []
+    out, asks = [], []
     for tid, es in evs.items():
         ans = replay(es)["answer"]
         t = tasks.get(tid)
@@ -896,6 +920,16 @@ def unread_for_pm(conn, project):
                     "answers": d.get("answers", []),
                     "said": d.get("said", ""), "status": t["status"],
                     "owner": t["owner"]})
+        asks.append(d.get("ask"))
+    if out:
+        from pmtool import image_delivery as idl
+        given = idl.of_events(conn, project, [a["answer"] for a in out],
+                              "task_answer")
+        asked = idl.of_events(conn, project, asks, "task_ask")
+        for a, ask in zip(out, asks):
+            a["images"] = given.get(a["answer"], [])
+            a["question_images"] = asked.get(ask, []) \
+                if isinstance(ask, int) else []
     return sorted(out, key=lambda a: a["answer"])
 
 
@@ -925,7 +959,9 @@ def line(a, user=None):
     from pmtool import ref_fence
     if user is None:
         user = ref_fence.for_user()
+    from pmtool import image_delivery
     words = answer_words(a)
-    return "task %s: the user answered %s: %s" % (
+    return "task %s: the user answered %s: %s%s" % (
         a["task"], ref_fence.quote(a["question"], user=user, plain="“%s”"),
-        ref_fence.quote(words, cap=300, user=user))
+        ref_fence.quote(words, cap=300, user=user),
+        image_delivery.count(len(a.get("images") or ())))
