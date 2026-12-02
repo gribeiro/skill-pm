@@ -7,7 +7,7 @@ view: global, overridden by the project's).
 
 import json
 
-from pmtool import cli, gitops, prefs, ref_fence, themes
+from pmtool import cli, db, gitops, launch_claim, prefs, ref_fence, themes
 
 # The theme pick (docs/design/themes.md): only a listed theme's id.
 THEME_NAME_PREF = "board.theme-name"
@@ -143,11 +143,43 @@ def cmd_prefs_set(ctx, args):
 def cmd_prefs_unset(ctx, args):
     _writable(ctx, args.key)
     scope, project = _scope(ctx, args)
-    removed = prefs.unset_pref(ctx.conn, scope, args.key, project)
+    note = ""
+    if scope == "project" and args.key.startswith(launch_claim.PREFIX):
+        removed, note = _unset_claim(ctx, project, args.key, args.force)
+    else:
+        removed = prefs.unset_pref(ctx.conn, scope, args.key, project)
     return ({"scope": scope, "project": project, "key": args.key,
              "removed": removed},
-            "%s %s (%s)" % ("unset" if removed else "was not set:",
-                            args.key, scope))
+            "%s %s (%s)%s" % ("unset" if removed else "was not set:",
+                              args.key, scope, note))
+
+
+def _unset_claim(ctx, project, key, force):
+    """Unset launch claim ``key``, except while its holder is confirmed
+    running (refused for everyone: a second launch could start beside
+    it); when ``ps`` gave no answer about it, only with ``force``.
+    ``ps`` is asked first, outside any transaction; the delete then runs
+    under the write lock only if the claim is still the one judged (else
+    it is judged again without ``ps``: kept while its pid exists).
+    Returns ``(removed, note for the output line)``."""
+    state, holder, info = launch_claim.unset_check(ctx.conn, project, key)
+    if state == "live" or (state == "unknown" and not force):
+        raise cli.PMError(launch_claim.unset_text(key, info, state))
+    seen = {"holder": holder, "same": None, "info": None}
+    with db.write_tx(ctx.conn):
+        cur = launch_claim._read(ctx.conn, project, key)
+        if cur and cur.get("token") != (holder or {}).get("token") and \
+                launch_claim.judged(cur, seen) is not None:
+            raise cli.PMError(
+                "%s was claimed by another launch just now (pm process %s), "
+                "so it was kept: run the command again to check it"
+                % (key, cur.get("pid")))
+        removed = prefs.unset_pref(ctx.conn, "project", key, project)
+    if state == "unknown":
+        return removed, ("; ps gave no answer about pm process %s, which "
+                         "held it: removed because of --force"
+                         % info["pid"])
+    return removed, ""
 
 
 def register(subparsers):
@@ -181,4 +213,8 @@ def register(subparsers):
 
     u = cli.add_command(psub, "unset", cmd_prefs_unset, "delete a pref")
     u.add_argument("key")
+    u.add_argument("--force", action="store_true",
+                   help="a launch.* claim: remove it even when ps gave no "
+                        "answer about the process that holds it (never "
+                        "while that process is confirmed running)")
     scope_flag(u)

@@ -490,6 +490,11 @@ def fmt_project(p, user=None):
 
 def cmd_project_set(ctx, args):
     from pmtool import text_mask
+    if args.qa_budget is not None:
+        from pmtool import qa
+        refused = qa.cap_refusal()  # the user's only; before any write
+        if refused:
+            raise PMError(refused)
     fields = {}
     for k in db.PROJECT_FIELDS:
         v = getattr(args, k, None)
@@ -623,8 +628,9 @@ def register_project(sub):
                         "docs/qa/** scripts/qa/**)")
     s.add_argument("--qa-budget", dest="qa_budget", metavar="USD",
                    help="cost cap of each launch and resume of the QA "
-                        "squad's lead, unless one passes --budget or "
-                        "--no-budget (default none; - clears it)")
+                        "squad's lead; only the user, in a terminal, may "
+                        "change it or pass a budget flag past it (default "
+                        "none; - clears it)")
     add_command(psub, "show", cmd_project_show, "show the project brief")
     add_command(psub, "list", cmd_project_list, "list all projects")
 
@@ -1056,14 +1062,21 @@ def cmd_sprint_add(ctx, args):
 
 def cmd_sprint_list(ctx, args):
     ctx.require_project()
+    from pmtool import sprint_rename
     rows = []
-    for s in db.list_sprints(ctx.conn, ctx.project):
+    for n, s in enumerate(db.list_sprints(ctx.conn, ctx.project), 1):
         d = dict(s)
         d["counts"], d["duplicates"] = _sprint_counts(ctx, s["name"])
+        d["number"] = n  # pm sprint rename '#N' NEW takes it
         rows.append(d)
-    lines = ["%s  %d task(s), %d done%s" % (
+    lines = ["%s  %d task(s), %d done%s%s" % (
         _fmt_sprint_head(s), sum(s["counts"].values()), s["counts"]["done"],
-        _dups_text(s["duplicates"])) for s in rows]
+        _dups_text(s["duplicates"]),
+        # A name stored with characters no one can type (before the door
+        # refused them): the number is how to name it.
+        "  (#%d: its stored name holds characters you can't type; rename "
+        "it with pm sprint rename '#%d' NEW)" % (s["number"], s["number"])
+        if sprint_rename.hidden(s["name"]) else "") for s in rows]
     unscheduled = [t["slug"] for t in db.list_tasks(ctx.conn, ctx.project)
                    if not t["sprint"]]
     if unscheduled:

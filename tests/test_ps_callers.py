@@ -102,9 +102,11 @@ CALLERS = {
     # launch claims past their TTL (wall clock: a machine sleep)
     ("launch_claim.py", "_own_start", "squad_runtime.ps_started"):
         "the claim has no start time: only the TTL frees it, as before",
-    ("launch_claim.py", "_holder_here", "squad_runtime.ps_started"):
-        "False: a claim past TTL_S stops counting, as before (the TTL "
-        "decides)",
+    ("launch_claim.py", "_start_state", "squad_runtime.ps_started"):
+        "'unknown', passed on: _holder_here takes it as False (a claim past "
+        "TTL_S stops counting, as before: the TTL decides); pm prefs unset "
+        "of a launch.* claim says ps gave no answer and removes it only "
+        "with --force",
     ("launch_claim.py", "held_info", "squad_runtime.ps_command"):
         "no command line shown (the refusal says ps did not show it); the "
         "holder was already confirmed by its start time, so the stop "

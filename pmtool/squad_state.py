@@ -329,8 +329,15 @@ def wake_failure(ev):
     """``{at, why, cause}`` of a failed ``squad_wake`` event ``ev``."""
     d = ev["data"]
     cause = d.get("cause") or ("folder" if d.get("fix") else None)
-    return {"at": ev["ts"], "why": short_why(d.get("why"), cause),
-            "cause": cause}
+    why = short_why(d.get("why"), cause)
+    if cause == "stuck" and d.get("fix"):
+        # A stuck launch claim: another message alone won't wake it; what
+        # will, as the thread's notice says it (launch_claim.retry_text).
+        why = STUCK_WORDS + d["fix"]
+    return {"at": ev["ts"], "why": why, "cause": cause}
+
+
+STUCK_WORDS = "another start of this lead looks stuck; "
 
 
 def stop_reasons(project, sqs, checks, tasks):

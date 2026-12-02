@@ -14,8 +14,9 @@ also answer the PM's questions, approve goals, and edit, move and delete
 tasks.
 
 It cannot set or remove model keys, turn plugins on or off (or use a
-plugin's own writes), change the preferred PM host, turn QA on or off, or
-check for and install updates: those stay on this computer.
+plugin's own writes), change the preferred PM host, turn QA on or off,
+change the QA budget, or check for and install updates: those stay on
+this computer.
 
 One rule decides it, in one place: `pmtool/lan_rules.py`.
 `may_start_agents()` is used by every route that starts or stops an agent

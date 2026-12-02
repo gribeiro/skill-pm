@@ -25,14 +25,19 @@ def cmd_qa_status(ctx, args):
     tasks = {t["slug"]: t for t in db.list_tasks(ctx.conn, ctx.project)}
     rows = []
     for s in db.list_sprints(ctx.conn, ctx.project):
-        slug = qa.task_slug(s["name"])
+        # Under its name or one it had (pm sprint rename keeps the slug
+        # and the report's path).
+        names = qa.names_of(ctx.conn, ctx.project, s["name"])
+        found = next((n for n in names if qa.task_slug(n) in tasks), None)
+        slug = qa.task_slug(found or s["name"])
         t = tasks.get(slug)
-        full = tasks.get(qa.full_slug(s["name"]))
+        full = next((tasks[qa.full_slug(n)] for n in names
+                     if qa.full_slug(n) in tasks), None)
         rows.append({"sprint": s["name"], "sprint_status": s["status"],
                      "task": slug if t else None,
                      "task_status": t["status"] if t else None,
                      "task_sprint": t["sprint"] if t else None,
-                     "report": qa.report_path(s["name"]),
+                     "report": qa.report_path(found or s["name"]),
                      "full_task": full["slug"] if full else None,
                      "full_task_status": full["status"] if full else None})
     bugs = [t for t in tasks.values()
@@ -72,8 +77,11 @@ def cmd_qa_report(ctx, args):
     if s is None:
         raise KeyError("no sprint %s in project %r"
                        % (sprint_text.named(args.sprint), ctx.project))
-    rel = qa.report_path(s["name"])
-    path = os.path.join(ctx.repo_root(), rel)
+    # The report of a renamed sprint is under the name it had then.
+    root = ctx.repo_root()
+    paths = [os.path.join(root, qa.report_path(n))
+             for n in qa.names_of(ctx.conn, ctx.project, s["name"])]
+    path = next((p for p in paths if os.path.isfile(p)), paths[0])
     exists = os.path.isfile(path)
     data = {"sprint": s["name"], "path": path if exists else None,
             "expected": path, "exists": exists}

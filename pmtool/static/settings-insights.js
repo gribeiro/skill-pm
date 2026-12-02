@@ -8,8 +8,9 @@
 import { api, el, enc, errorText, feature, state } from "/core.js";
 import { projectRow } from "/settings-project.js";
 import { settingsProject } from "/settings.js";
-// Loaded first, so its row (QA at sprint end) comes before this one.
-import "/settings-qa.js";
+// Loaded first, so its rows (QA at sprint end, then the QA budget, which
+// imports settings-qa.js) come before this one.
+import "/settings-qa-budget.js";
 
 var KEY = "insights.auto";
 var cfg = {};          // project -> {auto, turns, budget} or "loading"
