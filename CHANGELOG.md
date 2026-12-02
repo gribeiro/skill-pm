@@ -9,6 +9,179 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 In progress; nothing here is promised for a particular release.
 
+## [0.5.0] - 2026-12-02
+
+55 changes: 13 added, 7 changed, 34 fixed, 1 docs.
+
+### Added
+
+- Test time limit per project: `pm project set --test-timeout SECONDS` (or Settings > Project, "Test time limit") sets how long the tests of `pm merge` (single, `--into`, batches and `--prepare`), `pm review`, `pm test` and `pm squad integrate` may run before pm stops them; unset it stays 900 seconds, `-` goes back to it, and `pm test --timeout` still wins for one run. `pm project show` shows it (`test_timeout` in `--json`). A run that is stopped now ends with the command that raises the limit (`pmtool/test_timeout.py`, `GET`/`PUT /api/projects/<name>/test-timeout`).
+- `pm test --only NAME` (repeatable) runs only the named test modules,
+  classes, tests or files: each name is checked (letters, digits, `_`, `.`
+  and `/`, no `..`, no leading `-`) and reaches the project's stored test
+  command in `$PM_TEST_ONLY`, never in its text, and only when the project
+  says its command reads it (`pm prefs set test.only true`).
+  `scripts/check.sh` reads it, checks each name again and runs only those
+  after compiling. Every other run of a test command (`pm review`,
+  `pm merge`) gets an environment without `$PM_TEST_ONLY`, so an inherited
+  value can't narrow it (`pmtool/test_only.py`).
+- A message to a squad whose lead's `ps` gives no answer no longer starts
+  a wake that refuses and shows as a failed wake: pm asks again a few
+  times, and if there is still no answer it stores the message, says
+  "its lead's state could not be read", and shows that in the thread
+  (not as a failed wake); the next message asks again.
+- `scripts/chrome_procs.py` follows the same rule as pm for `ps`: no
+  answer never ends an owner or removes a profile a Chrome may still use
+  (it is kept for the next sweep); `tests/test_ps_callers.py` now covers
+  `scripts/` too.
+- The QA cap can't be sidestepped at launch: for a QA squad (the project's QA squad and any squad of type `qa`) with a cap stored, `pm squad launch|resume` with `--budget` above the cap, `--budget 0` or `--no-budget` is refused to an agent (the PM and the QA lead included) and without a terminal, before anything starts, saying the cap is the user's; `--budget` at or below it is still fine. You, at a terminal, may still go past it for one run, and the output says `you overrode the QA cap of $60 for this run only`. A wake and the board's Start and Resume run at the cap. A QA lead stopped at the cap is no longer offered a `--budget` command that would be refused: its notice and its Squads row say you raise the cap in Settings > Project > QA budget. With no cap stored, and for other squads, nothing changes.
+- The QA cap is yours: only you change `qa.budget`, up or down. `pm project set --qa-budget` is refused when an agent runs it (the PM and the QA lead included) or with no terminal, and the refusal says who can change it and how; `pm prefs set|unset qa.budget` (project or `--global`) and `PUT /api/prefs` refuse the key for everyone. Settings > Project has a "QA budget" field under QA at sprint end (empty: no cap), saved through `GET`/`PUT /api/projects/<name>/qa-budget`, from this computer only. The QA lead's launches still read the cap as before.
+- A test checks that `python3 -m pmtool.cli`, `python3 -m pmtool`, `pmtool/cli.py` by path and runpy parse a plugin command's flags exactly as `pm` does.
+- Board: New squad on the Squads page (a button in the page head, and "New squad" in the command menu)
+  opens a dialog for the squad's name, goal, type and paths. The type picker lists every type pm may
+  use (its built-ins and your own you accepted) with one line on what the squad does and how it
+  delivers; "Define your own type" names `pm squad type new NAME` and `pm squad type accept NAME`,
+  which stay terminal commands. Create uses the function `pm squad add` uses
+  (`POST /api/projects/<name>/squads`, `GET /api/projects/<name>/squad-types`) and starts no lead; the new squad
+  appears and takes the focus without a reload, and a refusal shows under its field
+  (`static/squad-new.js`, `routes/squad_create.py`).
+- Test runner: `scripts/run_tests.py` times each test class with its class and module set-up, schedules by that time, and prints the suite's wall and CPU time with its 5 slowest classes (`--slowest-classes N`); a class over 60 s is marked "over budget" (reported, not enforced). `scripts/check.sh` prints that block and its own total time on every run.
+- Test runner: git's automatic upkeep (`maintenance.auto`, `gc.auto`, `receive.autogc`) is off in test processes and everything they start, so a commit, merge or fetch in a test repository no longer starts a second git process; a finished test process's leftovers are checked with one `ps` call instead of two. `tests/test_update.py` builds its repositories once per class and copies them per test.
+- CONTRIBUTING: a "Writing fast tests" section.
+- Rename a sprint of any status: `pm sprint rename OLD NEW [--dry-run]`
+  and the sprint strip's "Rename" (`POST /api/sprints/<project>/<sprint>/rename`).
+  Tasks, sprint updates, roadmap goals, saved views, request plans, triage
+  snoozes, inbox marks, Insights, retros, generated QA titles and events'
+  data follow in one transaction, with a `sprint_rename` event; the new name
+  goes through `pm sprint add`'s checks. A name stored with characters no one
+  can type is named by its number (`pm sprint list` shows it: `'#2'`) or its
+  one-line form. QA finds a renamed sprint's QA task and report under the
+  name it had (`pmtool/sprint_rename.py`, `static/sprint-rename.js`).
+- The roadmap agent's prompt reads stored sprint names and goals through
+  `pmtool/sprint_text.py` (quoted, on one line), as other prompts do.
+
+### Changed
+
+- Needs you reads less: the strip asks only for the questions of the rows it shows (`GET /api/needs?rows=`, new, with `waiting` for the counts), 12 KB instead of 125 KB on a 300-task board, and the other rows' questions when "Show all" is pointed at, focused or pressed. After a poll it reads again only for events that can change what waits on you, not for comments or run heartbeats.
+- The board's first load asks for less: on a 300-task board, 34 API requests and 449 KB instead of 37 and 629 KB, and each poll that brings a task event 137 KB instead of 265 KB. The Inbox's items are fetched only while the Inbox shows (or when its header button is pointed at or focused); elsewhere the board asks for its counts alone. A second `/api/stats` and `/api/transcripts/<project>` at start are gone. `GET /api/inbox` (and `pm inbox --json`) gains `readable`: the unread items "Mark all read" reads.
+- The board's first load asks for less with many projects: with 20 projects, 28 API requests instead of 48 (2 preference requests instead of 21). Every project's own theme comes in one new `GET /api/theme-names` answer, asked for when the project picker is first pointed at, touched, focused or typed in, instead of one `/api/prefs?project=` per project at start. The events poll's starting point and the Activity feed's first 50 rows now share one `/api/events?limit=50` request; an event that comes in between still reaches the feed through the poll.
+- The Requests panel no longer shows another project's requests when the project changes while its list is on its way: the list asked for the old project is dropped and the shown project's is asked for.
+- The board's first load asks for a little less: on a 300-task board, 29 API requests and 416 KB instead of 31 and 448 KB. The display options and the other board preferences share one `/api/prefs?project=` request; the requests list and the git chips are asked for once even when the board renders while they are on their way (it asked again on each render); the list of themes (33 KB) is fetched when the theme gallery or the command menu first needs it, or at start only when the theme in use is one that was removed.
+- Needs you: an answer and an undo send back only the strip's rows (the `rows` the board names, as `GET /api/needs?rows=`), 12 KB instead of 125 KB on a 300-task board. Without `rows` they still return the full list.
+- `scripts/release.py` now checks the tree after the version bump, before it commits, tags or pushes. It refuses at once, changing nothing, when a file already names the new version where the script does not bump it. After writing the bump it looks again and runs the test modules that read the running version (or `$RELEASE_BUMPED_CHECK_CMD`). If they fail, it puts the files back and refuses with one sentence naming the failed tests. Nothing is committed, tagged or pushed. docs/releasing.md, "The checks on the bumped tree".
+
+### Fixed
+
+- A launch that hangs while its process stays alive no longer leaves later launches refused without a way out. The refusal (`pm squad launch|resume|wake`, `pm worker launch`, the board's Start and Resume answer) names the pm process that holds the claim and when it claimed it ("claimed at 14:02, 40 seconds ago"; after a machine sleep the wall clock and the awake time both, or the wall clock said as such) and says to wait. Held 5 minutes or more of awake time, it says the process looks stuck, shows its command line as `ps` shows it (fenced; reference data for an agent) and gives `kill PID` (Copy on the board); a message to that squad's stopped lead gets a failed-wake notice with the same command instead of "Waking up" for ever. `pm recover` lists such a claim (`stuck_launches`), read only. An agent writing a `launch.*` pref is no longer told to have the user run `pm prefs unset`.
+- Knowledge page: Confirm, Refute and Correct outcome go through the same check as `pm kb confirm`,
+  so the same observation sent twice (a retried request, a second tab) is stored once; the route
+  answers `already_recorded: true` and the page says "Already recorded" under the attempt and
+  announces it. The outcome form sends one request at a time, so a double click or a second
+  Ctrl+Enter sends one (`plugins/builtin/kb/plugin.py`, `kb-forms.js`, `kb-entry.js`).
+- The board no longer downloads all of its files on every load: `pm serve` sends each static file
+  with a content `ETag` and `Cache-Control: no-cache` and answers a current copy with 304 Not Modified,
+  so a reload of a 300-task board moves about 170 KB instead of 2.3 MB. The page itself stays
+  `no-store` (it carries the write token) and names a mark of the files; after pm's code changes the
+  next load gets the new files, and a Back/Forward load that would run stored copies reloads first
+  (`pmtool/static_cache.py`).
+- `scripts/browser_sweep.py` retries a failed Chrome class the same way as its first run, without
+  screenshots, so "flaky" now means the same test failed and passed under the same conditions. A class
+  that fails twice gets a separate screenshot run that never changes the verdict: when only that run
+  passes, the summary says "fails without screenshots, passes with them: a timing problem in the test"
+  and the class still fails the sweep. Before, the retry saved screenshots, whose pauses hid a test that
+  failed every time as flaky.
+- `scripts/check.sh` and `scripts/run_tests.py` no longer leave test processes behind. On TERM, INT or HUP (so also `timeout N scripts/check.sh`), when the runner's parent is gone, or when the runner or the fork server is SIGKILLed, every test process, the fork server and their helpers end within seconds: each test process runs in a process group of its own and ends with it when the pipe from its starter closes. An interrupted check keeps its log and prints its path, and the runner says which work items were still running. New: `CHECK_MAX_S=N` stops the whole check after N seconds with a plain sentence and exit code 124.
+- The phone Chrome check that the New task button steps aside for the Needs you strip asserts the rule
+  (aside exactly while the strip reaches into its band) with Filters open, then scrolls the strip into
+  the band; it had relied on the open Filters panel leaving a 1 px sliver of the strip on screen, which
+  the taller panel (Sprint picker on its own row, 44 px pickers) no longer does. The board is unchanged.
+- A squad thread's notice for a lead that stopped at its cap before reading your messages now gives a
+  command you can run as it is, the same one the Squads row's cap note gives: twice the stored cap
+  (`pm squad resume web --budget 40` for a $20 cap, `--max-turns 800` for 400 turns) instead of
+  `--budget USD` / `--max-turns N`. The board shows it with Copy in the thread too. When the cap's
+  value isn't known, neither place shows a placeholder command; they say to resume with a higher
+  `--budget` or `--max-turns` (`squad_reach.raise_cap_command`).
+- Three tests no longer fail when the machine sleeps mid-run (the wall clock jumps while every process
+  is frozen): `test_standalone_e2e` lists a Codex PM's sub-agents with the connected window widened,
+  the fake squad lead of `test_squad_runtime` ends after 120 s of its own running time instead of the
+  wall clock, and the racers of `test_launch_claim` judge claims by their live pid only.
+- Tests: `test_kb_setup` passes when the suite runs from the installed checkout, as the release check does.
+- Board, from 641 px: the search row's Label filter matches the Project, Squad and Sprint pickers in the header row:
+  their height, border, radius, padding and text, and the same chevron instead of the browser's arrow. It is still a
+  native select, no wider than before, so the header and the search row keep their rows at every width
+  (`css/886-label-picker-wide.css`).
+- A `pm home migrate` that loses to one already running says "another `pm home migrate` (or `--rollback`) is
+  running on PATH (pid N): wait for it to finish, then run this again", and no longer tells you the destination
+  is not empty and to pick another folder with `--to` because the running migration's journal temp file
+  (`migration.json.tmp-N`) is there. The lock holder writes its pid in `.migration.lock`.
+- The error a `FLAKY:` line carries (printed by `pm merge` and filed in triage) keeps the last line of the
+  test's exception, not only its first: an assertion whose message is a command's stderr used to show only the
+  notice that stderr starts with ("plugins are off ..."). One line, at most 300 characters.
+- `scripts/board_shots.py`: `wait_rendered` bounds its wait for `document.fonts.ready`, and each evaluate's
+  reply, by its own deadline (a font that never loaded held it until the socket's 30 s timeout), and reads an
+  evaluate that reached a document being replaced as not ready yet. New `CDP.navigate(url)` waits for the new
+  document's load event before returning; the screenshot scripts and the Chrome tests that navigated with a bare
+  `Page.navigate` use it.
+- The insights check tests pass in a fresh export of the tree (`git archive`, then `git init`): their seed
+  read the files the mock's receipts quote from an old commit, and fell back to today's text (other lines) when
+  that commit was not in the history. The changed files are kept in `tests/fixtures/insights_check/pinned/`.
+- Board, phone: the floating Ask the PM button no longer covers the PM's advice card ("2 of 3 worker slots free...")
+  or any other banner between the lane tabs and the lanes. It steps aside while any of them reaches into its band, as it
+  already did for the Needs you strip (`static/fab-room.js`; docs/design/direction.md, Phone).
+- Board, phone: in the open Filters panel the Label filter matches the Project, Squad and Sprint pickers: its name over
+  it, the whole row wide, 44 px tall on touch, and the same chevron. It is still a native select
+  (`css/885-phone-label-picker.css`).
+- Phone Filters: on a 360 px phone the open Filters page links take three lines again
+  (Command menu took a fourth); below 390 px their insets and icon gap go one step
+  down, each link still 44 px with its whole label (`static/css/880-phone-filters.css`).
+- Phone Filters: on a touch screen the Project, Squad and Sprint pickers in the open
+  Filters panel are 44 px tall (they were 40 px); with a mouse they stay 40 px
+  (`static/css/884-phone-pickers-touch.css`).
+- Board on a phone: in the open Filters panel the Sprint picker takes its own row, so an
+  ordinary sprint name shows in full at 360 px, and Show closed goes on its own line below it
+  (`static/css/882-phone-sprint-picker.css`).
+- Release: after the version bump two tests failed on `main` because docs and tests named the new version number and a plugin test pinned pm below it. They no longer name a version: the QA release tests compute the next minor, the docs say X.Y.Z.
+- Every error and status line that names a sprint goes through one helper,
+  `pmtool.sprint_text.named()`: for you, an error shows the stored name as
+  before (`'S2'`, a control character, line break or bidi control escaped),
+  a status line shows it on one line without them; an agent reads it quoted.
+  `tests/test_sprint_names_in_messages.py` walks pmtool and fails on a new
+  place that formats a sprint's name raw. Errors that suggested a
+  `pm sprint delete` command now quote the name the same way (`'Sprint 20'`).
+- `pm qa plan` / `pm sprint close`: the QA lead's resume command shows the
+  sprint's name on one line without control characters or bidi controls,
+  inside one single-quoted message, so pasted it runs only that command.
+  When the QA squad is archived, a sprint whose stored name holds such
+  characters gets no `pm qa plan NAME` line but a sentence saying why.
+- The board shows a sprint name or goal stored with control characters or
+  bidi controls (before 2026-12-01) without them, everywhere it shows one:
+  the sprint strip, the sprint picker, the roadmap, milestones, squads, the
+  Activity feed, titles and aria-labels (`sprintText()` in
+  `static/sprint-label.js`).
+- A message to a squad whose launch claim is stuck no longer says "Your next message tries again": the failed-wake notice, the thread's "Can't be reached" line and the Squads row say to stop the named pm process first, then your next message or Start tries again (`launch_claim.retry_text`; the notice's `cause` is `stuck` and its new `retry` field holds that clause).
+- `pm prefs unset` of a `launch.*` claim whose holder is a confirmed live pm process (same host, pid and start time) is refused for everyone, with the stuck-launch guidance (`kill PID` once it has held the claim 5 minutes); a holder that is gone or can't be checked is removed as before, and when `ps` gives no answer it says so and `--force` removes it. The board's `PUT /api/prefs` refusal for `launch.*` names `pm recover` instead of `pm prefs unset`, and a stuck holder with its stop command.
+- No caller of a launch claim's check runs `ps` while holding the database write lock: `launch_claim.look` asks before the lock, and `launch_claim.judged` decides under it with that answer only while the claim's token is unchanged (else by its pid alone, never calling it stuck). The board's Start and Resume used to ask `ps` under the lock when the claim changed in between.
+- `pm update` drops the cached bytecode of each Python file the switch changed. Python treats a `.pyc` as current
+  when its source has the same size and the same mtime (to the second) as when it was compiled, so two
+  switches within one second (`pm update`, then `pm update --to` the release before) could run the first
+  version's `pmtool/__init__.py` and print the wrong `pm --version` (`pmtool/update.py`).
+- The roadmap's Chrome checks stop every owner run, wrapper watchdog and fake `pm` call left in their folder
+  when the class ends, also when a test or the class setup fails (`tests/serve_procs.py` `stop_in`).
+- A machine sleep no longer lets a second `pm squad launch`, `resume` or `pm worker launch` start while the
+  first is frozen between its claim and its record: a launch claim older than 120 s still counts while its
+  holder is the same live process on this machine (its pid and start time; `pmtool/launch_claim.py`). A
+  holder that is gone, on another machine or that `ps` can't answer for is judged by the 120 s as before.
+- Test fakes and waits are bounded by the monotonic clock, which a sleep does not move; the wall-clock
+  jump a sleep causes can be reproduced in tests with `tests/clock_jump.py`.
+- A QA squad's lead stopped at its budget cap no longer says "pass a higher --budget" in `pm squad ps`, `pm status --squads`, `pm squad show` or the rollup's `resume_reason`: below the QA cap it names the command up to the cap, and at the cap it says the user raises the cap in Settings > Project > QA budget (`squad_reach.stop_text`, built on the same functions as the failed-wake notice). Other squads are unchanged.
+- The Squads row's "Hit its budget" sentence for a QA squad says Resume starts a new run at the QA cap, not "with the same budget" (untrue after a user's override); `lead_controls.cap` has a new `qa_cap` field.
+- After a message to a squad whose lead can't be reached because another start of it looks stuck, the board's announcement says what tries again (the notice's `retry`), not "pm squad wake NAME tries again".
+- In Simple view, the command menu's "Rename sprint X…" opens the rename form (the strip's Rename button stays hidden there) and gives focus back when it closes. The sprint retro's "carried to" shows the sprint name without control or bidi characters.
+
+### Docs
+
+- PM skill, Squads step 7: for a lead stopped at a cap the PM follows the words of `resume_reason` (for a QA squad at the QA cap, only the user raises it) instead of always passing a higher `--budget`.
+
 ## [0.4.0] - 2026-12-01
 
 113 changes: 55 added, 1 changed, 39 fixed, 10 security, 8 docs.
