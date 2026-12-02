@@ -10,7 +10,7 @@ items snoozed until it starts (moved to the next planned sprint, or woken
 when none is left) and the ids of the roadmap goals put back to approved.
 """
 
-from pmtool import cli, ref_fence, sprint_delete
+from pmtool import cli, ref_fence, sprint_delete, sprint_text
 
 
 def cmd_delete(ctx, args):
@@ -21,7 +21,8 @@ def cmd_delete(ctx, args):
     by = "you" if needs_pm.for_pm(ctx.conn, ctx.project) == "user" else "pm"
     out = sprint_delete.delete_sprint(ctx.conn, ctx.project, args.name,
                                       force=args.force, by=by)
-    text = "deleted sprint %s" % ref_fence.name(out["sprint"])
+    text = "deleted sprint %s" % sprint_text.named(out["sprint"],
+                                                    quoted=False)
     if out["plans"]:
         text += " (the plan of request%s %s now shows it as deleted)" % (
             "" if len(out["plans"]) == 1 else "s",

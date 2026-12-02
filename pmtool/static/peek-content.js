@@ -5,6 +5,9 @@
 // screen-reader announcement, and peekSig() is what a poll compares so an
 // unchanged peek is never redrawn.
 
+// A sprint's name or goal as shown: sprint-label.js's sprintText(), inline (node tests load this alone).
+function sprintText(s) { return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000e-\u001b\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u001c-\u001f\u0085]+/g, " ").trim(); }
+
 export var DETAIL_LINES = 12;  // the detail's first lines, as plain text
 var LINE_MAX = 160;            // longer lines are cut with "…"
 var COMMENT_MAX = 140;
@@ -103,7 +106,7 @@ export function peekModel(t, opts) {
   return {
     id: t.id, title: t.title || "Untitled task", slug: t.slug || "", project: t.project || "",
     status: t.status || "backlog", statusLabel: lane(t.status || "backlog"),
-    priority: t.priority || "", owner: t.owner || "", sprint: t.sprint || "",
+    priority: t.priority || "", owner: t.owner || "", sprint: sprintText(t.sprint),
     labels: Array.isArray(t.labels) ? t.labels.slice() : [],
     detail: firstLines(t.detail, DETAIL_LINES),
     notes: String(t.notes || "").trim(),

@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 # so pm --version, --help and the reading commands stay cheap
 # (tests/test_startup_imports.py).
 from pmtool import archive, db, gitops, lazy_parser, ranking, relations, triage
+from pmtool import sprint_text
 from pmtool.gitops import GitError
 
 # Modules with a register(subparsers) that predate the ``*_cli`` naming.
@@ -374,7 +375,8 @@ def fmt_task(t, status=False, sprint=False, user=None):
     if t.get("depends_on"):
         bits.append("deps: " + ",".join(t["depends_on"]))
     if sprint and t.get("sprint"):
-        bits.append("sprint: " + name(t["sprint"]))
+        bits.append("sprint: " + sprint_text.named(t["sprint"], user=user,
+                                                     quoted=False))
     if t.get("squad"):
         bits.append("squad: " + t["squad"])
     if t.get("labels"):
@@ -403,7 +405,8 @@ def fmt_task_full(t, user=None):
              "  status: %s  priority: %s  owner: %s"
              % (t["status"], t["priority"], t["owner"])]
     if t.get("sprint"):
-        lines.append("  sprint: %s" % name(t["sprint"]))
+        lines.append("  sprint: %s" % sprint_text.named(
+            t["sprint"], user=user, quoted=False))
     if t.get("branch"):
         lines.append("  branch: %s" % name(t["branch"]))
     if t.get("depends_on"):
@@ -1023,7 +1026,8 @@ def _pick_sprint(ctx, name):
     if name is not None:
         s = db.get_sprint(ctx.conn, ctx.project, " ".join(name.split()))
         if s is None:
-            raise KeyError("no sprint %r in project %r" % (name, ctx.project))
+            raise KeyError("no sprint %s in project %r"
+                           % (sprint_text.named(name), ctx.project))
         return s
     s = db.active_sprint(ctx.conn, ctx.project)
     if s is None:

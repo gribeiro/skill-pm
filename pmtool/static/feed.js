@@ -243,11 +243,10 @@ export function eventParts(ev, taskTitle) {
   return fallback(kind, d);
 }
 
-// The event as one plain sentence.
+// The event as one plain sentence. Parts (a feature's too) lose control and bidi controls (sprint-label.js).
+export function bare(s) { return String(s).replace(/[\u0000-\u0008\u000e-\u001b\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\n\r\u000b\u000c\u001c-\u001f\u0085\u2028\u2029]/g, " "); }
 export function describeEvent(ev, taskTitle) {
-  return eventParts(ev, taskTitle).map(function (p) {
-    return typeof p === "string" ? p : p.title;
-  }).join("");
+  return eventParts(ev, taskTitle).map(function (p) { return bare(typeof p === "string" ? p : p.title); }).join("");
 }
 
 export function isAlert(ev) { return ev.kind === "push_failed"; }
@@ -256,7 +255,7 @@ export function isAlert(ev) { return ev.kind === "push_failed"; }
 export function sentence(cls, ev, taskTitle) {
   var span = el("span", cls);
   eventParts(ev, taskTitle).forEach(function (p) {
-    span.append(typeof p === "string" ? document.createTextNode(p) : el("b", null, p.title));
+    span.append(typeof p === "string" ? document.createTextNode(bare(p)) : el("b", null, bare(p.title)));
   });
   return span;
 }

@@ -24,17 +24,21 @@ export var STATUS_TEXT = { active: "Active", planned: "Planned", closed: "Closed
 var milestoneOf = null;
 export function sprintMilestone(fn) { milestoneOf = fn; }
 
+// A sprint's name or goal as shown: sprint-label.js's sprintText(), inline (node tests load this alone).
+function sprintText(s) { return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000e-\u001b\u007f-\u0084\u0086-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u001c-\u001f\u0085]+/g, " ").trim(); }
+
 // One option of a Sprint select, from its value and text: the sprint's
-// name (the value, less `prefix`), its status (the text's " (active)" or
-// " (closed)" suffix; none is planned), or a pinned non-sprint entry.
+// name (the value, less `prefix`; shown through sprintText()), its status
+// (the text's " (active)" or " (closed)" suffix; none is planned), or a
+// pinned non-sprint entry.
 export function describeSprint(value, text, prefix, pinned) {
   if (pinned.indexOf(value) !== -1) return { pinned: true, search: text };
-  var name = prefix && value.indexOf(prefix) === 0 ? value.slice(prefix.length) : value;
-  var m = text.indexOf(name) === 0 ? /^ \((\w+)\)$/.exec(text.slice(name.length)) : null;
+  var name = prefix && value.indexOf(prefix) === 0 ? value.slice(prefix.length) : value, shown = sprintText(name);
+  var m = text.indexOf(shown) === 0 ? /^ \((\w+)\)$/.exec(text.slice(shown.length)) : null;
   var status = m ? m[1] : "planned", word = STATUS_TEXT[status] || status;
-  var out = { label: name, search: name, status: word, group: word };
+  var out = { label: shown, search: shown, status: word, group: word };
   var ms = milestoneOf ? milestoneOf(name) : null;
-  if (ms) { out.milestone = ms; out.search = name + "\n" + ms.name; }
+  if (ms) { out.milestone = ms; out.search = shown + "\n" + ms.name; }
   return out;
 }
 

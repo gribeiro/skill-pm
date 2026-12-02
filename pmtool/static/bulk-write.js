@@ -14,7 +14,7 @@ import { runKey } from "/runs.js";
 import { say, undoable } from "/undo.js";
 import {
   calls, changedSince, confirmText, count, needsConfirm, phrase, plan, refusedText,
-  reverse, summary, taskName
+  reverse, sprintText, summary, taskName
 } from "/bulk-model.js";
 
 var confirmFn = null, seq = 0;
@@ -44,7 +44,7 @@ function nothingText(tasks, changes) {
   if (k === "status") return all + " status " + (LANE_LABEL[c.status] || c.status);
   if (k === "labels_add") return all + " label " + c.labels_add.join(", ");
   if (k === "labels_remove") return (tasks.length === 1 ? taskName(tasks[0]) + " has" : "None of the " + count(tasks.length) + " has") + " label " + c.labels_remove.join(", ");
-  if (k === "sprint") return all + (c.sprint ? (/^sprint\b/i.test(c.sprint) ? " " : " sprint ") + c.sprint : " no sprint");
+  if (k === "sprint") return all + (c.sprint ? (/^sprint\b/i.test(sprintText(c.sprint)) ? " " : " sprint ") + sprintText(c.sprint) : " no sprint");
   return k ? all + " " + k + " " + c[k] : "Nothing to change";
 }
 

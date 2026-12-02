@@ -11,6 +11,11 @@ user reads) is not something a terminal should print raw either.
   is refused with :data:`NAME_REFUSAL`; a goal is cleaned to one line
   (:func:`one_line`) and :func:`goal_note` says so.
 * On display, for what is already stored: :func:`one_line` too.
+* In an error or status message (sprint-names-in-error-text-and-qa-plan):
+  :func:`named`, the one helper every message that echoes a sprint name
+  goes through (``tests/test_sprint_names_in_messages.py`` walks pmtool
+  for a raw one). ``%r`` printed the name by ``repr`` for everyone; an
+  agent reads it quoted by :mod:`pmtool.ref_fence` instead.
 
 Only line breaks (all whitespace becomes one space), control characters
 (category ``Cc``) and the bidi controls go; other invisible characters,
@@ -43,6 +48,27 @@ def one_line(text):
     s = "".join(" " if ch.isspace() else ch for ch in str(text or "")
                 if ch.isspace() or not _unsafe(ch))
     return " ".join(s.split())
+
+
+def named(name, user=None, quoted=True):
+    """A sprint's name inside one of pm's messages, for the reader.
+
+    For the user: ``repr`` when ``quoted`` (what ``%r`` printed: the
+    stored name exactly, its control characters, line breaks and bidi
+    controls escaped, so ``'S2\\x1b'`` is told from ``'S2'``); else
+    :func:`one_line`, as the sprint's head line shows it. For an agent
+    (``user`` False; None: :func:`pmtool.ref_fence.for_user` decides):
+    :func:`pmtool.ref_fence.ident`, one word as it is, anything else
+    quoted on one line without those characters. ``None`` stays ``None``
+    unquoted (so ``named(x, quoted=False) or "no sprint"`` works)."""
+    from pmtool import ref_fence
+    if user is None:
+        user = ref_fence.for_user()
+    if not user:
+        return ref_fence.ident(name, user=False)
+    if quoted:
+        return repr(name)
+    return None if name is None else one_line(name)
 
 
 def goal_note(typed):

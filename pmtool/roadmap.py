@@ -39,7 +39,7 @@ import json
 import os
 from datetime import timedelta
 
-from pmtool import db, hosts, text_mask
+from pmtool import db, hosts, sprint_text, text_mask
 from pmtool.storage import (MAX_BODY, check_id, clean_body, clean_name,
                             preview, require_project)
 
@@ -628,10 +628,6 @@ def add_item(conn, project, title, goal="", rationale="", by=YOU,
     return item
 
 
-def _quote(name):
-    return name if name and " " not in name else '"%s"' % name
-
-
 def _state_error(item, action):
     iid, st = item["id"], item["state"]
     if st == "planned" and action == "unapprove":
@@ -643,7 +639,7 @@ def _state_error(item, action):
             "sprint (pm sprint delete %s), which puts the goal back to "
             "approved; then unapprove it" % (
                 iid, sprint_label(item["sprint"], lower=True),
-                _quote(item["sprint"])))
+                sprint_text.named(item["sprint"])))
     if st == "planned":
         from pmtool.sprint_label import sprint_label
         return ValueError("roadmap item #%d is already planned as %s, so "
@@ -816,11 +812,13 @@ def mark_planned(conn, project, iid, sprint, by=PM):
         raise _state_error(item, "planned")
     s = db.get_sprint(conn, project, name)
     if s is None:
-        raise KeyError("no sprint %r in project %r: add it first with pm "
-                       "sprint add %r --goal ..." % (name, project, name))
+        raise KeyError("no sprint %s in project %r: add it first with pm "
+                       "sprint add %s --goal ..."
+                       % (sprint_text.named(name), project,
+                          sprint_text.named(name)))
     if s["status"] == "closed":
-        raise ValueError("sprint %r is closed: plan the goal into an open "
-                         "sprint" % s["name"])
+        raise ValueError("sprint %s is closed: plan the goal into an open "
+                         "sprint" % sprint_text.named(s["name"]))
     from pmtool import roadmap_one_goal  # one roadmap goal per sprint
     roadmap_one_goal.refuse_second(conn, project, item["id"], s["name"])
     _set_state(conn, project, item, "planned", "planned", by,

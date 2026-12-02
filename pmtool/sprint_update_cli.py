@@ -22,7 +22,7 @@ Standard library only.
 import sys
 from datetime import datetime, timezone
 
-from pmtool import cli, ref_fence, sprint_updates, text_mask
+from pmtool import cli, ref_fence, sprint_text, sprint_updates, text_mask
 
 HEALTH_LABEL = {"on-track": "On track", "at-risk": "At risk",
                 "off-track": "Off track"}
@@ -70,7 +70,8 @@ def cmd_update(ctx, args):
                                          author=args.author, writer=writer)
     text_mask.cli_warn(writer, body)
     return u, "posted update #%d on %s: %s" % (
-        u["id"], ref_fence.name(u["sprint"]), HEALTH_LABEL[u["health"]])
+        u["id"], sprint_text.named(u["sprint"], quoted=False),
+        HEALTH_LABEL[u["health"]])
 
 
 def cmd_updates(ctx, args):

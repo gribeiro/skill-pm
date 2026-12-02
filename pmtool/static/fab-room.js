@@ -9,6 +9,11 @@
 // end. The rows carry their own answers; C and the command menu ask. Cards
 // in the lanes keep the lanes' pattern (room after the last one, main
 // .wrap's bottom padding). css/895-board-nits.css hides it.
+// The same holds for every banner between the lane tabs and the lanes, not
+// only the strip (phone-ask-button-covers-advice-card): the sprint strip,
+// the PM's advice card ("2 of 3 worker slots free..."), a squad's goal, or
+// any row a feature puts there. banners() is main .wrap's visible children
+// before the lanes, so a new one is covered without a change here.
 import { $, feature } from "/core.js";
 import { PHONE_QUERY } from "/phone.js";
 
@@ -17,13 +22,18 @@ var queued = false;
 
 function phone() { return !!(window.matchMedia && window.matchMedia(PHONE_QUERY).matches); }
 
+export function banners() {
+  var out = [], n = document.querySelector("main > .wrap > .board-layout");
+  while (n && (n = n.previousElementSibling)) if (n.getClientRects().length) out.push(n);
+  return out;
+}
+
 export function placeFab() {
-  var fab = $("new-task-fab"), strip = $("needs-strip"), aside = false;
+  var fab = $("new-task-fab"), aside = false, h = window.innerHeight;
   if (!fab) return;
-  if (phone() && strip && strip.getClientRects().length && fab.getClientRects().length) {
-    var r = strip.getBoundingClientRect(), h = window.innerHeight;
-    // Never while it has focus: a key press must not lose its place.
-    aside = r.top < h && r.bottom > h - BAND && document.activeElement !== fab;
+  // Never while it has focus: a key press must not lose its place.
+  if (phone() && fab.getClientRects().length && document.activeElement !== fab) {
+    aside = banners().some(function (n) { var r = n.getBoundingClientRect(); return r.top < h && r.bottom > h - BAND; });
   }
   if (fab.classList.contains("is-aside") !== aside) fab.classList.toggle("is-aside", aside);
 }
@@ -37,13 +47,11 @@ function soon() {
 function bind() {
   window.addEventListener("scroll", soon, { passive: true });
   window.addEventListener("resize", soon);
-  // The strip moves without a scroll when the header grows (Filters
-  // opened) or the strip itself does (Show all).
+  // The banners move without a scroll when the header grows (Filters
+  // opened) or one of them does (Show all, the advice card coming).
   if (window.ResizeObserver) {
     var ro = new ResizeObserver(soon);
-    ["needs-strip"].forEach(function (id) { var n = $(id); if (n) ro.observe(n); });
-    var head = document.querySelector("header.top");
-    if (head) ro.observe(head);
+    ["main > .wrap", "header.top"].forEach(function (q) { var n = document.querySelector(q); if (n) ro.observe(n); });
   }
 }
 

@@ -40,7 +40,7 @@ library only.
 import json
 import os
 
-from pmtool import db, requests_store as rs
+from pmtool import db, requests_store as rs, sprint_text
 
 # The request assistant runs with PM_REQUEST=<project>:<id>; `pm task add`
 # records ``source: "request:<id>"`` in the task_add event, so the server
@@ -196,11 +196,13 @@ def _sprint(conn, project, name):
     name = db._clean_sprint_name(name)
     s = db.get_sprint(conn, project, name)
     if s is None:
-        raise KeyError("no sprint %r in project %r: add it first with pm "
-                       "sprint add %r --goal ..." % (name, project, name))
+        raise KeyError("no sprint %s in project %r: add it first with pm "
+                       "sprint add %s --goal ..."
+                       % (sprint_text.named(name), project,
+                          sprint_text.named(name)))
     if s["status"] == "closed":
-        raise ValueError("sprint %r is closed: plan the goal into an open "
-                         "sprint" % s["name"])
+        raise ValueError("sprint %s is closed: plan the goal into an open "
+                         "sprint" % sprint_text.named(s["name"]))
     return s
 
 
@@ -237,12 +239,12 @@ def _no_tasks(conn, project, rid, sprint):
     elsewhere = filed_for(conn, project, rid)  # none of them in ``sprint``
     return ValueError(
         "no task in %s is tied to request #%d%s: file the goal's tasks "
-        "with pm task add SLUG TITLE --sprint %r --request %d, or name them "
+        "with pm task add SLUG TITLE --sprint %s --request %d, or name them "
         "with --task SLUG (repeatable)" % (
             sprint_label(sprint, lower=True), rid,
             " (%s, tied to it, %s in another sprint)" % (
                 ", ".join(elsewhere), "is" if len(elsewhere) == 1 else "are")
-            if elsewhere else "", sprint, rid))
+            if elsewhere else "", sprint_text.named(sprint), rid))
 
 
 def record_plan(conn, project, rid, sprint, slugs=()):
@@ -261,9 +263,12 @@ def record_plan(conn, project, rid, sprint, slugs=()):
             raise KeyError("no task %r in project %r" % (slug, project))
         if t["sprint"] != s["name"]:
             raise ValueError("task %r is in %s, not %s: file the goal's "
-                             "tasks with --sprint %r" % (
-                                 slug, t["sprint"] or "no sprint", s["name"],
-                                 s["name"]))
+                             "tasks with --sprint %s" % (
+                                 slug, sprint_text.named(t["sprint"],
+                                                         quoted=False)
+                                 or "no sprint",
+                                 sprint_text.named(s["name"], quoted=False),
+                                 sprint_text.named(s["name"])))
     new = conn.execute(
         "SELECT (SELECT MIN(id) FROM events WHERE project = ? AND kind ="
         " 'sprint_add' AND json_extract(data, '$.sprint') = ?) > (SELECT"

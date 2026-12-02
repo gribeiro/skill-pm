@@ -181,7 +181,7 @@ class Guards(Seeded):
                       "Sprint 20, so it can't be unapproved: the PM has "
                       "filed its sprint and tasks. To take it back, the PM "
                       "drops or moves the sprint's tasks and deletes the "
-                      "sprint (pm sprint delete \"Sprint 20\"), which puts "
+                      "sprint (pm sprint delete 'Sprint 20'), which puts "
                       "the goal back to approved; then unapprove it", err)
         # All or none: #3 stays approved too.
         self.refuse("user", "roadmap", "unapprove", "3", "1")

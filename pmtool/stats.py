@@ -6,7 +6,7 @@ is not done or has no such events, e.g. imported or backfilled tasks).
 Runs come from :mod:`pmtool.runs`. Standard library only.
 """
 
-from pmtool import db, relations, runs
+from pmtool import db, relations, runs, sprint_text
 
 OUTCOMES = runs.OUTCOMES
 SLOWEST = 5
@@ -191,7 +191,8 @@ def stats(conn, project, sprint=None):
              "totals": aggregate([]), "slowest": [], "reworked": []}
     if db.get_project(conn, project) is None:
         if sprint not in (None, "*"):
-            raise KeyError("no sprint %r in project %r" % (sprint, project))
+            raise KeyError("no sprint %s in project %r"
+                           % (sprint_text.named(sprint), project))
         return empty
     name = db.sprint_scope(conn, project, sprint)
     # One snapshot; only the tasks in scope (and their events) are read.
