@@ -108,8 +108,17 @@ export function freshFor(tasks, rows) {
 
 function projectOf(item) { return item.project || state.project; }
 
+// An answer or undo sends back the needs list: only the strip's rows
+// (`rows`, as load() asks for them; none when every project is shown, as
+// that view loads again), not every row's question (125 KB).
+function withRows(body) {
+  var rows = want() === "" ? [] : rowsOf(false);
+  if (rows) body.rows = rows;
+  return body;
+}
+
 export function sendAnswer(item, answers, confirm) {
-  var body = { key: item.key, answers: answers, confirm: !!confirm };
+  var body = withRows({ key: item.key, answers: answers, confirm: !!confirm });
   if (item.task) body.seen = { ask_id: item.ask_id, updated: item.task.updated };
   return api("POST", "/api/needs/" + enc(projectOf(item)) + "/answer", body).then(function (d) {
     if (want() === "" || want() === projectOf(item)) {
@@ -120,7 +129,7 @@ export function sendAnswer(item, answers, confirm) {
 }
 
 export function undoAnswer(receipt) {
-  return api("POST", "/api/needs/" + enc(projectOf(receipt)) + "/undo", { key: receipt.key }).then(function (d) {
+  return api("POST", "/api/needs/" + enc(projectOf(receipt)) + "/undo", withRows({ key: receipt.key })).then(function (d) {
     if (want() === "") load(); else store(d.needs, want());
     return d;
   });
