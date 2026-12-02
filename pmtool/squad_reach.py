@@ -1129,6 +1129,36 @@ def qa_cap_words(name, qa_cap):
             % (_sr().budget_text(qa_cap), shlex.quote(str(name))))
 
 
+def stop_text(conn, project, name, reason, budget=None):
+    """Why squad ``name``'s lead stopped (``reason``, a
+    :data:`squad_runtime.STOP_REASONS` value), as ``pm squad ps``, ``pm
+    status --squads`` and the rollup's ``resume_reason`` say it:
+    :data:`squad_runtime.STOP_TEXT`, except a QA squad's lead at its
+    budget cap, which never says "pass a higher --budget" past the QA
+    cap (an agent's would be refused, pmtool/qa.py launch_gate): the
+    command up to the cap (:func:`raise_cap_command`, as the thread's
+    notice and the Squads row's cap note), or, at the cap, that the user
+    raises it (:func:`qa_cap_words`). ``budget``: the run's stored cap
+    (the state file's, read when None). Reads only for a budget stop."""
+    sr = _sr()
+    text = sr.STOP_TEXT.get(reason, reason)
+    if reason != "budget" or conn is None:
+        return text
+    from pmtool import qa
+    qa_cap = qa.lead_budget(conn, project, name)
+    if qa_cap is None:
+        return text
+    if budget is None:
+        budget = sr.read_state(project, name).get("budget")
+    command = raise_cap_command(name, ["budget"], budget=budget,
+                                qa_cap=qa_cap)
+    if command:
+        return ("stopped at the budget cap (%s raises it; no agent passes "
+                "more than the QA cap of %s a run)"
+                % (command, sr.budget_text(qa_cap)))
+    return "stopped at the budget cap: " + qa_cap_words(name, qa_cap)
+
+
 def cap_reached(log, offset=0):
     """``budget`` or ``max_turns`` when the lead's log has, after byte
     ``offset``, a ``result`` event saying the run stopped at that cap;

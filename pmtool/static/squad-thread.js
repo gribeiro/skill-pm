@@ -19,7 +19,7 @@
 import { ago, el, errorText, feature, state, when } from "/core.js";
 import { announce } from "/keys.js";
 import { metaSep } from "/meta-line.js";
-import { WHO, answer, deliveryTexts, loadThread, markRead, noteWrite, readLocally, receipt, say } from "/squad-thread-data.js";
+import { WHO, answer, deliveryTexts, loadThread, markRead, noteWrite, readLocally, receipt, say, writeWords } from "/squad-thread-data.js";
 import { questionForm } from "/squad-thread-form.js";
 import { command } from "/squad-lead-actions.js";
 
@@ -327,12 +327,7 @@ function afterWrite(at, r) {
   }
   noteWrite(at.project, at.name, r && r.lead, r && r.thread);
   if (at === cur && r && r.thread) paint({ thread: r.thread, delivery: data && data.delivery });
-  var st = r && r.lead;
-  return st === "waking" ? ": its lead had stopped and is being woken up to read it"
-    : st === "running" ? ": its lead reads it between tasks"
-    : st === "none" ? ": its lead reads it when the squad is launched"
-    : st === "held" ? ": stored; the lead was stopped by you and stays stopped"
-    : st === "unreachable" ? ", but its lead can't be reached: pm squad wake " + at.name + " tries again" : "";
+  return writeWords(r && r.lead, at.name, r && r.thread);
 }
 
 function sendAnswers(answers) {

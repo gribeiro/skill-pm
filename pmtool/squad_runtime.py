@@ -1345,7 +1345,10 @@ def _squad_row(ctx, sq):
     return row
 
 
-def fmt_row(r):
+def fmt_row(r, stop=None):
+    """``stop``: why the lead's last segment stopped, in words
+    (squad_cli.stop_words: a QA squad's budget cap is the user's to
+    raise); default the plain :data:`STOP_TEXT`."""
     bits = [r["status"]]
     if r["pid"]:
         if r.get("liveness") == "unknown":
@@ -1392,7 +1395,8 @@ def fmt_row(r):
         if r.get("stop_reason") == "ended_early":
             line += "\n  lead: %s" % STOP_TEXT["ended_early"]
         elif r.get("stop_reason"):
-            line += "\n  last segment: %s" % STOP_TEXT[r["stop_reason"]]
+            line += "\n  last segment: %s" % (
+                stop or STOP_TEXT[r["stop_reason"]])
     if r["log"]:
         line += "\n  log: " + r["log"]
     if r.get("needs_resume"):
@@ -1436,7 +1440,9 @@ def cmd_ps(ctx, args):
     for r in rows:
         r["type"] = types[r["name"]]
     from pmtool import squad_archive
-    text = "\n".join(fmt_row(r) for r in rows) or "no squads"
+    from pmtool import squad_cli
+    text = "\n".join(fmt_row(r, squad_cli.stop_words(ctx, r))
+                     for r in rows) or "no squads"
     text = squad_archive.with_count(text, hidden, shown)
     return {"project": ctx.project, "squads": rows,
             "archived": squad_archive.count_info(hidden, shown)}, text
