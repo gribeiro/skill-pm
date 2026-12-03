@@ -871,8 +871,8 @@ def _check_rights(ctx, name):
     c = sm.caller(ctx.conn, ctx.project)
     who = sm.role_for(c, name)
     if who not in RIGHTS:
-        raise sm.Refused("`pm squad wake` is for you, the PM or squad %s's "
-                         "lead, and this is %s" % (name, c["who"]))
+        raise sm.Refused("`pm squad wake` is for you, the PM or the lead of "
+                         "squad %s, and this is %s" % (name, c["who"]))
     return who
 
 
@@ -1308,10 +1308,10 @@ def cmd_wake(ctx, args):
     # raised leaves the row, and settle() says what its log says.
     clear_pending(ctx.conn, ctx.project, sq["name"], token)
     if out.get("woken"):
-        text = ("woke squad %s's lead with %s (pid %s)"
+        text = ("woke the lead of squad %s with %s (pid %s)"
                 % (sq["name"], _range(*out["messages"]), out["run"]))
     else:
-        text = "squad %s's lead was not woken: %s" % (sq["name"],
+        text = "the lead of squad %s was not woken: %s" % (sq["name"],
                                                       out.get("why"))
     return out, text
 

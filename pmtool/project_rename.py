@@ -400,8 +400,8 @@ def blockers(conn, old):
     out = []
     for sq in squads.list_squads(conn, old):
         if squads.lead_running(sq):
-            out.append("squad %s's lead is running (pid %s): stop it with "
-                       "`pm squad stop %s`" % (sq["name"], sq["lead_pid"],
+            out.append("the lead of squad %s is running (pid %s): stop it "
+                       "with `pm squad stop %s`" % (sq["name"], sq["lead_pid"],
                                                 sq["name"]))
     wdir = worker_runtime.worker_dir(old)
     for name in sorted(os.listdir(wdir)) if os.path.isdir(wdir) else ():

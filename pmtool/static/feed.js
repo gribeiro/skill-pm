@@ -269,11 +269,11 @@ var loadedFor = null;  // project the first page was fetched for
 var rows = {};         // event id -> {sig, li}
 var openTask = null;   // detail.js openDetail, set by bindFeed
 
-// Whether `ev` gets a feed row: not a quiet kind, and its kind's feed()
-// (if any) says yes.
+// Whether `ev` gets a feed row: not a quiet kind, not under All projects of a
+// project hidden from the board (projects-shown.js), and its kind's feed() says yes.
 export function inFeed(ev) {
   var spec = eventKindSpec(ev.kind);
-  if (spec && spec.quiet) return false;
+  if ((spec && spec.quiet) || (state.project === ALL && ui.projectHidden && ui.projectHidden(ev.project))) return false;
   return !(spec && spec.feed) || !!spec.feed(ev.data || {}, ev);
 }
 
@@ -351,6 +351,7 @@ export function renderFeed() {
   if (hide) { setOpen(false, false); return; }
   if (!state.projects.length) return;
   if (loadedFor !== state.project) { load(); list.replaceChildren(el("li", "muted feed-empty", "Loading…")); return; }
+  items = items.filter(inFeed); // a project hidden since they came
   if (!items.length) { list.replaceChildren(el("li", "muted feed-empty", "No events yet")); return; }
   var next = items.map(row);
   var keep = {};

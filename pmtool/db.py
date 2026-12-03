@@ -27,8 +27,8 @@ OWNERS = ("pm", "worker", "you")
 
 PROJECT_FIELDS = ("goal", "base", "test_cmd", "conventions", "prefers_pr",
                   "auto_merge", "max_workers", "worker_model", "auto_push",
-                  "archive_after_days")
-BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge", "auto_push")
+                  "archive_after_days", "hidden")
+BOOL_PROJECT_FIELDS = ("prefers_pr", "auto_merge", "auto_push", "hidden")
 TASK_FIELDS = ("title", "detail", "status", "priority", "owner", "branch",
                "notes", "depends_on", "sprint", "squad", "labels", "model",
                "size")
@@ -840,6 +840,15 @@ MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS idx_images_draft ON images(project, draft_key);
     CREATE INDEX IF NOT EXISTS idx_images_task ON images(task_id);
     """,
+    # v22: a project hidden from the board (settings-hide-projects;
+    # docs/storage.md, "Hidden projects"). projects.hidden 1 leaves the
+    # project out of the board's project picker and of what All projects
+    # adds up or lists; display only: its tasks, sprints, runs, knowledge
+    # base and every pm command are untouched. Set by the user only (pm
+    # project set --hidden at a terminal, or Settings). Additive only.
+    """
+    ALTER TABLE projects ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 
@@ -1531,6 +1540,13 @@ def get_project(conn, name):
 def list_projects(conn):
     return [dict(r) for r in
             conn.execute("SELECT * FROM projects ORDER BY name").fetchall()]
+
+
+def hidden_projects(conn):
+    """Names of the projects hidden from the board (``projects.hidden``),
+    sorted: what the board's All projects leaves out. Display only."""
+    return [r[0] for r in conn.execute(
+        "SELECT name FROM projects WHERE hidden = 1 ORDER BY name")]
 
 
 def rename_project(conn, old, new, paths=()):
@@ -2305,13 +2321,14 @@ def log_event(conn, project, kind, task_id=None, data=None):
 
 
 def list_events(conn, project=None, task_id=None, limit=50, since=None,
-                skip_kinds=(), global_kinds=()):
+                skip_kinds=(), global_kinds=(), skip_projects=()):
     """Events, newest first; or with ``since``, those with id > since,
     oldest first (for polling). ``limit`` applies in SQL either way, after
     leaving out events whose kind is in ``skip_kinds``. With ``project``,
     ``global_kinds`` also takes the events of those kinds logged under no
     project (``""``: global preference writes, which a board showing one
-    project must see too)."""
+    project must see too). ``skip_projects`` leaves out the events of
+    those projects (the board's All projects without hidden ones)."""
     if since is not None:
         if (isinstance(since, bool) or not isinstance(since, int)
                 or since < 0):
@@ -2331,6 +2348,10 @@ def list_events(conn, project=None, task_id=None, limit=50, since=None,
     if skip_kinds:
         where.append("kind NOT IN (%s)" % ",".join("?" * len(skip_kinds)))
         args.extend(skip_kinds)
+    if skip_projects:
+        where.append("project NOT IN (%s)"
+                     % ",".join("?" * len(skip_projects)))
+        args.extend(skip_projects)
     sql = "SELECT * FROM events"
     if where:
         sql += " WHERE " + " AND ".join(where)

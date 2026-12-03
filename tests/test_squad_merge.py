@@ -267,7 +267,7 @@ class ReviewScopeTest(SquadMergeTestCase):
         self.assertEqual(sorted(d["summary"]["out_of_scope"]),
                          ["docs/n.md", "src/ui/x.js"])
         out = self.ok(*self.G, "review", "a")
-        self.assertIn("warning: 2 file(s) outside squad api's scope", out)
+        self.assertIn("warning: 2 file(s) outside the scope of squad api", out)
         self.assertIn("src/ui/x.js (squad ui)", out)
 
     def test_in_scope_not_flagged(self):

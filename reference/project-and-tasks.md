@@ -6,7 +6,7 @@
 
 30 | `pm project show` | show the project brief |
 
-40 | `pm project list` | list all projects |
+40 | `pm project list` | list all projects (a hidden one marked `(hidden)`) |
 
 50 | `pm project rename OLD NEW [--dry-run] [--force] [--db-only]` | change a project's id everywhere: tasks, events, folders, worktrees and how pm finds it in the repo (see [Renaming a project](#renaming-a-project)) |
 

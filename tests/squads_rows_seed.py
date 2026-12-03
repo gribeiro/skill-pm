@@ -34,10 +34,10 @@ from tests import test_squads_page_data as tpd
 SPRINT = "Sprint 21"
 TURNS = 400                 # the turn cap stored for squad turns
 # Why squad far's last wake failed: the launch's refusal, as a wake logs it.
-FAR_WHY = ("squad far wasn't launched: squad far's type research asks for web access (WebFetch, "
+FAR_WHY = ("squad far wasn't launched: type research of squad far asks for web access (WebFetch, "
            "WebSearch), which you haven't granted to this squad: run `pm squad grant far web` yourself "
            "in a terminal to grant it, or give the squad another type")
-FAR_SHORT = ("squad far's type research asks for web access (WebFetch, WebSearch), which you haven't "
+FAR_SHORT = ("type research of squad far asks for web access (WebFetch, WebSearch), which you haven't "
              "granted to this squad")
 UNKNOWN = {"docs"}          # squads whose liveness check "fails"
 STOP_TOKEN = "seeded-stop"  # a board Stop that stays under way

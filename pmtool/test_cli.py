@@ -93,8 +93,8 @@ def _task_squad(ctx, slug, path_root, found):
     squad = t.get("squad")
     if found and found != squad:
         raise ValueError(
-            "%s has squad %s's work checked out, and task %s is %s: run pm "
-            "test in the task's own worktree" % (
+            "%s has the work of squad %s checked out, and task %s is %s: "
+            "run pm test in the task's own worktree" % (
                 path_root, found, t["slug"],
                 "in squad %s" % squad if squad else "in no squad"))
     return squad
@@ -139,7 +139,7 @@ def cmd_test(ctx, args):
         if p["source"] != squad_checks.PROJECT:
             raise ValueError(
                 "--only passes test names to the project's test command, and "
-                "squad %s's type runs its own check instead, which takes "
+                "the type of squad %s runs its own check instead, which takes "
                 "none: run pm test without --only" % p["squad"])
         if not test_only.enabled(ctx.conn, ctx.project):
             raise ValueError(test_only.refusal(ctx.project))
