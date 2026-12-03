@@ -657,6 +657,8 @@ def cmd_launch(ctx, args):
             if line:
                 lines.append(line)
         return info, "\n".join(lines)
+    from pmtool import model_slots  # a model's own slots: refused when full
+    model_slots.check(ctx.conn, ctx.project, m["name"], slug)
     # The real launch resolves it again through the agent guard: a
     # default-named claude or codex is not started from a temp home or a
     # worktree's code (pmtool/agent_guard.py).

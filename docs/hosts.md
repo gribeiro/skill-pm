@@ -150,6 +150,51 @@ session's start folder); the child notes folder (empty, shared). Add a
 row only for a marker printed from both a sub-agent's shell and its main
 session's shell.
 
+### Which model a sub-agent runs on
+
+Routing names a registry model (docs/routing.md). A host's sub-agent tool
+can only run the host's own models, so what a sub-agent runs on depends on
+the host (`pm route SLUG --json`, `hosts.<host>`):
+
+| Host | Routed model with a name in this host | Without one |
+|---|---|---|
+| Claude Code | the Agent tool's `model`: the seeded `opus`, `sonnet`, `haiku` by their model id, others by `options.host_alias.claude-code` | the default's name if it has one, else the session's own model (the Agent tool's `model` left unset) |
+| Codex | the subagent's model, `options.host_alias.codex` | the default's Codex name if it has one, else the session's own model (`inherit`) |
+| Antigravity | `invoke_subagent`'s `Model`, `options.host_alias.antigravity` | the default's name if it has one, else `inherit` |
+
+The seeded models have no Codex or Antigravity name, so a project routed
+to `opus` runs every Codex or Antigravity sub-agent on the session's own
+model. A routed model whose runner isn't `agent` can instead run as its
+own worker with `pm worker launch`, on any host (`worker_launch: true`).
+
+What pm says and records when the sub-agent runs on the session's own
+model (`session_model: true`):
+
+- `pm route SLUG` in Codex: "opus is not available in this host: the
+  task runs as a sub-agent on the session's own model (subagent model
+  inherit)"; with a launchable model: "... run it with pm worker launch
+  (runner codex); as a sub-agent the task would run on the session's own
+  model (subagent model inherit)".
+- `pm run start SLUG` without `--model`, in Codex or Antigravity
+  (`plugin_trust.host_kind`), records `inherit` (not the routed model,
+  which never ran) with the note "routed to opus, not available in codex:
+  runs on the session's own model", next to `routed_model`, and prints
+  "opus is not available in codex: this run is on the session's own model
+  (inherit); pm records the model its transcript names (pm run attach)".
+  `--model` still records what it is given.
+- The model that really ran: `inherit` says nothing about it, and a Codex
+  PM can't always tell its own model. When the run's transcript names it,
+  `pm run attach` and the archive at `pm run finish` record it as the
+  `run_transcript` event's `model_used` (`pmtool/run_model.py`): `pm run
+  list` prints "model: inherit  ran on: <model>", `--json` has
+  `model_used`. A Codex session file names it in each `turn_context`
+  line's `model` (read with `pmtool/run_usage.py`'s reader, the one the
+  token counts use); a sub-agent's file starts with its parent's history,
+  so the last one counts, and the archive at finish reads the file again.
+  A Claude Code transcript names it on each `assistant` line
+  (`message.model`). `codex exec --json` logs and Antigravity transcripts
+  name none: `model_used` stays empty.
+
 ### Who may run what
 
 Allowed (A) or refused (R). "PM" is the PM session (and its Claude Code

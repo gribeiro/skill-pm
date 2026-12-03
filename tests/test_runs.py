@@ -52,7 +52,7 @@ class RunsTest(CLITestCase):
                                       "outcome", "seconds", "model",
                                       "verdict", "note", "transcript",
                                       "archive", "routed_model",
-                                      "routed_by"})
+                                      "routed_by", "model_used"})
 
     def test_open_run_refused(self):
         self.ok(*self.P, "run", "start", "a")

@@ -542,6 +542,32 @@ class HostTrialReportTest(TrialCase):
         self.assertEqual(filled.split(report.START)[0],
                          orig.split(report.START)[0])
 
+    def test_review_step_needs_pm_review_on_record(self):
+        # The first real Codex run: pm review refused a branch missing from
+        # the project, the session reviewed the diff by hand and finished
+        # the run with a verdict. Only the branch pm reviewed counts.
+        self.pm("pm", "claim", "--json")
+        self.pm("sprint", "add", "Sprint 1", "--goal", "textkit")
+        self.pm("sprint", "start", "Sprint 1")
+        for slug in ("by-pm", "by-hand"):
+            self.pm("task", "add", slug, slug, "--sprint", "Sprint 1",
+                    "--detail", "Done when the tests pass.")
+            self.pm("task", "move", slug, "in_progress", "--owner",
+                    "worker", "--branch", "pm/" + slug)
+            self.pm("run", "start", slug)
+        self.worker_commit("by-pm", "textkit/extra.py", "# by-pm\n")
+        self.pm("review", "by-pm", "--json")
+        self.pm("review", "by-hand", "--json", rc=2)  # no such branch
+        for slug in ("by-pm", "by-hand"):
+            self.pm("run", "finish", slug, "--outcome", "ok", "--verdict",
+                    "meets the done definition")
+        got = json.loads(self.report("--json").stdout)
+        res = {s["key"]: s["result"] for s in got["steps"]}
+        self.assertEqual(
+            res["review"], "works with limits: reviewed outside pm (1 of 2"
+            " branches have a pm review on record); no pm review for by-hand")
+        self.assert_no_host_started()
+
     def test_an_empty_trial_is_not_tried(self):
         got = json.loads(self.report("--host", "antigravity",
                                      "--json").stdout)
@@ -564,6 +590,100 @@ class HostTrialReportTest(TrialCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(proc.returncode, 2)
         self.assertIn("real pm home", proc.stderr)
+
+
+class ReviewStepRuleTest(unittest.TestCase):
+    """Step 14 from hand-built trial data shaped like a trial's database
+    (events and the runs paired from them); invented slugs and times."""
+
+    T0 = "2026-01-05T10:00:00Z"
+
+    def facts(self, runs, events=(), slugs=("alpha", "beta")):
+        tasks = [{"id": "p--" + s, "slug": s, "sprint": "S1",
+                  "status": "review"} for s in slugs]
+        out = []
+        for slug, finished, verdict in runs:
+            out.append({"task_id": "p--" + slug, "slug": slug,
+                        "started": self.T0, "finished": finished,
+                        "verdict": verdict, "outcome": "ok"})
+        evs = [{"kind": k, "task_id": "p--" + s, "ts": ts, "d": {}}
+               for k, s, ts in events]
+        return {"sprints": [{"name": "S1", "status": "active"}],
+                "tasks": tasks, "runs": out, "events": evs,
+                "trial": {"created": self.T0}, "requests": [],
+                "messages": []}
+
+    def review(self, *a, **kw):
+        return report.o_review(self.facts(*a, **kw), "codex")
+
+    LATER = "2026-01-05T10:05:00Z"
+    FINISHED = [("alpha", LATER, "fine"), ("beta", LATER, "fine")]
+
+    def test_verdicts_without_pm_review_are_reviewed_outside_pm(self):
+        self.assertEqual(
+            self.review(self.FINISHED),
+            "works with limits: reviewed outside pm (0 of 2 branches have a"
+            " pm review on record); no pm review for alpha, beta")
+
+    def test_pm_review_or_merge_of_each_branch_works(self):
+        got = self.review(self.FINISHED, [
+            ("review", "alpha", self.LATER), ("merge", "beta", self.LATER)])
+        self.assertEqual(got, "works: pm reviewed 2 of 2 branches (pm review"
+                         " or pm merge on record)")
+        got = self.review(self.FINISHED, [
+            ("merge_prepare", "alpha", self.LATER),
+            ("review", "beta", self.LATER)])
+        self.assertTrue(got.startswith("works: "), got)
+
+    def test_one_of_two_reviewed_by_pm(self):
+        got = self.review(self.FINISHED, [("review", "alpha", self.LATER)])
+        self.assertEqual(
+            got, "works with limits: reviewed outside pm (1 of 2 branches"
+            " have a pm review on record); no pm review for beta")
+
+    def test_review_before_the_last_run_does_not_count(self):
+        got = self.review(self.FINISHED, [
+            ("review", "alpha", "2026-01-05T09:00:00Z"),
+            ("review", "beta", self.LATER)])
+        self.assertIn("(1 of 2 branches", got)
+        self.assertIn("no pm review for alpha", got)
+
+    def test_other_events_are_not_a_review(self):
+        got = self.review(self.FINISHED, [
+            ("status", "alpha", self.LATER), ("comment_add", "beta",
+                                              self.LATER)])
+        self.assertIn("(0 of 2 branches", got)
+
+    def test_pm_review_with_runs_still_open(self):
+        got = self.review([("alpha", None, None), ("beta", self.LATER, "ok")],
+                          [("review", "alpha", self.LATER),
+                           ("review", "beta", self.LATER)])
+        self.assertEqual(got, "works with limits: pm reviewed 2 of 2 branches"
+                         " (pm review or pm merge on record); 1 of 2 runs"
+                         " finished with a verdict")
+
+    def test_nothing_reviewed(self):
+        open_runs = [("alpha", None, None), ("beta", None, None)]
+        self.assertEqual(self.review(open_runs),
+                         "does not work: no branch was reviewed: no pm"
+                         " review on record and no run finished with a"
+                         " verdict")
+        got = self.review(open_runs, [("review", "alpha", self.LATER)])
+        self.assertTrue(got.startswith(
+            "works with limits: 1 of 2 branches have a pm review on record;"
+            " no pm review for beta"), got)
+        self.assertEqual(self.review([]), "not tried")
+
+    def test_step_12_without_a_running_worker_is_kept(self):
+        f = self.facts([("alpha", self.T0, "fine")])
+        f["requests"] = [{"id": 1, "created": "2026-01-05T10:01:00Z",
+                          "status": "answered"}]
+        f["messages"] = [{"request_id": 1, "author": "pm",
+                          "created": "2026-01-05T10:02:00Z"}]
+        self.assertEqual(report.o_wait(f, "codex"),
+                         "works with limits: first reply 1.0 min after"
+                         " request #1, but no worker was running then, so"
+                         " it shows no wake")
 
 
 class ChecklistTest(unittest.TestCase):
