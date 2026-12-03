@@ -18,7 +18,9 @@ Four shapes of JSONL are read, line by line:
   ``tool_calls``, and ``GENERIC`` tool results);
 * Codex session transcripts (``~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl``):
   ``{timestamp, type, payload}`` lines, read by :mod:`pmtool.transcript_codex`
-  (built from Codex's published format, not yet checked on a real session);
+  (built from Codex's published format), and ``codex exec --json`` logs'
+  ``turn.completed`` lines: their token counts become an item whose cost
+  :func:`get` adds from the model registry (:mod:`pmtool.run_usage`);
 * the compacted copy written by :func:`archive_run` (a ``pm-transcript``
   header, then ``pm-item`` lines).
 
@@ -53,8 +55,8 @@ import stat
 import threading
 import time
 
-from pmtool import db, runs, transcript_codex, transcript_mask, \
-    transcript_plain
+from pmtool import db, run_usage, runs, transcript_codex, \
+    transcript_mask, transcript_plain
 
 KINDS = ("text", "tool_call", "tool_result", "error", "system", "final",
          "output", "exit")
@@ -262,6 +264,8 @@ class Normaliser:
         self.ts_at = ts_at
         self.block = None   # the output block being gathered
         self.safe = None    # offset with no block pending (items before it)
+        self.codex_tokens = None   # a Codex thread's running token total
+        self.codex_model = None    # ... and the model of its last turn
         if carry is None:
             carry, track = transcript_mask.LineState(), True
         self.carry = carry
@@ -373,6 +377,11 @@ class Normaliser:
             return self._antigravity(obj, t)
         if transcript_codex.is_line(obj):
             return transcript_codex.items(self, obj)
+        if t == "turn.completed":   # codex exec --json: a turn's tokens
+            c = run_usage.counts(obj.get("usage"))
+            if c:
+                return [transcript_codex.usage_item(
+                    self, dict(c, model=None), None)]
         if t in IGNORED or (isinstance(t, str) and (
                 "sessionId" in obj or "session_id" in obj)):
             return []   # Claude Code's bookkeeping
@@ -393,6 +402,11 @@ class Normaliser:
                          if tool else None,
                          ref=it.get("ref") if isinstance(it.get("ref"), str)
                          else None, sub=bool(it.get("sub")))
+        usage = run_usage.counts(it.get("usage"))
+        if usage:
+            model = it["usage"].get("model")
+            out["usage"] = dict(usage, model=model if isinstance(model, str)
+                                else None)
         out["size"] = it.get("size") if isinstance(it.get("size"), int) \
             else out["size"]
         out["truncated"] = bool(it.get("truncated")) or out["truncated"]
@@ -974,6 +988,20 @@ MISSING_TEXT = {
 }
 
 
+def _add_costs(conn, items, run_model, keys):
+    """Each item holding a Codex run's token counts (``usage``) says its
+    cost from the model registry's price for the model used (the
+    transcript's, else the run's), or "cost not known"; read now, so a
+    price set later applies to old runs too."""
+    for it in items:
+        if isinstance(it.get("usage"), dict):
+            d = run_usage.describe(conn, it["usage"], run_model)
+            it["usage"] = {k: d[k] for k in run_usage.KEYS + (
+                "model", "cost_usd")}
+            it["text"] = transcript_mask.mask(d["text"], keys)
+            it["size"] = len(it["text"])
+
+
 def get(conn, project, slug, run=None, after=None, limit=PAGE, tail=None):
     """The board's and ``pm run transcript``'s view of one run's transcript:
     ``{run, runs, state, reason, message, source, items, next, more,
@@ -1000,6 +1028,7 @@ def get(conn, project, slug, run=None, after=None, limit=PAGE, tail=None):
                     roots=roots, exit=run_exit(path, r.get("started"), roots)
                     if state == "live" else None)
         if page["ok"]:
+            _add_costs(conn, page["items"], r.get("model"), keys)
             base.update(page, state=state, source=path, reason=None,
                         message=None)
             base.pop("ok")
