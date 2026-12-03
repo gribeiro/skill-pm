@@ -8,7 +8,7 @@ import types
 import unittest
 from unittest import mock
 
-from pmtool import assistant, db, pm_gate, server, source_versions
+from pmtool import assistant, cli, db, pm_gate, server, source_versions
 from tests.test_cli import CLITestCase
 from tests.test_lan import LanCase, SECRET_PROJECT
 from tests.test_server import ServerTestCase
@@ -28,9 +28,8 @@ def proposal(conn, project, name=NAME, secrets=("password",)):
     """The source propose writer owns this metadata and the version files."""
     row = program(conn, name, secrets=secrets)
     with db.write_tx(conn):
-        conn.execute("UPDATE skill_sources SET config_json = ? WHERE id = ?", (
-            json.dumps({"project": project, "proposer_task": "source-" + name,
-                        "secrets": list(secrets)}), row["id"]))
+        conn.execute("UPDATE skill_sources SET proposal_project = ?, proposer_task = ? WHERE id = ?",
+                     (project, "source-" + name, row["id"]))
     return {"name": name, "digest": row["proposed_digest"], "proposer_task": "source-" + name}
 
 
@@ -61,14 +60,15 @@ class SourceWriterTasks(CLITestCase):
 
     def test_assistant_cannot_cross_the_source_writer_or_terminal_boundary(self):
         env = {"PM_AGENT": "1", "PM_REQUEST": "demo/12"}
-        for command in ("propose", "approve", "secret", "try"):
-            with self.subTest(command=command):
-                # Stand in for the subparser from the readers or approval task.
-                args = types.SimpleNamespace(source_cmd=command)
-                with self.assertRaisesRegex(pm_gate.Refused, "assistant files source-writing tasks"):
-                    pm_gate.check(None, args, environ=env)
-                with self.assertRaises(pm_gate.Refused):
-                    pm_gate.check(None, args, force=True, environ=env)
+        parser = cli.build_parser([], plugins=False)
+        for argv in (("propose", NAME, "--from", "missing"), ("approve", NAME, "0123456789ab"),
+                     ("secret", NAME, "password"), ("try", NAME)):
+            args = parser.parse_args(["source", *argv])
+            for force in (False, True):
+                with self.subTest(command=argv[0], force=force):
+                    with self.assertRaises(pm_gate.Refused) as caught:
+                        pm_gate.check(None, args, force=force, environ=env)
+                    self.assertEqual(str(caught.exception), pm_gate.SOURCE_ASSISTANT_TEXT)
 
     def test_status_lists_only_pending_proposals_in_the_project(self):
         with closing(db.connect()) as conn:
