@@ -30,14 +30,14 @@ eventKind("squad_grant", {
 
 eventKind("squad_revoke", {
   sentence: function (d) {
-    return [d.why ? "Squad " + d.squad + "'s " + d.tool + " access was dropped: " + d.why
-      : "You revoked squad " + d.squad + "'s " + d.tool + " access"];
+    return [d.why ? "Squad " + d.squad + " lost its " + d.tool + " access: " + d.why
+      : "You revoked " + d.tool + " access from squad " + d.squad];
   },
   board: false
 });
 
 eventKind("squad_launch_refused", {
-  sentence: function (d) { return ["Squad " + d.squad + "'s lead was not started: " + (d.reason || "")]; },
+  sentence: function (d) { return ["The lead of squad " + d.squad + " was not started: " + (d.reason || "")]; },
   board: false,
   feed: function (d) { return !d.dry_run; }
 });

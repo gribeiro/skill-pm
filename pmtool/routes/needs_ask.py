@@ -18,8 +18,8 @@ def _project(req, name):
 
 
 def _all(req, project):
-    names = [project] if project else [
-        p["name"] for p in db.list_projects(req.conn)]
+    names = [project] if project else [  # All projects: not the hidden
+        p["name"] for p in db.list_projects(req.conn) if not p["hidden"]]
     out = {"project": project or None, "items": [], "answered": [],
            "kept": [], "count": 0}
     for p in names:
@@ -55,7 +55,7 @@ def _after_write(req, project):
        reader_label, read, can_undo, held (the line to show while its
        squad's lead, stopped by you, hasn't read it, else null)}], kept:
        [task id], count}; no
-       ``project``: every project. With ``rows`` (task ids, comma
+       ``project``: every project not hidden from the board. With ``rows`` (task ids, comma
        separated, may be empty): the board strip's read, ``items`` only
        for those tasks and the items not about a task, plus ``waiting``
        {task id: updated} for every waiting task and ``brief: true``""")

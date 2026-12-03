@@ -311,7 +311,7 @@ class RunningLeadTest(Base):
         self.wait_settled()
         results = self.tool_results()
         # Text output: the fenced block leads pm next's own output.
-        self.assertTrue(results[0].startswith("New in squad api's thread"))
+        self.assertTrue(results[0].startswith("New in the thread of squad api"))
         self.assert_fenced(results[0], "Do the nav before the footer",
                            only=True)
         self.assertIn("no ready tasks", results[0])
@@ -534,8 +534,8 @@ class StoppedLeadTest(Base):
                                     "PM_WORKER_TASK": "t1"},
                                    "squad", "wake", "api")
         self.assertEqual(rc, 2)
-        self.assertIn("`pm squad wake` is for you, the PM or squad api's "
-                      "lead", err)
+        self.assertIn("`pm squad wake` is for you, the PM or the lead of "
+                      "squad api", err)
         rc, out, err = self.run_as({"PM_AGENT": "1", "PM_SQUAD": "web"},
                                    "squad", "wake", "api")
         self.assertEqual(rc, 2, err)
@@ -598,10 +598,10 @@ class QuestionTest(Base):
         self.assertEqual([(q["squad"], q["unread"]) for q in n["squads"]],
                          [("api", 1)])
         rc, out, err = self.pm("request", "wait", "--timeout", "0")
-        self.assertIn("squad api's lead wrote 1 message you haven't read",
+        self.assertIn("the lead of squad api wrote 1 message you haven't read",
                       out)
         rc, out, err = self.pm("next")
-        self.assertIn("squad api's lead wrote 1 message you haven't read",
+        self.assertIn("the lead of squad api wrote 1 message you haven't read",
                       out.splitlines()[0])
         rc, out, err = self.pm("squad", "thread", "api")
         self.assertEqual(rc, 0, err)

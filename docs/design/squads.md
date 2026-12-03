@@ -509,7 +509,7 @@ and "lead pid N".
 | Button names (screen readers) | `Answer squad design` · `Resume squad qa` · `Start squad mobile` · `Messages with squad plugins, 2 new` (unchanged) · `Stop the lead of squad plugins` · `Archive squad theory` (unchanged) |
 | Stop confirm | `Stop the lead of squad {name}?` · `It is working on {n} task(s): {titles}. Their workers stop too, and work they haven't committed is lost.` · `The tasks stay In progress. Resume starts the lead again and tells it to pick them up.` · (nothing in progress) `Nothing is in progress, so no work is lost.` · `Resume, or a message to the squad, starts it again.` |
 | Toasts | `Starting the lead of squad {name}.` · `Resuming the lead of squad {name}.` · `Stopped the lead of squad {name}.` |
-| Refusals, in place | `! The computer is too busy to check the lead right now; nothing was {started/stopped}. Try again in a minute.` · `! Squad {name}'s lead is already running.` · `! Squad {name} is archived; restore it first.` |
+| Refusals, in place | `! The computer is too busy to check the lead right now; nothing was {started/stopped}. Try again in a minute.` · `! The lead of squad {name} is already running.` · `! Squad {name} is archived; restore it first.` |
 | Announcements (`announce()`, polite) | `Squad {name}: waiting for you` · `Squad {name}: ended early` · `Squad {name}: running` (after Start or Resume) · `Squad {name}: stopped` (after Stop) |
 | Empty | `No squads yet` · `A squad is a team with its own lead that works on one big goal while the PM runs the rest. The PM proposes squads when a goal is big enough to split off.` · `Ask the PM about squads` · `Or from a terminal:` |
 

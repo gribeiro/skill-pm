@@ -34,7 +34,7 @@ from pmtool import squad_claim, squad_reach
 from tests.test_squad_reach import FAKE
 from tests.test_squad_wake_never_silent import WakeCase
 
-HEAD = "New in squad api's thread"
+HEAD = "New in the thread of squad api"
 ELSEWHERE = "being shown by another pm command running now"
 
 
@@ -180,7 +180,7 @@ class ReaderGone(Case):
         p = squad_claim.take(self.conn(), "demo", "api")   # alive: us
         _rc, out, _e = self.lead("next", "--squad", "api")
         self.assertNotIn("slow writer", out)
-        self.assertTrue(out.startswith("1 new message in squad api's thread "
+        self.assertTrue(out.startswith("1 new message in the thread of squad api "
                                        "is " + ELSEWHERE), out[:300])
         with mock.patch.object(squad_claim, "LEASE_S", 0.0):
             self.assertFalse(squad_claim.live(self.claim_row()))
@@ -368,7 +368,7 @@ class FailedWakeWords(Case):
 class NeverLaunched(Case):
     def test_say_and_thread_say_it(self):
         out = self.user("squad", "say", "api", "early")
-        self.assertEqual(out, "said in squad api's thread (message 1); its "
+        self.assertEqual(out, "said in the thread of squad api (message 1); its "
                          "lead was never launched: pm squad launch api puts "
                          "it in its first prompt\n")
         text = self.user("squad", "thread", "api")

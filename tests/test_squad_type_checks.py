@@ -128,8 +128,8 @@ class TestTheCheckRunsOnEachPath(ChecksCase):
             "origin": "user", "digest": digest, "cmd": self.check_cmd,
             "ran": True, "nothing": None})
         text = self.user("test", wt)
-        self.assertIn("check: `%s`, from squad api's type budget (your own "
-                      "file, %s), run instead of the project's test command"
+        self.assertIn("check: `%s`, from type budget (your own "
+                      "file, %s) of squad api, run instead of the project's test command"
                       % (self.check_cmd, digest), text)
         self.reset_log()
 
@@ -142,7 +142,7 @@ class TestTheCheckRunsOnEachPath(ChecksCase):
         self.reset_log()
         text = self.user("review", "a")
         self.assertIn("merge clean, check passed on merge (rc 0", text)
-        self.assertIn("from squad api's type budget (your own file, %s)"
+        self.assertIn("from type budget (your own file, %s) of squad api"
                       % digest, text)
         self.reset_log()
 
@@ -160,7 +160,7 @@ class TestTheCheckRunsOnEachPath(ChecksCase):
         text = self.user("squad", "integrate", "api", "--no-serve")
         self.assertEqual(self.ran(), ["check"])
         self.assertIn("check passed (", text)
-        self.assertIn("from squad api's type budget", text)
+        self.assertIn("from type budget (", text)
 
     def test_merge_into_the_base_and_pm_test_on_the_squad_branch(self):
         self.use_type()
@@ -184,7 +184,7 @@ class TestTheCheckRunsOnEachPath(ChecksCase):
         before = git(self.repo, "rev-parse", "squad/api")
         self.pm("task", "move", "a", "review")
         err = self.fails("merge", "a", "--into", "squad/api")
-        self.assertIn("squad api's check (type budget) failed after merging "
+        self.assertIn("the check of squad api (type budget) failed after merging "
                       "pm/a (rc 3)", err)
         self.assertIn("Check output tail:", err)
         self.assertIn("the budget does not add up", err)
@@ -377,7 +377,7 @@ class TestNothingToRun(ChecksCase):
         wt = self.task("a", ["src/api/a.py"])
         err = self.fails("test", wt)
         self.assertEqual(err, (
-            "nothing was run: squad api's type research names no check and "
+            "nothing was run: type research of squad api names no check and "
             "project proj has no test command, so nothing checked the work "
             "here; it is reviewed by the type's Done-when checklist, "
             "answered at review (`pm review` prints it); a review by a "
@@ -387,7 +387,8 @@ class TestNothingToRun(ChecksCase):
                          ("none", False))
         text = self.user("review", "a")
         self.assertIn("merge clean, nothing was run", text)
-        self.assertIn("check: nothing was run: squad api's type research", text)
+        self.assertIn("check: nothing was run: type research of squad api",
+                      text)
         self.assertNotIn("passed", text)
         self.pm("task", "move", "a", "review")
         text = self.user("merge", "a", "--into", "squad/api")
@@ -417,7 +418,7 @@ class TestTheChecklistAtReview(ChecksCase):
             "type": "budget", "items": ["The budget adds up.", self.HOSTILE],
             "record": "pm comment add a"})
         text = self.user("review", "a")
-        self.assertIn("done when (squad api's type budget): answer each item "
+        self.assertIn("done when (type budget of squad api): answer each item "
                       "yes or no, with its evidence:\n  - The budget adds "
                       "up.\n  - " + self.HOSTILE, text)
         self.assertIn("record your answers in a comment on the task (`pm "
@@ -453,7 +454,7 @@ class TestTheUserAccepts(ChecksCase):
     """``review: user`` (the built-in writing type): merged only after the
     user's "Merge it" for the branch as it is."""
 
-    REFUSED = ("task a can't be merged yet: squad api's type writing is "
+    REFUSED = ("task a can't be merged yet: type writing of squad api is "
                "reviewed by the user (review: user), and the user hasn't "
                "said to merge this branch. Move it to review owned by you "
                "(`pm task move a review --owner you`): Needs you asks the "

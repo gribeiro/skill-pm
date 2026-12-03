@@ -6,7 +6,10 @@ anything is written, so a bad field changes nothing. The write is
 ``db.upsert_project`` (the same validation as the CLI) and its ``project``
 event carries ``source: "local-board"``. A body that changes nothing writes
 nothing and logs nothing. Turning ``auto_push`` on also resumes pushing
-after a failed push, as ``pm project set --auto-push`` does. Errors carry
+after a failed push, as ``pm project set --auto-push`` does. ``hidden``
+(true: left out of the board's picker and All projects; display only) is
+the user's: this route is a board write with the page token, and ``pm
+project set --hidden`` refuses agents (pmtool/project_hidden.py). Errors carry
 ``field``: 400 bad value, 404 unknown project.
 """
 
@@ -55,7 +58,7 @@ def _check(conn, field, value):
 
 @route("POST", "projects/<name>", doc="""{goal?, base?, test_cmd?,
        conventions?, prefers_pr?, auto_merge?, auto_push?, max_workers?,
-       worker_model?, archive_after_days?}: ``pm project set`` from the
+       worker_model?, archive_after_days?, hidden?}: ``pm project set`` from the
        board (event source ``local-board``); the project, plus ``changed``
        (the fields that changed). 400 with ``field``, 404 unknown project""")
 def set_project(req):

@@ -224,7 +224,7 @@ BOARD_DID = {"start": "started", "resume": "resumed", "stop": "stopped"}
 
 def _squad_board(d):
     """static/squad-actions-feed.js sentence(), in Python."""
-    who = "squad %s's lead" % str(d.get("squad") or "?")
+    who = "the lead of squad %s" % str(d.get("squad") or "?")
     dev = d.get("device") if isinstance(d.get("device"), dict) else {}
     frm = (" from a device on your network (%s)" % dev["addr"]
            if dev.get("addr") else "")
@@ -350,8 +350,8 @@ def sentence(ev, title):
 def _asked(d, T):
     qs = d.get("questions") if isinstance(d.get("questions"), list) else []
     q = qs[0].get("question") if qs and isinstance(qs[0], dict) else ""
-    who = ("Squad %s's lead" % plain(d.get("squad")) if d.get("by") == "lead"
-           else "The PM")
+    who = ("The lead of squad %s" % plain(d.get("squad"))
+           if d.get("by") == "lead" else "The PM")
     return "%s asked you about %s%s" % (who, T, ": " + clip(q, TEXT_MAX)
                                         if q else "")
 

@@ -14,10 +14,10 @@ import { el, feature } from "/core.js";
 
 export var LABEL = { png: "PNG", jpeg: "JPEG", webp: "WebP", gif: "GIF" };
 
-// "the PM", "squad web's lead", "the assistant": who asked, inside a sentence.
+// "the PM", "the lead of squad web", "the assistant": who asked, inside a sentence.
 export function fromWho(item) {
   var a = (item && item.asker) || {};
-  if (a.who === "lead") return a.squad ? "squad " + a.squad + "'s lead" : "the lead";
+  if (a.who === "lead") return a.squad ? "the lead of squad " + a.squad : "the lead";
   if (a.who === "assistant") return "the assistant";
   return "the PM";
 }

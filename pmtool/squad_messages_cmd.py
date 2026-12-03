@@ -86,7 +86,7 @@ def fmt_thread(v, reader, fenced, only=None):
         v["squad"], v["total"], "" if v["total"] == 1 else "s",
         _unread_text(v, reader))
     if only == "unread":
-        head = "Unread in squad %s's thread: %d message%s" % (
+        head = "Unread in the thread of squad %s: %d message%s" % (
             v["squad"], len(msgs), "" if len(msgs) == 1 else "s")
     elif len(msgs) < v["total"]:
         head += ", %d shown" % len(msgs)
@@ -214,7 +214,7 @@ def cmd_thread(ctx, args):
     v["marked"] = marked
     if args.unread and by == sm.LEAD:
         text = sm.render(ctx.project, name, v["messages"]) or \
-            "Nothing new in squad %s's thread" % name
+            "Nothing new in the thread of squad %s" % name
     else:
         text = fmt_thread(dict(v, unread=before), reader,
                           fenced=by != sm.YOU,
@@ -227,8 +227,8 @@ def cmd_say(ctx, args):
     text, writer = _text(args.text), _writer(by)
     m = sm.say(ctx.conn, ctx.project, name, text, by=by, writer=writer)
     text_mask.cli_warn(writer, text)
-    data, out = _with(ctx, name, "message", m, "said in squad %s's thread "
-                                              "(message %d)"
+    data, out = _with(ctx, name, "message", m, "said in the thread of squad "
+                                              "%s (message %d)"
                       % (name, m["id"]))
     return _kick(ctx, name, by, data, out, wake=not args.no_wake)
 
@@ -244,7 +244,7 @@ def cmd_ask(ctx, args):
             ctx.conn, ctx.project, "squad_message", o["id"])},
         hint=ctx.repo)
     data, text = _with(ctx, name, "message", m,
-                       "asked round %d of questions in squad %s's thread "
+                       "asked round %d of questions in the thread of squad %s "
                        "(message %d)%s; go on with your work: the answer "
                        "comes in the thread" % (m["data"]["round"], name,
                                                 m["id"],
@@ -269,7 +269,7 @@ def cmd_answer(ctx, args):
     shots = sm.with_images(ctx.conn, ctx.project, [dict(m)])[0].get(
         "images", [])
     data, out = _with(ctx, name, "message", m,
-                      "answered round %d of squad %s's questions (message "
+                      "answered round %d of questions from squad %s (message "
                       "%d)%s" % (m["data"]["round"], name, m["id"],
                                  image_delivery.count(len(shots))))
     data["images"] = shots
@@ -282,7 +282,7 @@ def cmd_read(ctx, args):
     v = sm.view(ctx.conn, ctx.project, name, limit=1)
     return ({"squad": name, "reader": by, "reads": marks,
              "unread": v["unread"]},
-            "squad %s's thread is read up to message %d for %s"
+            "the thread of squad %s is read up to message %d for %s"
             % (name, marks[by], "you" if by == sm.YOU else
                "the PM" if by == sm.PM else "the lead"))
 

@@ -37,8 +37,8 @@ is shown. Otherwise pm writes one from the task's state:
 | `blocked` | blocked, owner not `pm` | the PM (or the lead) | the task's note (or "It's blocked and the note doesn't say why. What next?") | **Answer it** (your words; unblocked: `backlog`, owner `pm`); **Hand it back to the PM** (the PM decides; same move) |
 | `escalation` | a supervisor task whose detail starts `From squad NAME:` and that the PM handed to you | the PM, for squad NAME | Squad NAME needs a decision: TITLE (its note or detail under it) | as `blocked` |
 | `yours` | owned by `you`, not blocked or in review | the PM | This is yours: what next? | **Done** (`done`); **Hand it back to the PM** (words optional; `backlog`, owner `pm`); **Keep it** (nothing changes; the task leaves the list until it moves) |
-| `ask` | `pm task ask` put a question on it | the PM, or squad NAME's lead | the question asked (1 to 3, each 2 to 4 choices, plus Other) | the asker's choices; answering puts the task back where it was when asked (section 3.1) |
-| `squad` | a squad lead's open round (`pm squad ask`) | squad NAME's lead | its questions | its choices plus Other; the answer is the thread's answer (`pm squad answer`) |
+| `ask` | `pm task ask` put a question on it | the PM, or the lead of squad NAME | the question asked (1 to 3, each 2 to 4 choices, plus Other) | the asker's choices; answering puts the task back where it was when asked (section 3.1) |
+| `squad` | a squad lead's open round (`pm squad ask`) | the lead of squad NAME | its questions | its choices plus Other; the answer is the thread's answer (`pm squad answer`) |
 | `request` | the assistant's questions on one of your requests (`pm request ask`) | the assistant, on your request #N | its questions | its choices plus Other; the request's answer (`POST /api/requests/.../answers`): the assistant goes on |
 | `setup` | a squad whose type waits for your acceptance, or asks for a tool you haven't granted it (section 1.1) | nobody: "Only you, in a terminal" | which squad and why, e.g. "Squad far can't start: its type research asks for web access (WebFetch, WebSearch), which you haven't granted to this squad. Only you can grant it, in a terminal." | none: the command to run (`pm squad grant far web`, `pm squad type accept NAME`) with Copy |
 
@@ -172,7 +172,7 @@ A task of a squad whose type is reviewed by the user (`review: user`, the
 built-in `design` and `writing`) is also refused, `--force` or not, until
 the user's answer said to merge its branch at the commit it points at now,
 less than 24 hours ago (the rule of 3.2): "task X can't be merged yet:
-squad S's type T is reviewed by the user (review: user), and ..." with
+type T of squad S is reviewed by the user (review: user), and ..." with
 what to do (docs/squad-types.md, "Your acceptance").
 
 ## 4. How the answer reaches whoever asked
