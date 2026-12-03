@@ -19,6 +19,17 @@ var deleted = {};    // task ids a poll's task_delete events named
 var EVENTS_STEP = 20, EVENTS_MAX = 200; // the server's default and maximum
 var eventsLimit = EVENTS_STEP, eventsMore = false;
 
+// A project-scoped result may refer to a task outside the current board's
+// task set. Keep its fetched row in the sheet, without adding it to a lane.
+var linkedTask = null;
+function detailTask(id) {
+  return findTask(id) || (linkedTask?.id === id ? linkedTask : null);
+}
+export function openLinkedTask(task, from) {
+  linkedTask = task;
+  openDetail(task.id, from);
+}
+
 function fillSelect(sel, values, labels) {
   if (sel.options.length) return;
   values.forEach(function (v) { sel.append(new Option(labels ? labels[v] : v, v)); });
@@ -27,7 +38,7 @@ function fillSelect(sel, values, labels) {
 // chained: opened from a dependency link in the sheet, so Esc/close still
 // returns focus to whatever opened the first sheet.
 export function openDetail(id, from, chained) {
-  var t = findTask(id);
+  var t = detailTask(id);
   if (!t) return;
   if (!chained || !dialog.open) { opener = from || null; originId = id; }
   state.openId = id;
@@ -63,6 +74,7 @@ function onDialogClosed() {
   var id = originId || state.openId;
   state.openId = null;
   originId = null;
+  linkedTask = null;
   var from = opener;
   opener = null;
   if (id) {
@@ -98,7 +110,7 @@ function taskGone(is404) {
 
 export function fetchDetail() {
   var id = state.openId;
-  var t = id && findTask(id);
+  var t = id && detailTask(id);
   if (!t) return Promise.resolve();
   var limit = eventsLimit;
   var path = "/api/tasks/" + enc(t.project) + "/" + enc(t.slug) + "?events=" + limit + (ui.quietSkip ? ui.quietSkip() : "");
@@ -116,8 +128,12 @@ export function fetchDetail() {
 export function detailLimit() { return eventsLimit; }
 
 export function applyDetail(id, limit, data) {
-  var t = findTask(id);
+  var t = detailTask(id);
   if (state.openId !== id || eventsLimit !== limit || !t) return;
+  if (linkedTask?.id === id && data?.task) {
+    linkedTask = data.task;
+    renderDetail();
+  }
   // Runs get their own table, so their raw events are left out here.
   state.detailEvents = ((data && data.events) || []).filter(function (ev) { return !isRunEvent(ev); });
   eventsMore = !!(data && data.events_more);
@@ -128,7 +144,7 @@ export function applyDetail(id, limit, data) {
 export function renderDetail() {
   var id = state.openId;
   if (!id) return;
-  var t = findTask(id);
+  var t = detailTask(id);
   if (!t) { if (shown && shown.id === id) taskGone(); return; }
   shown = { id: id, project: t.project, slug: t.slug, title: t.title || t.slug || "Untitled task", status: t.status };
   var pri = $("detail-pri");
@@ -228,7 +244,7 @@ function renderDetailEvents() {
     list.append(el("li", "muted", "No events yet"));
     return;
   }
-  var t = findTask(state.openId);
+  var t = detailTask(state.openId);
   state.detailEvents.forEach(function (ev) {
     // The same sentences as the Activity feed (feed.js).
     var li = el("li");
@@ -248,7 +264,7 @@ function renderDetailEvents() {
 // Optimistic write: apply locally, POST, roll back on error. Used by the
 // detail sheet and by drag and drop on the board.
 export function edit(id, fields) {
-  var t = findTask(id);
+  var t = detailTask(id);
   if (!t) return Promise.resolve();
   var changed = {};
   Object.keys(fields).forEach(function (k) {
@@ -271,7 +287,7 @@ export function edit(id, fields) {
     if (state.pendingSeq[id] === seq) {
       delete state.pending[id];
       delete state.pendingSeq[id];
-      var cur = findTask(id);
+      var cur = detailTask(id);
       if (cur && after && after.id === id) Object.assign(cur, after);
     }
   }, function (err) {
@@ -280,7 +296,7 @@ export function edit(id, fields) {
       delete state.pendingSeq[id];
     }
     // Roll back only the fields that still hold this write's values.
-    var cur = findTask(id);
+    var cur = detailTask(id);
     if (cur) {
       Object.keys(changed).forEach(function (k) {
         if (cur[k] === changed[k]) cur[k] = before[k];
@@ -319,7 +335,7 @@ export function bindDetail() {
     $("detail-notes-state").textContent = "saving…";
     edit(id, { notes: value }).then(function () {
       if (state.openId !== id) return;
-      var t = findTask(id);
+      var t = detailTask(id);
       if (t && t.notes === value) {
         notes.dataset.base = value;
         $("detail-notes-state").textContent = "saved";

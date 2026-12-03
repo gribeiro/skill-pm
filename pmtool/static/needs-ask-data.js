@@ -122,6 +122,7 @@ function withRows(body) {
 export function sendAnswer(item, answers, confirm, images) {
   var body = withRows({ key: item.key, answers: answers, confirm: !!confirm });
   if (images && images.length) body.images = images;
+  if (item.kind === "skill") body.seen = { ask_id: item.ask_id };
   if (item.task) body.seen = { ask_id: item.ask_id, updated: item.task.updated };
   return api("POST", "/api/needs/" + enc(projectOf(item)) + "/answer", body).then(function (d) {
     if (want() === "" || want() === projectOf(item)) {
@@ -163,7 +164,7 @@ eventKind("task_answer_read", { task: true, sentence: function (d, T) { return [
 // assistant's questions); a squad's (a lead's round, the thread's answers,
 // its type and grants: setup); a renamed project. Not comments, run
 // heartbeats and starts, the Inbox, views, prefs, the kb or the rest.
-export var NEEDS_KINDS = /^(task_(add|delete|ask|answer|answer_undo|answer_read)|status|update|review|merge|merge_batch|run_finish|request_[a-z_]+|squad(_[a-z_]+)?|project_rename)$/;
+export var NEEDS_KINDS = /^(task_(add|delete|ask|answer|answer_undo|answer_read)|status|update|review|merge|merge_batch|run_finish|request_[a-z_]+|squad(_[a-z_]+)?|project_rename|skill_run_(question|answer|end))$/;
 
 function onEvents(events) {
   if (events.some(function (e) { return NEEDS_KINDS.test(e.kind || ""); })) reload();

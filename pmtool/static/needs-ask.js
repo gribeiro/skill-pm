@@ -14,6 +14,7 @@ import { el, errorText, feature, state, ui } from "/core.js";
 import { OTHER } from "/ask-view.js";
 import { sendAnswer } from "/needs-ask-data.js";
 import { imageControl } from "/needs-images.js";
+import { skillAnswerForm } from "/skill-answer.js";
 import { KEEP_NO_IMAGES } from "/needs-images-data.js";
 
 // The items whose answer takes images: a task's, a squad round's and a
@@ -35,6 +36,12 @@ function optionsOf(q) { return q.options.filter(function (o) { return !o.open; }
 
 // The form for `item`; on: {openTask(item, from), sent(answer, item), close()}.
 export function askForm(item, on) {
+  if (item.kind === "skill") {
+    var draft = draftOf({ key: item.key + "@" + item.ask_id });
+    return skillAnswerForm(item, on, draft.text, save, function () {
+      dropDraft(item.key + "@" + item.ask_id);
+    });
+  }
   var form = el("form", "ask-q-form needs-ask-form"), d = draftOf(item), id = "nq" + (++seq);
   form.noValidate = true;
   form.dataset.key = item.key;

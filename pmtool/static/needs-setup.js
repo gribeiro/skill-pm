@@ -10,7 +10,7 @@
 import { el } from "/core.js";
 import { command } from "/squad-lead-actions.js";
 
-export function isSetup(item) { return !!(item && item.read_only); }
+export function isSetup(item) { return !!(item && item.kind !== "skill" && item.read_only); }
 
 // The row's sentence, for its name and the strip's label.
 export function setupLine(item) {

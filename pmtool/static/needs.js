@@ -67,6 +67,15 @@ var expanded = false;
 try { expanded = window.sessionStorage.getItem(KEY) === "1"; } catch (e) { /* ignore */ }
 var rove = null;   // task id of the rows' Tab stop
 var last = null;   // the last render's arguments, for a width change or toggle
+export function openSkillQuestion(run) {
+  var row = document.querySelector('#needs-strip .needs-row[data-id="skill:' + run + '"]');
+  if (!row) return false;
+  if (row.closest("li").hidden) { expanded = true; rerender(); }
+  if (row.getAttribute("aria-expanded") !== "true") row.click();
+  else row.closest("li").querySelector(".skill-answer-field")?.focus();
+  return true;
+}
+
 var bound = null;  // the strip the listeners are on
 
 // How many of `n` ranked rows are shown: all when expanded or few enough.
@@ -276,7 +285,7 @@ function rowFor(t, open, en) {
   var key = JSON.stringify([t && t.title, t && t.priority, t && t.status, t && t.owner, t && t.updated,
                             t && needsReason(t), t && reasonKey(t), t ? !!state.pending[t.id] : false,
                             state.project === ALL && (t ? t.project : item.project),
-                            item && [item.key, item.ask_id, item.asker.label, item.question,
+                            item && [item.key, item.ask_id, item.asker.label, item.question, item.read_only,
                                      item.questions.map(function (q) { return q.options.map(function (o) { return o.label; }); })]]);
   var r = rows[en.id];
   if (!r || r.key !== key) {
@@ -306,6 +315,7 @@ function itemName(item) {
 }
 
 function titleOf(item) {
+  if (item.kind === "skill") return item.context;
   if (item.squad) return "Squad " + item.squad;
   if (item.request) return item.context || "Your request #" + item.request;
   return "";
