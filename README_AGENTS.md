@@ -394,7 +394,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Runs and stats
 
-<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, 2259ea15 -->
+<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, 24842bb7 -->
 | command | does |
 |---|---|
 | `pm insights [--window sprint\|N\|all] [--all]` | findings to act on, one sentence each: what keeps going wrong, where the work gets stuck, what it cost (default: the last 3 sprints; at most 5 per question, `--all`: every one; `--json`: as `GET /api/insights/findings`) |
@@ -407,6 +407,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm insights fail REASON [--run N]` | stop a running analyst run with a reason (the analyst, you or the PM); nothing it wrote is kept |
 | `pm insights history KEY` | one conclusion (by its key) in every finished run, newest first, with what you did about each |
 | `pm insights memory` | what the next analyst run is told about your reactions: the knowledge base page `analyst-corrections` and the dismissed keys with their reasons |
+| `pm insights plugins [--all]` | work this project keeps repeating that a plugin could take over, counted from its history with no model: each suggestion's sentence, its tasks and sprints, and how often it happened, never hours. `--all` adds the answered ones; `--json`: as the route |
 | `pm insights runs [--limit N]` | the Insights analyst's runs, newest first: state, kind, sprint, insights, cost, turns |
 | `pm insights say TEXT\|-` | the analyst run only: what it is reading now, for the page's band |
 | `pm insights show [RUN]` | the analyst's conclusions from the newest finished run (or run RUN), with receipts, your reactions and "Also on {date}" (`--json`: as `GET /api/insights/<project>/current`) |
@@ -926,7 +927,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, f3af8f6d -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 52d46d1b -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1030,6 +1031,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/insights/<project>/history/<key>` | one conclusion across finished runs, as `pm insights history KEY --json`: `{project, key, insights: [{run, insight, at, rank, headline, state}]}` |
 | `POST /api/insights/<project>/run` / `GET /api/insights/<project>/run` | `{}`: start the analyst as you: 202 + `{run, launch: {session, log, max_turns, budget_usd, model}}`; 409 while one runs, 400 when the assistant is off / the latest run, settled first: `{latest, launch}` ([docs/insights-store.md](docs/insights-store.md), 13) |
 | `GET /api/insights/<project>/runs?limit=` / `GET /api/insights/<project>/runs/<run>` | the analyst's runs, newest first (`pm insights runs --json`) / one run's conclusions (the payload of `current`) |
+| `GET /api/plugin-suggestions/<project>?all=` | as `pm insights plugins --json`: `{project, generated, history: {closed_sprints, done_tasks, enough}, suggestions: [{id, detector, kind, plugin, sentence, subject, evidence, saving, answer}], answered, note}`; `all=1` adds declined ones |
 | `GET /api/needs?project=` | Needs you as questions ([docs/needs-you.md](docs/needs-you.md), section 5): `{project, items, answered, kept, count}`; each item has `key` (`task:SLUG`, `squad:NAME`, `request:ID`), `kind`, `asker`, `question` and `questions` with their choices; no `project`: every project |
 | `GET /api/needs?project=&rows=` | the board strip's read: `rows` (task ids, comma separated, may be empty) names the tasks whose questions to send; `items` holds those and the items not about a task, `waiting` is `{task id: updated}` for every waiting task, `brief` is true; `count`, `answered`, `kept` as the full read |
 | `GET /api/needs` / `POST /api/needs/<project>/answer`: `held` | on each answer in `answered` its squad's lead hasn't read because you stopped it, and on an answer that went to such a lead: the thread's line (stored, not woken); else null or left out |
@@ -1334,7 +1336,7 @@ Retake the three README demos with `python3 scripts/board_gifs.py`. Recording us
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, a76ddc40 -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, a0eb0f0c -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1348,6 +1350,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-types.md`: squad types for users: what a type is, the five built-in types, how to make your own with `pm squad type new`, the file format and its refusals, and what is not built yet.
 - `docs/spikes/needs-you-images.md`: spike on images in Needs you (decision: files named by a random id in the pm home's `images/` folder with one row each in a new `images` table; PNG, JPEG, WebP and GIF checked by content, 8 MB and 6 per question or answer; served through the API behind the network login; agents attach with `--image PATH` and read absolute paths inside the reference fence), with the routes, commands and six follow-up tasks.
 - `docs/spikes/mixed-model-routing.md`: spike on one sprint with tasks on Opus and on Codex models (decision: keep today's routing; a task runs as the PM host's own sub-agent only when that host can run its routed model, else through `pm worker launch` on the model's runner, else it stays ready with no silent fallback; the `codex` runner runs with no Codex sandbox so its workers can commit), with the build tasks.
+- `docs/spikes/plugin-suggestions.md`: spike on plugin suggestions in Insights (decision: five detectors that count repeated work with no model; nothing below 5 closed sprints and 30 done tasks; savings as counted occurrences; the user's answers as `plugin_suggestion` events; Create files a task whose project plugin arrives disabled), with the build tasks.
 - `scripts/spike/bench_serve.py` and `scripts/spike/bench_cpu.py`: that spike's benchmarks. `bench_serve.py build DIR` makes a synthetic board of 5,000 tasks and 50,000 events (and the demo story), `time DB PROJECT` times the board's reads on it (wall, CPU, size, statements, with the load average), `compare DB PROJECT` checks `pm stats` against the reads it replaced; `bench_cpu.py N DB PROJECT` times `pm` commands. Both refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB` (`scripts/spike/bench_guard.py`, through `pmtool/install_guard.py`).
 - `docs/storage.md`: the tables and the module and functions each board feature uses, where pm's files live (the SkillPM home and its migration), and how to make a claim atomic (current, unlike the records above).
 - `docs/masking-contract.md`: what the secret masker promises (by position after a secret's name, provider key shapes, private keys, URL passwords, random-looking runs and the judge's exact conditions, hex and UUIDs by context, wrapped forms), its documented limits with their measured rates, what it promises not to mask, what is out of scope, and how the contract changes; `tests/test_masking_contract.py` is its executable form and `scripts/mask/` the measurements a proposal carries (they refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB`) (current).
