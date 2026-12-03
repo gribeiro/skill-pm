@@ -72,6 +72,8 @@ LOOPBACK_ONLY = (
     ("PUT", "projects/<name>/qa-budget",
      "the QA budget (the cap on what each QA run spends)"),
     ("POST", "auto-update/check", "checking for and installing updates"),
+    ("POST", "plugin-suggestions/<project>/answer",
+     "answering plugin suggestions (Create files plugin work)"),
 )
 
 # One line, for the docs, pm serve --lan, pm lan status and the login page.
