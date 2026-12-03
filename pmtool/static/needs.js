@@ -175,7 +175,7 @@ export function renderNeedsStrip(strip, tasks, open) {
   var mark = focusMark(strip);
   var on = strip.id !== "needs-strip" || state.view === "board";
   var entries = on ? entriesFor(tasks) : [];
-  var sent = on && data.loaded ? receipts(entries.length) : null;
+  var sent = on && data.loaded ? receipts() : null;
   if (on && tasks.length + entries.length) $("needs-count").textContent = String(entries.length);
   if (!entries.length && !sent) {
     strip.hidden = true;
@@ -246,7 +246,7 @@ function entriesFor(tasks) {
 
 var sentBox = null, sentSig = null;
 function receipts() {
-  var sig = JSON.stringify(data.answered);
+  var sig = JSON.stringify([state.project, data.answered]);
   if (sig === sentSig) return sentBox;
   sentSig = sig;
   sentBox = receiptList(data.answered, ctx);
