@@ -38,6 +38,10 @@ PRESETS = {
                "base_url": "http://localhost:11434/v1"},
     "lmstudio": {"provider": "openai-compatible",
                  "base_url": "http://localhost:1234/v1"},
+    # A model run by the Codex CLI (its own login, no key needed): no
+    # sandbox (pmtool/codex_sandbox.py), and a Codex PM's own model by its
+    # model id. The model id may be left out: Codex then uses its default.
+    "codex": {"provider": "openai", "runner": "codex"},
 }
 DEFAULT_BASE = {"anthropic": "https://api.anthropic.com/v1",
                 "openai": "https://api.openai.com/v1"}
@@ -148,6 +152,9 @@ def _fields(fields):
             if alias:
                 opts["host_alias"] = alias
             fields["options"] = opts
+        if "sandbox" in fields["options"]:
+            from pmtool import codex_sandbox
+            codex_sandbox.check_option(fields["options"]["sandbox"])
         if "price" in fields["options"]:
             from pmtool import run_usage
             opts = dict(fields["options"])
@@ -176,13 +183,17 @@ def worker_model_error(conn, value):
 
 def add(conn, name, provider=None, model_id="", preset=None, **fields):
     """Register a model. ``preset`` (``PRESETS``) fills provider, base URL
-    and api_key_env; explicit values win."""
+    and api_key_env; explicit values win. Preset ``codex`` also sets
+    ``options.sandbox: "none"`` and, with a model id, the host alias
+    ``codex=<model id>``, and needs no model id."""
     base = {}
     if preset is not None:
         if preset not in PRESETS:
             raise ValueError("unknown preset %r (choose from %s)"
                              % (preset, ", ".join(sorted(PRESETS))))
         base = dict(PRESETS[preset])
+    if preset == "codex":
+        fields["options"] = _codex_options(model_id, fields.get("options"))
     fields = _fields(fields)
     if provider is not None:
         base["provider"] = provider
@@ -190,10 +201,31 @@ def add(conn, name, provider=None, model_id="", preset=None, **fields):
     provider = base.pop("provider", None)
     if not provider:
         raise ValueError("--provider (or --preset) is required")
-    if not model_id or not str(model_id).strip():
+    if preset == "codex":
+        model_id = (model_id or "").strip()
+    elif not model_id or not str(model_id).strip():
         raise ValueError("a model id is required (--model-id)")
     return view(conn, models.add_model(conn, name, provider, model_id,
                                        **base))
+
+
+def _codex_options(model_id, options):
+    """Preset ``codex``'s options under the caller's (theirs win; a
+    ``host_alias`` they give is merged over the preset's)."""
+    out = {"sandbox": "none"}
+    if model_id and str(model_id).strip():
+        out["host_alias"] = {"codex": str(model_id).strip()}
+    given = {} if options is None else (
+        dict(options) if isinstance(options, dict) else options)
+    if not isinstance(given, dict):
+        return given  # _fields refuses it
+    alias = given.pop("host_alias", None)
+    out.update(given)
+    if isinstance(alias, dict):
+        out["host_alias"] = dict(out.get("host_alias") or {}, **alias)
+    elif alias is not None:
+        out["host_alias"] = alias  # check_host_alias refuses it
+    return out
 
 
 def update(conn, name, **fields):

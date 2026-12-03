@@ -31,6 +31,7 @@ def fmt_model(m):
     if m.get("options"):
         lines.append("  options: %s" % json.dumps(m["options"],
                                                   sort_keys=True))
+    lines.extend("  " + x for x in sandbox_lines(m))
     lines.append("  sub-agent in: %s" % hosts_text(m))
     lines.append("  stored key: %s" % _hint(m))
     users = m.get("users") or {}
@@ -39,6 +40,30 @@ def fmt_model(m):
     if used:
         lines.append("  used by: %s" % ", ".join(used))
     return "\n".join(lines)
+
+
+def runs_on_codex(m):
+    """Does ``pm worker launch`` start model ``m`` with the ``codex``
+    template (runner ``codex``, or empty for an OpenAI provider, and no
+    ``options.command``)? Mirrors ``worker_runtime.runner_kind`` without
+    importing it (pm status reaches this module)."""
+    runner = m.get("runner") or {"openai": "codex", "openai-compatible":
+                                 "codex"}.get(m.get("provider"))
+    return runner == "codex" and \
+        (m.get("options") or {}).get("command") is None
+
+
+def sandbox_lines(m):
+    """The sandbox lines of a ``codex`` model (pmtool/codex_sandbox.py);
+    none for other models."""
+    from pmtool import codex_sandbox
+    if not runs_on_codex(m):
+        return []
+    try:
+        value = codex_sandbox.setting(m)
+    except ValueError as e:
+        return ["sandbox: %s; pm worker launch refuses it" % e]
+    return codex_sandbox.lines(value)
 
 
 def _parse_options(pairs):
@@ -125,7 +150,14 @@ def cmd_model_list(ctx, args):
 
 def cmd_model_show(ctx, args):
     m = model_registry.view(ctx.conn, model_registry.get(ctx.conn, args.name))
-    return m, fmt_model(m)
+    text = fmt_model(m)
+    if runs_on_codex(m):
+        from pmtool import codex_sandbox
+        try:
+            m["sandbox"] = codex_sandbox.setting(m)
+        except ValueError:
+            m["sandbox"] = None
+    return m, text
 
 
 def cmd_model_add(ctx, args):

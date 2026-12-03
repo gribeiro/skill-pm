@@ -46,6 +46,8 @@ SEEDED = ("the seeded opus, sonnet and haiku run as Claude Code's "
 DISPLAY = "the host's display name"
 RECORD = "a dated record of a run or study made with Claude Code"
 MASKING = "masking is frozen and outside this task"
+CODEX_LIKE_CLAUDE = ("compares a Codex worker with a claude-runner or Claude "
+                     "Code worker, which has no file sandbox either")
 
 ALLOWED = [
     # skills/pm/SKILL.md
@@ -284,6 +286,10 @@ ALLOWED = [
      RUNNER),
     ("pmtool/worker_runtime.py", "pass --runner claude to run it headless "
      "through the claude program", RUNNER),
+    ("pmtool/codex_sandbox.py", "between it and the rest of your machine, "
+     "as for a Claude", CODEX_LIKE_CLAUDE),
+    ("README_AGENTS.md", "- `codex`: `codex exec [--model <model_id>] --cd",
+     CODEX_LIKE_CLAUDE),
 ]
 
 HOW = ("say \"host\" (or name Claude Code, Codex and Antigravity) if it "

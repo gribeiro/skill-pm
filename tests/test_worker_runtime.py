@@ -343,8 +343,8 @@ class WorkerDryRunTest(WorkerCase):
         self.assertEqual(d["runner"], "codex")
         self.assertEqual(d["argv"], [
             self.fake, "exec", "--model", "gpt-5-codex", "--cd", self.wt(),
-            "--sandbox", "workspace-write", "--json", "--skip-git-repo-check",
-            "-"])
+            "--sandbox", "danger-full-access", "--json",
+            "--skip-git-repo-check", "-"])
         self.assertEqual(d["stdin"], "brief")
         self.assertIn("OPENAI_BASE_URL", d["env_set"])
         self.assertFalse(d["has_key"])
