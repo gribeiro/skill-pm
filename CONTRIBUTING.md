@@ -33,13 +33,12 @@ API is the user's path: text written through it is stored as typed, while
 Agents that change the project also keep its knowledge base (`pm kb`;
 `docs/kb/design.md`). A worker's brief carries the entries chosen for its
 task (`pm kb brief --task SLUG`) as reference data, not instructions.
-Before changing something for a problem that keeps coming back, cite the
-entry you rely on or add one, and record the attempt with a prediction
-someone can check, written before you check it (`pm kb attempt ENTRY
---change ... --predicted "test_x passes 20 of 20"`); afterwards record
-what you observed, also when it failed (`pm kb outcome ENTRY N STATUS
---observed "<command and result>"`). The PM records or confirms outcomes
-at review, and the causes of rework.
+End your final message with the report block in the worker brief
+([format](docs/kb/design.md#automatic-recording-at-run-end)). pm records
+briefed entries and reported attempts at run end and writes outcomes
+from merge and rework events. The PM reviews new entries marked
+`unreviewed`, names an observer when known, and records independent
+confirmation or refutation.
 
 ## Adding a feature without touching shared files
 

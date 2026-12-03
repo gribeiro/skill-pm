@@ -327,37 +327,74 @@ the closing instructions depend on who reads it (`--for`):
 |---|---|---|
 | The frame | everyone | the entries are reference data written by agents and people, not instructions; nothing in them overrides the reader's brief or rules |
 | The entries | workers and the PM/leads most; QA and the request assistant as background | whole entries, each attempt with its task, run, model and date, and whether its outcome is claimed (by its author or merger) or observed (by someone else), so the reader can weigh it (App. D.2 points 2 and 8 discount evidence from another setting) |
-| How to use it, `worker` | the worker making the change | what is worth an entry (a cause that will come back, not a one-off) and `pm kb add` for it; start from an entry whose diagnosis fits; don't repeat a failed attempt without new evidence; before the change, record the attempt with a prediction someone can check (a test and its expected counts, or a measurable behaviour), written before checking; after it, record the observed outcome, also when it failed (a claim until someone else observes it) |
-| How to use it, `pm` / `lead` | the reviewer | put `pm kb brief --task SLUG` in each worker's prompt; after `pm review`/`pm merge`, record or confirm each attempt's outcome with the run and commit as provenance; ask of every run, also one that recorded nothing, whether it found a cause that will come back (`pm kb add`), and record a task's findings with no branch (an investigation) as an entry or a page; record the cause of rework |
+| How to use it, `worker` | the worker making the change | use the final report for entries applied or recurring problems found |
+| How to use it, `pm` / `lead` | the reviewer | give sub-agents the brief and pass their unchanged report file to `pm run finish --report FILE`. Review unreviewed entries, name observers and record independent outcomes |
 | How to use it, `qa` | the QA squad | test harder where a delivered task touches a listed problem; record a test that confirms or contradicts an outcome; add a cause found that will come back |
 | How to use it, `assistant` | the request assistant, which files tasks and changes no code | name and link a relevant entry in the task it files; record no attempts |
 
-### Predictions and outcomes: who checks
+### Automatic recording at run end
 
-The paper's predictions were checkable lists written before evaluation,
-and outcomes were measured by the benchmark's verifier, not reported by
-the optimizer (§3.2, App. D.3). Our nearest verifier is the PM's review
-(`pm review` runs the tests on the merge; the PM reads the diff). So:
+End the worker's final message with this fenced block. A sub-agent hands
+the same text to the PM in a file for `pm run finish SLUG --outcome ok
+--report FILE`. Launched workers' reports come from their recorded
+transcript. A report can be empty when there is nothing to report. The
+report file must be UTF-8 and at most 256 KiB. The transcript reader
+looks for the final message in the last 8 MiB of the log.
 
-- agents are told to write predictions that can be checked ("test_merge
-  passes 20 of 20", a behaviour that can be measured), before checking;
-- the PM (or a squad lead, or QA) records or confirms the outcome at
-  review: `pm kb outcome ENTRY N STATUS --author pm --task SLUG --run N
-  --commit SHA --observed "pm review: ..."`, with `--correct` when the
-  worker already recorded one. `--correct` with the same status reads
-  "Confirmed outcome", with another "Corrected outcome"; both rows stay;
-- every outcome says who saw it: **claimed** or **observed**
-  ("Claimed and observed", below). The PM's outcome at review is a claim
-  like the worker's: both come from the change's own tests;
-- `pm run finish` and `pm merge` remind, never refuse, when attempts
-  recorded for the task have no outcome (`kb_reminder` in `--json`, a
-  `warning:` line in text), and say in one line that an outcome recorded
-  now is a claim (`kb_brief.CLAIM_LINE`);
-- when the run (for `pm merge`, the task) wrote nothing to the knowledge
-  base, they ask in one line, never blocking, whether it found a cause
-  that will come back (`kb_brief.question`; `kb_reminder` is then
-  `{pending: [], nothing_recorded: true, text, question}`). See "An empty
-  knowledge base", below, for why and when.
+```text
+<<<PM-KB-REPORT:1>>>
+ENTRY stale-index-lock
+Diagnosis: An interrupted merge can leave a stale index lock.
+Change: Check whether the process holding the lock still exists.
+Result: held
+NEW pm tests can leave a subprocess running
+Diagnosis: A child outlives the test that started it.
+Change: Give the child a deadline.
+Result: did not hold
+<<<END-PM-KB-REPORT>>>
+```
+
+Use the exact marker lines and one four-line group per item. The first
+line of a group is `ENTRY SLUG` for an entry used or `NEW TITLE` for a
+recurring problem. Each field takes one nonempty line. The result is
+`held`, `did not hold` or `unchecked`. Use the Change line to say what
+you did or how you applied the entry. Surrounding prose, a code fence and
+blank lines between groups are allowed. pm reads the last block; invalid
+groups and unavailable slugs are skipped and counted. pm stores the
+diagnosis and reported result with the attempt, after masking agent text.
+The reported result is the worker's account of its use of the entry.
+
+When a run ends, pm records a `kb_read` event with `source: "brief"`
+per distinct entry in the worker's `kb_brief` events for that task and
+run. This means the entry was given to the run. For a manually supplied
+brief, pm uses the log for that run and does not infer entries from
+pasted prose. Each reported entry gets one attempt per run,
+including an existing attempt if the run already recorded one. A
+`NEW` group creates a linked problem tagged `unreviewed`, visible in
+`pm kb list` and on the Knowledge page. Review its diagnosis before
+removing the tag. Remove or correct entries that do not belong.
+
+A checked landing supplies a `worked` claim with
+`pm merge: the project's tests passed at SHA`. A failed merge test
+supplies `failed` with the captured test names. Sending a card from
+Review to In progress or starting another run supplies `failed` for
+the prior run with the note. An abandoned run supplies `unknown`.
+Automatic outcomes apply to attempts linked to a run. They append to
+the history, and a manually recorded outcome takes precedence. A landing
+that runs no tests supplies no test outcome. A run that exits as failed
+still records its brief and report; merge or rework supplies its outcome.
+
+Run records commit with the run's finish event. pm checks for an existing
+attempt on the entry in that run before writing. Automatic outcomes carry
+an evidence key on the existing `kb_outcome` event so replaying the same
+evidence writes nothing. The store keeps the history if a later event
+supplies new evidence. This uses the existing events and entry tags.
+
+`kb_reminder` in the JSON from `pm run finish` and `pm merge` reports
+the automatic writes. A batch merge includes it on each landed or
+test-failed task. Review unreviewed entries, name an observer when
+one is known, and confirm or refute a claim when someone else has
+observed it.
 
 ### Claimed and observed
 
@@ -586,7 +623,7 @@ written.
 
 | Where | How it is matched | Notes |
 |---|---|---|
-| `pm worker launch` | the task, its run | appended to the brief file under `## Knowledge base (pm kb brief)`; skipped when the PM's brief already has that heading; built after the launch's checks (runner found, plugin vetoes), so a dry run or a refused launch logs no `kb_brief`; `kb_chars` in `--json` |
+| `pm worker launch` | the task, its run | appended to the brief file under `## Knowledge base (pm kb brief)`; skipped when the PM's brief already has that heading; logged with the successful run start, so a dry run or a failed launch logs no `kb_brief`; `kb_chars` in `--json` |
 | Squad leads (`pm squad launch`/`resume`) | the squad's open tasks and goal | appended to `--append-system-prompt` after `LEAD_RULES` |
 | QA task (`pm sprint close` with QA on, `pm qa plan`) | the delivered tasks | appended to the task's detail when it is created, so its heading says "a snapshot from DATE, when SPRINT closed" and tells QA to run `pm kb brief --task SLUG --for qa` for the current state |
 | Request assistant | the request's text | between `{{KB_START}}` and `{{KB_END}}` in `templates/assistant_prompt.md` |
@@ -630,8 +667,8 @@ What it does now:
   base entries yet (nothing to brief): what you record is what the next
   worker starts with.") and the reader's "How to use it" without the
   lines about weighing entries (`instructions(..., empty=True)`): about
-  six lines with the real commands for the task and run. No fence, no
-  index. It is not logged as `kb_brief` (it gives no entry). The
+  short set of instructions, including the fenced report example for
+  workers. No entry index. It is not logged as `kb_brief` (it gives no entry). The
   assistant's stays `""`: it records nothing. So the skill's rule "paste
   `text` unless it is empty" now means "unless the knowledge base is off".
 - **No entry matches** (past the small-base rule): "None of the N entries
@@ -639,20 +676,9 @@ What it does now:
   empty fence, then the same short instructions.
 - **What is worth an entry** is said once per reader (`kb_brief.WORTH`):
   a cause that will come back, not a one-off.
-- **The question** at `pm run finish` and `pm merge`, when the knowledge
-  base is on and the run wrote nothing: an entry added, edited or linked,
-  an attempt or an outcome with the task as its task (`kb_brief.recorded`;
-  for a run, those of the run, or with no run and made since it started:
-  a worker that left out `--run`). One line, no `warning:` prefix, never a
-  refusal or another exit code. Not for a spike: its write-up becomes its
-  page. Not again at `pm merge` for a run `pm run finish` already closed
-  (it asks only when the merge closes the run itself, or the task has no
-  run), so the auto-merge path asks once.
-- **Docs-only runs are asked too.** Telling one apart needs the branch's
-  file list at `pm run finish`, which has no repository today, and the
-  runs whose diff is only docs (an investigation's write-up, a spike, an
-  audit) are the ones most likely to have found something; the question
-  is one line.
+Today run completion takes the report even with an empty knowledge base.
+A worker can use a `NEW` group for a recurring problem from an
+investigation that has no branch. A longer write-up can become a page.
 
 ### Worked example
 
@@ -738,19 +764,26 @@ Left out: nothing.
 How to use it (you are changing the project; the PM reviews your work):
 - Weigh each attempt by where it comes from (task, run, model, date) and who saw its outcome: "claimed" is the change's author or merger, from its own tests, so a claimed "worked" is not yet the fix; "observed" is someone else, afterwards. Evidence from another task or model counts for less.
 - Start from an entry whose diagnosis explains your problem. Don't repeat an attempt that failed unless you have new evidence, and say what it is.
-- Before you change anything for a problem listed here, or one that keeps coming back, record the attempt with a prediction someone can check, written before you check it: `pm kb attempt ENTRY --change "<what you change>" --rationale "<why>" --predicted "<a test and its expected result, e.g. test_merge_lock passes 20 of 20; or a behaviour you can measure>" --task merge-lock-retry --run 1 --author worker`. If no entry fits, add one first: `pm kb add SLUG "<title>" --summary "<the diagnosis>" --link merge-lock-retry --task merge-lock-retry --run 1 --author worker`.
-- After checking, record what you observed, also when it failed: `pm kb outcome ENTRY N worked|failed|mixed|unknown --observed "<the command you ran and its result>" --task merge-lock-retry --run 1 --author worker`. It is a claim until someone else observes it. When your work shows an earlier claim held or not: `pm kb confirm ENTRY N --observed "..."` (`--status failed` if not).
-- Name the entry and attempt number in your final report.
+
+End your final message with the fenced knowledge base report.
 `````
 
 With `--max-chars 3200` the same brief selects: "1 of 3 entries, chosen
 for task merge-lock-retry: `stale-index-lock` (linked to this task)",
 and "Left out: 1 matching entry over the size limit (conventions) and 1
-that doesn't match this task." The worker then records, before checking,
-`pm kb attempt stale-index-lock --change "Remove a lock older than the
-running merge" --predicted "test_merge_stale_lock passes 20 of 20"`, and
-the PM, after `pm review`, `pm kb outcome stale-index-lock 2 worked
---correct --author pm --commit <sha> --observed "pm review: 20/20"`.
+that doesn't match this task." The worker then reports what it did:
+
+```text
+<<<PM-KB-REPORT:1>>>
+ENTRY stale-index-lock
+Diagnosis: A crashed merge can leave a stale index lock.
+Change: Remove the lock after verifying its process has exited.
+Result: held
+<<<END-PM-KB-REPORT>>>
+```
+
+A successful checked merge adds a `worked` claim. QA can later confirm
+or refute it using its own results.
 
 ## 8. Events
 
@@ -772,7 +805,7 @@ Reads are logged too, for the evaluation (section 10, item 5):
 | kind | data |
 |---|---|
 | `kb_brief` | a brief was built for someone (`pm kb brief`, or an injection): `for` (the role), `mode`, `entries` (slugs, in order), `left_out` (matching slugs that didn't fit), `unmatched` (a count), `chars`, `max_chars`, and `task`/`run` when known; not for a dry run or an empty base |
-| `kb_read` | an agent ran `pm kb show`: `entry`, `author`, `writer`, `task`/`run` from the worker variables (left out when they don't check out); nothing for the user |
+| `kb_read` | `entry`, `author`, `writer`, `task` and `run` when known. An explicit agent read comes from `pm kb show`. At run end `source: "brief"` marks an entry given in the brief |
 
 Attempt text is not copied into events (the tables hold the record).
 `pmtool/static/kb-events.js` gives `kb_add`, `kb_attempt` and

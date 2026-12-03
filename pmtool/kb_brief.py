@@ -272,7 +272,7 @@ def instructions(role, task=None, run=None, project=None, empty=False):
     t = task or "SLUG"
     link = " --link %s" % task if task else ""
     if role == "worker":
-        f = _flags(task, run, "worker")
+        from pmtool import kb_run_report
         read = [] if empty else [
             "- Weigh each attempt by where it comes from (task, run, model, "
             "date) and who saw its outcome: \"claimed\" is the change's "
@@ -287,64 +287,20 @@ def instructions(role, task=None, run=None, project=None, empty=False):
             "How to use it (you are changing the project; the PM reviews "
             "your work):",
         ] + read + [
-            "- " + WORTH + " Add it when you find it: `%s kb add SLUG "
-            "\"<title>\" --summary \"<the diagnosis>\"%s%s`." % (p, link, f),
-            "- Before you change anything for a problem %s, or one "
-            "that keeps coming back, record the attempt with a prediction "
-            "someone can check, written before you check it: `%s kb attempt "
-            "ENTRY --change \"<what you change>\" --rationale \"<why>\" "
-            "--predicted \"<a test and its expected result, e.g. "
-            "test_merge_lock passes 20 of 20; or a behaviour you can "
-            "measure>\"%s`. If no entry fits, add one first (above)."
-            % ("you found" if empty else "listed here", p, f),
-            "- After checking, record what you observed, also when it "
-            "failed: `%s kb outcome ENTRY N worked|failed|mixed|unknown "
-            "--observed \"<the command you ran and its result>\"%s`. It "
-            "is a claim until someone else observes it.%s" % (
-                p, f, "" if empty else
-                " When your work shows an earlier claim held or not: `%s kb "
-                "confirm ENTRY N --observed \"...\"` (`--status failed` if "
-                "not)." % p),
-            "- Name the entry and attempt number in your final report.",
+            "- " + WORTH,
+            "",
+            kb_run_report.INSTRUCTIONS,
         ]
     if role in ("lead", "pm"):
-        f = _flags(task, run, role)
-        read = [] if empty else [
-            "- Weigh each attempt by its task, run, model and date, and "
-            "whether its outcome is claimed (its author or merger) or "
-            "observed (someone else).",
-        ]
         return [
-            "How to use it (you plan, review and decide rework; workers "
-            "make the changes):",
-        ] + read + [
-            "- Put `%s kb brief --task %s` in each worker's prompt: it "
-            "carries %sthe worker's instructions." % (
-                p, t, "" if empty else "these entries and "),
-            "- After `pm review` (and `pm merge`), record or confirm the "
-            "outcome of each attempt the run recorded (`%s kb list --task "
-            "%s`; `pm merge --json` lists them as `kb_reminder`): `%s kb "
-            "outcome ENTRY N STATUS --observed \"review: <tests and result, "
-            "what the diff does>\" --commit <sha>%s`. Add `--correct` when "
-            "the worker already recorded one: the same status confirms it, "
-            "another corrects it. That is still a claim: when QA or a later "
-            "run reports on it, `%s kb confirm ENTRY N --observed \"...\" "
-            "--observed-by TASK --author %s` (`--status failed` if it "
-            "didn't hold; `kb list --claimed`)." % (p, t, p, f, p, role),
-            "- Ask of every run, also one that recorded nothing: did it find "
-            "a cause that will come back (%s)? If so: `%s kb add SLUG "
-            "\"<title>\" --summary \"<the diagnosis>\" --link %s%s`. A task "
-            "that ends in findings and no branch (an investigation, a "
-            "read-only audit) records them the same way, or as a page: "
-            "`%s kb add SLUG \"<title>\" --kind page --summary \"<the "
-            "finding>\" --body @FILE --link %s%s`."
-            % ("not a one-off", p, t, f, p, t, f),
-            "- When you send work back, record why: the attempt's outcome "
-            "`failed` with the review finding, or a new attempt on the "
-            "entry for the cause (`%s kb attempt ENTRY --change \"<what the "
-            "run did>\" --outcome failed --observed \"<why it was sent "
-            "back>\"%s`), or a new entry when the cause will come back."
-            % (p, f),
+            "How to use it (you plan and review):",
+            "- Give a sub-agent the text of `%s kb brief --task %s --json`."
+            % (p, t),
+            "- Pass its final report file unchanged with `pm run finish "
+            "--report FILE`. pm reads launched workers' reports itself.",
+            "- Review entries tagged unreviewed, name an observer when one "
+            "is known, and use `%s kb confirm` when someone else sees the "
+            "result." % p,
         ]
     if role == "qa":
         f = _flags(task, None, "qa")
@@ -466,7 +422,7 @@ def _empty_text(role, task, run, project):
 # ---------------------------------------------------------------- build
 
 def build(conn, project, task=None, run=None, role="worker", max_chars=None,
-          ctx=None, log=True):
+          ctx=None, log=True, on_brief=None):
     """The brief for ``task`` (or an explicit ``ctx``). Returns ``{project,
     task, run, role, mode, total, max_chars, chars, entries, left_out,
     unmatched, text}``: ``mode`` is ``all`` (everything fit), ``selected``
@@ -477,7 +433,8 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
     ``left_out`` the matching entries that didn't fit (``{slug, title,
     reason, chars}``); ``unmatched`` how many entries didn't match. With
     ``log``, records a quiet ``kb_brief`` event (not for an empty base,
-    which gives no entry)."""
+    which gives no entry). A launcher may defer that write with
+    ``on_brief(conn, project, brief)`` until it has started the run."""
     if role not in ROLES:
         raise ValueError("role must be one of: %s" % ", ".join(ROLES))
     if max_chars is None:
@@ -523,7 +480,7 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
         if len(text) <= max_chars:
             out.update(mode="all", entries=inc, text=text, chars=len(text))
             if log:
-                log_brief(conn, project, out)
+                (on_brief or log_brief)(conn, project, out)
             return out
     matching = [(r, reason) for r, reason, _ in ranked if reason]
     unmatched = len(ranked) - len(matching)
@@ -617,12 +574,12 @@ def build(conn, project, task=None, run=None, role="worker", max_chars=None,
     out.update(mode="selected", entries=inc, left_out=left,
                unmatched=unmatched, text=text, chars=len(text))
     if log:
-        log_brief(conn, project, out)
+        (on_brief or log_brief)(conn, project, out)
     return out
 
 
 def for_prompt(conn, project, role, task=None, run=None, ctx=None,
-               max_chars=None, no_plugins=False, log=True):
+               max_chars=None, no_plugins=False, log=True, on_brief=None):
     """The brief's text for a prompt pm builds, or ``""`` when the
     knowledge base is off (empty: how to record, :func:`build`; ``""`` for
     the assistant). Never raises: a broken brief must not
@@ -631,7 +588,8 @@ def for_prompt(conn, project, role, task=None, run=None, ctx=None,
         if not kb.enabled(conn, project, no_plugins=no_plugins):
             return ""
         return build(conn, project, task=task, run=run, role=role,
-                     max_chars=max_chars, ctx=ctx, log=log)["text"]
+                     max_chars=max_chars, ctx=ctx, log=log,
+                     on_brief=on_brief)["text"]
     except Exception as e:  # noqa: BLE001 - reported, never fatal
         print("pm: warning: knowledge brief left out: %s" % e,
               file=sys.stderr)
@@ -745,91 +703,6 @@ def summary_line(s):
         line += "; %d claimed outcome%s not yet observed (pm kb list " \
             "--claimed)" % (s["claimed"], "" if s["claimed"] == 1 else "s")
     return line + " (pm kb list; pm kb brief --task SLUG)"
-
-
-def recorded(conn, project, slug, run=None):
-    """Did task ``slug`` (run ``run``, if given) write anything to the
-    knowledge base: an entry added, edited or linked, an attempt or an
-    outcome recorded with it as the task? With ``run``, a write of that run
-    or one with no run made since the run started (a worker that left out
-    ``--run``)."""
-    since = None
-    if run is not None:
-        from pmtool import runs
-        for r in runs.list_runs(conn, project, slug):
-            if r["run"] == run:
-                since = r["started"]
-    for table, join in (("kb_history", "h.entry_id"),
-                        ("kb_attempts", "h.entry_id"),
-                        ("kb_outcomes", None)):
-        if join:
-            sql = ("SELECT 1 FROM %s h JOIN kb_entries e ON e.id = %s WHERE"
-                   " e.project = ? AND h.task = ?" % (table, join))
-        else:
-            sql = ("SELECT 1 FROM kb_outcomes h JOIN kb_attempts a ON a.id ="
-                   " h.attempt_id JOIN kb_entries e ON e.id = a.entry_id"
-                   " WHERE e.project = ? AND h.task = ?")
-        args = [project, slug]
-        if run is not None:
-            sql += " AND (h.run = ? OR (h.run IS NULL AND h.created >= ?))"
-            args += [run, since or ""]
-        if conn.execute(sql + " LIMIT 1", args).fetchone():
-            return True
-    return False
-
-
-def question(slug, run=None):
-    """The one line for a run (or task) that recorded nothing."""
-    return ("knowledge base: %s recorded nothing. Did it find a cause that "
-            "will come back? If so: pm kb add SLUG \"<title>\" --summary "
-            "\"<the diagnosis>\" --link %s --task %s%s --author pm (findings "
-            "with no fix are an entry too; a write-up: --kind page --body "
-            "@FILE)" % ("run #%d of %s" % (run, slug) if run else
-                         "task %s" % slug, slug, slug,
-                         " --run %d" % run if run else ""))
-
-
-def reminder(conn, project, slug, run=None, ask=True):
-    """For ``pm merge`` / ``pm run finish``: None, or ``{pending, text}``
-    when attempts recorded for the task (that run, if given) have no
-    outcome, or, with ``ask``, ``{pending: [], nothing_recorded: True,
-    text, question}`` when it wrote nothing to the knowledge base at all
-    (:func:`recorded`; not for a spike, whose write-up becomes its page).
-    A reminder only: it never blocks, and errors are swallowed."""
-    try:
-        if not kb.enabled(conn, project):
-            return None
-        rows = pending(conn, project, task=slug, run=run)
-        if not rows:
-            if not ask or recorded(conn, project, slug, run):
-                return None
-            t = db.get_task(conn, project, slug)
-            if "spike" in ((t or {}).get("labels") or []):
-                return None
-            q = question(slug, run)
-            return {"pending": [], "nothing_recorded": True, "text": q,
-                    "question": q}
-    except Exception:  # noqa: BLE001 - a reminder must not break a merge
-        return None
-    names = ", ".join("%s #%d" % (r["entry"], r["attempt"]) for r in rows[:5])
-    if len(rows) > 5:
-        names += " and %d more" % (len(rows) - 5)
-    first = rows[0]
-    text = ("knowledge base: %d attempt%s recorded for %s %s no outcome yet "
-            "(%s); record what review found: pm kb outcome %s %d STATUS "
-            "--observed \"...\" --author pm --task %s%s. %s"
-            % (len(rows), "" if len(rows) == 1 else "s", slug,
-               "has" if len(rows) == 1 else "have", names, first["entry"],
-               first["attempt"], slug,
-               " --run %d" % first["run"] if first["run"] else "",
-               CLAIM_LINE))
-    return {"pending": rows, "text": text, "claim": CLAIM_LINE}
-
-
-# The one line pm run finish / pm merge add to the reminder.
-CLAIM_LINE = ("An outcome recorded now is a claim (the change's own tests) "
-              "until QA, the user or a later run observes it: pm kb list "
-              "--claimed; pm kb confirm.")
 
 
 # ---------------------------------------------------------------- claims

@@ -480,6 +480,8 @@ COMMANDS = [
     (["request", "close", "1", "--status", "answered"], "AARRRR"),
     (["run", "start", "t1"], "AARARR"),
     (["run", "finish", "t1", "--outcome", "ok"], "AARARR"),
+    (["run", "finish", "t1", "--outcome", "ok", "--report", "report.txt"],
+     "AARARR"),
     (["run", "alive", "t1"], "AARARR"),  # t1 has no open run: no event
     (["worker", "launch", "t1"], "AARARR"),
     (["worker", "stop", "t1"], "AARARR"),
