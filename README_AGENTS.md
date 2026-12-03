@@ -1327,6 +1327,8 @@ Code that reads many tasks (the board's refresh, `/api/squads`, `pm status`, `pm
   - It needs Chrome (`$CHROME`, the standard macOS location, or `google-chrome`/`chromium` on `PATH`) and exits with code 2 without it. It uses only the standard library and cleans up Chrome, the server and its temp files even when interrupted.
 - **`scripts/proc_watch.py`** keeps a helper process a test starts from outliving it when the test is SIGKILLed (no cleanup runs): `watch(pid)` (or `popen(argv)`, which starts the helper in its own session too) starts a small watchdog holding a pipe only its starter writes to, and stops the helper's process group when that pipe closes or at an optional deadline. `board_shots.Chrome` uses it, and the tests' stand-in processes. Helpers it can't wrap end with `$PM_TEST_PID`, the test process's pid: board servers (`pmtool/serve_lifeline.py`) and the fake agents' `hang` modes. `scripts/run_tests.py` fails a test process that leaves a helper behind (a watchdog's report, or any process naming its temp folder) and stops it.
 
+Retake the three README demos with `python3 scripts/board_gifs.py`. Recording uses headless Chrome (set `CHROME` if needed) and FFmpeg on `PATH`. The script records seeded demo projects in light mode on a temporary loopback board and writes the looping 1440 px GIFs to `docs/design/shots/readme/`. Use `--out DIR` to preview the recordings elsewhere. Play all three before committing.
+
 ## Docs
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.

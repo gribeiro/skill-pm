@@ -1716,13 +1716,21 @@ class DocsVsBoard(unittest.TestCase):
 
     def readme_images(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        return re.findall(r"!\[[^\]]*\]\(([^)]+\.png)\)", text)
+        return re.findall(r"!\[[^\]]*\]\(([^)]+\.(?:png|gif))\)", text)
 
     def test_readme_images_exist_and_small(self):
         out = []
         for img in self.readme_images():
             p = ROOT / img
-            sz = lib.png_size(p) if p.is_file() else None
+            sz = None
+            if p.is_file() and p.suffix == ".png":
+                sz = lib.png_size(p)
+            elif p.is_file():
+                with p.open("rb") as f:
+                    header = f.read(10)
+                if len(header) == 10 and header[:6] in (b"GIF87a", b"GIF89a"):
+                    sz = (int.from_bytes(header[6:8], "little"),
+                          int.from_bytes(header[8:10], "little"))
             ok = sz is not None and p.stat().st_size < 600_000
             out.append(rec("readme-screenshots", "-", "-", "image " + img, ok,
                            "%s px, %d KB" % (sz, p.stat().st_size // 1024) if sz else "missing"))
@@ -1737,12 +1745,14 @@ class DocsVsBoard(unittest.TestCase):
         has not started a grip and a Move button: in the image "Front desk
         calendar" (planned, not started) has neither (RoadmapMove shows
         both on the board now)."""
-        need = {"docs/design/shots/roadmap/roadmap-desk-light.png": ("3e7f406", "roadmap-reorder-board")}
+        need = {"docs/design/shots/readme/roadmap.gif": ("3e7f406", "roadmap-reorder-board")}
         out = []
         for img, (rev, why) in need.items():
             if img not in self.readme_images():
                 continue
             last = lib.last_commit(img)
+            if not last and (ROOT / img).is_file():
+                self.skipTest("no git history for the new recording yet")
             ok = bool(last) and lib.git_ancestor(rev, last)
             out.append(rec("readme-screenshots", "-", "-", "retaken after " + why, ok,
                            "%s last changed in %s; %s %s" % (img, last[:7], rev, "is before it" if ok else "is not")))
@@ -1750,9 +1760,9 @@ class DocsVsBoard(unittest.TestCase):
 
     def test_readme_agents_says_how_to_retake(self):
         text = (ROOT / "README_AGENTS.md").read_text(encoding="utf-8")
-        n = len(re.findall(r"board_shots\.py --readme", text))
+        n = len(re.findall(r"board_gifs\.py", text))
         rec("readme-screenshots", "-", "-", "README_AGENTS.md says how to retake them", n >= 1,
-            "%d mention(s) of scripts/board_shots.py --readme" % n)
+            "%d mention(s) of scripts/board_gifs.py" % n)
         self.assertGreaterEqual(n, 1)
 
 
