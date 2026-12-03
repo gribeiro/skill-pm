@@ -381,11 +381,13 @@ def o_plan(f, host):
 
 
 def _agent_runs(f):
-    return [r for r in f["runs"] if not r["runner"]]
+    # pm run start records runner "subagent" (runs-show-runner); older
+    # sub-agent runs have none.
+    return [r for r in f["runs"] if r["runner"] in (None, "", "subagent")]
 
 
 def _launch_runs(f):
-    return [r for r in f["runs"] if r["runner"]]
+    return [r for r in f["runs"] if r["runner"] not in (None, "", "subagent")]
 
 
 def o_subagents(f, host):
