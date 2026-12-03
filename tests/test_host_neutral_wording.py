@@ -188,6 +188,16 @@ ALLOWED = [
     ("docs/routing.md", "runs it (`claude`, `codex`, `command`", RUNNER),
     ("docs/routing.md", "or `--runner claude` to run it headless", RUNNER),
     ("docs/routing.md", "There is one convention: in Claude Code", SEEDED),
+    ("docs/routing.md", "pm worker launch --runner claude", RUNNER),
+    ("docs/routing.md", "on `runner`, the model's own (`claude`, `codex`,",
+     RUNNER),
+    ("docs/routing.md", "not Claude Code (Opus under a Codex PM) runs "
+     "headless", SEEDED),
+    ("docs/routing.md", "claude`. `sandbox` is the model's", RUNNER),
+    ("docs/routing.md", "The runner's program is the claude or codex "
+     "program", RUNNER),
+    ("reference/route-launch-plan.md", "(an Opus task outside Claude Code: "
+     "`--runner claude`)", SEEDED),
     ("docs/squad-messages.md", "and this is a Claude Code",
      "an example message: the host's name comes from the session"),
     ("docs/squad-messages.md", "A lead is a headless `claude -p` session",
@@ -257,6 +267,8 @@ ALLOWED = [
     ("pmtool/roadmap_run.py", "Couldn't start the product owner: it runs "
      "through Claude Code's claude command", OWNER),
     ("pmtool/routing.py", "pm worker launch needs --runner claude", RUNNER),
+    ("pmtool/routing.py", "own sub-agent: pm worker launch runs it headless",
+     RUNNER),
     ("pmtool/squad_actions.py", "claude executable", LEADS),
     ("pmtool/squad_actions.py", "The claude command is not installed on "
      "this computer", LEADS),

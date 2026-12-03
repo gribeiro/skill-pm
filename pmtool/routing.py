@@ -30,6 +30,13 @@ model id. A model with no mapping is "not available in this host": run it
 with ``pm worker launch`` (any runner but ``agent``), or fall back to the
 default.
 
+How a task starts (:func:`launch_plan`, ``pm route --sprint``): as the
+host's own sub-agent when the host can run its routed model, else through
+``pm worker launch`` on the model's runner (``--runner claude`` for an
+Anthropic ``agent`` model outside Claude Code), else not at all, with the
+reason; only a fallback the user set on the model (``options.fallback``)
+changes that.
+
 Everything that routes many tasks reads the rules, the models, the
 project and its squads once (:func:`load`), so a list read takes a fixed
 number of statements whatever the number of tasks.
@@ -39,6 +46,7 @@ remove | move, rule: N, model, conditions, from?}``.
 """
 
 import json
+import os
 import re
 
 from pmtool import db, models  # text_mask: where it is used
@@ -491,6 +499,11 @@ def route_task(conn, project, task, host=None):
     out["worker"] = worker_path(m, d["model"])
     out["hosts"] = {h: host_choice(ctx, d["model"], default, h)
                     for h in HOSTS}
+    # How the task starts from each host (launch_plan; spike 3.4), and
+    # from this one.
+    for h, c in out["hosts"].items():
+        c["launch"] = launch_plan(ctx, d["model"], h, task["slug"])
+    out["launch"] = out["hosts"][host]["launch"] if host in HOSTS else None
     return out
 
 
@@ -596,3 +609,198 @@ def suggest_size(task):
         "" if f["subtasks"] == 1 else "s", f["files"],
         "" if f["files"] == 1 else "s")
     return {"size": size, "why": why, "facts": f}
+
+
+# ---------------------------------------------------------------- how it starts
+
+# docs/routing.md, "How a task starts"; docs/spikes/mixed-model-routing.md
+# 3.1 to 3.4 and 3.6. Nothing here starts a program: a runner's program is
+# looked up with shutil.which only (a login check is the launch's own).
+HOWS = ("subagent", "worker_launch", "none")
+SANDBOXES = ("none", "workspace-write", "read-only")
+
+
+def runner_program(m, kind):
+    """The program ``pm worker launch`` would start for runner ``kind`` of
+    model row ``m``: ``options.command``'s first word, else the claude or
+    codex program (``PM_CLAUDE_BIN``, ``PM_CODEX_BIN``); None when there
+    is none to name."""
+    import shlex
+    from pmtool import worker_runtime  # imports cli
+    cmd = (m.get("options") or {}).get("command")
+    if cmd is not None:
+        if isinstance(cmd, str):
+            try:
+                cmd = shlex.split(cmd)
+            except ValueError:
+                return None
+        if isinstance(cmd, list) and cmd and isinstance(cmd[0], str) \
+                and cmd[0].strip():
+            return cmd[0]
+        return None
+    if kind == "claude":
+        return worker_runtime.claude_bin()
+    if kind == "codex":
+        return worker_runtime.codex_bin()
+    return None
+
+
+def _found(ctx, program):
+    """``shutil.which(program)``, once per program per :func:`load`."""
+    import shutil
+    seen = ctx.setdefault("_which", {})
+    if program not in seen:
+        seen[program] = shutil.which(program)
+    return seen[program]
+
+
+def _start(ctx, name, host, slug, other=False):
+    """:func:`launch_plan` for model ``name`` itself (no fallback);
+    ``other``: it is a fallback, so the command names it with --model."""
+    out = {"how": "none", "runner": None, "command": None, "sandbox": None,
+           "model": name, "host_model": None, "why": None}
+    m = ctx["models"].get(name)
+    if m is None:
+        out["why"] = ("model %s is not registered (see pm model list)"
+                      % name)
+        return out
+    if not m["enabled"]:
+        out["why"] = "model %s is turned off" % name
+        return out
+    alias = host_alias(m, host)
+    if alias is not None:
+        out.update(how="subagent", host_model=alias,
+                   why="%s runs as this host's own sub-agent (%s %s)"
+                   % (name, HOST_TOOL[host], alias))
+        return out
+    kind = runner_of(m)
+    forced = False
+    if kind == "agent":
+        if m.get("provider") != "anthropic" or host == "claude-code":
+            out["why"] = ("no runner can run it here: %s has runner agent "
+                          "(only a host's sub-agent tool runs it), and %s "
+                          "has no name for it in this host"
+                          % (name, host))
+            return out
+        kind, forced = "claude", True
+    if kind not in ("claude", "codex", "command"):
+        out["why"] = ("no runner can run it here: model %s has runner %r, "
+                      "which pm worker launch doesn't know" % (name, kind))
+        return out
+    program = runner_program(m, kind)
+    if program is None:
+        out["why"] = ("no runner can run it here: model %s has runner %s "
+                      "and no options.command" % (name, kind))
+        return out
+    label = os.path.basename(program) or program
+    if _found(ctx, program) is None:
+        out["why"] = ("the %s program is not on PATH" % label
+                      if os.sep not in program else
+                      "the %s program %s is not there" % (label, program))
+        return out
+    if kind == "codex":
+        sandbox = (m.get("options") or {}).get("sandbox") or "none"
+        if sandbox not in SANDBOXES:
+            out["why"] = ("model %s options.sandbox must be none, "
+                          "workspace-write or read-only" % name)
+            return out
+        out["sandbox"] = sandbox
+    words = ["pm worker launch", slug or "<slug>"]
+    if other:
+        words += ["--model", name]
+    if forced:
+        words += ["--runner", "claude"]
+    out.update(how="worker_launch", runner=kind,
+               command=" ".join(words + ["--brief <file> --json"]))
+    if forced:
+        out["why"] = ("%s is an Anthropic model this host can't run as its "
+                      "own sub-agent: pm worker launch runs it headless "
+                      "with --runner claude" % name)
+    else:
+        out["why"] = ("%s has no sub-agent name in this host: pm worker "
+                      "launch runs it on runner %s" % (name, kind))
+    if out["sandbox"] in ("workspace-write", "read-only"):
+        out["why"] += ("; sandbox %s: Codex keeps .git read-only there, so "
+                       "this worker can't commit" % out["sandbox"])
+    return out
+
+
+def launch_plan(ctx, routed, host, slug=None):
+    """How a task routed to model ``routed`` starts from ``host``:
+    ``{how, runner, command, sandbox, why, model, host_model}`` and, after
+    a fallback, ``fallback_from``. ``how``: ``subagent`` (the host's own
+    sub-agent tool runs it: ``host_model`` is its name there),
+    ``worker_launch`` (``command`` starts it on ``runner``) or ``none``
+    (``why`` says why not). No silent fallback: only a model's
+    ``options.fallback`` (set by the user) changes the answer, one level,
+    and only when the routed model can't start; ``model`` is then the
+    fallback and ``why`` says so."""
+    own = _start(ctx, routed, host, slug)
+    m = ctx["models"].get(routed)
+    fb = ((m or {}).get("options") or {}).get("fallback")
+    if own["how"] != "none" or m is None or not isinstance(fb, str) or \
+            not fb.strip() or fb.strip() == routed:
+        return own
+    fb = fb.strip()
+    alt = _start(ctx, fb, host, slug, other=True)
+    why = "%s can't start (%s); falls back to %s (set by you on %s)" % (
+        routed, own["why"], fb, routed)
+    if alt["how"] == "none":
+        why += ", which can't start either: %s" % alt["why"]
+    alt.update(why=why, fallback_from=routed)
+    return alt
+
+
+def launch_text(launch, host):
+    """One cell of ``pm route --sprint``: how the task starts."""
+    if launch["how"] == "subagent":
+        text = "sub-agent (%s %s)" % (HOST_TOOL[host], launch["host_model"])
+    elif launch["how"] == "worker_launch":
+        flags = []
+        if launch.get("fallback_from"):
+            flags.append("--model %s" % launch["model"])
+        if " --runner " in launch["command"]:
+            flags.append("--runner %s" % launch["runner"])
+        text = ("pm worker launch " + " ".join(flags) if flags else
+                "pm worker launch (runner %s)" % launch["runner"])
+    elif launch.get("fallback_from"):
+        return launch["why"]
+    else:
+        return "can't start: %s" % launch["why"]
+    if launch.get("fallback_from"):
+        text += ": " + launch["why"]
+    return text
+
+
+def sprint_plan(conn, project, sprint=None, host=None):
+    """``pm route --sprint``: ``{project, sprint, host, tasks: [{slug,
+    status, model, by, rule, why, launch}]}`` for every open task (not
+    done) of ``sprint`` (default: the active one; ``*``: every sprint),
+    in ``pm task list``'s order. ``host`` None: ``launch`` is None and
+    each task has ``hosts: {host: launch}`` for all three. A fixed number
+    of statements whatever the number of tasks."""
+    if sprint == "*":
+        name = None
+    else:
+        name = db.sprint_scope(conn, project, sprint or None)
+        if name is None:
+            raise ValueError("project %r has no active sprint: name one "
+                             "(pm route --sprint NAME), or --sprint '*' for "
+                             "every open task" % (project,))
+    tasks = [t for t in db.list_tasks(conn, project)
+             if t["status"] != "done" and (name is None or
+                                           t.get("sprint") == name)]
+    ctx = load(conn, project)
+    rows = []
+    for t in tasks:
+        d = decide(ctx, t)
+        row = {"slug": t["slug"], "status": t["status"], "model": d["model"],
+               "by": d["by"], "rule": d["rule"], "why": d["why"]}
+        if host:
+            row["launch"] = launch_plan(ctx, d["model"], host, t["slug"])
+        else:
+            row["launch"] = None
+            row["hosts"] = {h: launch_plan(ctx, d["model"], h, t["slug"])
+                            for h in HOSTS}
+        rows.append(row)
+    return {"project": project, "sprint": name, "host": host, "tasks": rows}

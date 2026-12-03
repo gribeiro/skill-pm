@@ -52,11 +52,8 @@ does with that model:
   object. There is one convention: in Claude Code, a model with the
   `agent` runner is the Agent tool's model named by its model id, so the
   seeded `opus`, `sonnet` and `haiku` need no alias. A model with no
-  mapping is **not available in this host**. `pm route` then says: "use
-  pm worker launch (runner X)" when that can run it, else "use" the
-  fallback. The fallback is the default's mapping when it has one, else
-  the host's own model (Codex and Antigravity: `inherit`; Claude Code:
-  leave the Agent tool's model unset).
+  mapping is **not available in this host**: the task then starts through
+  `pm worker launch`, or not at all ("How a task starts", below).
 
 Setting the mapping: Settings > Models' form has a "Name in each host"
 group for every provider (Claude Code, Codex, Antigravity, each optional;
@@ -68,11 +65,68 @@ checked like other identifiers (`model_registry.check_host_alias`: 1-64
 letters, digits, `.`, `_`, `:`, `-`; refused when one looks like a
 secret); an empty name means the host can't run it. Without a mapping a routed model is not
 available as a Codex or Antigravity sub-agent, so routing it there means
-`pm worker launch` (when its runner can run it) or the fallback.
+`pm worker launch` (when its runner can run it), else it does not start.
 
 `pm route SLUG` prints this for the host pm runs in, or for all three
 (Claude Code, Codex, Antigravity) when it runs in none. `--host` picks one,
 and `--json` always gives all three under `hosts`.
+
+## How a task starts
+
+A task runs as the PM host's own sub-agent when that host can run its
+routed model; otherwise through `pm worker launch` on a runner that can
+run it; otherwise it does not start, and pm says why. There is no silent
+fallback to another model. `pm route SLUG --json` gives the answer under
+`hosts.<host>.launch` (and `launch` for the host pm runs in); `pm route
+--sprint` gives it for every open task of a sprint at once:
+
+```
+$ pm route --sprint --host codex
+Sprint Textkit, host codex: 4 open tasks
+  top-words       opus           project default      pm worker launch --runner claude
+  big-refactor    opus           rule 1: size L       pm worker launch --runner claude
+  reading-time    gpt-6.2-astra  rule 2: label codex  sub-agent (subagent model gpt-6.2-astra)
+  parser-rewrite  gpt-6.2-sol    set on this task     sub-agent (subagent model gpt-6.2-sol)
+```
+
+`launch` is `{how, runner, command, sandbox, why, model, host_model}`:
+
+- `subagent`: the host's sub-agent tool runs it (`hosts.<host>.available`
+  is true); `host_model` is its name there, `command` is null.
+- `worker_launch`: `command` starts it (`pm worker launch <slug> --brief
+  <file> --json`) on `runner`, the model's own (`claude`, `codex`,
+  `command`). An `agent` model of provider `anthropic` in a host that is
+  not Claude Code (Opus under a Codex PM) runs headless with `--runner
+  claude`. `sandbox` is the model's `options.sandbox` for `codex` (unset:
+  `none`), else null.
+- `none`: it can't start here, and `why` says why: no runner can run it
+  (an `agent` model of another provider with no name in this host), the
+  runner's program is not on PATH, the model is turned off, or its
+  `options.sandbox` is not one pm knows. The task stays ready.
+
+The runner's program is the claude or codex program (`PM_CLAUDE_BIN`,
+`PM_CODEX_BIN`) or the first word of the model's `options.command`. pm
+only looks it up on PATH (`shutil.which`); it starts nothing, so whether
+you are logged in is checked by the launch itself.
+
+**A fallback you set.** `pm model update gpt-6.2-sol --option
+fallback=gpt-6.2-astra`: when gpt-6.2-sol can't start, `launch` is
+gpt-6.2-astra's, with `model` the fallback, `fallback_from` the routed
+model, and `why` "gpt-6.2-sol can't start (...); falls back to
+gpt-6.2-astra (set by you on gpt-6.2-sol)". One level only: a fallback's
+own fallback is not followed. A model that can start never falls back.
+
+The older `fallback` and `fallback_model` fields of `hosts.<host>` stay
+for compatibility; they name what a sub-agent would run on, which pm no
+longer suggests.
+
+`pm route --sprint [NAME]` reads the active sprint (or `NAME`; `*` for
+every sprint), for the host pm runs in or `--host`; outside any host it
+prints one table per host, and `--json` then has `launch: null` and
+`hosts: {host: launch}` per task. `--json`: `{project, sprint, host,
+tasks: [{slug, status, model, by, rule, why, launch}]}`. It reads the
+rules, models and squads once, so it takes a fixed number of statements
+whatever the number of tasks.
 
 ## Task size
 
