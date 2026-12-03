@@ -6,6 +6,7 @@ import math
 import os
 import time
 
+from pmtool import tui_ask
 from pmtool.tui_model import handle_key, refresh
 from pmtool.tui_render import render
 
@@ -36,14 +37,14 @@ def _draw(window, rows, palette):
     curses.doupdate()
 
 
-def _loop(window, conn, state):
+def _loop(window, conn, state, hint):
     palette = _palette()
     drawn, size = None, None
     next_poll = time.monotonic()
     while True:
         now = time.monotonic()
         if now >= next_poll:
-            state = refresh(conn, state)
+            state = tui_ask.refresh(conn, refresh(conn, state), hint)
             next_poll = time.monotonic() + POLL_SECONDS
         height, width = window.getmaxyx()
         if state is not drawn or (height, width) != size:
@@ -52,15 +53,22 @@ def _loop(window, conn, state):
 
         window.timeout(max(1, math.ceil((next_poll - time.monotonic()) * 1000)))
         try:
-            key = window.get_wch()
+            key = tui_ask.read_key(window)
         except curses.error:  # input timeout
             continue
-        state, actions = handle_key(state, key)
+        if state.screen == "a":
+            key = tui_ask.screen_key(key)
+        previous = state
+        state, actions = handle_key(state, key, (width, height))
         if "quit" in actions:
             return
+        state = tui_ask.apply_actions(conn, state, actions, hint)
+        if state.screen == "a" and (actions or previous.screen != "a"
+                                    or previous.ask.opened != state.ask.opened):
+            next_poll = time.monotonic()
 
 
-def run(conn, state):
+def run(conn, state, hint=None):
     window = curses.initscr()
     try:
         curses.noecho()
@@ -68,7 +76,8 @@ def run(conn, state):
         window.keypad(True)
         with contextlib.suppress(curses.error):
             curses.curs_set(0)
-        _loop(window, conn, state)
+        with tui_ask.bracketed_paste():
+            _loop(window, conn, state, hint)
     finally:
         with contextlib.suppress(curses.error):
             window.keypad(False)

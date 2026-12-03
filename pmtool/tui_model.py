@@ -1,8 +1,8 @@
-"""Read-only data and key handling for the terminal app."""
+"""Snapshots and key handling for the terminal app."""
 
 from dataclasses import dataclass, replace
 
-from pmtool import archive, db, requests_store, roadmap
+from pmtool import archive, db, requests_store, roadmap, tui_ask
 
 
 SCREENS = (
@@ -16,7 +16,7 @@ SCREENS = (
 class Snapshot:
     event_id: int
     tasks: tuple[str, ...]
-    requests: tuple[str, ...]
+    requests: tuple[dict, ...]
     goals: tuple[str, ...]
 
 
@@ -26,6 +26,7 @@ class State:
     screen: str = "b"
     help_open: bool = False
     snapshot: Snapshot | None = None
+    ask: tui_ask.AskState = tui_ask.AskState()
 
 
 def refresh(conn, state):
@@ -44,14 +45,18 @@ def refresh(conn, state):
         snapshot = Snapshot(
             event_id,
             tuple(f"{task['status']}  {task['title']}" for task in tasks),
-            tuple(f"#{request['id']}  {request['body']}" for request in requests),
+            tuple(requests),
             tuple(f"{goal['title']}  {goal['goal']}" for goal in goals),
         )
     return replace(state, snapshot=snapshot)
 
 
-def handle_key(state, key):
+def handle_key(state, key, viewport=(80, 24)):
     """Return (state, actions) for one key from the terminal."""
+    if state.screen == "a" and not state.help_open:
+        handled = tui_ask.handle_key(state, key, viewport)
+        if handled is not None:
+            return handled
     if key == "q":
         return state, ("quit",)
     if key == "?":

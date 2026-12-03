@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from pmtool import tui_ask
 from pmtool.tui_model import SCREENS
 
 
@@ -57,11 +58,12 @@ def render(state, width, height, colour):
     width -= 1  # avoid writing the lower-right cell, where curses scrolls
     heading = "heading" if colour else "plain"
     status = "status" if colour else "plain"
+    composing = state.screen == "a" and not state.help_open and tui_ask.composing(state.ask)
     if width < 39 or height < 10:
         lines = [_line("Window too small", width)]
         if height > 1:
             lines.extend([()] * (height - 2))
-            lines.append(_line("q Quit", width, status))
+            lines.append(_line("Esc Back" if composing else "q Quit", width, status))
         return tuple(lines)
 
     index = next(i for i, (key, _, _) in enumerate(SCREENS)
@@ -75,14 +77,16 @@ def render(state, width, height, colour):
         content += ["  ?   Toggle help", "  Esc Close help", "  q   Quit"]
         lines.extend(_line(text, width, heading if i == 0 else "plain")
                      for i, text in enumerate(content[:room]))
+    elif state.screen == "a":
+        lines.extend(tui_ask.render(state, width, room))
     else:
         snapshot = state.snapshot
-        previews = (snapshot.tasks, snapshot.requests, snapshot.goals
-                    )[index] if snapshot is not None else ()
+        previews = (snapshot.tasks, (), snapshot.goals)[index] if snapshot is not None else ()
         visible = previews or (empty,)
         if len(visible) > room:
             visible = (*visible[:room - 1], f"… {len(visible) - room + 1} more")
         lines.extend(_line(text, width) for text in visible)
     lines.extend([()] * (height - 1 - len(lines)))
-    lines.append(_line("Live   ? Help   q Quit", width, status))
+    footer = "Live" if composing else "Live   ? Help   q Quit"
+    lines.append(_line(footer, width, status))
     return tuple(lines)
