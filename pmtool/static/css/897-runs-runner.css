@@ -1,0 +1,20 @@
+/* The task sheet's runs table, Model column (runs.js modelCell): the
+   model and how it ran ("gpt-6.2-sol (codex)", "opus (sub-agent, Claude
+   Code)"), then "routed to ..." and "ran on ..." lines under it. A model
+   name stays whole, so the table gives the column its width; the
+   runner's words move under it and wrap after the comma when the column
+   is narrow (the sheet at 1024 px has about 450 px for six columns). */
+.runs-table .run-model-id,
+.runs-table .run-runner-part { white-space: nowrap; }
+.runs-table .run-runner { color: var(--muted); }
+.runs-table .run-model-more { display: block; color: var(--muted); margin-top: var(--space-0); }
+
+/* Phone: the Model column takes the room the others leave instead of its
+   widest line (080-detail.css gives it its max-content width), and its
+   words wrap, a long model name included, so nothing is wider than the
+   sheet. */
+@media (max-width: 640px) {
+  .runs-table tr { grid-template-columns: max-content minmax(0, 1fr) max-content max-content max-content; }
+  .runs-table td.run-model { overflow-wrap: anywhere; }
+  .runs-table .run-model-id { white-space: normal; }
+}

@@ -7,6 +7,7 @@
 // counts changed (routes/task_runs.py), cached until the counts change.
 // It imports only core.js; board.js and detail.js call the render helpers.
 import { ALL, SPRINT_PREFIX, api, el, enc, feature, state, ui, when } from "/core.js";
+import { routeChip, routeKey } from "/card-route.js";
 
 var STATS_MS = 30000;
 var CHUNK = 200;   // slugs per /api/runs request (task_runs.MAX_SLUGS)
@@ -175,9 +176,11 @@ function info(t) {
 
 // What the chips and the card's description show, minus the elapsed time
 // (board.js's card key: a running chip's "12m" moves in place, tickRuns()).
+// The route chip's key (card-route.js) comes last, so [0] stays "running".
 export function runKey(t) {
-  var i = info(t);
-  return i ? [i.open, i.run, i.started, i.rework, i.lastFailed] : null;
+  var i = info(t), r = routeKey(t);
+  if (!i) return r ? [null, null, null, null, null, r] : null;
+  return [i.open, i.run, i.started, i.rework, i.lastFailed, r];
 }
 
 // An elapsed-time label ("12m") that tickRuns() keeps current; `chip`
@@ -197,9 +200,10 @@ export function sinceWords(iso, chip) {
 }
 
 // The chips for a card (maybe none). An open run replaces "last run failed".
+// The route chip (card-route.js: where the task will go, when it isn't the
+// project's default model) comes after them.
 export function runChips(t) {
-  var i = info(t);
-  if (!i) return null;
+  var i = info(t) || {};
   var chips = [];
   if (i.open) {
     // One inline box inside the flex chip, so the space before "12m" stays.
@@ -223,6 +227,8 @@ export function runChips(t) {
     chips.push(el("span", "run-chip failed", "Last run failed"));
   }
   if (i.rework) chips.push(el("span", "run-chip rework", "Rework " + i.rework));
+  var route = routeChip(t);
+  if (route) chips.push(route);
   if (!chips.length) return null;
   var row = el("div", "runs");
   row.append.apply(row, chips);
@@ -292,7 +298,7 @@ function renderRunsTable() {
     var tr = el("tr");
     var open = !r.finished;
     tr.append(el("td", "num", r.run));
-    tr.append(el("td", null, r.model || "—"));
+    tr.append(modelCell(r));
     var st = el("td");
     var tm = el("time", null, shortWhen(r.started));
     tm.dateTime = r.started || "";
@@ -314,6 +320,40 @@ function renderRunsTable() {
   });
   table.append(thead, tbody);
   box.replaceChildren(table);
+}
+
+// Who ran a run: "codex", "claude", "command" (pm worker launch), or the
+// PM host's own sub-agent with its host: "sub-agent, Claude Code".
+var HOST_NAMES = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+function runnerWords(r) {
+  if (!r.runner) return "";
+  if (r.runner !== "subagent") return r.runner;
+  return "sub-agent" + (r.host ? ", " + (HOST_NAMES[r.host] || r.host) : "");
+}
+
+// The Model cell: "gpt-6.2-sol (codex)", "opus (sub-agent, Claude Code)",
+// then "routed to <model>" when routing chose another model, and "ran on
+// <model>" when the transcript names another one. Old runs (no runner)
+// show their model alone, as before.
+function modelCell(r) {
+  var td = el("td", "run-model"), how = runnerWords(r);
+  td.append(el("span", "run-model-id", r.model || "—"));
+  if (how) {
+    // "(sub-agent," and "Claude Code)" each stay whole (never "(sub-").
+    var who = el("span", "run-runner"), parts = ("(" + how + ")").split(", ");
+    parts.forEach(function (w, i) {
+      if (i) who.append(" ");
+      who.append(el("span", "run-runner-part", w + (i < parts.length - 1 ? "," : "")));
+    });
+    td.append(" ", who);
+  }
+  [["routed to ", r.routed_model], ["ran on ", r.model_used]].forEach(function (p) {
+    if (!p[1] || p[1] === r.model) return;
+    var line = el("span", "run-model-more", p[0]);
+    line.append(el("span", "run-model-id", p[1]));
+    td.append(line);
+  });
+  return td;
 }
 
 function shortWhen(iso) {
