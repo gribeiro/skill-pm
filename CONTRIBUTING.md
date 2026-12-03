@@ -83,6 +83,19 @@ docs: two branches each add a route, a command, a doc, a changelog entry and
 their reference rows, merge with plain `git merge` in either order without
 a conflict to the same files, and the checks pass on the result.
 
+## Cleaning up worker temp directories
+
+Record the worker's literal temp directory path as `PMWORK` in its env
+file. From the worktree, source that file and run the cleanup on success.
+
+```sh
+. <worker-env-file> && python3 scripts/worker_temp_cleanup.py "$PMWORK"
+```
+
+`python3 scripts/worker_temp_cleanup.py --stale HOURS` lists eligible worker
+directories by modification time and checks for their names in live process
+command lines. Add `--apply` to remove those directories.
+
 ## Writing fast tests
 
 The whole suite runs at every landing, so a slow class costs every merge.
