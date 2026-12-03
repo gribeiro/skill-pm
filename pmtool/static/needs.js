@@ -316,6 +316,7 @@ function itemName(item) {
 
 function titleOf(item) {
   if (item.kind === "skill") return item.context;
+  if (item.kind === "setup" && item.source) return item.source;
   if (item.squad) return "Squad " + item.squad;
   if (item.request) return item.context || "Your request #" + item.request;
   return "";

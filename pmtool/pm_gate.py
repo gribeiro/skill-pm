@@ -261,6 +261,10 @@ def check(ctx, args, force=False, environ=None):
         # cli.main hands a saved job run to its own gate before the parser
         # (check_skill); one that got here anyway gets nothing.
         raise Refused(SKILL_INACTIVE)
+    if role == "assistant" and getattr(args, "source_cmd", None) in (
+            "propose", "approve", "secret", "try"):
+        raise Refused("The request assistant files source-writing tasks. "
+                      "The writer proposes, the PM reviews, and you enter secrets in a terminal.")
     if name in USER_ONLY and role != "user":
         raise Refused(_USER_ONLY_REFUSALS[name])
     if role == "user":

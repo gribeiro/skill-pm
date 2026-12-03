@@ -19,7 +19,7 @@ export function sourceStatus(source) {
 }
 
 export function writeSource(from) {
-  openAsk({ from, text: "Help me write a source for saved jobs. It should read: ",
+  openAsk({ from, draftKey: "pm-ask-source-draft", text: "Help me write a source for saved jobs. It should read: ",
     composeHint: "Never type a password here. You will enter it in your terminal." });
 }
 

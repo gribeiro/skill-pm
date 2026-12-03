@@ -4,6 +4,7 @@ type is stored as typed. Agents never use this API: the PM and leads ask
 with ``pm task ask``."""
 
 from pmtool import db, images, lan_rules, needs_ask as na, skills, text_mask
+from pmtool.source_write_flow import SETUP_PREFIX
 from pmtool.routes import HTTPError, route
 
 
@@ -22,12 +23,13 @@ def _all(req, project):
         p["name"] for p in db.list_projects(req.conn) if not p["hidden"]]
     out = {"project": project or None, "items": [], "answered": [],
            "kept": [], "count": 0}
+    local = lan_rules.this_computer(req)
     for p in names:
-        one = na.items(req.conn, p, **_ctx(req))
+        one = na.items(req.conn, p, include_sources=local, **_ctx(req))
         for k in ("items", "answered", "kept"):
             out[k] += one[k]
         out["count"] += one["count"]
-    if not lan_rules.this_computer(req):
+    if not local:
         for item in out["items"]:
             if item["kind"] == "skill":
                 item["read_only"] = True
@@ -48,9 +50,10 @@ def _after_write(req, project):
 
 @route("GET", "needs", query="project=&rows=", doc="""Needs you as questions:
        {project, items: [{key (task:SLUG, squad:NAME, request:ID,
-       skill:RUN or setup:NAME), kind (review, blocked, escalation, yours,
-       ask, squad, request, skill; setup: read-only, no questions, read_only true, command:
-       what only you run in a terminal; skill: read_only true on the network), project,
+       skill:RUN, setup:NAME or setup:source:NAME:KEY), kind (review, blocked,
+       escalation, yours, ask, squad, request, skill, setup), project,
+       setup: read_only true, no questions, command to run in a terminal,
+       source setup: this computer only; skill: read_only true on the network,
        asker: {who, squad, label}, task, header, question, context,
        questions: [{header, question, multi_select, other, options:
        [{label, description, said, text, confirm?, open?, keep?}]}],
@@ -99,6 +102,8 @@ def post_answer(req):
     key = body.get("key")
     if not isinstance(key, str) or not key:
         raise HTTPError(400, "key is missing", field="key")
+    if key.startswith(SETUP_PREFIX):
+        lan_rules.loopback_only(req, "Use the board on this computer to manage sources.")
     if key.startswith(na.SKILL_PREFIX):
         # A saved job run's answer starts its runner: this computer only,
         # before any side effect (docs/skill-board.md, section 6).

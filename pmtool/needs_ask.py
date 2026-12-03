@@ -503,7 +503,7 @@ def request_items(conn, project, hint=None, db_path=None):
     return out
 
 
-def items(conn, project, hint=None, db_path=None):
+def items(conn, project, hint=None, db_path=None, *, include_sources=True):
     """Everything waiting on you in ``project``, as questions: ``{project,
     items, answered, kept, count}`` (``count`` = len(items)); each item
     has ``images``, its question's (:mod:`pmtool.question_images`)."""
@@ -523,6 +523,9 @@ def items(conn, project, hint=None, db_path=None):
         rest += skill_runtime.needs_items(conn, project)
     except Exception:  # noqa: BLE001 - the other questions still show
         pass
+    if include_sources:
+        from pmtool import source_write_flow
+        rest += source_write_flow.needs_items(conn, project)
     out = tasks + rest
     # Each item's question images (``images``, the board's shape).
     from pmtool import question_images

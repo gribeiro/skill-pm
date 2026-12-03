@@ -1351,7 +1351,8 @@ def _status_data(ctx, args=None):
 
 
 def _status_data_tx(ctx, args):
-    exists = db.get_project(ctx.conn, ctx.project) is not None
+    from pmtool import source_write_flow
+    exists, proposals = source_write_flow.snapshot(ctx.conn, ctx.project)
     name, sprint = _scope(ctx, args) if exists else (None, None)
     show_archived = getattr(args, "archived", False)
     arch = None
@@ -1400,7 +1401,8 @@ def _status_data_tx(ctx, args):
             "archived": n_arch,
             "sprint": _sprint_brief(sprint),
             "active_sprint": _sprint_brief(active),
-            "_sprints": sprints}
+            "_sprints": sprints,
+            **({"source_proposals": proposals} if proposals else {})}
 
 
 # The shared rule (db.needs_you / db.is_escalation) under the old names.
@@ -1595,6 +1597,9 @@ def cmd_status(ctx, args):
     squad_reach.add_questions(ctx, data, data["exists"], lines, user=user)
     from pmtool import squad_setup  # a type to accept, a tool to grant
     squad_setup.add_status(ctx, data, data["exists"], lines)
+    if data.get("source_proposals"):
+        lines.append("Source proposals (waiting on the PM): " + ", ".join(
+            "%s (%s)" % (row["name"], row["digest"]) for row in data["source_proposals"]))
     _add_knowledge(ctx, data, data["exists"], lines)
     _add_pm_role(ctx, data, data["exists"], lines)
     return data, ref_fence.framed("\n".join(lines), user=user)

@@ -1,0 +1,2 @@
+section: Changed
+- Ask the PM can file a protocol-first source-writing task from Settings or the saved-job editor. Pending source proposals appear in project status, and Needs you shows the terminal command for missing source secrets.

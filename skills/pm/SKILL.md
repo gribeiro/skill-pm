@@ -296,6 +296,17 @@ For a sub-agent, close the run with `pm run finish <slug> --outcome ok|failed|ab
 - **Conflicts:** branches go stale while other work merges, so `pm merge` may refuse with a conflict that wasn't there at review. In the branch's worktree, merge `<base>` into it, resolve, `pm test <worktree>`, commit, then `pm merge` again. Resolve it yourself when both sides are independent additions (two entries appended to the same list, two rows added to a table). When both sides changed the same logic, abort your merge (`git merge --abort`) and send the branch to a worker with a brief describing both changes and how they must combine. Ask the user only if the right combination is a product decision.
 - **Migrations on user data:** before merging a branch that migrates data the user relies on (a database, config, stored files), back it up and say where the backup is.
 
+Review saved-job source proposals as you would a branch. `pm status` lists
+`source_proposals` waiting on the PM. Run `pm source show NAME --proposed`
+and read the protocol first, then the listing and code. Check the code
+against the protocol and its read-only scope. Approve the reviewed digest
+with `pm source approve NAME DIGEST` if the mechanical gates pass, or send
+the proposal back to the writer with what to fix. The writer proposes and
+the PM or user approves. If a secret is missing, Needs you shows
+`pm source secret NAME KEY` for the user to run in their terminal. Continue
+review once they have set it. Never ask for the value. The proposal digest is the deliverable for
+a `source-writer` task. Close that task once you approve the source.
+
 **Knowledge base** (when `knowledge` in `pm status --json` isn't `null`): a project starts with an empty knowledge base, and you write its first entries; nothing else will. The tool only reminds (`kb_reminder` in `pm run finish --json` and `pm merge --json`) and never stops a merge, but this step still requires every point below at each review. An outcome you record at review or merge is a **claim**, like the worker's own: it comes from the change's own tests, and the next worker must not read "worked" as "this is the fix". It becomes **observed** only when someone else sees it afterwards: QA's own test run, the user (the board's Confirm and Refute), or a later task or run that depended on it.
 
 1. **Record** the outcome of each attempt the run recorded (`pm kb list --task <slug> --json`; `kb_reminder.pending` lists those with no outcome yet): `pm kb outcome <entry> <n> worked|failed|mixed|unknown --author pm --task <slug> --run <run> --commit <the merge sha, or the branch head> --observed "pm review: <the test command and its result; what the diff does>"`, adding `--correct` when the worker already recorded one (the same status confirms it, another corrects it; both are kept).

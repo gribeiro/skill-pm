@@ -27,10 +27,9 @@ var POLL_MS = 1500, RETRY_MS = 4000, DRAFT_KEY = "pm-ask-draft";
 var dialog, body, heading, returnTo = null;
 var cur = null;          // {project, id} of the request shown; null: compose
 var view = null, sig = "", busy = false, timer = null, clockTimer = null, seq = 0, extra = null;
-var composeHint = "", drafts = {};         // "project/id/round" -> readAnswers().draft
-
-function readDraft() { try { return sessionStorage.getItem(DRAFT_KEY) || ""; } catch (e) { return ""; } }
-function writeDraft(v) { try { sessionStorage.setItem(DRAFT_KEY, v); } catch (e) { /* ignore */ } }
+var composeHint = "", draftKey = DRAFT_KEY, drafts = {}; // "project/id/round" -> readAnswers().draft
+function readDraft() { try { return sessionStorage.getItem(draftKey) || ""; } catch (e) { return ""; } }
+function writeDraft(v, key = draftKey) { try { sessionStorage.setItem(key, v); } catch (e) { /* ignore */ } }
 
 function canAsk() { return state.ready && state.projects.length > 0; }
 
@@ -66,9 +65,9 @@ export function openAsk(opts) {
     returnTo = opts.from || document.activeElement;
     dialog.showModal();
   }
-  composeHint = opts.composeHint || "";
+  composeHint = opts.composeHint || ""; draftKey = opts.draftKey || DRAFT_KEY;
   extra = opts.insight ? { insight: opts.insight } : null;
-  if (opts.text && (!composeHint || !readDraft())) writeDraft(opts.text);
+  if (opts.text && (!opts.draftKey || !readDraft())) writeDraft(opts.text);
   if (opts.id) showRequest(opts.project, opts.id); else showCompose();
 }
 
@@ -157,13 +156,13 @@ function sendRequest() {
   if (!text) { showCompose("Write what you'd like the PM to do."); return; }
   var project = state.project !== ALL ? state.project : $("ask-project").value;
   busy = true;
-  var my = ++seq;
+  var my = ++seq, sentDraft = draftKey;
   heading.textContent = "Ask the PM";
   body.replaceChildren(quote(text), statusLine(null, true));
   announce("Sending your request");
   api("POST", "/api/requests", Object.assign({ project: project, body: text }, extra)).then(function (v) {
     busy = false;
-    writeDraft("");
+    writeDraft("", sentDraft);
     if (my !== seq || !dialog.open) { if (ui.refreshRequests) ui.refreshRequests(); return; }
     cur = { project: project, id: v.request.id };
     render(v);
@@ -270,7 +269,7 @@ function actions(v) {
   var row = el("div", "row ask-actions ask-foot");
   var retrying = v.phase === "failed" || v.can_retry;
   if (v.can_undo) row.append(button("Undo", "ask-undo", null, undo));
-  row.append(button("Ask something else", "ask-again", v.phase === "done" && !retrying ? "primary" : null, function () { showCompose(); }));
+  row.append(button("Ask something else", "ask-again", v.phase === "done" && !retrying ? "primary" : null, function () { openAsk(); }));
   if (retrying) row.append(button("Retry", "ask-retry", "primary", retry)); // primary last
   return row;
 }
