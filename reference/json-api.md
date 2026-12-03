@@ -1,10 +1,10 @@
 ## json-api.routes
 
-10 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
+10 | `GET /api/projects` | all projects (`hidden` 1: left out of the board's picker and All projects), plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
 
 20 | `GET /api/projects/<name>` | one project |
 
-30 | `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
+30 | `POST /api/projects/<name>` | `pm project set` from the board (Settings): one or more brief fields, or `hidden`; returns the project and `changed`; logged with source `local-board`. Bad values: 400 with `field` |
 
 40 | `GET /api/projects/<name>/hosts` | `pm pm status`: `{project, preferred, connected_minutes, pm_stale_minutes, pm, stale, connected, active, choices}` |
 
@@ -20,7 +20,7 @@
 
 100 | `GET /api/tasks/<project>/<slug>?events=&skip=` | a task (with `archived`, so a link opens an archived task too), its newest events (default 20, max 200; `skip` leaves out the comma-separated kinds first: the task sheet skips quiet kinds), `events_more`, `runs` and `run_summary` |
 
-110 | `GET /api/events?project=&since=&limit=&skip=` | events with id > `since`; `skip` leaves out the comma-separated kinds before `limit` applies (the Activity feed skips quiet kinds); with `project`, global pref writes (`pref_set`/`pref_unset` logged under no project) come too; for a project that was renamed, `renamed_to` names its new name |
+110 | `GET /api/events?project=&since=&limit=&skip=&hidden=` | events with id > `since`; `skip` leaves out kinds before `limit` applies; `hidden=0` without `project` leaves out hidden projects; with `project`, global pref writes come too; for a renamed project, `renamed_to` names its new name |
 
 120 | `DELETE /api/sprints/<project>/<sprint>?force=` | delete an empty planned sprint, as `pm sprint delete`: `{sprint, goal, plans, views: [{id, name}], snoozes: {moved, until, woke}, roadmap}`; 404 for an unknown sprint, 400 when it isn't planned or has tasks or updates, 409 when a goal request was planned into it (`force=1` deletes it anyway) |
 
@@ -138,7 +138,7 @@
 
 690 | `GET /api/insights/<project>/runs?limit=` / `GET /api/insights/<project>/runs/<run>` | the analyst's runs, newest first (`pm insights runs --json`) / one run's conclusions (the payload of `current`) |
 
-700 | `GET /api/needs?project=` | Needs you as questions ([docs/needs-you.md](docs/needs-you.md), section 5): `{project, items, answered, kept, count}`; each item has `key` (`task:SLUG`, `squad:NAME`, `request:ID`), `kind`, `asker`, `question` and `questions` with their choices; no `project`: every project |
+700 | `GET /api/needs?project=` | Needs you as questions ([docs/needs-you.md](docs/needs-you.md), section 5): `{project, items, answered, kept, count}`; each item has `key` (`task:SLUG`, `squad:NAME`, `request:ID`), `kind`, `asker`, `question` and `questions` with their choices; no `project`: every project not hidden |
 
 710 | `POST /api/needs/<project>/answer` / `.../undo` | `{key, answers: [{selected: [label], other}], confirm?, seen?}`: answer, as `pm task answer` (409 `{confirm}` for a choice that throws work away, `{stale: true}` when the question changed) / `{key: task:SLUG}`: take the last answer back while unread (also `squad`, `lead`); both return `needs` |
 
@@ -204,7 +204,7 @@
 
 1020 | `POST /api/route-rules/<project>/<n>` / `DELETE .../<n>` / `POST .../<n>/move` | change rule `n` (a condition sent as `[]` is dropped) / remove it / move it (`{to: N}` or `{by: -1\|1}`); each returns the listing |
 
-1030 | `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}`, plus `model_ids` (the ids the provider listed, sorted, at most 500) |
+1030 | `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}`, plus `model_ids` (the ids the provider listed, sorted, at most 500); a codex-runner model: `{ok, codex, version, login, error, note, in_catalog, catalog}` |
 
 1040 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 

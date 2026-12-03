@@ -400,6 +400,7 @@ class _Train:
         self.runs = 0
         self.seconds = 0.0
         self.flaky = []
+        self.machine = []
         import uuid
         self.tmp = tempfile.mkdtemp(prefix="pm-train-")
         self.wt = os.path.join(self.tmp, "wt")
@@ -454,6 +455,7 @@ class _Train:
         res = gitops._run_cmd(self.wt, self.test_cmd, self.timeout)
         self.runs += 1
         self.seconds += res["seconds"]
+        self.machine.extend(res.get("machine", []))
         if res["returncode"] == 0:
             # Every passing run is of a prefix that gets merged.
             self.flaky = flaky.merge_lists(self.flaky,
@@ -558,7 +560,8 @@ def run_train(repo, base, items, test_cmd=None,
                    for it, sha in accepted],
         "dropped": dropped,
         "tests": {"runs": train.runs, "seconds": round(train.seconds, 3),
-                  "max_runs": max_runs, "exhausted": exhausted},
+                  "max_runs": max_runs, "exhausted": exhausted,
+                  **({"machine": train.machine} if train.machine else {})},
         "flaky": train.flaky if accepted else [],
         "regenerated": [g for g in train.regenerated
                         if g["key"] in {it["key"] for it, _ in accepted}],
@@ -906,6 +909,8 @@ def _batch(ctx, args, root, base, tasks):
                                       "max_runs": 0, "exhausted": False}}
     r["dropped"] = vetoed + r["dropped"]
     tests = dict(r["tests"], test_cmd=test_cmd)
+    event_tests = {key: tests[key] for key in ("runs", "seconds", "machine")
+                   if key in tests}
     import uuid
     batch_id = uuid.uuid4().hex[:12]
     warnings, merged, lines = [], [], []
@@ -919,7 +924,7 @@ def _batch(ctx, args, root, base, tasks):
         db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
             "branch": m["branch"], "base": base, "merge_sha": m["sha"],
             "head_before": r["head_before"], "batch": batch_id, "repo": root,
-            "tests": {"runs": tests["runs"], "seconds": tests["seconds"]},
+            "tests": event_tests,
             "worktree": wt, "worktree_removed": removed,
             "branch_deleted": deleted, "warnings": warns})
         entry = {"slug": t["slug"], "branch": m["branch"], "sha": m["sha"],
@@ -946,7 +951,7 @@ def _batch(ctx, args, root, base, tasks):
             "merged": [m["slug"] for m in merged],
             "dropped": [{"slug": d["slug"], "reason": d["reason"]}
                         for d in dropped],
-            "tests": {"runs": tests["runs"], "seconds": tests["seconds"]}})
+            "tests": event_tests})
     push = None
     if merged and proj.get("auto_push") and not args.no_push:
         pr = {"merge_sha": r["head_after"], "warnings": warnings}

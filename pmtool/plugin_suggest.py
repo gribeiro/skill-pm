@@ -738,20 +738,26 @@ def same_request(ctx):
 def fold(events):
     """``{id: answer}`` from the ``plugin_suggestion`` events, oldest
     first: the newest ``create``, ``later`` or ``never`` per id; ``undo``
-    clears it; ``arrived`` adds to a ``create``. An answer is ``{answer,
-    at, by, counts, sprints_started, detector, kind, plugin, task, entry,
-    arrived}``."""
-    out = {}
+    takes the newest one back, leaving the one before it (a Not now that
+    came back and was then answered again) or none; ``arrived`` adds to a
+    ``create``. An answer is ``{answer, at, by, counts, sprints_started,
+    detector, kind, plugin, task, entry, arrived}``."""
+    out, earlier = {}, {}
     for e in events:
         d = _json(e.get("data"), {})
         sid, action = d.get("id"), d.get("action")
         if not isinstance(sid, str):
             continue
         if action == "undo":
-            out.pop(sid, None)
+            if sid in out:
+                out.pop(sid)
+                if earlier.get(sid):
+                    out[sid] = earlier[sid].pop()
         elif action in ANSWERS:
             counts = d.get("counts") if isinstance(d.get("counts"),
                                                    dict) else {}
+            if sid in out:
+                earlier.setdefault(sid, []).append(out[sid])
             out[sid] = {"answer": action, "at": e.get("ts"),
                         "by": d.get("by"), "counts": counts,
                         "sprints_started": d.get("sprints_started"),

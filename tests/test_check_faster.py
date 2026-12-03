@@ -238,7 +238,7 @@ class SerialTimeout(unittest.TestCase):
     def test_serial_unit_gets_the_scaled_timeout(self):
         seen = []
 
-        def spawn(cmd, work, env, live, timeout):
+        def spawn(cmd, work, env, live, timeout, on_timeout):
             seen.append(timeout)
             return "", 0
         mods = rt.test_modules()

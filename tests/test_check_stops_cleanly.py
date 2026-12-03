@@ -171,7 +171,7 @@ class FakeTree(unittest.TestCase):
         for d in ("scripts", "pmtool", "bin", "tests", "records", "tmp"):
             (self.tree / d).mkdir()
         (self.tree / "pmtool" / "__init__.py").write_text("")
-        for name in ("check.sh", "run_tests.py"):
+        for name in ("check.sh", "run_tests.py", "check_machine.py"):
             shutil.copy(ROOT / "scripts" / name, self.tree / "scripts" / name)
         for name in ("changelog.py", "logo.py", "reference.py"):
             (self.tree / "scripts" / name).write_text("")
