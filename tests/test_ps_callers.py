@@ -173,6 +173,9 @@ SCRIPTS = os.path.join(ROOT, "scripts")
 SCRIPT_SKIP = ("qa", "__pycache__")
 
 SCRIPT_PS_RUNS = {
+    ("check_machine.py", "outside_cpu"):
+        "one listing of names, groups and usage, or unknown",
+
     ("chrome_procs.py", "start_check"): "one pid's start time: ok, gone or "
                                         "unknown",
     ("chrome_procs.py", "process_list"):
@@ -185,12 +188,19 @@ SCRIPT_PS_RUNS = {
 SCRIPT_READERS = {"start_check", "start_time", "owner_alive", "process_list",
                   "processes", "profile_pids", "profile_in_use",
                   "stop_profile_procs", "stop_and_remove", "leftovers",
-                  "sweep"}
-SCRIPT_ALIASES = {"cp", "mod", "chrome_procs"}
+                  "sweep", "outside_cpu", "snapshot"}
+SCRIPT_ALIASES = {"cp", "mod", "chrome_procs", "check_machine"}
 
 FEWER = "no answer lists fewer: fewer signalled, none judged gone"
 KEPT = "the profile is kept for the next sweep, never removed"
 SCRIPT_CALLERS = {
+    ("check_machine.py", "snapshot", "outside_cpu"):
+        "None: the CPU listing was unavailable",
+    ("check_machine.py", "<module>", "snapshot"):
+        "prints Outside CPU: unavailable",
+    ("run_tests.py", "main.machine", "snapshot"):
+        "reports effective clock difference and Outside CPU: unavailable",
+
     ("chrome_procs.py", "start_time", "start_check"):
         "None, like gone: only new_profile uses it",
     ("chrome_procs.py", "new_profile", "start_time"):
@@ -266,9 +276,9 @@ def script_modules():
 
 
 def script_reader(rel, call):
-    """The chrome_procs function ``call`` calls, if it reads ps."""
+    """The process-listing function ``call`` calls, if it reads ps."""
     f = call.func
-    if rel == "chrome_procs.py" and isinstance(f, ast.Name) \
+    if rel in ("chrome_procs.py", "check_machine.py") and isinstance(f, ast.Name) \
             and f.id in SCRIPT_READERS:
         return f.id
     if isinstance(f, ast.Attribute) and f.attr in SCRIPT_READERS:
@@ -378,7 +388,7 @@ class PsCallerWalk(unittest.TestCase):
 class ScriptsPsCallerWalk(unittest.TestCase):
     """The same rule for scripts/ (not scripts/qa)."""
 
-    def test_only_chrome_procs_runs_ps(self):
+    def test_only_listed_script_functions_run_ps(self):
         found = {(rel, fn) for rel, tree in script_modules()
                  for fn, call in calls(tree) if runs_ps(call)}
         self.assertEqual(found - set(SCRIPT_PS_RUNS), set(),
