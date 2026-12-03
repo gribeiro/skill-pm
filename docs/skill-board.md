@@ -2,7 +2,27 @@
 
 How a Skill board saved job runs, for the person who operates pm. The
 design and its reasons are in `docs/spikes/skill-board.md` (sections 3 to
-7 and 9); this page says what was built and how to check on it.
+9). This page describes the shipped jobs and how to run them.
+
+## Ready-made jobs
+
+Each project starts with three saved jobs. Choose a model before running
+one. Each recipe allows ten minutes, has no preset spend limit and uses
+only the listed pm commands. Each can ask one focused question in Needs
+you and saves its result in the run history.
+
+| Job | What it does | Allowed pm commands in addition to `skill ask` and `skill done` |
+| --- | --- | --- |
+| **Sort new triage items** (`builtin-sort-triage`) | Reviews the first 25 new items, creates backlog tasks outside any sprint for clear findings and links clear duplicates. Leaves uncertain items new. Up to ten actions across the run. | `triage list`, `triage show`, `task list`, `task show`, `triage accept`, `triage duplicate` |
+| **Write the sprint’s status** (`builtin-sprint-status`) | Reads the active sprint's tasks, counts and recent updates. Posts one update to that sprint with its goal, progress and blockers or next steps. Requires an active sprint. | `sprint show`, `task list`, `task show`, `sprint update` |
+| **Tidy the knowledge base** (`builtin-tidy-knowledge`) | Reviews the first 25 active entries, clarifies up to ten summaries from the entries themselves and names possible overlaps in the result. Requires Knowledge to be enabled. | `kb list`, `kb show`, `kb edit` |
+
+The triage result links the items it handled and their tasks. The sprint
+result links the posted update. The knowledge result links the entries
+whose summaries changed. The triage job leaves sprint and owner decisions
+to you. The sprint job leaves scope and task status alone. The knowledge
+job preserves bodies, tags and attempts, and leaves overlapping entries
+in place.
 
 ## What a run is
 
@@ -137,6 +157,11 @@ scratch folder is removed a day after it ended.
 
 ## Deviations from the design, as built
 
+- The manifest filename supplies the built-in key. pm derives the slug
+  by adding `builtin-` to that key.
+- The gate counts every successful `kb edit` toward the change limit,
+  including a request that leaves the summary unchanged. Only edits
+  that change a summary produce entry links.
 - The runner's brief goes on stdin for Claude too (`claude -p` with no
   prompt argument), so it is never in a command line.
 - The public run also has `diagnostic` (the runner's last error line for

@@ -20,7 +20,7 @@
 
 100 - **Insights:** `G` then `N` opens it; `Tab` reaches a chart's marks, `←`/`→` (or `↑`/`↓`, `Home`/`End`) move between them.
 
-105 - **Skill board:** open “Go to Skill board” from the command menu. On a saved job’s Actions button, use Enter, Space, Up or Down to open its menu. Use Up, Down, Home or End to move, Enter or Space to choose, and Esc to return to the button.
+105 - **Skill board:** “Go to Skill board” in the command menu opens it. `Enter`, `Space`, `↑` or `↓` open the focused saved job’s Actions menu; `↑`, `↓`, `Home`, `End` move within the Actions menu; `Enter` or `Space` choose the focused action; `Esc` closes the menu or editor and returns focus.
 
 110 - **Roadmap:** `G` then `R` opens the Roadmap (plan future sprints with the product owner); on a goal, `Alt+↑`/`↓` (or `↑`/`↓` on the goal's grip) move the goal one place up or down in its group (a planned goal: its sprint moves with it) and `Alt+Shift+↑`/`↓` move the goal to the top or bottom of its group; `Ctrl+Z` undoes the last move; `Ctrl+Enter` saves the vision or a goal, or sends a message to the product owner; `Esc` cancels an edit, a drag, a move on its way or its warning.
 

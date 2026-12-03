@@ -206,7 +206,9 @@ class SkillRunCase(CLITestCase):
             pass
         for (raw,) in rows:
             pid = (json.loads(raw or "{}") or {}).get("wrapper_pid")
-            if pid:
+            # A test may record its own pid as a stand-in wrapper: never
+            # signal this process's own group (it holds the test runner).
+            if pid and not self._own_group(pid):
                 try:
                     os.killpg(pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError, OSError):
@@ -244,6 +246,13 @@ class SkillRunCase(CLITestCase):
                 os.kill(pid, signal.SIGKILL)
             except (ProcessLookupError, OSError):
                 pass
+
+    @staticmethod
+    def _own_group(pid):
+        try:
+            return pid == os.getpid() or os.getpgid(pid) == os.getpgrp()
+        except OSError:
+            return False
 
     def leftovers(self):
         """Pids of live processes whose command line names this test's

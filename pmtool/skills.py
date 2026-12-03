@@ -489,5 +489,6 @@ def delete(conn, project, slug, revision):
             return {"job": job}
         _update(conn, job["id"], {"deleted": db.now()}, job["revision"] + 1)
         out = show(conn, project, slug)
-        db.log_event(conn, project, "skill_job_delete", data=_event(out["job"]))
+        db.log_event(conn, project, "skill_job_delete", None,
+                     _event(out["job"]))
         return out
