@@ -111,9 +111,9 @@ def rows(text):
         try:
             data = json.loads(text)
         except ValueError:
-            raise Failure("not_json") from None
+            raise Failure("bad_json_export") from None
         if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
-            raise Failure("not_json")
+            raise Failure("bad_json_export")
         for row in data:
             if not all(isinstance(row.get(column), str) for column in COLUMNS.values()):
                 raise Failure("columns_changed")

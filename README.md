@@ -130,7 +130,7 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has twelve sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data, Sources, Plugins and Plugins from suggestions. Sources connects folder and program inputs to saved jobs. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has twelve sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data, Sources, Plugins and Plugins from suggestions. Sources connects folder and program inputs to saved jobs. Source authors can test JSON with `pm source check-output`, using `--status 3` for a declared error or `--secret-file PATH` for a synthetic secret. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 

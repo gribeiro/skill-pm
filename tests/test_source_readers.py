@@ -111,7 +111,7 @@ with open(%r, "a") as trace:
         self.assertEqual([trace["argv"] for trace in traces],
                          [[str(self.folder / "ingest.py"), mode] for mode in ("fetch", "map", "map")])
         paths = set()
-        for trace, launched in zip(traces, start.call_args_list):
+        for index, (trace, launched) in enumerate(zip(traces, start.call_args_list)):
             argv = launched.args[0]
             self.assertEqual(argv[:8], [
                 sys.executable, "-s", "-B", "-c", source_run.BOOTSTRAP,
@@ -133,7 +133,7 @@ with open(%r, "a") as trace:
             expected_env = {"HOME": os.environ["HOME"], "USER": login, "LOGNAME": login,
                             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
                             "TMPDIR": launched.kwargs["cwd"], "TZ": "UTC", "LC_ALL": "C.UTF-8",
-                            "PYTHONHASHSEED": "0", "PYTHONUTF8": "1", "PM_AGENT": "1",
+                            "PYTHONHASHSEED": str(int(index == 2)), "PYTHONUTF8": "1", "PM_AGENT": "1",
                             "PM_SOURCE_RUN": "1"}
             self.assertEqual(launched.kwargs["env"], expected_env)
             self.assertEqual(trace["env"], expected_env)
@@ -141,7 +141,8 @@ with open(%r, "a") as trace:
             if trace["orig"]:
                 self.assertEqual(trace["orig"][1:4], ["-s", "-B", "-c"])
         self.assertEqual(len(paths), 3)
-        self.assertEqual(len({row["hash"] for row in traces}), 1)
+        self.assertEqual(traces[0]["hash"], traces[1]["hash"])
+        self.assertNotEqual(traces[1]["hash"], traces[2]["hash"])
         self.assertEqual(traces[0]["request"],
                          {"since": SINCE, "until": UNTIL, "max_items": 200, "secrets": {}})
         request = {"since": SINCE, "until": UNTIL, "max_records": 50, "items": [ITEM]}
@@ -158,7 +159,7 @@ with open(%r, "a") as trace:
         trace = self.root / "toggle"
         code = INGEST.replace('item["body"]', 'item["body"] + str(toggle)')
         code = code.replace(
-            "else:\n    print", """else:
+            "else:\n    records", """else:
     from pathlib import Path
     marker = Path(%r)
     toggle = marker.exists()
@@ -166,13 +167,20 @@ with open(%r, "a") as trace:
         marker.unlink()
     else:
         marker.touch()
-    print""" % str(trace))
+    records""" % str(trace))
         version = write_version(self.folder, code=code)
         for invoke in (lambda: source_checks.check_sample(version, pm_home=self.root),
                        lambda: self.run_source(version)):
             with self.assertRaisesRegex(wire.SourceError, "^not_deterministic$") as error:
                 invoke()
             self.assertEqual(error.exception.locator, "alpha")
+
+    def test_hash_order_in_map_is_detected_by_repeated_bytes(self):
+        code = INGEST.replace("import sys", "import sys\nimport string")
+        code = code.replace('item["body"]', 'item["body"] + "".join(set(string.ascii_letters))')
+        version = write_version(self.folder, code=code)
+        with self.assertRaisesRegex(wire.SourceError, "^not_deterministic$"):
+            source_checks.check_sample(version, pm_home=self.root)
 
     def test_literal_output_bytes_must_match_even_if_json_is_equal(self):
         trace = self.root / "toggle"

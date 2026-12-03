@@ -940,6 +940,7 @@ MIGRATIONS = [
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       source_id INTEGER NOT NULL REFERENCES skill_sources(id),
       digest TEXT NOT NULL,
+      python_version TEXT NOT NULL,
       approver TEXT NOT NULL CHECK(approver IN ('user','pm')),
       project TEXT NOT NULL,
       proposer_task TEXT,

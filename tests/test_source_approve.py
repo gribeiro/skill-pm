@@ -9,12 +9,14 @@ import json
 import os
 from pathlib import Path
 import stat
+import sys
 import tempfile
 from threading import Thread
 from unittest import mock
 
 from pmtool import cli, db, hosts, pm_gate, skill_commands, skill_runtime, skill_schedules
-from pmtool import skills, source_approve, source_secrets, source_versions, text_mask
+from pmtool import skills, source_approve, source_checks, source_protocol, source_run
+from pmtool import source_secrets, source_versions, text_mask
 from pmtool import source_records as wire
 from tests.test_hosts import ACTORS, Base
 from tests.test_skill_sources_store import JOB, guard_keychain
@@ -119,6 +121,61 @@ class SourceApprovalCLI(Base):
                                                       digest=digest, approver="pm")))
         self.assertEqual(db.list_tasks(self.conn, "demo"), [])
         self.assertFalse(any("ask" in kind for kind, _ in self.events("%")))
+
+    def test_interpreter_change_requires_a_new_live_twice_read(self):
+        digest = self.propose()["digest"]
+        self.approve(digest)
+        status = self.success("user", "status", NAME)
+        self.assertIn(sys.version.split()[0], status["approval"]["python_version"])
+        self.assertEqual(self.rows()[0]["python_version"], status["approval"]["python_version"])
+        with mock.patch.object(source_run, "interpreter_version", return_value="CPython 99.0.0"), \
+                mock.patch.object(source_run, "fetch", wraps=source_run.fetch) as fetch:
+            self.assertEqual(self.success("user", "status", NAME)["state"], "changed")
+            self.refused("user", "fixture changed since it was approved.", "try", NAME, terminal=True)
+            self.assertEqual(fetch.call_count, 0)
+            self.approve(digest)
+            self.assertEqual(fetch.call_count, 2)
+            status = self.success("user", "status", NAME)
+            self.assertEqual(status["state"], "ready")
+            self.assertEqual(status["approval"]["python_version"], "CPython 99.0.0")
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_author_fixtures_are_never_staged_or_included_in_the_digest(self):
+        self.draft_version()
+        fixtures = self.draft / "fixtures"
+        fixtures.mkdir()
+        (fixtures / "input.json").write_text("{}", encoding="utf-8")
+        (fixtures / "test.py").write_text("raise SystemExit(72)", encoding="utf-8")
+        digest = self.success("worker", "propose", NAME, "--from", str(self.draft))["digest"]
+        (fixtures / "input.json").write_text("different", encoding="utf-8")
+        self.assertEqual(self.success("worker", "propose", NAME, "--from", str(self.draft))["digest"],
+                         digest)
+        self.approve(digest)
+        for label in ("proposed", "approved"):
+            self.assertEqual({entry.name for entry in (self.source_dir / label).iterdir()},
+                             {"ingest.py", "protocol.md", "source.json"})
+        fixtures.rename(self.draft.parent / "fixtures")
+        fixtures.symlink_to(self.draft.parent / "fixtures")
+        self.refused("worker", "bad_protocol version files", "propose", NAME, "--from", str(self.draft))
+
+    def test_visible_clock_read_passes_sample_and_is_blocked_by_real_listing(self):
+        code = self.fixture.replace('import sys', 'import sys\nfrom datetime import datetime')
+        code = code.replace('item["body"]', 'item["body"] if datetime.now().year >= 2000 else ""')
+        self.draft_version(code)
+        version = source_protocol.load_version(self.draft)
+        self.assertTrue(source_checks.check_sample(version, pm_home=self.draft.parent)["conforms"])
+        self.refused("worker", "can make the ingest nondeterministic (datetime.datetime.now)",
+                     "propose", NAME, "--from", str(self.draft))
+        self.assert_unpinned()
+
+    def test_fetch_hash_order_is_nondeterministic_even_if_items_match(self):
+        code = self.fixture.replace("import sys", "import sys\nimport string")
+        code = code.replace('print(json.dumps({"items":',
+                            'print("".join(" " * ord(ch) + "\t" for ch in set(string.ascii_letters))'
+                            ' + json.dumps({"items":')
+        digest = self.propose(code=code)["digest"]
+        self.refused("pm", "not_deterministic", "approve", NAME, digest)
+        self.assert_unpinned()
 
     def test_user_approval_and_try_have_terminal_only_records(self):
         proposal = self.propose(who="pm")
@@ -314,7 +371,7 @@ class SourceApprovalCLI(Base):
                                     "request['since'] + '&until=' + request['until'], timeout=2))\n"
                                     "    print(json.dumps({\"items\":" % (url + "/?since=",))
                 code = code.replace(repr([LIVE]), "[item]")
-                digest = self.propose(code=code, reaches=[url])["digest"]
+                digest = self.propose(code=code, reaches=[url.removeprefix("http://")])["digest"]
                 self.assertEqual(requests, [])
                 out = self.refused("pm", reason, "approve", NAME, digest)
                 self.assertNotIn(LOCATOR, json.dumps(out))

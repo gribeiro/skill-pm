@@ -3,13 +3,15 @@
 import ast
 import re
 
+from pmtool.source_protocol import reach_kind
+
 LISTING_NOTE = "This list helps you read the code. It cannot prove what the code does."
 PROTOCOL_NOTE = ("pm checked the sample and the item fields. It cannot check that the program "
                  "reads only this place, read-only, or that the fields hold what their names say.")
 
 NONDETERMINISTIC = frozenset(("random", "secrets", "uuid", "time", "threading",
                               "concurrent", "locale"))
-NETWORK = frozenset(("socket", "http", "urllib", "imaplib", "smtplib"))
+NETWORK = frozenset(("socket", "ssl", "http", "urllib", "imaplib", "smtplib"))
 DYNAMIC = frozenset(("eval", "exec", "compile", "__import__"))
 START = frozenset(("system", "popen", "fork", "forkpty", "posix_spawn", "posix_spawnp"))
 WRITES = frozenset(("write", "writelines", "write_text", "write_bytes", "rename", "replace",
@@ -115,6 +117,7 @@ def listing(code, protocol, reaches):
     aliases = dict(pair for node in nodes for pair in _imports(node))
     input_match = re.search(r"(?ms)^## Input\s*\n(.*?)(?=^## |\Z)", protocol)
     input_text = input_match[1] if input_match else ""
+    kinds = {reach_kind(entry) for entry in reaches}
     findings = set()
     for node in nodes:
         line = getattr(node, "lineno", 0)
@@ -123,17 +126,19 @@ def listing(code, protocol, reaches):
             root = module.split(".")[0]
             if root in NONDETERMINISTIC:
                 findings.add((line, "hard", "can make the ingest nondeterministic", module))
-            if not reaches and root in NETWORK | {"subprocess"}:
-                findings.add((line, "hard", "uses network or programs with no declared reach", module))
+            if "host" not in kinds and root in NETWORK:
+                findings.add((line, "hard", "uses network with no declared host:port", module))
+            if "program" not in kinds and root == "subprocess":
+                findings.add((line, "hard", "uses a program with no declared program path", module))
         if isinstance(node, ast.Call):
             name = _name(node.func, aliases)
             flags = list(_call_flags(node, name, parents, aliases))
             for level, flag in flags:
                 findings.add((line, level, flag, name))
-            root = name.split(".")[0]
-            if not reaches and (root in NETWORK | {"subprocess"} or
-                                ("ack", "runs a program") in flags):
-                findings.add((line, "hard", "uses network or programs with no declared reach", name))
+            if "host" not in kinds and ("list", "can connect or send data") in flags:
+                findings.add((line, "hard", "uses network with no declared host:port", name))
+            if "program" not in kinds and ("ack", "runs a program") in flags:
+                findings.add((line, "hard", "uses a program with no declared program path", name))
         if isinstance(node, (ast.Name, ast.Attribute)) and _name(node, aliases) == "os.environ":
             key = _env_access(node, parents.get(node))
             if key is not None and key not in ("HOME", "TMPDIR"):

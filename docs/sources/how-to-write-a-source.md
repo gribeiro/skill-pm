@@ -3,7 +3,10 @@
 For the agent that writes a source with the user. A source is three files
 (`protocol.md`, `source.json`, `ingest.py`); the contract is in
 [docs/spikes/skill-sources.md](../spikes/skill-sources.md), sections 2 to 4.
-Start from the closest [recipe](recipes.md).
+Start from the closest [recipe](recipes.md). Keep synthetic input and test
+scripts in an optional `fixtures/` directory beside the three files. pm
+leaves it in your author folder and never reads or executes its contents.
+The digest covers the three version files.
 
 ## 1. Ask the user, then write the protocol first
 
@@ -41,20 +44,28 @@ secret NAME KEY` at their terminal; you only name it.
   order. It is the only step that gets a secret or touches the input.
 - **map** reads `since`, `until`, `max_records` and `items`, and prints
   `{"records": [...]}`. It is pure: no file, network, program or secret.
-- A declared failure is `{"error": "REASON"}` with exit status 3. Let anything
+- A declared failure is `{"error": "REASON"}` with exit status 3. Use a
+  source-specific name such as `bad_json_export`. pm reserves its fixed
+  reasons, including `not_json`, `timed_out` and `printed_secret`. Let anything
   else fail with a non-zero status and no message: an exception's text can
   hold input or a secret.
 - Python 3.9, standard library only, one file. Put the place (path, host,
   account, folder) in constants at the top, and name the same place in the
-  protocol's Input and in `source.json`'s `reaches`.
+  protocol's Input and in `source.json`'s `reaches`. Use `host:port` for a
+  network endpoint, `program:/absolute/path` for a program, a name for an
+  app, and a path starting with `/`, `~/`, `./` or `../` for a file.
+  The listing requires a host entry for network access and a program
+  entry for process launches.
 - Only reading calls: EXAMINE, not SELECT; BODY.PEEK, not BODY; read-only
   opens; a script that only reads. No `eval`, `exec`, shell or other
   program beyond the declared one.
 
 ## 3. Determinism: the same input gives the same bytes
 
-pm runs map twice on every run and compares the bytes; fetch runs twice
-before approval. These are the mistakes that break it:
+pm compares two map runs on every read and two fetch runs at approval,
+using hash seeds 0 and 1. Approval records the Python implementation and
+full version. If pm switches interpreters, approve again to repeat the
+live twice-read. These are the mistakes that break determinism:
 
 | Mistake | Do instead |
 | --- | --- |
@@ -81,10 +92,15 @@ before approval. These are the mistakes that break it:
    fetch printed and compare.
 3. Check each step's output against the protocol without running anything:
    `pm source check-output --from FOLDER --mode fetch --file fetch.json`, then
-   `--mode map --file map.json`. It prints counts, or the fixed reason
-   (`bad_item`, `items_out_of_order`, `bad_record`, ...).
+   `--mode map --file map.json`. It prints counts or a reason with the
+   one-based index and field when available, such as `bad_item 1 title`.
+   Use `--status 3` to validate a declared error reply. Use
+   `--secret-file PATH` with a made-up secret in a UTF-8 file to test
+   `printed_secret`. The scan uses the exact file contents, including any
+   trailing newline.
 4. Propose the folder: `pm source propose NAME --from FOLDER` runs the protocol
-   checks, conformance, the left-out check and map twice on the sample.
+   checks, compares two maps, varies each left-out field several ways,
+   then checks a narrow window and `max_records=1` separately.
    `tests/test_source_recipes.py` does all of this for the recipes: read it
    for the fakes.
 
@@ -100,3 +116,12 @@ before approval. These are the mistakes that break it:
   change.
 - Made-up names, addresses, ids and paths only (`example.com`), never the
   user's real ones.
+
+## 6. What the checks cannot prove
+
+A program can read the clock and produce the same bytes twice. Only the code
+listing stands between a clock read and approval, and indirect calls can
+escape the listing. Two hash seeds catch some order dependence. Use multiple
+sample records at different times so the window and limit probes have
+something to exclude. The sample cannot prove that every input behaves as
+described, that fetch stays within its declared reach, or that it is read-only.

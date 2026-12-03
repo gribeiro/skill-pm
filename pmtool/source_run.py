@@ -2,6 +2,7 @@
 import hashlib
 import os
 from pathlib import Path
+import platform
 import pwd
 import selectors
 import subprocess
@@ -24,11 +25,15 @@ BOOTSTRAP = (
 )
 
 
-def environment(cwd):
+def interpreter_version():
+    return "%s %s" % (platform.python_implementation(), platform.python_version())
+
+
+def environment(cwd, *, hash_seed=0):
     login = pwd.getpwuid(os.getuid()).pw_name
     return {"HOME": home.user_home(), "USER": login, "LOGNAME": login,
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": str(cwd),
-            "TZ": "UTC", "LC_ALL": "C.UTF-8", "PYTHONHASHSEED": "0",
+            "TZ": "UTC", "LC_ALL": "C.UTF-8", "PYTHONHASHSEED": str(hash_seed),
             "PYTHONUTF8": "1", "PM_AGENT": "1", "PM_SOURCE_RUN": "1"}
 
 
@@ -73,7 +78,7 @@ def _exchange(proc, data, deadline):
     return bytes(output[proc.stdout]), bytes(output[proc.stderr])
 
 
-def fixed_process(version, mode, request, deadline, cwd):
+def fixed_process(version, mode, request, deadline, cwd, *, hash_seed=0):
     data = wire.encode(request)
     _remaining(deadline)
     read_end, write_end = os.pipe()
@@ -82,7 +87,8 @@ def fixed_process(version, mode, request, deadline, cwd):
     argv = [sys.executable, "-s", "-B", "-c", BOOTSTRAP, str(LAUNCHER),
             str(path), mode, digest, str(read_end), repr(deadline)]
     try:
-        with subprocess.Popen(argv, cwd=cwd, env=environment(cwd), stdin=subprocess.PIPE,
+        with subprocess.Popen(argv, cwd=cwd, env=environment(cwd, hash_seed=hash_seed),
+                              stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                               start_new_session=True, pass_fds=(read_end,)) as proc:
             try:
@@ -148,13 +154,13 @@ def check_output(protocol, mode, raw, *, status=0, stderr=b"", secrets=(), limit
                                  limit=wire.MAX_RECORDS if limit is None else limit)
 
 
-def _call(version, mode, request, *, deadline, pm_home, secrets, limit):
+def _call(version, mode, request, *, deadline, pm_home, secrets, limit, hash_seed):
     own_deadline = time.monotonic() + (FETCH_SECONDS if mode == "fetch" else MAP_SECONDS)
     deadline = own_deadline if deadline is None else min(own_deadline, deadline)
     working = Path(pm_home or home.pm_home()).absolute() / "sources" / "runs"
     working.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=working) as cwd:
-        status, raw, stderr = fixed_process(version, mode, request, deadline, cwd)
+        status, raw, stderr = fixed_process(version, mode, request, deadline, cwd, hash_seed=hash_seed)
     if status == 124 and time.monotonic() >= deadline:
         raise wire.SourceError("timed_out")
     try:
@@ -169,7 +175,7 @@ def _call(version, mode, request, *, deadline, pm_home, secrets, limit):
         raise
 
 
-def fetch(version, since, until, secrets, *, deadline=None, pm_home=None):
+def fetch(version, since, until, secrets, *, deadline=None, pm_home=None, hash_seed=0):
     """Return stdout bytes and validated items from a checked version."""
     since, until = wire.window(since, until)
     if secrets.keys() != set(version.protocol.secrets) or not all(
@@ -178,11 +184,11 @@ def fetch(version, since, until, secrets, *, deadline=None, pm_home=None):
     request = {"since": wire.iso(since), "until": wire.iso(until),
                "max_items": wire.MAX_ITEMS, "secrets": secrets}
     return _call(version, "fetch", request, deadline=deadline, pm_home=pm_home,
-                 secrets=tuple(secrets.values()), limit=wire.MAX_ITEMS)
+                 secrets=tuple(secrets.values()), limit=wire.MAX_ITEMS, hash_seed=hash_seed)
 
 
 def map_once(version, items, since, until, *, max_records=wire.MAX_RECORDS,
-             deadline=None, pm_home=None, secret_values=()):
+             deadline=None, pm_home=None, secret_values=(), hash_seed=0):
     """Return stdout bytes and validated records. Secrets are scan-only."""
     since, until = wire.window(since, until)
     if type(max_records) is not int or not 1 <= max_records <= wire.MAX_RECORDS:
@@ -190,7 +196,7 @@ def map_once(version, items, since, until, *, max_records=wire.MAX_RECORDS,
     request = {"since": wire.iso(since), "until": wire.iso(until),
                "max_records": max_records, "items": items}
     return _call(version, "map", request, deadline=deadline, pm_home=pm_home,
-                 secrets=secret_values, limit=max_records)
+                 secrets=secret_values, limit=max_records, hash_seed=hash_seed)
 
 
 def first_difference(left, right):
@@ -204,7 +210,7 @@ def first_difference(left, right):
 
 def map_pair(version, items, since, until, **kwargs):
     raw, records = map_once(version, items, since, until, **kwargs)
-    second, repeated = map_once(version, items, since, until, **kwargs)
+    second, repeated = map_once(version, items, since, until, hash_seed=1, **kwargs)
     if raw != second:
         raise wire.SourceError("not_deterministic", locator=first_difference(records, repeated))
     return raw, records

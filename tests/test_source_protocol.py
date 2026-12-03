@@ -71,9 +71,11 @@ request = json.load(sys.stdin)
 if sys.argv[1] == "fetch":
     print(json.dumps({"items": [ITEM]}))
 else:
-    print(json.dumps({"records": [{"from": item["name"], "title": item["name"],
-                                   "at": item["at"], "text": item["body"]}
-                                  for item in request["items"]]}))
+    records = [{"from": item["name"], "title": item["name"],
+                "at": item["at"], "text": item["body"]}
+               for item in request["items"] if request["since"] <= item["at"] < request["until"]]
+    records.sort(key=lambda row: row["at"], reverse=True)
+    print(json.dumps({"records": records[:request["max_records"]]}))
 '''
 
 
@@ -143,6 +145,8 @@ class SourceProtocolCase(unittest.TestCase):
     def test_manifest_shape_and_bounds(self):
         for change in ({"name": "../bad"}, {"content": "contacts"}, {"extra": "value"},
                        {"reaches": ["é" * 61]}, {"reaches": list("123456789")},
+                       {"reaches": ["https://example.com:443"]}, {"reaches": ["host:65536"]},
+                       {"reaches": ["program:relative"]}, {"reaches": ["[::g]:80"]},
                        {"secrets": ["bad-key"]}, {"secrets": ["key", "key"]}):
             with self.subTest(change=change), self.assertRaisesRegex(wire.SourceError, "bad_protocol"):
                 source_protocol.parse_manifest(wire.encode(dict(MANIFEST, **change)))
@@ -159,16 +163,79 @@ class SourceProtocolCase(unittest.TestCase):
         with self.assertRaisesRegex(wire.SourceError, "^uses_left_out_field ignored$"):
             source_checks.check_sample(version, pm_home=self.root)
 
+    def test_fixed_reasons_are_reserved(self):
+        for reason in ("exit_status", "timed_out", "output_too_big", "not_json", "bad_shape",
+                       "bad_item", "items_out_of_order", "bad_record", "undeclared_error",
+                       "printed_secret", "not_deterministic", "not_conforming",
+                       "uses_left_out_field", "bad_protocol", "input_changed"):
+            with self.subTest(reason=reason), self.assertRaisesRegex(wire.SourceError,
+                                                                    "bad_protocol Failures"):
+                source_protocol.parse(markdown().replace("read_failed", reason), MANIFEST)
+
+    def test_left_out_field_checks_more_than_a_prefix_or_increment(self):
+        protocol = markdown(item=dict(ITEM, ignored="Synthetic")).replace(
+            '"ignored": "integer"', '"ignored": "string"')
+        for condition in ('item["ignored"].endswith("-pm-changed")',
+                          'item["ignored"] == "sYNTHETIC"', 'not item["ignored"]'):
+            code = INGEST.replace('item["body"]', '"Changed" if %s else item["body"]' % condition)
+            version = write_version(self.folder, code=code, protocol=protocol)
+            with self.subTest(condition=condition), self.assertRaisesRegex(
+                    wire.SourceError, "^uses_left_out_field ignored$"):
+                source_checks.check_sample(version, pm_home=self.root)
+
+        code = INGEST.replace('item["body"]', '"Changed" if item["ignored"] < 7 else item["body"]')
+        version = write_version(self.folder, code=code)
+        with self.assertRaisesRegex(wire.SourceError, "^uses_left_out_field ignored$"):
+            source_checks.check_sample(version, pm_home=self.root)
+
+    def test_sample_checks_window_and_max_records_independently(self):
+        second = dict(ITEM, name="later", at="2026-12-03T14:00:00Z")
+        protocol = markdown().replace(json.dumps([ITEM]), json.dumps([ITEM, second]))
+        protocol = protocol.replace(json.dumps([RECORD]), json.dumps([
+            dict(RECORD, title="later", at=second["at"], **{"from": "later"}), RECORD]))
+        def write(code):
+            return write_version(self.folder, code=code, protocol=protocol)
+
+        self.assertTrue(source_checks.check_sample(write(INGEST), pm_home=self.root)["conforms"])
+        with self.assertRaisesRegex(wire.SourceError, "^not_conforming$"):
+            source_checks.check_sample(write(INGEST.replace(
+                ' if request["since"] <= item["at"] < request["until"]', "")), pm_home=self.root)
+        with self.assertRaisesRegex(wire.SourceError, "^bad_shape$"):
+            source_checks.check_sample(write(INGEST.replace(
+                'records[:request["max_records"]]', "records")), pm_home=self.root)
+
+    def test_check_output_cli_accepts_declared_error_and_detects_synthetic_secret(self):
+        write_version(self.folder, code="raise RuntimeError('should never execute')")
+        fixture = self.root / "out.json"
+        planted = self.root / "planted.txt"
+        secret = "synthetic fixture pw 98123"
+        planted.write_text(secret, encoding="utf-8")
+        for payload, flags, code, expected in (
+                ({"error": "read_failed"}, ["--status", "3"], 0, {"reason": "read_failed"}),
+                ({"error": "unknown"}, ["--status", "3"], 2, {"error": "undeclared_error"}),
+                ({"items": [dict(ITEM, body=secret)]}, ["--secret-file", str(planted)],
+                 2, {"error": "printed_secret"})):
+            fixture.write_bytes(wire.encode(payload))
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(flags=flags), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                result = cli.main(["--json", "source", "check-output", "--from", str(self.folder),
+                                   "--mode", "fetch", "--file", str(fixture), *flags])
+            self.assertEqual(result, code, out.getvalue() + err.getvalue())
+            self.assertEqual(json.loads(out.getvalue()), expected)
+            self.assertNotIn(secret, out.getvalue() + err.getvalue())
+
     def test_check_output_cli_returns_counts_and_does_not_run_program(self):
         write_version(self.folder, code="raise RuntimeError('should never execute')")
         fixture = self.root / "out.json"
-        for rows, code, expected in (([ITEM], 0, {"items": 1}),
-                                     ([dict(ITEM, body=7)], 2, {"error": "bad_item"})):
-            fixture.write_bytes(wire.encode({"items": rows}))
+        for mode, payload, code, expected in (
+                ("fetch", {"items": [ITEM]}, 0, {"items": 1}),
+                ("fetch", {"items": [dict(ITEM, body=7)]}, 2, {"error": "bad_item 1 body"}),
+                ("map", {"records": [dict(RECORD, at=7)]}, 2, {"error": "bad_record 1 at"})):
+            fixture.write_bytes(wire.encode(payload))
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 result = cli.main(["--json", "source", "check-output", "--from", str(self.folder),
-                                   "--mode", "fetch", "--file", str(fixture)])
+                                   "--mode", mode, "--file", str(fixture)])
             self.assertEqual(result, code, err.getvalue())
             self.assertEqual(json.loads(out.getvalue()), expected)
             self.assertNotIn(ITEM["body"], out.getvalue() + err.getvalue())

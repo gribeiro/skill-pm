@@ -1,5 +1,6 @@
 """The manifest and eight-section Markdown protocol for a generic source."""
 from dataclasses import dataclass
+from ipaddress import IPv6Address
 import os
 from pathlib import Path
 import re
@@ -12,6 +13,8 @@ FILES = ("protocol.md", "source.json", "ingest.py")
 CONTENT = ("mail", "notes", "calendar", "other")
 NAME = re.compile(r"[a-z][a-z0-9-]{0,39}")
 KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
+HOST_PORT = re.compile(r"([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\]):([0-9]{1,5})")
+APP = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*")
 HEADINGS = ("Input", "How it is reached", "One item", "Records", "Selection",
             "Never", "Secrets", "Failures")
 JSON_SECTIONS = {"One item", "Records", "Secrets", "Failures"}
@@ -50,6 +53,26 @@ def _names(values, validator, *, minimum=0, maximum=None):
             and len(set(values)) == len(values))
 
 
+def reach_kind(value):
+    """Classify a declaration without probing a host, app or path."""
+    if value.startswith("program:/") and len(value) > len("program:/"):
+        return "program"
+    if value.startswith(("/", "~/", "./", "../")):
+        return "file"
+    address = HOST_PORT.fullmatch(value)
+    if address and 1 <= int(address[2]) <= 65535:
+        host = address[1]
+        if host.startswith("["):
+            try:
+                IPv6Address(host[1:-1])
+            except ValueError:
+                return None
+        return "host"
+    if APP.fullmatch(value):
+        return "app"
+    return None
+
+
 def parse_manifest(raw, *, name=None):
     try:
         manifest = wire.shape(wire.decode(raw), ("name", "content", "reaches", "secrets"))
@@ -58,7 +81,8 @@ def parse_manifest(raw, *, name=None):
     actual = manifest["name"]
     if (not isinstance(actual, str) or not NAME.fullmatch(actual)
             or (name is not None and name != actual) or manifest["content"] not in CONTENT
-            or not _names(manifest["reaches"], lambda value: wire.identifier(value, 120), maximum=8)
+            or not _names(manifest["reaches"],
+                          lambda value: wire.identifier(value, 120) and reach_kind(value), maximum=8)
             or not _names(manifest["secrets"], KEY.fullmatch, maximum=4)):
         raise _invalid("source.json")
     return manifest
@@ -142,7 +166,8 @@ def parse(markdown, manifest):
         raise _invalid("Secrets")
     failures = blocks["Failures"]
     if (not isinstance(failures, dict) or len(failures) > 12
-            or not all(KEY.fullmatch(reason) and wire.identifier(meaning, 200)
+            or not all(KEY.fullmatch(reason) and reason not in wire.FIXED_REASONS
+                       and wire.identifier(meaning, 200)
                        for reason, meaning in failures.items())):
         raise _invalid("Failures")
 
@@ -155,8 +180,8 @@ def parse(markdown, manifest):
     return protocol
 
 
-def load_version(folder, *, name=None, allow_sample=False):
-    """Read exactly the three regular UTF-8 files through one pinned directory."""
+def load_version(folder, *, name=None, author_folder=False):
+    """Read the version files, allowing local test assets in an author's folder."""
     folder = Path(os.path.abspath(folder))
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     files = {}
@@ -166,8 +191,15 @@ def load_version(folder, *, name=None, allow_sample=False):
         try:
             entries = set(os.listdir(root))
             allowed = set(FILES)
-            if allow_sample and "sample.json" in entries:
-                allowed.add("sample.json")
+            if author_folder:
+                if "sample.json" in entries:
+                    allowed.add("sample.json")
+                if "fixtures" in entries:
+                    # Validate the entry without opening or traversing the directory.
+                    if not stat.S_ISDIR(os.stat("fixtures", dir_fd=root,
+                                                follow_symlinks=False).st_mode):
+                        raise _invalid("version files")
+                    entries.remove("fixtures")
             if entries != allowed:
                 raise _invalid("version files")
             for filename in sorted(allowed):

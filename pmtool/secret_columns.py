@@ -66,6 +66,7 @@ COLUMNS = {
     "skill_source_approvals": {
         "id": _ID, "source_id": _ID, "project": _PROJECT, "proposer_task": (IDENT, "task slug"),
         "digest": (OPAQUE, "source bundle digest"), "approver": (OPAQUE, "user or PM"),
+        "python_version": (OPAQUE, "source interpreter implementation and version"),
         "acks_json": (OPAQUE, "review flag numbers, lines and fixed labels"),
         "checks_json": (OPAQUE, "conformance booleans and counts"), "created": _TS},
     "skill_job_sources": {"project": _PROJECT, "job_id": _ID, "source_id": _ID},

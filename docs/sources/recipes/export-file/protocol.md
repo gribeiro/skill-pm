@@ -80,7 +80,7 @@ another file or folder. Never uses the network or runs a program.
 {"file_missing":"The export file does not exist or cannot be opened.",
  "file_too_big":"The export file is larger than 4 MiB.",
  "not_utf8":"The export file is not UTF-8 text.",
- "not_json":"The JSON export is not a list of objects.",
+ "bad_json_export":"The JSON export is not a list of objects.",
  "columns_changed":"The export no longer has the columns ID, Date, Title, Notes and Owner.",
  "duplicate_id":"Two rows of the export have the same ID."}
 ```

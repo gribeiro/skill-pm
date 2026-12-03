@@ -140,8 +140,8 @@ class SourceRecipeShapeCase(unittest.TestCase):
                     self.assertEqual(reaches, ["%s:%d" % (values["HOST"], values["PORT"])])
                     self.assertIsNone(values["CA_FILE"])
                 else:
-                    self.assertEqual(reaches[0], constants(name)["OSASCRIPT"])
-                    self.assertEqual(reaches[0], REAL_TOOL)
+                    self.assertEqual(reaches[0], "program:" + constants(name)["OSASCRIPT"])
+                    self.assertEqual(reaches[0], "program:" + REAL_TOOL)
 
     def test_python_39_syntax_stdlib_only_and_no_hard_flag(self):
         stdlib = getattr(sys, "stdlib_module_names", None)
@@ -159,9 +159,7 @@ class SourceRecipeShapeCase(unittest.TestCase):
                 if stdlib is not None:
                     self.assertEqual(imported - set(stdlib), set())
                 self.assertEqual(fakes.hard_flags(code, version.manifest), [])
-                # Stricter than the design's rule (network allowed whenever
-                # reaches is not empty): only the mail recipe talks to a host,
-                # only the Apple ones run a program.
+                # Only mail talks to a host, and only the Apple recipes run a program.
                 network = imported & {"socket", "http", "urllib", "imaplib", "smtplib", "ssl"}
                 programs = imported & {"subprocess"}
                 self.assertEqual(bool(network), name == "imap-folder")
@@ -464,7 +462,7 @@ class SourceRecipeHostileCase(_TempCase):
         raw = self.root / "fetched.json"
         raw.write_bytes(wire.encode({"items": [dict(item, status="x")
                                                for item in version.protocol.sample_items]}))
-        self.assertEqual(self.check_output(version.folder, "fetch", raw), (2, {"error": "bad_item"}))
+        self.assertEqual(self.check_output(version.folder, "fetch", raw), (2, {"error": "bad_item 1 fields"}))
 
     def test_fetch_out_of_order_or_with_an_undeclared_error_is_refused(self):
         version = self.variant(ingest=lambda code: code.replace(
