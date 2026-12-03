@@ -1,0 +1,2 @@
+section: Docs
+- `docs/spikes/mixed-model-routing.md`: how one sprint sends some tasks to Opus and some to Codex models (decision: keep today's routing; a task runs as the PM host's own sub-agent only when that host can run its routed model, else through `pm worker launch` on the model's runner, else it stays ready with no silent fallback; the `codex` runner runs with no Codex sandbox by the user's decision, so its workers can commit), with the guard's answer for the real setup, the real Codex runs of 2026-12-03, and eight build tasks.
