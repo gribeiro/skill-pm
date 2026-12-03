@@ -227,6 +227,7 @@ ALLOWED = [
     ("docs/paper/notes/review.md", None, RECORD),
     ("docs/paper/notes/verification.md", None, RECORD),
     ("docs/spikes/squad-types.md", None, RECORD),
+    ("docs/spikes/mixed-model-routing.md", None, RECORD),
     ("docs/spikes/tech-stack.md", None, RECORD),
     ("docs/squad-live-dogfood.md", None, RECORD),
     ("docs/squad-skill-dry-run.md", None, RECORD),
