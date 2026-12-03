@@ -18,7 +18,9 @@ Four shapes of JSONL are read, line by line:
   ``tool_calls``, and ``GENERIC`` tool results);
 * Codex session transcripts (``~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl``):
   ``{timestamp, type, payload}`` lines, read by :mod:`pmtool.transcript_codex`
-  (built from Codex's published format, not yet checked on a real session);
+  (built from Codex's published format), and ``codex exec --json`` logs'
+  ``turn.completed`` lines: their token counts become an item whose cost
+  :func:`get` adds from the model registry (:mod:`pmtool.run_usage`);
 * the compacted copy written by :func:`archive_run` (a ``pm-transcript``
   header, then ``pm-item`` lines).
 
@@ -53,8 +55,8 @@ import stat
 import threading
 import time
 
-from pmtool import db, runs, transcript_codex, transcript_mask, \
-    transcript_plain
+from pmtool import db, run_model, run_usage, runs, transcript_codex, \
+    transcript_mask, transcript_plain
 
 KINDS = ("text", "tool_call", "tool_result", "error", "system", "final",
          "output", "exit")
@@ -262,6 +264,8 @@ class Normaliser:
         self.ts_at = ts_at
         self.block = None   # the output block being gathered
         self.safe = None    # offset with no block pending (items before it)
+        self.codex_tokens = None   # a Codex thread's running token total
+        self.codex_model = None    # ... and the model of its last turn
         if carry is None:
             carry, track = transcript_mask.LineState(), True
         self.carry = carry
@@ -373,6 +377,11 @@ class Normaliser:
             return self._antigravity(obj, t)
         if transcript_codex.is_line(obj):
             return transcript_codex.items(self, obj)
+        if t == "turn.completed":   # codex exec --json: a turn's tokens
+            c = run_usage.counts(obj.get("usage"))
+            if c:
+                return [transcript_codex.usage_item(
+                    self, dict(c, model=None), None)]
         if t in IGNORED or (isinstance(t, str) and (
                 "sessionId" in obj or "session_id" in obj)):
             return []   # Claude Code's bookkeeping
@@ -393,6 +402,11 @@ class Normaliser:
                          if tool else None,
                          ref=it.get("ref") if isinstance(it.get("ref"), str)
                          else None, sub=bool(it.get("sub")))
+        usage = run_usage.counts(it.get("usage"))
+        if usage:
+            model = it["usage"].get("model")
+            out["usage"] = dict(usage, model=model if isinstance(model, str)
+                                else None)
         out["size"] = it.get("size") if isinstance(it.get("size"), int) \
             else out["size"]
         out["truncated"] = bool(it.get("truncated")) or out["truncated"]
@@ -838,7 +852,9 @@ def record(conn, project, slug, path, run=None):
     """Record ``path`` as the transcript of run ``run`` of the task (default:
     the open run, else the latest finished one). Stores the resolved path
     (an Agent tool ``output_file`` is a symlink into ``~/.claude/projects``,
-    which outlives the temp folder). Returns ``{run, transcript, exists}``."""
+    which outlives the temp folder). Returns ``{run, transcript, exists,
+    model_used}``: ``model_used`` is the model the file names (recorded on
+    the run, :mod:`pmtool.run_model`), else None."""
     t = runs._task(conn, project, slug)
     run_list = runs.list_runs(conn, project, t["slug"])
     if not run_list:
@@ -849,12 +865,16 @@ def record(conn, project, slug, path, run=None):
         r = (open_runs or run_list)[-1]
     else:
         r = _pick(run_list, run)
-    real = resolve(path, allowed_roots(conn))
+    roots = allowed_roots(conn)
+    real = resolve(path, roots)
     if os.path.lexists(real) and not os.path.isfile(real):
         raise ValueError("transcript %s is not a regular file" % path)
     data = {"run": r["run"], "transcript": real}
+    used = run_model.used_model(real, roots)
+    if used:
+        data["model_used"] = used
     db.log_event(conn, project, "run_transcript", t["id"], data)
-    return dict(data, exists=os.path.isfile(real))
+    return dict(data, exists=os.path.isfile(real), model_used=used)
 
 
 def _archive_dir(project, conn=None):
@@ -895,7 +915,9 @@ def archive_run(conn, project, task, run_row, cap=ARCHIVE_CAP):
     """Copy run ``run_row``'s transcript, compacted (masked, long texts cut,
     at most ``cap`` bytes), to ``<db dir>/transcripts/<project>/
     <slug>-run<N>.jsonl`` and log it. Never raises: returns ``{path, items,
-    dropped, bytes}``, or ``{error}`` (e.g. the file is gone)."""
+    dropped, bytes, model_used}`` (``model_used``: the model the source
+    names, also logged; :mod:`pmtool.run_model`), or ``{error}`` (e.g.
+    the file is gone)."""
     src = run_row.get("transcript")
     if not src:
         return {"error": "no transcript recorded"}
@@ -929,11 +951,14 @@ def archive_run(conn, project, task, run_row, cap=ARCHIVE_CAP):
                 os.unlink(tmp)
             raise
         size = os.path.getsize(dest)
-        db.log_event(conn, project, "run_transcript", task["id"],
-                     {"run": run_row["run"], "archive": dest,
-                      "items": len(items), "dropped": drop, "bytes": size})
+        data = {"run": run_row["run"], "archive": dest,
+                "items": len(items), "dropped": drop, "bytes": size}
+        used = run_model.used_model(src, roots)
+        if used:
+            data["model_used"] = used
+        db.log_event(conn, project, "run_transcript", task["id"], data)
         return {"path": dest, "items": len(items), "dropped": drop,
-                "bytes": size}
+                "bytes": size, "model_used": used}
     except Exception as e:  # noqa: BLE001 - finishing a run must not fail
         return {"error": "couldn't archive the transcript: %s" % e}
 
@@ -958,6 +983,7 @@ def run_exit(transcript, started=None, roots=None):
 
 def _run_view(r):
     return {"run": r["run"], "model": r.get("model"),
+            "model_used": r.get("model_used"),
             "started": r.get("started"), "finished": r.get("finished"),
             "outcome": r.get("outcome"), "open": r.get("finished") is None,
             "seconds": r.get("seconds"),
@@ -972,6 +998,20 @@ MISSING_TEXT = {
     "not_file": "The recorded transcript is not a regular file",
     "unreadable": "The transcript file can't be read",
 }
+
+
+def _add_costs(conn, items, run_model, keys):
+    """Each item holding a Codex run's token counts (``usage``) says its
+    cost from the model registry's price for the model used (the
+    transcript's, else the run's), or "cost not known"; read now, so a
+    price set later applies to old runs too."""
+    for it in items:
+        if isinstance(it.get("usage"), dict):
+            d = run_usage.describe(conn, it["usage"], run_model)
+            it["usage"] = {k: d[k] for k in run_usage.KEYS + (
+                "model", "cost_usd")}
+            it["text"] = transcript_mask.mask(d["text"], keys)
+            it["size"] = len(it["text"])
 
 
 def get(conn, project, slug, run=None, after=None, limit=PAGE, tail=None):
@@ -1000,6 +1040,7 @@ def get(conn, project, slug, run=None, after=None, limit=PAGE, tail=None):
                     roots=roots, exit=run_exit(path, r.get("started"), roots)
                     if state == "live" else None)
         if page["ok"]:
+            _add_costs(conn, page["items"], r.get("model"), keys)
             base.update(page, state=state, source=path, reason=None,
                         message=None)
             base.pop("ok")

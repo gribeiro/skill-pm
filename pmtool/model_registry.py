@@ -148,6 +148,11 @@ def _fields(fields):
             if alias:
                 opts["host_alias"] = alias
             fields["options"] = opts
+        if "price" in fields["options"]:
+            from pmtool import run_usage
+            opts = dict(fields["options"])
+            opts["price"] = run_usage.check_price(opts["price"])
+            fields["options"] = opts
     if "base_url" in fields:
         if not isinstance(fields["base_url"], str):
             raise ValueError("model base_url must be a string")

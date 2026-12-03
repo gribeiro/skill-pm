@@ -150,6 +150,51 @@ session's start folder); the child notes folder (empty, shared). Add a
 row only for a marker printed from both a sub-agent's shell and its main
 session's shell.
 
+### Which model a sub-agent runs on
+
+Routing names a registry model (docs/routing.md). A host's sub-agent tool
+can only run the host's own models, so what a sub-agent runs on depends on
+the host (`pm route SLUG --json`, `hosts.<host>`):
+
+| Host | Routed model with a name in this host | Without one |
+|---|---|---|
+| Claude Code | the Agent tool's `model`: the seeded `opus`, `sonnet`, `haiku` by their model id, others by `options.host_alias.claude-code` | the default's name if it has one, else the session's own model (the Agent tool's `model` left unset) |
+| Codex | the subagent's model, `options.host_alias.codex` | the default's Codex name if it has one, else the session's own model (`inherit`) |
+| Antigravity | `invoke_subagent`'s `Model`, `options.host_alias.antigravity` | the default's name if it has one, else `inherit` |
+
+The seeded models have no Codex or Antigravity name, so a project routed
+to `opus` runs every Codex or Antigravity sub-agent on the session's own
+model. A routed model whose runner isn't `agent` can instead run as its
+own worker with `pm worker launch`, on any host (`worker_launch: true`).
+
+What pm says and records when the sub-agent runs on the session's own
+model (`session_model: true`):
+
+- `pm route SLUG` in Codex: "opus is not available in this host: the
+  task runs as a sub-agent on the session's own model (subagent model
+  inherit)"; with a launchable model: "... run it with pm worker launch
+  (runner codex); as a sub-agent the task would run on the session's own
+  model (subagent model inherit)".
+- `pm run start SLUG` without `--model`, in Codex or Antigravity
+  (`plugin_trust.host_kind`), records `inherit` (not the routed model,
+  which never ran) with the note "routed to opus, not available in codex:
+  runs on the session's own model", next to `routed_model`, and prints
+  "opus is not available in codex: this run is on the session's own model
+  (inherit); pm records the model its transcript names (pm run attach)".
+  `--model` still records what it is given.
+- The model that really ran: `inherit` says nothing about it, and a Codex
+  PM can't always tell its own model. When the run's transcript names it,
+  `pm run attach` and the archive at `pm run finish` record it as the
+  `run_transcript` event's `model_used` (`pmtool/run_model.py`): `pm run
+  list` prints "model: inherit  ran on: <model>", `--json` has
+  `model_used`. A Codex session file names it in each `turn_context`
+  line's `model` (read with `pmtool/run_usage.py`'s reader, the one the
+  token counts use); a sub-agent's file starts with its parent's history,
+  so the last one counts, and the archive at finish reads the file again.
+  A Claude Code transcript names it on each `assistant` line
+  (`message.model`). `codex exec --json` logs and Antigravity transcripts
+  name none: `model_used` stays empty.
+
 ### Who may run what
 
 Allowed (A) or refused (R). "PM" is the PM session (and its Claude Code
@@ -410,13 +455,44 @@ the temp folders, Claude Code's `~/.claude/projects`, Antigravity's
 (`sessions/YYYY/MM/DD/rollout-<time>-<ID>.jsonl`, the newest when several
 match) and records it. `pmtool/transcript_codex.py` reads its lines
 (`session_meta`, `response_item` messages, reasoning summaries, function
-calls and their output; `event_msg` only for errors). **Not verified on a
-real Codex session:** the reader follows Codex's published rollout format
-and was tested with fixture files only; a line of another shape shows as
-plain output, never dropped. Whether the id Codex's spawn tool returns for
+calls and their output; `event_msg` for errors and token counts). The
+reader follows Codex's published rollout format and is tested with
+fixture files only; a line of another shape shows as plain output, never
+dropped. Whether the id Codex's spawn tool returns for
 a sub-agent names its session file is also unconfirmed, so the skill has
 the worker attach its own transcript too, with `--codex-thread
 "$CODEX_THREAD_ID"` (the hosts checklist, step 10, checks it).
+
+### Tokens and cost of Codex runs
+
+Codex records no cost, only token counts (checked on the session files of
+a real Codex trial, codex-cli 0.172, December 2026: their shape, not their
+content). In a session file each `event_msg` of type `token_count` holds
+`info.total_token_usage`, the thread's running total (`input_tokens`,
+`cached_input_tokens`, `output_tokens`, plus `reasoning_output_tokens`,
+`cache_write_input_tokens` and `total_tokens`); `token_usage_record` lines
+repeat them per model call; `turn_context` names each turn's `model`. A
+sub-agent's file starts with its parent's history (a second
+`session_meta`), but its counts are its own, from zero. `codex exec
+--json` (the `codex` runner) ends each turn with `turn.completed` and that
+turn's `usage`, and names no model. `input_tokens` includes the cached
+ones.
+
+pm shows the counts where it shows a run's cost
+(`pmtool/run_usage.py`): in the transcript (`pm run transcript`, the
+board's task sheet), a system item when the thread's turn completes, and
+in `pm worker ps` for the `codex` runner (`tokens`, and `cost_usd`):
+"Used 20,000 input tokens (15,000 cached), 1,000 output tokens; cost not
+known for gpt-x". There is a cost only when the model registry has a price
+for the model the run used, found by its registered name, model id or
+Codex name (`options.host_alias.codex`): `options.price`, in US dollars
+per million tokens, `{"input": ..., "cached_input": ..., "output": ...}`
+(`cached_input` defaults to `input`; `pm model update NAME --option
+'price={"input": 1.0, "cached_input": 0.1, "output": 8.0}'`). pm ships no
+price; it never shows zero for an unknown cost. The cost is worked out
+when the transcript is read, so a price set later applies to earlier
+runs. The hosts checklist's step 11 then reads "works with limits: tokens
+recorded, cost not known for MODEL".
 
 ## A running system on upgrade
 

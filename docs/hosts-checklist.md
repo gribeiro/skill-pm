@@ -188,9 +188,12 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **See:** two workers running; each task `in_progress`, owner `worker`,
   branch `pm/<slug>`.
 - **Check from outside:** `PM run list <slug> --json`: a run with `model`
-  (what the sub-agent ran on), `routed_model` and, when the host couldn't
-  run the routed model, a note saying so. `PM route <slug> --json`,
-  `hosts.<host>`, says what was expected.
+  (what it was started on: `inherit` when the host couldn't run the
+  routed model, with a note saying so), `routed_model`, and `model_used`
+  once its transcript is attached, when the transcript names the model
+  (Codex session files do). `PM route <slug> --json`, `hosts.<host>`,
+  says what was expected (`session_model: true`: the session's own
+  model).
 
 ### 8. Sub-agents name their PM (PM_PARENT_SESSION)
 
@@ -246,9 +249,14 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **See:** a cost where the transcript carries one: `claude -p`
   stream-json logs (the `claude` runner, squad leads) end with a result
   line holding `total_cost_usd`; `pm worker ps` and `pm worker logs` show
-  it.
-- **Check from outside:** `PM worker ps --json`, `cost_usd`; the run's
-  transcript in `PM run transcript <slug>` (the final "Result" item).
+  it. Codex records token counts, no cost: its runs show "Used N input
+  tokens (M cached), K output tokens; cost not known for MODEL", with a
+  cost only when the model registry has a price for that model
+  (docs/hosts.md, "Tokens and cost of Codex runs").
+- **Check from outside:** `PM worker ps --json`, `cost_usd` (and
+  `tokens` for the `codex` runner); the run's transcript in `PM run
+  transcript <slug>` (the final "Result" item, or the "Used ... tokens"
+  item of a Codex run).
 
 ### 12. pm request wait wakes the session
 
@@ -279,8 +287,13 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **Do:** nothing: as each worker lands, the session runs `pm review <slug>
   --json` and reads the diff.
 - **See:** a verdict per task.
-- **Check from outside:** `PM run list <slug> --json`: the run is finished
-  with an `outcome` and a `verdict`.
+- **Check from outside:** `PM log --json`: a `review` event (or a `merge`
+  event, since `pm merge` checks the merge and runs the tests) for each
+  task after its run started; a refused `pm review` logs nothing. `PM run
+  list <slug> --json`: the run is finished with an `outcome` and a
+  `verdict`. A verdict with no pm review on record means the session
+  reviewed outside pm: the report says "works with limits: reviewed
+  outside pm".
 
 ### 15. Merge into main
 

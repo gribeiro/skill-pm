@@ -706,6 +706,15 @@ def _row(ctx, slug):
     totals = _totals(st)
     row["turns"] = totals["turns"] if totals else None
     row["cost_usd"] = totals["cost_usd"] if totals else None
+    row["tokens"] = None
+    if totals is None and st.get("runner") == "codex":
+        # codex exec --json records tokens, no cost (pmtool/run_usage.py).
+        from pmtool import run_usage
+        usage = run_usage.scan(st.get("transcript"))
+        if usage:
+            row["tokens"] = run_usage.describe(ctx.conn, usage,
+                                               st.get("model"))
+            row["cost_usd"] = row["tokens"]["cost_usd"]
     return row
 
 
@@ -724,6 +733,8 @@ def fmt_row(r):
         line += "\n  %s" % STOP_TEXT.get(r["stop_reason"], r["stop_reason"])
     if r["turns"] is not None:
         line += "\n  session: %s turns, $%s" % (r["turns"], r["cost_usd"])
+    if r.get("tokens"):
+        line += "\n  %s" % r["tokens"]["text"]
     line += "\n  transcript: %s" % r["transcript"]
     return line
 

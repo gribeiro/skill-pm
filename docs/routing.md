@@ -53,7 +53,10 @@ does with that model:
   `agent` runner is the Agent tool's model named by its model id, so the
   seeded `opus`, `sonnet` and `haiku` need no alias. A model with no
   mapping is **not available in this host**: the task then starts through
-  `pm worker launch`, or not at all ("How a task starts", below).
+  `pm worker launch`, or not at all ("How a task starts", below). What a
+  sub-agent run records when the host can't run the routed model, and the
+  model it really ran on: [hosts.md](hosts.md), "Which model a sub-agent
+  runs on".
 
 Setting the mapping: Settings > Models' form has a "Name in each host"
 group for every provider (Claude Code, Codex, Antigravity, each optional;

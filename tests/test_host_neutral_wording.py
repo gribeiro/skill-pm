@@ -50,8 +50,6 @@ MASKING = "masking is frozen and outside this task"
 ALLOWED = [
     # skills/pm/SKILL.md
     ("skills/pm/SKILL.md", '`claude -p "/pm squad-lead NAME: <goal>"`', LEADS),
-    ("skills/pm/SKILL.md", "(null in Claude Code: leave the Agent tool's",
-     CC),
     ("skills/pm/SKILL.md", "- **Claude Code:** call the `Agent` tool", CC),
     ("skills/pm/SKILL.md", "because its `claude -p` session ends when its "
      "turn ends", LEADS),
@@ -87,7 +85,7 @@ ALLOWED = [
      "result schema", LEADS),
     ("README_AGENTS.md", "| `pm worker launch SLUG [--model NAME] "
      "[--runner claude", RUNNER),
-    ("README_AGENTS.md", "(turns and cost for `claude`)", RUNNER),
+    ("README_AGENTS.md", "(turns and cost for `claude`, tokens for `codex`)", RUNNER),
     ("README_AGENTS.md", "(a readable summary for `claude`'s stream-json)",
      RUNNER),
     ("README_AGENTS.md", "- **On exit.** A worker that exits 0", RUNNER),
@@ -237,6 +235,7 @@ ALLOWED = [
     ("docs/paper/notes/review.md", None, RECORD),
     ("docs/paper/notes/verification.md", None, RECORD),
     ("docs/spikes/squad-types.md", None, RECORD),
+    ("docs/spikes/mixed-model-routing.md", None, RECORD),
     ("docs/spikes/tech-stack.md", None, RECORD),
     ("docs/squad-live-dogfood.md", None, RECORD),
     ("docs/squad-skill-dry-run.md", None, RECORD),
