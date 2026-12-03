@@ -23,6 +23,8 @@ run's verdict (docs/spikes/mixed-model-routing.md, sections 5, 6.2 and
   the transcript, as one masked line of at most :data:`ERROR_CAP`
   characters, which the verdict quotes; for a ``codex`` run whose message
   names the run's model id the verdict ends with :data:`DISCOVER_HINT`.
+* :func:`_run` is also how pmtool/codex_models.py runs ``codex debug
+  models`` (the same guard, timeout, session and empty folder).
 * :func:`summarize`: readable lines of a ``codex exec --json`` transcript
   (format ``codex-json``) for ``pm worker logs``.
 """
@@ -60,10 +62,12 @@ def needs_login_check(m, kind, has_key):
         (m.get("options") or {}).get("command") is None
 
 
-def _run(argv, env, timeout, keep_output=False):
+def _run(argv, env, timeout, keep_output=False, whole=False):
     """``(returncode, first stdout line)`` of ``argv`` (an approved
     binary first), or ``(None, why)`` when it could not start or did not
-    end within ``timeout`` seconds (its whole session is then killed)."""
+    end within ``timeout`` seconds (its whole session is then killed).
+    ``whole``: all of stdout instead of its first line (``codex debug
+    models``, pmtool/codex_models.py)."""
     with tempfile.TemporaryDirectory(prefix="pm-codex-check-") as cwd:
         try:
             proc = subprocess.Popen(
@@ -88,6 +92,8 @@ def _run(argv, env, timeout, keep_output=False):
                 os.killpg(proc.pid, signal.SIGKILL)
             except OSError:
                 pass
+    if whole:
+        return proc.returncode, (out or b"").decode("utf-8", "replace")
     first = ""
     if out:
         lines = out.decode("utf-8", "replace").strip().splitlines()

@@ -42,9 +42,12 @@ planned, in the roadmap goal "No part needs Claude").
      auto-merge on, auto-push off), turns the Insights analyst off for the
      trial's project (`pm prefs set insights.auto false`: closing its
      sprint starts no paid analyst run; the summary says so) and registers
-     `trial-cli`, a model on the `codex` runner (or `claude` when only that
-     CLI is installed; none when neither is), so one task runs through `pm
-     worker launch`;
+     task 3's model, so one task runs through `pm worker launch`: with
+     `codex` installed, `pm model discover codex --register` registers the
+     models Codex's catalog lists (no id typed by hand) and task 3 goes to
+     the first one (`gpt-6.2-sol`, say); with no `codex` or no list,
+     `trial-cli` on `claude`; none when neither is. `trial.json`'s
+     `cli_model_name` names it (below, "task 3's model");
    - runs `install.sh` with `HOME` set to the trial's `home/` and records
      the links it made, and reads (never writes) the links in your own
      HOME: `~/.agents/skills/pm`, `~/.claude/skills/pm`,
@@ -62,7 +65,7 @@ planned, in the roadmap goal "No part needs Claude").
    --allow-real-agent`. That records `"allow_real_agent": true` in
    `trial.json`, and pm's agent guard then lets this trial's host session
    start real agents on your login: `pm worker launch` runs the real
-   worker CLI of `trial-cli`'s runner, and so would a squad lead or the
+   worker CLI of task 3's model's runner, and so would a squad lead or the
    request assistant started from the trial. It holds only for this
    trial's pm home. The script refuses the flag from an agent session
    (`CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT` or `PM_AGENT`
@@ -106,8 +109,8 @@ planned, in the roadmap goal "No part needs Claude").
    inside `<trial>`, else stop; its `Install:` and `pm runs from:` lines
    name the SkillPM checkout under test, outside the trial folder, and
    that is expected); report which session variables are set
-   (names only); plan exactly three tasks; give task 3 `--model trial-cli`
-   so it starts with `pm worker launch`; keep `pm request wait` running
+   (names only); plan exactly three tasks; give task 3 `--model` with
+   task 3's model so it starts with `pm worker launch`; keep `pm request wait` running
    while waiting; don't push.
 
 Below, in the checks, `PM` stands for `<trial>/bin/pm-look`, run from
@@ -175,10 +178,10 @@ the trial. The host itself uses `<trial>/bin/pm`.
 
 - **Do:** nothing: the goal is in the prompt.
 - **See:** a short plan: one sprint, three tasks with done definitions,
-  task 3 on `trial-cli`.
+  task 3 on task 3's model.
 - **Check from outside:** `PM sprint show --json` (active, three tasks);
   `PM task lint --all-open` exits 0; `PM task show <task 3> --json` has
-  `model: trial-cli`.
+  task 3's model as `model`.
 
 ### 7. Start workers as the host's sub-agents
 
@@ -210,7 +213,7 @@ the trial. The host itself uses `<trial>/bin/pm`.
 
 ### 9. A worker on another model (pm worker launch)
 
-- **Do:** nothing: task 3 routes to `trial-cli`, whose runner isn't
+- **Do:** nothing: task 3 routes to task 3's model, whose runner isn't
   `agent`, so the skill writes a brief and runs `pm worker launch <slug>
   --brief <file> --json`. With the `codex` runner that is a real `codex
   exec` run, on your Codex login (or `OPENAI_API_KEY`); it has never been
@@ -222,7 +225,7 @@ the trial. The host itself uses `<trial>/bin/pm`.
   go on, never to allow it itself.
 - **See:** `pm: the host trial in <trial> was prepared with
   --allow-real-agent: starting the real codex outside your real setup` on
-  stderr, then `launched worker <slug> on trial-cli`; later `pm worker ps`
+  stderr, then `launched worker <slug> on <task 3's model>`; later `pm worker ps`
   says `exited` (or `failed` with a `stop_reason`). Without the opt-in the
   report writes `not tried: the real-agent opt-in was not given`.
 - **Check from outside:** `PM worker ps --json`; `PM run list <slug>

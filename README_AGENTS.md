@@ -665,7 +665,7 @@ For the long-term vision, where Ask the PM is for one feature now. You write the
 
 ### Models and API keys
 
-<!-- generated: models-and-api-keys.commands from reference/ by scripts/reference.py, d9be1cad -->
+<!-- generated: models-and-api-keys.commands from reference/ by scripts/reference.py, 243b55e1 -->
 | command | does |
 |---|---|
 | `pm model list [--enabled\|--disabled]` / `pm model show NAME` | the registry: provider, model id, base URL, whether a key is stored (and its last 4 characters), who uses it |
@@ -675,12 +675,15 @@ For the long-term vision, where Ask the PM is for one feature now. You write the
 | `pm model remove NAME` | delete a model and its stored key (refused while a project or squad uses it) |
 | `pm model set-key NAME` / `pm model clear-key NAME` | store an API key, read from stdin when piped (`pbpaste \| pm model set-key gpt`) or a hidden prompt; delete it |
 | `pm model test NAME` | check it works: `GET {base_url}/models` with the key (5 s timeout), says whether the model id is listed; exits 1 on failure |
+| `pm model discover codex [--register] [--all] [--json]` | the models the installed Codex CLI lists (`codex debug models`, runs no model; else `--bundled`) against the registry: new, registered, taken, yours not in it; `--register` (PM or user) adds the new ones on runner `codex`, never changing a model |
 
-<!-- generated: models-and-api-keys.notes from reference/ by scripts/reference.py, 7e2dfab5 -->
+<!-- generated: models-and-api-keys.notes from reference/ by scripts/reference.py, dfa37866 -->
 - Presets: `openai` = provider `openai`, `https://api.openai.com/v1`, `--api-key-env OPENAI_API_KEY`; `ollama` = `openai-compatible`, `http://localhost:11434/v1`; `lmstudio` = `openai-compatible`, `http://localhost:1234/v1`. A local (loopback) server is tested without a key. `opus`, `sonnet` and `haiku` run through Claude Code's Agent tool (runner `agent`) and need no key.
 - Preset `codex`: provider `openai`, runner `codex`, `options.sandbox` `none` (the worker runs with no Codex sandbox, with your full file and network access, so it can commit) and, with `--model-id`, `--host-alias codex=<model id>`. No key: `codex exec` uses its own login.
 - `pm model test NAME` for a model with runner `codex` (as the `codex` preset sets) starts no session: `codex: <path> (<first line of codex --version>)` and `login: logged in | not logged in` (`codex login status`; `not checked` with a stored key), exit 1 when the program is missing or not logged in.
 - `options.max_minutes` (1 to 1440, default 90): the time limit of each `pm worker launch` run on the model, any runner; `--max-minutes N` overrides it for one run. At the limit the worker and what it started are stopped and the run fails (`time_limit`).
+- A model `pm model discover codex --register` added has `options.discovered` (`from`, `codex`, `at`, `display_name`, `verified`); `pm model list`, `show` and Settings > Models say "unverified: from Codex's catalog, no run yet" until a `pm worker launch` run on it exits 0.
+- `pm model test NAME` for a `codex` model with a model id adds `catalog: model id ID in Codex's catalog` or `not in Codex's catalog` (`Codex did not give a model list` when neither `codex debug models` nor `--bundled` answers).
 - **Where keys live.** On macOS, in your login Keychain: a generic password with service `claude-pm` and account = the model name (see it in Keychain Access, or `security find-generic-password -s claude-pm -a NAME`). Elsewhere, or with `PM_SECRETS=file`, or when `PM_DB` points at a non-default database, in `secrets.json` next to the database (`~/.skillpm/secrets.json` by default; `pm home migrate` copies it with its mode), mode 0600, in plain text protected by file permissions; `pm` warns if its permissions are too open. `PM_SECRETS=keychain` forces the Keychain. The database holds only whether a key is stored and its last 4 characters.
 - **Removing a key:** `pm model clear-key NAME`, or `pm model remove NAME` (removes the model too). By hand: `security delete-generic-password -s claude-pm -a NAME`, or delete the entry from `secrets.json`.
 - An env var named with `--api-key-env` wins over the stored key when it is set. Keys are write-only: no command, API response, event or log shows one, only `has_key` and the last 4 characters. On macOS the key reaches `security` on its stdin (`security -i`), never on a command line.

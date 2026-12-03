@@ -92,6 +92,8 @@ PM_ONLY_ARGV = {
                                         "--sprint", "Sprint 2")],
     "pmtool.roadmap_cli.cmd_ack": [("roadmap", "ack", "1")],
     "pmtool.slots_hold_cli.cmd_hold": [("pm", "hold", "--reason", "x")],
+    "pmtool.model_discover_cli.cmd_discover": [("model", "discover", "codex",
+                                                "--register")],
     "pmtool.update_cli.cmd_update": [("update",)],
     "pmtool.stale_run_cli.cmd_alive": [("run", "alive", "t-ui")],
     "pmtool.model_slots_cli.cmd_slots": [("project", "slots", "opus", "2")],

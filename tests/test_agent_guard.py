@@ -225,7 +225,8 @@ NOT_AGENTS = {
     ("board_refresh.py", "refresh_fresh"): "pm serve --refresh (pm itself)",
     ("checkout_lock.py", "git_dir"): "git",
     ("codex_preflight.py", "_run"):
-        "codex login status / codex --version: no session (agent_guard.which)",
+        "codex login status / --version / debug models: no session "
+        "(agent_guard.which)",
     ("gitops.py", "_git_once"): "git",
     ("gitops.py", "push_branch"): "git",
     ("gitops.py", "run_tests_in_worktree"): "the project's test command",

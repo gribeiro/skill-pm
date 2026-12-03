@@ -421,6 +421,13 @@ def refresh(ctx, slug, st=None):
                                   [st["error"]])[0]
     if reason is not None:
         st["run_closed"] = _close_run(ctx, slug, st, "failed")
+    elif ex.get("returncode") == 0:
+        # A model Codex's catalog gave is verified by its first exit 0.
+        from pmtool import codex_models
+        try:
+            codex_models.mark_verified(ctx.conn, st.get("model"))
+        except Exception:  # noqa: BLE001 - it must not stop the refresh
+            pass
     _save(ctx, slug, st)
     return st
 

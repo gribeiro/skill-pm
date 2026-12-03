@@ -491,6 +491,9 @@ COMMANDS = [
     # The user is refused by the roadmap's own check (only the PM acks).
     (["roadmap", "ack", "9"], "RARRRR"),  # no item 9
     (["pm", "hold", "--reason", "a rename first"], "AARRRR"),
+    # HOME is a temp folder: the agent guard refuses a real codex (exit 2,
+    # no event) where the gate lets it through.
+    (["model", "discover", "codex", "--register"], "AARRRR"),
     (["project", "slots", "opus", "2"], "AARRRR"),
     # Not installed in this temp home: refused by pm update itself (exit 1).
     (["update"], "AARRRR"),
