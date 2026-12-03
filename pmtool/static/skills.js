@@ -6,10 +6,11 @@ import { bindCardMenus, buildCard, closeCardMenu, closeMenu, content, OPEN_STATE
 import { loadModels } from "/settings-models.js";
 import { announce } from "/keys.js";
 import { closeSkillEditor, FULL_ACCESS, openSkillEditor, skillButton } from "/skills-editor.js";
+import { closeDescribe, openDescribe } from "/skills-describe.js";
 
 pageRoute("skills", "/skills");
 
-let view, title, sub, status, empty, grid, access, add, historyButton, desktop, phone;
+let view, title, sub, status, empty, emptyAdd, grid, access, add, historyButton, desktop, phone;
 let historyPanel, historyTitle, historyJob, showDeleted, copyBuiltin, historyBody;
 let project, data, pending, dirty, failed, wasOn = false, timer;
 const cards = new Map(), subscribers = new Set();
@@ -107,7 +108,7 @@ function build() {
   const titles = el("div", "page-head-titles"), actions = el("div", "page-head-acts");
   add = skillButton("New saved job", "primary");
   add.id = "skills-new";
-  add.addEventListener("click", () => { if (data?.this_computer) edit("New", null, add); });
+  add.addEventListener("click", () => describe(add)); // the words window first; the form is one link away
   historyButton = skillButton("History");
   historyButton.id = "skills-history-button";
   historyButton.addEventListener("click", () => openHistory(null, historyButton));
@@ -119,6 +120,9 @@ function build() {
   empty = el("div", "skills-empty");
   empty.append(el("h3", null, "No saved jobs yet."),
     el("p", "muted", "Create a saved job to reuse its instructions, model, and limits."));
+  emptyAdd = skillButton("New saved job", "primary skills-empty-add");
+  emptyAdd.addEventListener("click", () => describe(emptyAdd));
+  empty.append(emptyAdd);
   grid = el("section", "skills-grid");
   grid.setAttribute("aria-label", "Saved jobs");
   access = el("div", "skills-board-access");
@@ -250,21 +254,41 @@ function paintCards(jobs) {
   }
 }
 
-function edit(action, job, trigger, builtinVersion = false) {
+// The write's answer is the job's new state (pm kb show
+// board-counts-overwritten-by-stale-fetch); returns its card's heading.
+function acceptSaved(saved, said) {
+  pending = null; // An earlier GET may have read before the write committed.
+  const old = data.jobs.find(item => item.slug === saved.slug);
+  const updated = { latest_run: null, ...old, ...saved };
+  const jobs = old ? data.jobs.map(item => item === old ? updated : item) : [...data.jobs, updated];
+  data = { ...data, jobs };
+  if (visible()) paint();
+  announce(said);
+  reconcileSkills();
+  return cards.get(saved.slug)?.heading;
+}
+
+// New saved job: the window that drafts a job from the user's words
+// (skills-describe.js); Edit in form and Fill in the form instead open the form.
+function describe(trigger) {
+  if (!data?.this_computer) return;
+  const describing = project;
+  openDescribe({ project, base: base(), local: true, trigger,
+    saved: job => project === describing ? acceptSaved(job, "Saved " + job.title + ". It's on the Skill board now.") : null,
+    editInForm: (job, back, after) => edit("New", null, back || add, false, job, after),
+    fillForm: back => edit("New", null, back || add),
+  });
+}
+
+function edit(action, job, trigger, builtinVersion = false, prefill = null, after = null) {
   const editingProject = project;
   const next = job && (cards.get(job.slug)?.root.nextElementSibling ||
     cards.get(job.slug)?.root.previousElementSibling)?.querySelector("h3");
-  openSkillEditor({ action, base: base(), job, models: data.models, builtinVersion,
+  openSkillEditor({ action, base: base(), job, models: data.models, builtinVersion, prefill,
     saved: saved => {
+      if (after) after(saved);
       if (project !== editingProject) return;
-      pending = null; // An earlier GET may have read before the write committed.
-      const old = data.jobs.find(item => item.slug === saved.slug);
-      const updated = { latest_run: null, ...old, ...saved };
-      const jobs = old ? data.jobs.map(item => item === old ? updated : item) : [...data.jobs, updated];
-      data = { ...data, jobs };
-      if (visible()) paint();
-      announce((action === "Delete" ? "Deleted " : action === "Copy" ? "Copied " : "Saved ") + saved.title);
-      reconcileSkills();
+      acceptSaved(saved, (action === "Delete" ? "Deleted " : action === "Copy" ? "Copied " : "Saved ") + saved.title);
     },
     closed: saved => {
       if (state.view === "skills" && project === editingProject) {
@@ -283,6 +307,7 @@ function paint() {
   add.hidden = !!data && !data.this_computer;
   paintCards(jobs);
   empty.hidden = !data || !!jobs.length || !historyPanel.hidden;
+  emptyAdd.hidden = !data?.this_computer;
   grid.hidden = !jobs.length || !historyPanel.hidden;
   access.hidden = grid.hidden || !data?.this_computer;
   if (!historyPanel.hidden) paintHistory();
@@ -303,7 +328,7 @@ function render() {
     if (link.getAttribute("aria-current") !== current) link.setAttribute("aria-current", current);
   }
   if (!on) {
-    if (wasOn) { closeMenu(false); closeSkillEditor(); publish(); }
+    if (wasOn) { closeMenu(false); closeSkillEditor(); closeDescribe(); publish(); }
     clearTimeout(timer);
     wasOn = false;
     return;
@@ -317,6 +342,7 @@ function render() {
       closeHistory(false);
       closeMenu(false);
       closeSkillEditor();
+      closeDescribe();
       grid.replaceChildren();
       cards.clear();
     }

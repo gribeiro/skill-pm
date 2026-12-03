@@ -37,7 +37,9 @@ export function closeSkillEditor() {
   if (active) active.close();
 }
 
-export function openSkillEditor({ action, base, job, models, builtinVersion, saved, closed }) {
+// prefill: a definition to start a New one from (a draft written from
+// words, skills-describe.js); it is saved through the same route.
+export function openSkillEditor({ action, base, job, models, builtinVersion, saved, closed, prefill }) {
   if (active) return;
   const deleting = action === "Delete", copying = action === "Copy", editing = action === "Edit";
   const dialog = el("dialog", "skills-dialog");
@@ -75,7 +77,7 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
     scroll.append(question);
   } else {
     name = field("title", "Name");
-    if (!editing) field("slug", "Slug", "input", copying ? copiedSlug(job.slug) : "");
+    if (!editing) field("slug", "Slug", "input", copying ? copiedSlug(job.slug) : prefill?.slug || "");
     if (!copying) {
       field("description", "Description");
       field("instructions", "Instructions", "textarea").rows = 4;
@@ -112,7 +114,7 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
       spend.after(help, spendStatus);
       fields.model.addEventListener("change", updateSpend);
       spend.addEventListener("input", updateSpend);
-      fill(job);
+      fill(job || prefill);
     } else {
       if (builtinVersion) name.placeholder = "Use the built-in name";
       else name.value = copiedTitle(job.title);

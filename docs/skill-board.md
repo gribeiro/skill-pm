@@ -221,6 +221,25 @@ Drafts live in pm's home, one file per draft
 (`skill-drafts/<project>/<id>.json`, readable only by you), beside the
 assistant's run logs: no database change.
 
+**On the board.** New saved job (the page button, and the button in an
+empty Skill board) opens a window like Ask the PM: one box for what the
+job should do, and Send (Ctrl or Cmd+Enter). The window then shows what
+the assistant is doing (with Cancel), its questions as radio or checkbox
+groups with your own answer always possible (number keys pick, Enter
+continues), and the draft: name, slug, model, time and spend limits, the
+folders it may read and write, the pm commands it may use, the
+instructions, and what the assistant guessed. The run access sentence
+sits next to Save, as in the form. Save adds the card to the board; Edit
+in form opens the form filled in with the draft, and saving there
+removes the draft; Discard asks once. A refused save shows the store's
+message under the part of the draft at fault. Fill in the form instead
+opens the empty form, as New saved job did before. Closing the window
+stops nothing: your typed words, the open draft and the answers you
+picked are kept in this tab, the next New saved job shows a draft that is
+being written or waiting on you, and the project's other drafts are
+listed under the box. A device on the network sees no New saved job
+button, as before.
+
 ## Scheduled runs
 
 A saved job's schedule (`docs/spikes/skill-schedules.md`) starts runs

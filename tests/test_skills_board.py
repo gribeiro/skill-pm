@@ -161,7 +161,13 @@ class SkillBoardDefinitionsInChrome(unittest.TestCase):
                     self.assertTrue(b.js("!!document.querySelector('#skills-board-access').getClientRects().length"))
                     self.assertFalse(b.js("!!document.querySelector('.skills-card .skills-access')"))
                     self.save_shot("cards-%s-%s" % (width, scheme))
+                    # New saved job opens the words window; the form is
+                    # its "Fill in the form instead" link
+                    # (tests/test_skills_describe.py).
                     self.enter_on(NEW)
+                    b.wait("document.activeElement?.id === 'sd-text'")
+                    self.enter_on("#sd-form")
+                    b.wait("!!document.querySelector('.skills-dialog[open]')")
                     self.assert_focus(TITLE)
                     self.confirm_width(width, dialog=True)
                     self.assertEqual(b.js("document.getElementById('skills-access').textContent"), DISCLOSURE)
