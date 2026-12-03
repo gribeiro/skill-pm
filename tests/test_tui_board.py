@@ -179,7 +179,7 @@ class TuiBoardScreenTest(unittest.TestCase):
                 self.key("\x1b")
                 self.assertNotIn("Confirm answer", display(self.state))
                 self.assertIn(warning, self.key("\n"))
-                self.assertIn("Answer saved.", self.key("\n"))
+                self.assertIn("Answer saved.", self.key("y"))
                 self.assertEqual(db.get_task(self.conn, "demo", slug)["owner"], "pm")
 
     def test_confirmation_cannot_answer_a_changed_question(self):
@@ -190,7 +190,7 @@ class TuiBoardScreenTest(unittest.TestCase):
         self.key("\n")
         db.update_task(self.conn, "demo", "review", branch="pm/replacement",
                        writer=text_mask.USER)
-        self.assertIn("Question changed.", self.key("\n"))
+        self.assertIn("Question changed.", self.key("y"))
         self.assertEqual(db.get_task(self.conn, "demo", "review")["owner"], "you")
 
     def test_200_task_scroll_stays_inside_a_frame_budget(self):

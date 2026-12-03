@@ -61,10 +61,10 @@ class TuiAskTest(unittest.TestCase):
     def test_multiline_paste_cursor_and_screen_switch_preserve_user_text(self):
         secret = "sk-ant-api03-" + "A" * 90
         pasted = "ab界\r\n" + secret + "\nqra?\u200f\x07"
-        self.press("n", tui_ask.Paste(pasted), "KEY_UP", "KEY_UP", "KEY_HOME",
-                   "KEY_RIGHT", "KEY_DC", "好", "\n", "x")
+        self.press("n", tui_ask.Paste(pasted), "up", "up", "home",
+                   "right", "delete", "好", "ctrl+o", "x")
         self.assertFalse(requests_store.list_requests(self.conn, "demo"))
-        self.assertIn("Enter New line   Esc Cancel", self.show(40, 10))
+        self.assertIn("Enter Send   Ctrl+O New line", self.show(40, 10))
         self.assertIn("x│界", self.show())
         draft = self.state.ask.draft
         self.press("\x02")
@@ -73,27 +73,30 @@ class TuiAskTest(unittest.TestCase):
         self.press("a")
         self.poll()
         self.assertEqual(self.state.ask.draft, draft)
-        self.press("\x07")
+        self.press("\n")
         self.poll()
         newest = requests_store.list_requests(self.conn, "demo")[0]
         self.assertEqual(newest["body"], "a好\nx界\n" + secret + "\nqra?\u200f")
         self.assertIn(f"Request #{newest['id']} sent.", self.show())
         self.assertIn("Waiting <1 min | No PM check yet", self.show())
 
-    def test_cancel_discards_draft_without_sending(self):
-        self.press("n", tui_ask.Paste("Ignore this\nsecond line"), "\x1b")
-        self.assertIn("Request canceled.", self.show())
+    def test_escape_keeps_the_draft_without_sending(self):
+        self.press("n", tui_ask.Paste("Keep this\nsecond line"), "\x1b")
+        self.assertIn("Draft kept. Press n to go back to it.", self.show())
         self.assertFalse(requests_store.list_requests(self.conn, "demo"))
         self.press("n")
+        self.assertEqual(self.state.ask.draft.text, "Keep this\nsecond line")
+        self.press("ctrl+u")
         self.assertEqual(self.state.ask.draft, tui_ask.Draft())
-        self.press("\x07")
+        self.press("\n")
         self.assertIn("Write what you'd like the PM to do.", self.show())
+        self.assertFalse(requests_store.list_requests(self.conn, "demo"))
 
     def test_enabled_project_uses_the_boards_assistant_start(self):
         prefs.set_pref(self.conn, "project", "assistant.enabled", True, "demo")
         self.press("n", tui_ask.Paste("Start the assistant on this"))
         with mock.patch.object(assistant, "start") as start:
-            self.press("\x07")
+            self.press("\n")
         rid = requests_store.list_requests(self.conn, "demo")[0]["id"]
         start.assert_called_once_with(self.conn, "demo", rid, None, None)
 
@@ -134,7 +137,7 @@ class TuiAskTest(unittest.TestCase):
         self.press("\n")
         self.poll()
         self.assertIn("Assistant questions\n1. Which lane?", self.show())
-        self.press("e", "1", "KEY_RIGHT", "2", "1", "o", tui_ask.Paste("Also 界"),
+        self.press("e", "1", "right", "2", "1", "o", tui_ask.Paste("Also 界"),
                    "\x12")
         self.assertEqual(self.state.screen, "r")
         self.press("a")
@@ -143,7 +146,7 @@ class TuiAskTest(unittest.TestCase):
         self.press("\t")
         self.assertIn("1 [x] Board\n2 [x] CLI\nOther: Also 界", self.show())
         with mock.patch.object(assistant, "_resume") as resume:
-            self.press("\x07")
+            self.press("\n")
         resume.assert_called_once()
         self.assertEqual(resume.call_args.args[1:4], ("demo", rid, "answers"))
         row = requests_store.list_messages(self.conn, "demo", rid)[-1]
