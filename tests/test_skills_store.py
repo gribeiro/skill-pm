@@ -147,10 +147,14 @@ class SavedJobCLI(CLITestCase):
                     self.pm_fail(*self.commands, *command, "--force-pm")
                 self.ok(*self.commands, "list")
                 self.ok(*self.commands, "show", "weekly")
+        # A saved job marker sends pm to the run's own gate (one JSON body,
+        # exit 2: skills-run-engine), even an incomplete one.
         with mock.patch.dict(os.environ, {"PM_SKILL_SEGMENT": ""}):
             for command in (*commands, ("show", "weekly"), ("list",)):
-                _, err = self.pm_fail(*self.commands, *command)
-                self.assertIn("This saved job run is no longer accepting commands.", err)
+                rc, out, _ = self.run_pm(*self.commands, *command)
+                self.assertEqual((rc, json.loads(out)), (2, {
+                    "error": "This saved job run is no longer accepting "
+                             "commands."}))
         self.assertEqual(len(self.j(*self.commands, "list")["jobs"]), 1)
 
 

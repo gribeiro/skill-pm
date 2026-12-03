@@ -118,3 +118,5 @@ def register(subparsers):
     delete = cli.add_command(commands, "delete", cmd_delete, "Delete a saved job")
     delete.add_argument("slug", metavar="SLUG")
     delete.add_argument("--revision", metavar="N", required=True)
+    from pmtool import skill_run_cmd  # run, stop, history, result, answer
+    skill_run_cmd.register(commands)

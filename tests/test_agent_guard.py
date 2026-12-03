@@ -248,6 +248,9 @@ NOT_AGENTS = {
     ("squad_runtime.py", "ps_command"): "ps",
     ("squad_runtime.py", "ps_commands"): "ps",
     ("squad_runtime.py", "ps_started"): "ps",
+    ("skill_runtime.py", "_run_model"):
+        "a saved job's runner, inside the wrapper squad_runtime._spawn "
+        "started with the binary agent_guard.which approved",
     ("update.py", "_run"): "git",
     ("update.py", "_ssh_configured"): "git",
     ("update.py", "_relink"): "install.sh",
@@ -355,6 +358,7 @@ class AgentGuardWalkTest(unittest.TestCase):
             ("insights_ask_run.py", "_spawn"),
             ("insights_run.py", "_spawn"),
             ("roadmap_run.py", "_spawn"),
+            ("skill_runtime.py", "_spawn_segment"),
             ("squad_runtime.py", "_run"),
             ("worker_runtime.py", "cmd_launch"),
         ]))

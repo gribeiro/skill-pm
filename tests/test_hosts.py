@@ -505,6 +505,11 @@ COMMANDS = [
     (["skill", "delete", "missing", "--revision", "1"], "ARRRRR"),
     (["skill", "list"], "AAAAAA"),
     (["skill", "show", "missing"], "AAAAAA"),
+    (["skill", "run", "missing", "--revision", "1"], "ARRRRR"),
+    (["skill", "stop", "1"], "ARRRRR"),
+    (["skill", "answer", "1", "--file", "missing.json"], "ARRRRR"),
+    (["skill", "history"], "AAAAAA"),
+    (["skill", "result", "1"], "AAAAAA"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["project", "slots"], "AAAAAA"),
