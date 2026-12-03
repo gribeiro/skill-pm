@@ -25,7 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 BODY = {"slug": "weekly", "title": "Weekly review", "instructions": "Read tasks."}
 PUBLIC = {"id", "project", "slug", "title", "description", "instructions",
           "commands", "read_folders", "write_folders", "model", "max_minutes",
-          "budget_cents", "revision", "builtin", "created", "updated", "deleted", "source_ids"}
+          "budget_cents", "revision", "builtin", "created", "updated", "deleted",
+          "source_ids", "schedule", "schedule_revision"}
 JOB_URL = "/api/skills/alpha/jobs/weekly"
 
 

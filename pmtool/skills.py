@@ -280,7 +280,10 @@ def _lookup(conn, project, slug):
 
 
 def show(conn, project, slug):
-    return {"job": _lookup(conn, project, slug)[1]}
+    from pmtool import skill_schedules
+    job = _lookup(conn, project, slug)[1]
+    job.update(skill_schedules.job_fields(conn, job))
+    return {"job": job}
 
 
 def has_open_run(conn, project, job_id=None):
@@ -315,6 +318,7 @@ def _disabled_reason(conn, job, model, open_run):
 
 
 def list_jobs(conn, project, deleted=False):
+    from pmtool import skill_schedules
     _require_project(conn, project)
     rows = conn.execute(
         "SELECT j.*, r.id AS run_id, r.state AS run_state, r.updated AS run_updated,"
@@ -344,6 +348,7 @@ def list_jobs(conn, project, deleted=False):
                              else None)
         job["run_disabled_reason"] = _disabled_reason(
             conn, job, choices.get(job["model"]), row is not None and row["open_run"])
+        job.update(skill_schedules.job_fields(conn, job))
         jobs.append(job)
     return dict(project=project, jobs=jobs, models=list(choices.values()))
 
@@ -501,10 +506,12 @@ def copy(conn, project, source, body, *, writer):
 
 
 def delete(conn, project, slug, revision):
+    from pmtool import skill_schedules
     with db.write_tx(conn):
         job = materialize(conn, project, slug, revision, allow_deleted=True)
         if job["deleted"]:
-            return {"job": job}
+            return show(conn, project, slug)
+        skill_schedules.disable_deleted_job(conn, job)
         _update(conn, job["id"], {"deleted": db.now()}, job["revision"] + 1)
         if job["source_ids"]:
             skill_sources.write_grants(conn, project, job["id"], [])

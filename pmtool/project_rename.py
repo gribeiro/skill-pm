@@ -112,7 +112,23 @@ TABLES = {
     "models": {"model_id": KEEP},
     "skill_jobs": {"project": PROJECT, "id": KEEP},
     "skill_runs": {"project": PROJECT, "id": KEEP, "job_id": KEEP},
-    "skill_sources": {"id": KEEP, "credential_id": KEEP},
+    "skill_scheduler": dict.fromkeys((
+         "id", "revision", "paused", "timer_state", "backend",
+         "tick_token_hash", "last_tick", "activated_at", "scan_after",
+         "timer_error", "daily_cap_cents", "budget_day",), KEEP),
+    "skill_schedules": dict.fromkeys((
+         "job_id", "revision", "approved_job_revision", "generation",
+         "rule_json", "state", "skip_next", "failures", "failed_at",
+         "anchor", "through_utc", "next_due", "through_event", "updated",), KEEP),
+    "skill_schedule_attempts": dict.fromkeys((
+         "id", "job_id", "schedule_revision", "schedule_generation",
+         "source", "due_utc", "event_id", "trigger_json", "observed",
+         "outcome", "reason", "run_id", "budget_day", "reserved_cents",
+         "charged_cents",), KEEP),
+    "skill_schedule_deleted_spend": dict.fromkeys((
+         "day", "charged_cents",), KEEP),
+    "skill_sources": {"id": KEEP},
+    "skill_source_approvals": {"source_id": KEEP},
     "skill_job_sources": {"project": PROJECT, "job_id": KEEP, "source_id": KEEP},
     "skill_source_outputs": {"event_id": KEEP, "run_id": KEEP, "object_id": KEEP},
     "skill_source_undos": {"run_id": KEEP},

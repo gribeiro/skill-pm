@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 
-from pmtool import sprint_text
+from pmtool import skill_schedule_schema, sprint_text
 from datetime import datetime, timezone
 
 # The secret masker (pmtool.text_mask) is imported by the writes that use
@@ -907,12 +907,16 @@ MIGRATIONS = [
       WHERE CASE WHEN json_valid(data)
                THEN json_type(data, '$.skill_run') = 'integer' END;
     """,
-    # v24: local source connections, per-job grants and source output receipts.
+    # v24: reserved.
+    "",
+    # v25: saved-job schedules and the shared allowance.
+    skill_schedule_schema.SQL,
+    # v26: local source connections, per-job grants and source output receipts.
     """
     CREATE TABLE skill_sources (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       kind TEXT NOT NULL CHECK(kind IN
-        ('folder','imap','apple_notes','apple_calendar','mcp')),
+        ('folder','program')),
       name TEXT NOT NULL,
       config_json TEXT,
       state TEXT NOT NULL CHECK(state IN
@@ -920,12 +924,17 @@ MIGRATIONS = [
       created TEXT NOT NULL,
       checked TEXT,
       disconnected TEXT,
-      credential_id TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),
       CHECK((state = 'disconnected') = (disconnected IS NOT NULL)),
       CHECK((state = 'disconnected') = (config_json IS NULL))
     );
     CREATE UNIQUE INDEX skill_sources_live_name ON skill_sources(name COLLATE NOCASE)
       WHERE disconnected IS NULL;
+    CREATE TABLE skill_source_approvals (
+      source_id INTEGER PRIMARY KEY REFERENCES skill_sources(id),
+      digest TEXT NOT NULL,
+      approved TEXT NOT NULL,
+      actor TEXT NOT NULL
+    );
     CREATE TABLE skill_job_sources (
       project TEXT NOT NULL,
       job_id INTEGER NOT NULL,

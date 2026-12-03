@@ -571,7 +571,9 @@ class SkillHistoryTest(SkillRunCase):
             "id", "project", "job_id", "slug", "title", "job_revision",
             "model", "runner", "state", "reason", "started", "updated",
             "ended", "segment", "max_minutes", "budget_cents", "sprint",
-            "question", "answer", "result", "usage", "links", "diagnostic"})
+            "question", "answer", "result", "usage", "links", "diagnostic",
+            "schedule_trigger"})
+        self.assertIsNone(page["runs"][0]["schedule_trigger"])
         text = self.ok(*self.P, "skill", "history")
         self.assertIn("Finished", text)
         self.assertIn("Runner reported $0.0123", text)

@@ -722,7 +722,8 @@ insert and commit, measured on the 10× copy).
 | images on Needs-you questions and answers (v21) | `images` (+ files `<pm home>/images/<id>.<ext>`) | `pmtool/images.py` (see below; design in `docs/spikes/needs-you-images.md`) |
 | hidden projects (v22) | `projects.hidden` | `db.upsert_project(conn, name, hidden=True)`, `db.hidden_projects`; the rules in `pmtool/project_hidden.py` (see "Hidden projects" below) |
 | Skill board saved jobs and run history (v23) | `skill_jobs`, `skill_runs` | `pmtool/skills.py` (see below) |
-| Saved job sources (v24) | `skill_sources`, `skill_job_sources`, `skill_source_outputs`, `skill_source_undos` | `pmtool/skill_sources.py` (see below) |
+| Saved job schedules (v25) | `skill_scheduler`, `skill_schedules`, `skill_schedule_attempts`, `skill_schedule_deleted_spend` | `pmtool/skill_schedules.py` (see below) |
+| Saved job sources (v26) | `skill_sources`, `skill_source_approvals`, `skill_job_sources`, `skill_source_outputs`, `skill_source_undos` | `pmtool/skill_sources.py` (see below) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
@@ -981,12 +982,50 @@ slug, state, reason}`, and `skill_export` with `{path}`. Every event a run's
 pm commands log carries integer `skill_run` and `skill_segment`, set only
 by `db.attributed`; a caller's own values for them are dropped.
 
-### Saved job sources (v24)
+### Saved job schedules (v25)
+
+The migration seeds only the `skill_scheduler` singleton. It stores the
+global pause, timer lifecycle fields, scan cursor, daily cap (500 US cents
+initially) and UTC budget-day high-water mark. Public status derives its
+effective day, charge total and outstanding reservations without writing.
+The timer token digest, scan cursor and activation timestamp stay private.
+
+`skill_schedules` holds one row per job ID. It stores a canonical JSON
+rule, its revision and generation, the approved job revision, state,
+a pending skip, failure count and timestamp, interval anchor, and clock
+and event cursors. Time fields are UTC Unix seconds. A new rule starts
+paused. Job reads expose `schedule` and `schedule_revision`, using null
+and revision 0 for a job with no row. Removal clears the public schedule
+and keeps its revision for recreation. An active rule whose approval lags
+the effective job revision reads as `review`. Calendar due times are
+derived from the cursor and current zone data. Intervals cache the next
+due time and preserve their anchor when resumed. Resume moves clock
+cursors forward and discards events already committed in the project.
+
+`skill_schedule_attempts` stores the schedule revision and generation at
+claim time, source, due time, event ID and captured trigger JSON, observed
+time, outcome, reason, optional unique run ID, admission day, reserved
+cents and nullable charged cents. History is newest first by attempt ID
+and survives schedule removal. A run read projects
+`schedule_trigger` from its snapshot as `{attempt, source, due_utc,
+event_id, event}` or null. A project's jobs scope schedule and
+history reads. Physical project, job and run deletion retain current-day
+charges in `skill_schedule_deleted_spend`, keyed by UTC admission day.
+SQLite refuses deletion of open runs or unsettled reservations and drops
+older deleted spend when the stored budget day advances. Soft job
+deletion disables its schedule in the same transaction and preserves
+its attempts.
+
+Schedule changes log quiet `skill_schedule_change` events with
+`{job_id, revision, attempt, outcome}`, with null attempt and outcome.
+Global edits log one change per project with a schedule, with null job_id.
+
+### Saved job sources (v26)
 
 `skill_sources` holds installation-wide labels, kinds, validated scope
 configuration and check status. Disconnect clears the configuration and
 reserves the ID. Reconnecting creates a new ID. IMAP passwords use the
-macOS Keychain service `skillpm.sources.imap` with account `src-ID`.
+Program approvals record the digest, actor and approval time.
 The global `skill_source_change` event has an empty payload.
 
 `skill_job_sources` holds explicit grants in the same transaction as the
