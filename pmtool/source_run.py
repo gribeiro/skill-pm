@@ -39,9 +39,11 @@ def _remaining(deadline):
     return left
 
 
-def _exchange(proc, data, deadline):
+def _exchange(proc, data, deadline, *, checkpoint=None, stdout_chunk=None,
+              stdout_cap=wire.STDOUT_BYTES):
     output = {proc.stdout: bytearray(), proc.stderr: bytearray()}
-    caps = {proc.stdout: wire.STDOUT_BYTES, proc.stderr: wire.STDERR_BYTES}
+    caps = {proc.stdout: stdout_cap, proc.stderr: wire.STDERR_BYTES}
+    sizes = dict.fromkeys(output, 0)
     data = memoryview(data)
     with selectors.DefaultSelector() as selector:
         os.set_blocking(proc.stdin.fileno(), False)
@@ -49,7 +51,11 @@ def _exchange(proc, data, deadline):
         for stream in output:
             selector.register(stream, selectors.EVENT_READ)
         while selector.get_map():
-            for key, _ in selector.select(_remaining(deadline)):
+            left = _remaining(deadline)
+            if checkpoint is not None:
+                checkpoint()
+                left = min(left, 0.1)
+            for key, _ in selector.select(left):
                 stream = key.fileobj
                 if stream is proc.stdin:
                     try:
@@ -62,18 +68,22 @@ def _exchange(proc, data, deadline):
                         continue
                 else:
                     buf = output[stream]
-                    chunk = stream.read(min(8192, caps[stream] + 1 - len(buf)))
+                    chunk = os.read(stream.fileno(), min(8192, caps[stream] + 1 - sizes[stream]))
                     if chunk:
-                        buf.extend(chunk)
-                        if len(buf) > caps[stream]:
+                        sizes[stream] += len(chunk)
+                        if sizes[stream] > caps[stream]:
                             raise wire.SourceError("output_too_big")
+                        if stream is proc.stdout and stdout_chunk is not None:
+                            stdout_chunk(chunk)
+                        else:
+                            buf.extend(chunk)
                         continue
                 selector.unregister(stream)
                 stream.close()
     return bytes(output[proc.stdout]), bytes(output[proc.stderr])
 
 
-def fixed_process(version, mode, request, deadline, cwd):
+def fixed_process(version, mode, request, deadline, cwd, *, checkpoint=None):
     data = wire.encode(request)
     _remaining(deadline)
     read_end, write_end = os.pipe()
@@ -86,7 +96,13 @@ def fixed_process(version, mode, request, deadline, cwd):
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                               start_new_session=True, pass_fds=(read_end,)) as proc:
             try:
-                stdout, stderr = _exchange(proc, data, deadline)
+                stdout, stderr = _exchange(proc, data, deadline, checkpoint=checkpoint)
+                while checkpoint is not None and proc.poll() is None:
+                    checkpoint()
+                    try:
+                        proc.wait(timeout=min(0.1, _remaining(deadline)))
+                    except subprocess.TimeoutExpired:
+                        continue
                 return proc.wait(timeout=_remaining(deadline)), stdout, stderr
             finally:
                 # Closing the lifeline asks the supervisor to end the source
@@ -148,13 +164,16 @@ def check_output(protocol, mode, raw, *, status=0, stderr=b"", secrets=(), limit
                                  limit=wire.MAX_RECORDS if limit is None else limit)
 
 
-def _call(version, mode, request, *, deadline, pm_home, secrets, limit):
+def _call(version, mode, request, *, deadline, pm_home, secrets, limit, checkpoint):
     own_deadline = time.monotonic() + (FETCH_SECONDS if mode == "fetch" else MAP_SECONDS)
     deadline = own_deadline if deadline is None else min(own_deadline, deadline)
     working = Path(pm_home or home.pm_home()).absolute() / "sources" / "runs"
     working.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=working) as cwd:
-        status, raw, stderr = fixed_process(version, mode, request, deadline, cwd)
+        if checkpoint is not None:
+            checkpoint()
+        options = {} if checkpoint is None else {"checkpoint": checkpoint}
+        status, raw, stderr = fixed_process(version, mode, request, deadline, cwd, **options)
     if status == 124 and time.monotonic() >= deadline:
         raise wire.SourceError("timed_out")
     try:
@@ -169,7 +188,7 @@ def _call(version, mode, request, *, deadline, pm_home, secrets, limit):
         raise
 
 
-def fetch(version, since, until, secrets, *, deadline=None, pm_home=None):
+def fetch(version, since, until, secrets, *, deadline=None, pm_home=None, checkpoint=None):
     """Return stdout bytes and validated items from a checked version."""
     since, until = wire.window(since, until)
     if secrets.keys() != set(version.protocol.secrets) or not all(
@@ -178,11 +197,11 @@ def fetch(version, since, until, secrets, *, deadline=None, pm_home=None):
     request = {"since": wire.iso(since), "until": wire.iso(until),
                "max_items": wire.MAX_ITEMS, "secrets": secrets}
     return _call(version, "fetch", request, deadline=deadline, pm_home=pm_home,
-                 secrets=tuple(secrets.values()), limit=wire.MAX_ITEMS)
+                 secrets=tuple(secrets.values()), limit=wire.MAX_ITEMS, checkpoint=checkpoint)
 
 
 def map_once(version, items, since, until, *, max_records=wire.MAX_RECORDS,
-             deadline=None, pm_home=None, secret_values=()):
+             deadline=None, pm_home=None, secret_values=(), checkpoint=None):
     """Return stdout bytes and validated records. Secrets are scan-only."""
     since, until = wire.window(since, until)
     if type(max_records) is not int or not 1 <= max_records <= wire.MAX_RECORDS:
@@ -190,7 +209,7 @@ def map_once(version, items, since, until, *, max_records=wire.MAX_RECORDS,
     request = {"since": wire.iso(since), "until": wire.iso(until),
                "max_records": max_records, "items": items}
     return _call(version, "map", request, deadline=deadline, pm_home=pm_home,
-                 secrets=secret_values, limit=max_records)
+                 secrets=secret_values, limit=max_records, checkpoint=checkpoint)
 
 
 def first_difference(left, right):

@@ -77,6 +77,7 @@ LOOPBACK_ONLY = (
     ("POST", "skills/<project>/jobs/<slug>/run",
      "starting saved job runs (an agent with your full access)"),
     ("POST", "skills/<project>/runs/<id>/stop", "stopping saved job runs"),
+    ("POST", "skills/<project>/runs/<id>/undo", "undoing source run additions"),
     ("POST", "skills/<project>/runs/<id>/answer",
      "answering saved job runs (it starts the run again)"),
     ("PUT", "skills/<project>/jobs/<slug>/schedule", "saving saved job schedules"),

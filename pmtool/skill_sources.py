@@ -354,7 +354,7 @@ def access_message(name):
     return "Check access to %s in Settings → Sources." % name
 
 
-def run_disabled_reason(job):
+def run_disabled_reason(job, *, check_profile=True, choice=None):
     if not job.get("source_ids"):
         if (job.get("builtin") or {}).get("key") == "stand-up":
             return "Choose a notes or mail source."
@@ -366,7 +366,11 @@ def run_disabled_reason(job):
             return changed_message(source["name"])
         if source["state"] != "ready":
             return access_message(source["name"])
-    return PROFILE_UNAVAILABLE
+    if check_profile:
+        from pmtool import skill_source_profiles
+        if not skill_source_profiles.candidates(choice):
+            return PROFILE_UNAVAILABLE
+    return None
 
 
 def snapshot_sources(job):

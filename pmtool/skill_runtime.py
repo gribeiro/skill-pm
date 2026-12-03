@@ -465,7 +465,7 @@ def _snapshot(job, choice, sprint):
 def _check_sources(job):
     from pmtool import skill_sources
     skill_sources.check_definition(job)
-    reason = skill_sources.run_disabled_reason(job)
+    reason = skill_sources.run_disabled_reason(job, check_profile=False)
     if reason:
         raise skills.Conflict(reason)
 
@@ -475,6 +475,14 @@ def _check_choice(job, choice):
         raise skills.Invalid("model", skills.NO_MODEL)
     if job["budget_cents"] is not None and not choice["priced"]:
         raise skills.Invalid("budget_cents", skills.NO_PRICE)
+
+
+def check_source_profile(choice):
+    from pmtool import skill_source_profiles, skill_sources
+    if choice is None:
+        raise skills.Conflict(skill_sources.PROFILE_UNAVAILABLE)
+    runner = choice["runner"]
+    return skill_source_profiles.resolve(choice, _runner_name(runner), _runner_var(runner))
 
 
 def start(conn, project, slug, revision, hint=None):
@@ -495,13 +503,16 @@ def start(conn, project, slug, revision, hint=None):
         raise skills.Conflict(skills.OPEN_JOB)
     _check_sources(job)
     choice = resolve_model(conn, job["model"])
+    if job.get("source_ids"):
+        check_source_profile(choice)
     _check_choice(job, choice)
     key = (job.get("builtin") or {}).get("key")
     prerequisites(conn, project, key)
     root = project_root(conn, project, hint)
     check_folders(root, job)
     env = child_env()
-    preflight_runner(choice, env)
+    if not job.get("source_ids"):
+        preflight_runner(choice, env)
     with db.write_tx(conn):
         stored = skills.materialize(conn, project, slug, revision)
         if any(stored[f] != job[f] for f in skills.EDITABLE_FIELDS):
@@ -544,7 +555,7 @@ def _launch(conn, project, run_id, segment, nonce, snap, rt, env,
         except OSError:
             pass
         _settle_now(conn, project, run_id, segment, nonce, "failed",
-                    "spawn_failed", diagnostic=str(e))
+                    "spawn_failed", diagnostic=None if snap.get("sources") else str(e))
         return None
 
 
@@ -556,24 +567,29 @@ def _spawn_segment(conn, project, run_id, segment, nonce, snap, rt, env,
     argv without one it approved)."""
     from pmtool import agent_guard, paths, worker_runtime
     from pmtool import squad_runtime as sr
-    exe = agent_guard.which(_runner_name(snap["runner"]),
-                            _runner_var(snap["runner"]))
-    if exe is None:
-        raise ValueError(NO_RUNNER)
+    runner = snap["runner"]
     folder = scratch_dir(run_id, segment)
     _private_dirs(folder)
-    brief = brief_path(run_id, segment)
-    _write_private(brief, build_brief(conn, project, snap, run_id, segment,
-                                      rt, question, answer))
     cap = snap["budget_cents"] / 100.0 if snap.get("budget_cents") else None
     remaining = None if cap is None else cap - (prior_cost or 0)
-    argv = model_argv(snap, exe, folder, remaining)
-    meta = skills.encode({"runner": snap["runner"], "price": snap.get("price"),
-                          "cap_usd": cap, "prior_cost": prior_cost})
+    meta = {"runner": runner, "price": snap.get("price"),
+            "cap_usd": cap, "prior_cost": prior_cost}
+    if snap.get("sources"):
+        exe, _ = check_source_profile(snap)
+        argv, brief = [exe], "-"
+        meta["source_deadline"] = time.monotonic() + time_left(snap, rt)
+    else:
+        exe = agent_guard.which(_runner_name(runner), _runner_var(runner))
+        if exe is None:
+            raise ValueError(NO_RUNNER)
+        brief = brief_path(run_id, segment)
+        _write_private(brief, build_brief(conn, project, snap, run_id, segment,
+                                          rt, question, answer))
+        argv = model_argv(snap, exe, folder, remaining)
     home = os.path.expanduser("~")
     state, dbp = paths.state_dir(), str(db.db_path())
     entry = [sys.executable, "-I", FILE, "segment", project, str(run_id),
-             str(segment), nonce, state, dbp, home, meta, "--"] + argv
+             str(segment), nonce, state, dbp, home, skills.encode(meta), "--"] + argv
     finish = [sys.executable, "-I", FILE, "finalize", project, str(run_id),
               str(segment), nonce, state, dbp, home]
     wrap = [sys.executable, "-I", worker_runtime.WRAP, "--skill", "--finish",
@@ -697,8 +713,9 @@ def _outcome(row, rt, ex, usage):
         return "timed_out", "deadline"
     if rt["finish"] == "budget" or usage.get("budget_exit"):
         return "budget_reached", "budget"
-    if rt["finish"] == "stream_limit":
-        return "failed", "stream_limit"
+    if rt["finish"] in ("stream_limit", "source_read", "source_output",
+                        "source_profile", "source_nondeterministic"):
+        return "failed", rt["finish"]
     if ex.get("returncode") == 0:
         staged = rt.get("staged") or {}
         if staged.get("kind") == "result":
@@ -774,7 +791,7 @@ def settle(conn, project, run_id, cleaned=False, segment=None, nonce=None):
         if left <= 0:
             state, reason = "timed_out", "deadline"
     diag = None
-    if reason == "runner_error":
+    if reason == "runner_error" and not snapshot(row).get("sources"):
         diag = _runner_diagnostic(conn, run_id, seg, snapshot(row), ex)
     if state == "waiting":
         usage = dict(usage)  # the question's segment ended normally
@@ -1108,7 +1125,9 @@ def _claim(conn, run_id, segment, nonce, token):
             return None
         rt.update(wrapper_pid=wrapper,
                   wrapper_start=started if state == "ok" else None,
-                  token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                  token_hash=(hashlib.sha256(token.encode()).hexdigest()
+                              if token is not None and not snapshot(row).get("sources")
+                              else None),
                   finish=None, staged=None)
         if not _update(conn, row, "starting", state="running",
                        runtime_json=rt):
@@ -1117,8 +1136,11 @@ def _claim(conn, run_id, segment, nonce, token):
         return row
 
 
-def _run_model(argv, env, err_path):
+def _run_model(argv, env, err_path, *, cwd=None):
     import subprocess
+    if err_path is None:
+        return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=env, cwd=cwd, close_fds=True)
     fd = os.open(err_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as err:
         return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=err,
@@ -1136,19 +1158,27 @@ def segment_main(argv):
     run_id, segment = int(run_id), int(segment)
     meta = json.loads(meta)
     os.environ.update(PM_HOME=state, PM_DB=dbp, HOME=home)
+    received = []
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         # A handler, not SIG_IGN: the runner must not inherit the ignore.
-        signal.signal(sig, lambda s, f: None)
+        signal.signal(sig, lambda s, f: received.append(s))
     conn = db.connect()
     brief = brief_path(run_id, segment)
-    token = secrets.token_hex(32)
+    token = None if "source_deadline" in meta else secrets.token_hex(32)
     try:
-        if _claim(conn, run_id, segment, nonce, token) is None:
+        row = _claim(conn, run_id, segment, nonce, token)
+        if row is None:
             try:  # a late or revoked handoff: no model, no brief left
                 os.unlink(brief)
             except OSError:
                 pass
             return 3
+        if snapshot(row).get("sources"):
+            from pmtool import skill_source_run
+            if "source_deadline" not in meta or len(model) != 1:
+                return 3
+            return skill_source_run.segment(conn, row, model[0],
+                                            meta["source_deadline"], lambda: bool(received))
         env = dict(os.environ, PM_AGENT="1", PM_SKILL_RUN=str(run_id),
                    PM_SKILL_SEGMENT=str(segment), PM_SKILL_TOKEN=token)
         try:

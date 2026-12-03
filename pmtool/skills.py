@@ -300,7 +300,7 @@ def _disabled_reason(conn, job, model, open_run):
         return DELETED_JOB
     if open_run:
         return OPEN_JOB
-    source_reason = skill_sources.run_disabled_reason(job)
+    source_reason = skill_sources.run_disabled_reason(job, choice=model)
     if source_reason:
         return source_reason
     if model is None:
@@ -318,14 +318,15 @@ def _disabled_reason(conn, job, model, open_run):
 
 
 def list_jobs(conn, project, deleted=False):
-    from pmtool import skill_schedules
+    from pmtool import skill_schedules, skill_source_privacy
     _require_project(conn, project)
+    visible = skill_source_privacy.visible_run(conn)
     rows = conn.execute(
         "SELECT j.*, r.id AS run_id, r.state AS run_state, r.updated AS run_updated,"
         " EXISTS (SELECT 1 FROM skill_runs WHERE job_id = j.id AND state IN "
-        + OPEN_SQL + ") AS open_run"
+        + OPEN_SQL + " AND " + visible + ") AS open_run"
         " FROM skill_jobs j LEFT JOIN skill_runs r ON r.id = ("
-        " SELECT id FROM skill_runs WHERE project = j.project AND job_id = j.id"
+        " SELECT id FROM skill_runs WHERE project = j.project AND job_id = j.id AND " + visible +
         " ORDER BY id DESC LIMIT 1) WHERE j.project = ?"
         " ORDER BY j.title COLLATE NOCASE, j.slug", (project,)).fetchall()
     builtins = {r["builtin_key"]: r for r in rows if r["builtin_key"] is not None}

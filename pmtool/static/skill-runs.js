@@ -245,7 +245,7 @@ function syncDetail(snapshot, changed) {
     if (signature === detailPainted) return;
     detailPainted = signature;
     content(detail.heading, run.title + " (Run #" + run.id + ")");
-    paintRunDetail(detail.body, run);
+    paintRunDetail(detail.body, run, () => syncDetail(listing, true));
     const restore = history.state?.skillRunReturn;
     if (restore && detail.heading === document.activeElement) {
       const target = [...detail.body.querySelectorAll("[data-focus]")]
@@ -357,7 +357,7 @@ function onEvents(events) {
   if (!listing?.visible || document.hidden || skillProject() !== listing.project) return;
   // A result's references can change independently of its run.
   if (!events.some(e => e.project === listing.project &&
-      /^(triage_|task_delete$|kb_|sprint_update|skill_export$)/.test(e.kind))) return;
+      /^(triage_|task_delete$|kb_|sprint_update|skill_export$|skill_source_undo$)/.test(e.kind))) return;
   for (const root of listing.grid.children) {
     const card = cardNodes.get(root);
     if (card) readCardRun(card);

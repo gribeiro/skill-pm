@@ -140,7 +140,7 @@ CALLERS = {
         "unknown=False: not confirmed, so not signalled",
     ("assistant.py", "_settle", "squad_runtime.is_claude"):
         "False: not confirmed, so not signalled",
-    # Skill board saved job runs (pmtool/skill_runtime.py)
+    # Skill board saved job runs, including source jobs, use the same wrapper identity.
     ("skill_runtime.py", "_claim", "squad_runtime.ps_started"):
         "no start time recorded: the wrapper is then known by its pid and "
         "command line only",

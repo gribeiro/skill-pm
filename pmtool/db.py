@@ -2530,6 +2530,9 @@ def list_events(conn, project=None, task_id=None, limit=50, since=None,
         where.append("project NOT IN (%s)"
                      % ",".join("?" * len(skip_projects)))
         args.extend(skip_projects)
+    if getattr(conn, "hide_skill_sources", False):
+        from pmtool import skill_source_privacy
+        where.append(skill_source_privacy.visible_event(conn))
     sql = "SELECT * FROM events"
     if where:
         sql += " WHERE " + " AND ".join(where)
@@ -2581,10 +2584,11 @@ def _project_where(global_kinds=()):
 def latest_event_id(conn, project=None, global_kinds=()):
     """Highest event id (optionally within ``project``, plus its
     ``global_kinds`` as in :func:`list_events`), or 0 if none."""
-    if project is None:
-        row = conn.execute("SELECT MAX(id) FROM events").fetchone()
-    else:
-        row = conn.execute("SELECT MAX(id) FROM events WHERE "
-                           + _project_where(global_kinds),
-                           (project,) + tuple(global_kinds or ())).fetchone()
-    return row[0] or 0
+    from pmtool import skill_source_privacy
+    sql = "SELECT MAX(id) FROM events WHERE " + skill_source_privacy.visible_event(conn)
+    args = ()
+    if project is not None:
+        sql += " AND " + _project_where(global_kinds)
+        args = (project,) + tuple(global_kinds or ())
+    row = conn.execute(sql, args).fetchone()
+    return int(row[0] or 0) if row else 0

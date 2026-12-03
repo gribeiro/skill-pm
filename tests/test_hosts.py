@@ -510,6 +510,7 @@ COMMANDS = [
     (["skill", "answer", "1", "--file", "missing.json"], "ARRRRR"),
     (["skill", "history"], "AAAAAA"),
     (["skill", "result", "1"], "AAAAAA"),
+    (["skill", "undo", "1"], "ARRRRR"),
     (["skill", "schedule", "show", "missing"], "AAAAAA"),
     (["skill", "schedule", "history", "missing"], "AAAAAA"),
     (["skill", "schedule", "status"], "AAAAAA"),

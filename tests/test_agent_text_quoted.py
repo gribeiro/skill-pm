@@ -315,6 +315,7 @@ COMMANDS = {
                                "1"]),
     ("skill", "stop"): ("user", ["skill", "stop", "1"]),
     ("skill", "history"): ["skill", "history"],
+    ("skill", "undo"): ("user", ["skill", "undo", "1"]),
     ("skill", "result"): ["skill", "result", "1"],
     ("skill", "answer"): ("user", ["skill", "answer", "1", "--file",
                                   "{world}/skill-edit.json"]),

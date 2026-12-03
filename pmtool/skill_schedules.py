@@ -424,6 +424,11 @@ def run_now(conn, project, slug, body, *, hint=None):
         scheduler = scheduler_status(conn)["scheduler"]
         if scheduler["paused"]:
             raise skills.Conflict(ALL_PAUSED)
+        from pmtool import skill_runtime
+        skill_runtime._check_sources(job)
+        if job.get("source_ids"):
+            choice = skill_runtime.resolve_model(conn, job["model"])
+            skill_runtime.check_source_profile(choice)
         validate_spend(conn, job)
         if skills.has_open_run(conn, project, job["id"]):
             raise skills.Conflict(skills.OPEN_JOB)

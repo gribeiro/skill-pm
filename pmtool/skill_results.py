@@ -25,6 +25,10 @@ REASON_TEXT = {
     "no_result": "The agent did not send a result.",
     "stream_limit": "The agent output exceeded the limit.",
     "answer_expired": "Question expired",
+    "source_read": "A source could not be read.",
+    "source_nondeterministic": "A source could not be read.",
+    "source_profile": "This model runner cannot read sources with tools disabled.",
+    "source_output": "The model returned an invalid set of additions.",
 }
 STOPPING_ERROR = "Waiting for the runner to stop."
 TERMINAL = ("succeeded", "failed", "stopped", "timed_out", "budget_reached")
@@ -260,7 +264,7 @@ def public(conn, row):
     r = _load(row["result_json"])
     usage = clean_usage(_load(row["usage_json"]))
     trigger = snap.get("schedule_trigger")
-    return {
+    out = {
         "id": row["id"], "project": row["project"], "job_id": row["job_id"],
         "slug": snap.get("slug"), "title": snap.get("title"),
         "job_revision": row["job_revision"], "model": snap.get("model"),
@@ -286,10 +290,19 @@ def public(conn, row):
         else None,
     }
 
+    if snap.get("sources"):
+        from pmtool import skill_source_outputs
+        previous = skill_source_outputs.undone(conn, row["id"])
+        out["additions_undone"] = previous
+        out["can_undo_additions"] = previous is None and bool(
+            skill_source_outputs.receipts(conn, row["id"]))
+    return out
+
 
 def get_row(conn, project, run_id):
-    row = conn.execute("SELECT * FROM skill_runs WHERE id = ? AND project = ?",
-                       (run_id, project)).fetchone()
+    from pmtool import skill_source_privacy
+    row = conn.execute("SELECT * FROM skill_runs WHERE id = ? AND project = ? AND "
+                       + skill_source_privacy.visible_run(conn), (run_id, project)).fetchone()
     if row is None:
         raise KeyError("Unknown saved job run.")
     return row
@@ -307,7 +320,9 @@ def history(conn, project, slug=None, before=None, limit=HISTORY_LIMIT):
         raise skills.Invalid("before", "Use a run number.")
     if db_project(conn, project) is None:
         raise KeyError("Unknown project.")
-    sql = "SELECT r.* FROM skill_runs r WHERE r.project = ?"
+    from pmtool import skill_source_privacy
+    sql = "SELECT r.* FROM skill_runs r WHERE r.project = ? AND " + \
+        skill_source_privacy.visible_run(conn, "r")
     args = [project]
     if slug is not None:
         job = conn.execute("SELECT id FROM skill_jobs WHERE project = ? AND"

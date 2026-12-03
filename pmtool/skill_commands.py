@@ -516,6 +516,8 @@ def run(argv, environ=None):
             row = conn.execute("SELECT * FROM skill_runs WHERE id = ?",
                                (run_id,)).fetchone()
             rt = _authenticate(row, segment, token)
+            if rt_.snapshot(row).get("sources"):
+                raise _Inactive()
             return _charged(conn, row, rt, run_id, segment, argv)
     except _Inactive:
         return {"error": INACTIVE}, 2

@@ -36,7 +36,7 @@ _USER_ONLY_REFUSALS = {
     prefix + "cmd_" + command: message
     for prefix, commands, message in (
         (SKILL_CLI, ("add", "edit", "copy", "delete"), USER_ONLY_TEXT),
-        (SKILL_RUN_CMD, ("run", "stop", "answer"), USER_ONLY_TEXT),
+        (SKILL_RUN_CMD, ("run", "stop", "answer", "undo"), USER_ONLY_TEXT),
         (SKILL_SCHEDULE_CMD, ("set", "pause", "resume", "skip_next", "run_now",
                               "remove", "pause_all", "resume_all", "limit"), USER_ONLY_TEXT))
     for command in commands

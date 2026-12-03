@@ -38,11 +38,27 @@ folder lists first and allow only `kb add`, `triage add` and the required
 `skill done`. A copy starts with no sources. Pause and Remove stop open
 runs that use the source. Resume a paused source to make it available again.
 After removal, update each job's selection. Jobs with sources require a
-model runner certified with every tool disabled.
+model runner certified with every tool disabled. The approved list is
+empty, so these jobs report “This model runner cannot read sources with
+tools disabled.” before reading any input.
+
+A certified source session receives the newest five records from each
+granted source in the seven UTC days before the run starts, up to 32 KiB
+including framing. pm checks every approved program digest and compares
+two maps of the same fetched items before it sends any records. Source
+text reaches the model on stdin as quoted JSON inside the outside-data
+fence. The model session has no tools or pm command credentials.
+
+pm validates the returned Knowledge and Triage additions and writes them
+together. Each addition shows “Sources used” with its run, source and
+record reference. Use “Undo run additions” on the run or
+`pm skill undo RUN` to remove the whole batch. If any addition changed
+or was used, the entire batch stays. Source run details and additions
+are available on this computer.
 
 ## What a run is
 
-A run starts the job's model in the background on **your own login**: the
+A job without sources starts its model in the background on **your own login**: the
 stock `claude` or `codex` program, exactly as `pm worker launch` would,
 with your home folder and its runner configuration. There is no container:
 the agent has your full file and network access. pm adds no credential
@@ -66,7 +82,8 @@ the runner uses its normal login. A run never falls back to another model.
 
 Only you: from the board on this computer (the run, stop and answer
 routes are loopback only; a device on the network can read runs and
-history) or from your terminal (`pm skill run`, `stop`, `answer` are
+history for jobs without sources) or from your terminal (`pm skill run`,
+`stop`, `answer` and `undo` are
 refused to every agent: the PM, workers, leads, the assistant). A saved
 job run cannot start a run, its own or another's: its pm accepts only the
 commands below.
