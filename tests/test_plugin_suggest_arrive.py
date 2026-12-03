@@ -255,6 +255,22 @@ class EndToEnd(ArriveCase):
                       js)
 
 
+class ArrivedName(ArriveCase):
+    # Found proving the feature on this project's history: once the folder
+    # arrived its name is taken, and the Answered line said NAME-2.
+    def test_the_arrived_line_names_the_plugin_that_arrived(self):
+        self.create()
+        self.branch(SLUG, self.plugin_files())
+        self.j(*self.G, "merge", SLUG, "--no-tests")
+        with mock.patch.object(ps, "installed_names",
+                               return_value=set(TAKEN) | {NAME}):
+            data = ps.suggest(self.conn, "p", repo=self.repo)
+        s, = [s for s in data["answered"] if s["id"] == SHOTS]
+        self.assertEqual(s["plugin"], NAME)
+        self.assertIn("pm plugin enable %s)" % NAME,
+                      ps.fmt_text(data, user=True))
+
+
 class NotFound(ArriveCase):
     def test_merge_without_the_manifest_warns_and_merges(self):
         self.create()
