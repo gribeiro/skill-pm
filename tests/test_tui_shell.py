@@ -13,7 +13,7 @@ from unittest import mock
 
 from pmtool import cli, db, plugin_trust, prefs, requests_store, roadmap, text_mask
 from pmtool import tui_cli
-from pmtool.tui_model import Snapshot, State, handle_key, refresh
+from pmtool.tui_model import SCREENS, Snapshot, State, handle_key, refresh, screen_for
 from pmtool.tui_render import Cell, render
 from scripts import proc_watch
 
@@ -43,6 +43,14 @@ class TuiRenderAndKeysTest(unittest.TestCase):
         self.state = State("demo", snapshot=Snapshot(
             1, (HOSTILE,), (), (HOSTILE,)))
 
+    def unframed(self):
+        """A screen still drawn with the title and status lines; a framed
+        screen's own tests check its frame."""
+        spec = next((s for s in SCREENS if not s.framed and s.key != "a"), None)
+        if spec is None:
+            self.skipTest("every screen with a preview is framed")
+        return spec.key
+
     def test_each_screen_at_both_sizes_in_colour_and_mono(self):
         for width, height in ((80, 24), (120, 40)):
             for colour in (False, True):
@@ -52,6 +60,8 @@ class TuiRenderAndKeysTest(unittest.TestCase):
                                       colour=colour, screen=name):
                         state, actions = handle_key(self.state, key)
                         self.assertEqual(actions, ())
+                        if screen_for(state).framed:
+                            continue
                         lines = render(state, width, height, colour)
                         self.assertEqual(len(lines), height)
                         self.assertTrue(all(sum(c.width for c in row) < width
@@ -72,22 +82,23 @@ class TuiRenderAndKeysTest(unittest.TestCase):
                                          "status" if colour else "plain")
 
     def test_truncation_keeps_combining_marks_and_leaves_out_half_a_wide_cell(self):
-        state = State("demo", snapshot=Snapshot(
-            1, ("x" * 78 + "界", "x" * 78 + "éz",
-                "x" * 77 + "界́z"), (), ()))
+        rows = ("x" * 78 + "界", "x" * 78 + "éz",
+                "x" * 77 + "界́z")
+        state = State("demo", screen=self.unframed(), snapshot=Snapshot(1, rows, (), rows))
         rows = render(state, 80, 24, False)
         self.assertEqual(row_text(rows[2]), "x" * 78)
         self.assertEqual(row_text(rows[3]), "x" * 78 + "é")
         self.assertEqual(row_text(rows[4]), "x" * 77 + "界́")
 
     def test_unterminated_control_string_is_removed(self):
-        state = State("demo", snapshot=Snapshot(
-            1, ("hello\x1b]0;discard this", "hello\x9fdiscard this"), (), ()))
+        rows = ("hello\x1b]0;discard this", "hello\x9fdiscard this")
+        state = State("demo", screen=self.unframed(), snapshot=Snapshot(1, rows, (), rows))
         self.assertEqual([row_text(row) for row in
                           render(state, 80, 24, False)[2:4]],
                          ["hello", "hello"])
 
     def test_help_keys_and_small_windows(self):
+        self.state = State("demo", screen=self.unframed(), snapshot=self.state.snapshot)
         state, actions = handle_key(self.state, "?")
         self.assertFalse(actions)
         for width, height in ((40, 10), (80, 24), (120, 40)):
@@ -269,8 +280,7 @@ class TuiPtyTest(unittest.TestCase):
 
     def test_keys_live_refresh_resize_and_restoration(self):
         with self.session(NO_COLOR="") as (child, master, slave):
-            out = self.read_until(master, b"Live")
-            self.assertIn(b"Board", out)
+            out = self.read_until(master, b"Board")
             self.assertIn("Visible 界é".encode(), out)
             self.assertNotIn(b"EVIL TITLE", out)
             self.assertNotIn(b"ANOTHER TITLE", out)
@@ -300,7 +310,7 @@ class TuiPtyTest(unittest.TestCase):
 
     def test_ask_pastes_edits_and_sends_a_request(self):
         with self.session(NO_COLOR="") as (child, master, _):
-            self.read_until(master, b"Live")
+            self.read_until(master, b"Board")
             os.write(master, b"an")
             self.read_until(master, b"Enter Send")
             os.write(master, b"\x1b[200~" + "Ask 界\nKeep qra?".encode() + b"\x1b[201~")
@@ -326,14 +336,14 @@ class TuiPtyTest(unittest.TestCase):
 
     def test_colour_terminal_uses_the_palette(self):
         with self.session() as (child, master, _):
-            out = self.read_until(master, b"Live")
-            self.assertIn(b"\x1b[46m", out)
+            out = self.read_until(master, b"Board")
+            self.assertIn(b"\x1b[33m", out)  # the task's P1, yellow
             os.write(master, b"q")
             self.assertEqual(self.wait_for_exit(child, master), 0)
 
     def test_monochrome_terminal_and_ctrl_c_restore_modes(self):
         with self.session(TERM="vt100") as (child, master, slave):
-            self.read_until(master, b"Live")
+            self.read_until(master, b"Board")
             flags = termios.tcgetattr(slave)[3]
             self.assertTrue(flags & termios.ISIG)
             self.assertFalse(flags & (termios.ECHO | termios.ICANON))

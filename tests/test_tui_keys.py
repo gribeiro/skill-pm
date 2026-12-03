@@ -137,7 +137,6 @@ class TuiScreenPlugTest(unittest.TestCase):
             state = State("demo", screen=spec.key)
             result = spec.handle_key(state, "f12", 80, 24)
             self.assertTrue(result is None or result[0] is state)
-            self.assertFalse(spec.framed)  # no screen is restyled yet
 
     def test_a_framed_screen_gets_the_tab_bar_key_bar_and_its_sheet(self):
         with self.framed():
@@ -190,8 +189,8 @@ class TuiKeysPtyTest(unittest.TestCase):
                 terminal.setUp()
                 self.addCleanup(terminal.doCleanups)
                 with terminal.session(**env) as (child, master, _):
-                    out = terminal.read_until(master, b"Live")
-                    self.assertEqual(b"\x1b[46m" in out, not env)
+                    out = terminal.read_until(master, b"Board")
+                    self.assertEqual(b"\x1b[33m" in out, not env)  # P1, yellow
                     # Pasted text on the Board is not read as keys: q stays.
                     os.write(master, b"\x1b[200~q?\x1b[201~a")
                     terminal.read_until(master, b"Request preview")
