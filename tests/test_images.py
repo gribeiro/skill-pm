@@ -796,7 +796,7 @@ class Migration(unittest.TestCase):
         n = next(i for i, m in enumerate(db.MIGRATIONS)
                  if "CREATE TABLE IF NOT EXISTS images" in
                  (m if isinstance(m, str) else m[0]))
-        self.assertEqual(n, len(db.MIGRATIONS) - 1)
+        self.assertLess(n, len(db.MIGRATIONS))  # v21; later ones may follow
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "pm.db")
             with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:n]):

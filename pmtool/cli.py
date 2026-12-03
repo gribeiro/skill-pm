@@ -524,6 +524,11 @@ def cmd_project_set(ctx, args):
         refused = qa.cap_refusal()  # the user's only; before any write
         if refused:
             raise PMError(refused)
+    if args.hidden is not None:
+        from pmtool import project_hidden
+        refused = project_hidden.refusal()  # the user's only, too
+        if refused:
+            raise PMError(refused)
     fields = {}
     for k in db.PROJECT_FIELDS:
         v = getattr(args, k, None)
@@ -603,7 +608,8 @@ def cmd_project_list(ctx, args):
     from pmtool import ref_fence
     user = ref_fence.for_user()
     rows = [_project_out(r) for r in db.list_projects(ctx.conn)]
-    text = "\n".join("%s  %s" % (r["name"], ref_fence.quote(
+    from pmtool.project_hidden import label
+    text = "\n".join("%s  %s" % (label(r), ref_fence.quote(
         r["goal"], user=user) if r.get("goal") else "")
                      for r in rows) or "no projects"
     return {"projects": rows}, text
@@ -644,6 +650,12 @@ def register_project(sub):
                    help="hide done tasks this many days after they were "
                         "done from pm status, pm task list and the board "
                         "(default 14; 0 = never); nothing is deleted")
+    s.add_argument("--hidden", dest="hidden",
+                   action=argparse.BooleanOptionalAction, default=None,
+                   help="leave the project out of the board's project "
+                        "picker and All projects (display only: its tasks, "
+                        "runs and pm commands are untouched); only the "
+                        "user, in a terminal, may change it (default off)")
     s.add_argument("--qa", dest="qa", action=argparse.BooleanOptionalAction,
                    default=None,
                    help="QA at sprint end: `pm sprint close` adds a QA task "

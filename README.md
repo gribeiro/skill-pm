@@ -42,6 +42,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
   - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras (an Ask the PM button stays in the header); press it again to get the full board back.
   - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark) is separate: it picks the theme's light or dark version. It is in Settings > Board and the command menu ("Mode: Dark"), and at the right of the header on a wide screen when there is room. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
   - **From your phone:** `pm lan passcode`, then `pm serve --ensure --lan`, opens the board to your home network behind a passcode login; plain HTTP, so only on a network you trust ([docs/lan.md](docs/lan.md)).
+  - **Hide a project:** Settings > Projects on the board takes a project off the board's picker and All projects; its tasks and agents carry on, and you can show it again there.
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor. A finished squad can be archived from its card on the Squads page (or `pm squad archive`): it leaves the lists with its history kept, Show archived lists it again, and Restore brings it back.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
@@ -123,7 +124,7 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has nine sections, each also at `/settings/<section>`: Project, Milestones, Board, Models, Server, Network, Updates, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has ten sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 
