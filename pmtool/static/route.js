@@ -64,13 +64,20 @@ export function syncUrl() {
   }
 }
 
+function setRoute(r) {
+  state.view = r.view;
+  state.squad = r.squad;
+  state.section = r.section || "";
+  // The shared HTML can paint before the modules and the first poll. Its
+  // board-only shell stays hidden until the router has selected the board.
+  document.documentElement.toggleAttribute("data-board-route", r.view === "board");
+}
+
 // Apply the URL's view; refetch when the task set it needs changed.
 export function applyRoute() {
   var r = parseRoute();
   var squadChanged = r.squad !== state.squad;
-  state.view = r.view;
-  state.squad = r.squad;
-  state.section = r.section || "";
+  setRoute(r);
   state.squadMissing = null;
   var projectChanged = false;
   if (needsProject() && state.project === ALL && state.projects.length) {
@@ -96,10 +103,7 @@ export function go(url) {
 
 // Called once at startup: the view and ?project= from the URL.
 export function initRoute() {
-  var r = parseRoute();
-  state.view = r.view;
-  state.squad = r.squad;
-  state.section = r.section || "";
+  setRoute(parseRoute());
   var m = /[?&]project=([^&]*)/.exec(window.location.search);
   if (m) {
     try { state.urlProject = decodeURIComponent(m[1].replace(/\+/g, " ")); } catch (e) { /* ignore */ }
