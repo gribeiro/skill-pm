@@ -496,9 +496,14 @@ class HostTrialReportTest(TrialCase):
                          else runs, [], runs)
         # A second Codex session is refused the role.
         self.pm("pm", "claim", "--json", who="second", rc=1)
+        # The trial's board, still running (this process stands in for
+        # it): recorded after the trial was made, for the trial's database.
         with open(os.path.join(self.trial, "pmhome", "serve.json"),
                   "w") as f:
-            json.dump({"port": 8790, "pid": 0}, f)
+            json.dump({"port": 8790, "pid": os.getpid(),
+                       "started": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                time.gmtime()),
+                       "db": self.t["pm_db"]}, f)
 
     def report(self, *args, rc=0):
         proc = subprocess.run(
