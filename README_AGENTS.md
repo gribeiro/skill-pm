@@ -394,7 +394,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Runs and stats
 
-<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, ce2b6fa3 -->
+<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, 2259ea15 -->
 | command | does |
 |---|---|
 | `pm insights [--window sprint\|N\|all] [--all]` | findings to act on, one sentence each: what keeps going wrong, where the work gets stuck, what it cost (default: the last 3 sprints; at most 5 per question, `--all`: every one; `--json`: as `GET /api/insights/findings`) |
@@ -413,7 +413,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm insights undo INSIGHT` | you only: show a dismissed or wrong insight again (a "wrong" one's section leaves `analyst-corrections`); what was done from it, a filed task, stays |
 | `pm insights write [--wait S] [--sprint NAME]` | you or the PM: start the Insights analyst, an AI session that reads the project and writes three to five checked conclusions (also started by `pm sprint close` when `insights.auto` is on, and by the board's Look again); one run at a time; prints the run and its log |
 | `pm insights wrong INSIGHT REASON` | you only: mark an insight wrong; your reason is appended to the knowledge base page `analyst-corrections` (created on first use), which every analyst run is given, and the insight folds as "You marked this wrong" |
-| `pm run start SLUG [--model M] [--note TEXT] [--force] [--transcript PATH]` | record that a worker started on a task (`--model` defaults to its [routed model](#model-routing)) |
+| `pm run start SLUG [--model NAME \| --as-subagent] [--note TEXT] [--force] [--transcript PATH]` | record a sub-agent run if the [launch plan](#model-routing) allows it, or use an explicit model or the session model with the matching flag |
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT] [--no-archive]` | record the reviewed outcome of the task's open run |
 | `pm run alive SLUG [--minutes N] [--note TEXT]` | the PM (or a lead, or you): the task's run, open for hours, is alive; for N minutes (default 60, at most 240) `pm request wait` doesn't wake the PM for it as a stale run, and `pm status --json` shows `seen_alive_until` on it. `pm run finish` ends the mark. Logged as `run_alive` |
 | `pm run list SLUG` | a task's runs and their summary |
@@ -502,7 +502,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 
 ### Board server
 
-<!-- generated: board-server.commands from reference/ by scripts/reference.py, 94e0252c -->
+<!-- generated: board-server.commands from reference/ by scripts/reference.py, 2e826a21 -->
 | command | does |
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
@@ -512,6 +512,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 | `pm lan passcode [--generate \| --stdin]` | set the passcode network devices log in with: a hidden prompt (asked twice) or one line of stdin, never the command line; `--generate` makes one and prints it once. Ends every session. Refused for agents |
+| `pm tui` | open the user's read-only terminal app with live previews of the Board, Ask the PM and Roadmap. Press `b`, `a`, or `r` to switch screens, `?` for help, and `q` to quit. Works without the board server |
 | `pm lan status` | whether a passcode is set, the devices logged in (address, since, until, browser), where a board on this home is reachable from the network, what a device can do and the last agents devices started or stopped |
 | `pm lan logout-all` | end every device's session |
 | `pm lan off` | close the running board's network listener (`SIGUSR2`); the board stays on this computer |

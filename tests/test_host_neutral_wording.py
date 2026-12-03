@@ -146,6 +146,11 @@ ALLOWED = [
      RUNNER),
     ("docs/hosts-checklist.md", "as the script says. Codex and Claude",
      CC),
+    ("docs/hosts-checklist.md", "Task 1 also uses it when `claude`",
+     RUNNER),
+    ("docs/hosts-checklist.md", "Claude Code launches task 3", CC),
+    ("docs/hosts-checklist.md", "task 1 on Opus with `--runner claude`",
+     RUNNER),
     ("docs/hosts-checklist.md", "Claude Code's sub-agents share the PM's "
      "id", CC),
     ("docs/hosts-checklist.md", "Claude Code attaches the Agent tool's "
