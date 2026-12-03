@@ -33,7 +33,7 @@ USER_ONLY = frozenset(
     [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")] +
     [SKILL_SCHEDULE_CMD + "cmd_" + command for command in
      ("set", "pause", "resume", "skip_next", "run_now", "remove",
-      "pause_all", "resume_all", "limit")])
+      "pause_all", "resume_all", "limit", "tick")])
 USER_ONLY_TEXT = "Only you can change saved jobs."
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.

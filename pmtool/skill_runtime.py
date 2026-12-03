@@ -388,6 +388,12 @@ def build_brief(conn, project, snap, run_id, segment, rt, question=None,
         "",
         "Saved job: %s" % snap["title"],
         "",
+    ]
+    trigger = snap.get("schedule_trigger")
+    if isinstance(trigger, dict):
+        from pmtool.skill_schedule_tick import trigger_text
+        lines += [_fenced("What started this run", trigger_text(trigger)), ""]
+    lines += [
         "pm commands you may use (pm refuses every other command and every "
         "other form of these):",
     ]
@@ -496,20 +502,77 @@ def start(conn, project, slug, revision, hint=None):
         if model_slots_full(conn, project, choice["name"]):
             raise skills.Conflict(SLOT_FULL)
         prerequisites(conn, project, key)
-        sprint = db.active_sprint(conn, project)
-        snap = _snapshot(stored, choice, sprint["name"] if sprint else None)
-        rt = dict(RUNTIME_DEFAULTS, nonce=secrets.token_hex(16), root=root)
-        now = db.now()
-        run_id = conn.execute(
-            "INSERT INTO skill_runs (project, job_id, job_revision,"
-            " snapshot_json, state, started, updated, runtime_json) VALUES"
-            " (?, ?, ?, ?, 'starting', ?, ?, ?)",
-            (project, stored["id"], stored["revision"], skills.encode(snap),
-             now, now, skills.encode(rt))).lastrowid
-        row = _row(conn, run_id)
-        _event(conn, project, row, "skill_run_start", "starting")
+        run_id, snap, rt = insert_run(conn, project, stored, choice, root)
     _launch(conn, project, run_id, 1, rt["nonce"], snap, rt, env)
     return results.public(conn, _row(conn, run_id))
+
+
+def insert_run(conn, project, stored, choice, root, trigger=None):
+    """Insert the ``starting`` row of a run of the materialized job
+    ``stored`` and log its start, inside the caller's write transaction.
+    A scheduled run (``trigger``: its ``schedule_trigger``) also records
+    its claim's boot and suspend-excluding clock, which time its handoff
+    (:func:`_handoff_lost`). Returns ``(run_id, snapshot, runtime)``."""
+    sprint = db.active_sprint(conn, project)
+    snap = _snapshot(stored, choice, sprint["name"] if sprint else None)
+    rt = dict(RUNTIME_DEFAULTS, nonce=secrets.token_hex(16), root=root)
+    if trigger is not None:
+        snap["schedule_trigger"] = dict(trigger)
+        rt.update(claim_boot=boot_id(), claim_mono=time.monotonic())
+    now = db.now()
+    run_id = conn.execute(
+        "INSERT INTO skill_runs (project, job_id, job_revision,"
+        " snapshot_json, state, started, updated, runtime_json) VALUES"
+        " (?, ?, ?, ?, 'starting', ?, ?, ?)",
+        (project, stored["id"], stored["revision"], skills.encode(snap),
+         now, now, skills.encode(rt))).lastrowid
+    _event(conn, project, _row(conn, run_id), "skill_run_start", "starting")
+    return run_id, snap, rt
+
+
+_BOOT = []
+
+
+def boot_id():
+    """This boot's identity (Linux boot ID, macOS boot-session UUID), or
+    None when it can't be read. Read once per process; no subprocess."""
+    if _BOOT:
+        return _BOOT[0]
+    found = None
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
+            found = f.read().strip() or None
+    except (OSError, ValueError):
+        pass
+    if found is None and sys.platform == "darwin":
+        try:
+            import ctypes
+            libc = ctypes.CDLL(None)
+            buf = ctypes.create_string_buffer(128)
+            size = ctypes.c_size_t(len(buf))
+            if libc.sysctlbyname(b"kern.bootsessionuuid", buf,
+                                 ctypes.byref(size), None,
+                                 ctypes.c_size_t(0)) == 0:
+                found = buf.value.decode("ascii", "ignore") or None
+        except (OSError, AttributeError, ValueError):
+            found = None
+    _BOOT.append(found)
+    return found
+
+
+def _handoff_lost(rt):
+    """For a scheduled claim with no registered wrapper: lost once the
+    handoff grace has passed on the suspend-excluding clock of the same
+    boot (a sleep does not turn a frozen launcher into a dead one), or at
+    once after a reboot (a previous boot can never register a claim)."""
+    then, boot = rt.get("claim_mono"), boot_id()
+    if boot is not None and rt.get("claim_boot") is not None and \
+            boot != rt["claim_boot"]:
+        return True
+    if not isinstance(then, (int, float)):
+        return True
+    now = time.monotonic()
+    return now < then or now - then >= LAUNCH_LOST_S
 
 
 def model_slots_full(conn, project, model, run=None):
@@ -630,7 +693,20 @@ def _settle_now(conn, project, run_id, segment, nonce, state, reason,
                      runtime_json=rt, **cols)
         if ok and state != "waiting":
             _event(conn, project, row, "skill_run_end", state, reason)
+            _schedule_settled(conn, run_id)
         return ok
+
+
+def _schedule_settled(conn, run_id):
+    """A scheduled run's charge and failure streak, in the transaction
+    that ended it. A failure here leaves the reservation outstanding for
+    the next tick's reconciliation; it never blocks the settlement."""
+    from pmtool import skill_schedule_budget
+    try:
+        with db.write_tx(conn):
+            skill_schedule_budget.settle_run(conn, run_id)
+    except Exception:  # noqa: BLE001 - the tick settles it again
+        pass
 
 
 def _group_gone(pid):
@@ -717,7 +793,11 @@ def settle(conn, project, run_id, cleaned=False, segment=None, nonce=None):
     pid = rt["wrapper_pid"]
     if not pid:
         age = _age(row["updated"])
-        if age is not None and age >= LAUNCH_LOST_S:
+        if "claim_mono" in rt:  # a scheduled claim (insert_run)
+            lost = _handoff_lost(rt)
+        else:
+            lost = age is not None and age >= LAUNCH_LOST_S
+        if lost:
             if row["state"] == "stopping":
                 _settle_now(conn, project, run_id, seg, rt["nonce"],
                             "stopped", "user_stopped")
@@ -854,6 +934,7 @@ def stop(conn, project, run_id):
                     runtime_json=dict(rt, token_hash=None))
             _event(conn, project, row, "skill_run_end", "stopped",
                    "user_stopped")
+            _schedule_settled(conn, run_id)
             return results.public(conn, _row(conn, run_id))
         if row["state"] in ("starting", "running"):
             rt["finish"] = "stop"

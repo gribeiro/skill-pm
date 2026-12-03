@@ -400,19 +400,11 @@ def limit(conn, revision, cents):
 
 
 def run_now(conn, project, slug, body, *, hint=None):
-    """Validate the request. The schedule run engine owns admission and launch."""
+    """Start a scheduled run now (pmtool/skill_schedule_tick.py owns the
+    admission, the claim and the launch). Returns ``{run}``."""
     _keys(body, ("revision", "job_revision"))
     revision = skills._int("revision", body.get("revision"), 0)
     job_revision = skills._int("job_revision", body.get("job_revision"), 0)
-    with db.write_tx(conn):
-        _, job, _, _ = _load_change(conn, project, slug, revision, job_revision)
-        scheduler = scheduler_status(conn)["scheduler"]
-        if scheduler["paused"]:
-            raise skills.Conflict(ALL_PAUSED)
-        validate_spend(conn, job)
-        if skills.has_open_run(conn, project, job["id"]):
-            raise skills.Conflict(skills.OPEN_JOB)
-        if (scheduler["charged_cents"] + scheduler["reserved_cents"] +
-                job["budget_cents"] > scheduler["daily_cap_cents"]):
-            raise skills.Conflict(DAILY_LIMIT)
-        raise skills.Conflict("Scheduled run launching is unavailable.")
+    from pmtool import skill_schedule_tick
+    return skill_schedule_tick.run_now(conn, project, slug, revision, job_revision,
+                                       hint=hint)

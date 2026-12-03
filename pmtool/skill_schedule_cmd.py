@@ -15,6 +15,8 @@ TIMER_LABELS = {
     "stopped": "Scheduler stopped",
     "error": "Scheduler could not start",
 }
+FAILED_WHERE = ("It waits in Needs you as \u201cSaved job schedule paused\u201d "
+                "until you resume or remove it.")
 PREFLIGHT_TEXT = {
     "model_unavailable": skills.NO_MODEL,
     "price_unavailable": schedules.NO_SPEND,
@@ -86,6 +88,8 @@ def _schedule_text(schedule, scheduler):
               "review": schedules.REVIEW}.get(schedule["state"])
     if reason:
         lines.append(reason)
+        if schedule["state"] == "failed":
+            lines.append(FAILED_WHERE)
     else:
         if scheduler["paused"]:
             lines.append("All schedules paused")
@@ -232,6 +236,12 @@ def cmd_status(ctx, args):
                 lambda out: _status_text(out["scheduler"]))
 
 
+def cmd_tick(ctx, args):
+    from pmtool import skill_schedule_tick
+    return _run(ctx, lambda: {"tick": skill_schedule_tick.tick(ctx.conn)},
+                lambda out: skill_schedule_tick.summary_text(out["tick"]))
+
+
 def cmd_pause_all(ctx, args):
     return _run(ctx, lambda: schedules.pause_all(
         ctx.conn, {"revision": _revision(args)}), "All schedules paused")
@@ -274,6 +284,8 @@ def register(commands):
             sub.add_argument("--before", metavar="ID")
             sub.add_argument("--limit", metavar="N")
     cli.add_command(actions, "status", cmd_status, "Show scheduler status and allowance")
+    cli.add_command(actions, "tick", cmd_tick,
+                    "Check schedules once and start what is due (the timer's step)")
     for name, handler, help_text in (
         ("pause-all", cmd_pause_all, "Pause all scheduled starts"),
         ("resume-all", cmd_resume_all, "Resume all scheduled starts"),
