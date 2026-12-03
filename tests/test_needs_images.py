@@ -344,8 +344,8 @@ class NeedsImagesInChrome(unittest.TestCase):
         b.cdp.call("Input.dispatchDragEvent", type="drop", x=x, y=y, data=data)
 
     def choose(self, path, form, hold=False):
-        """"Add image" by keyboard, then the file in the chooser it opens.
-        hold: the upload waits (Fetch) until release() is called."""
+        """"Add image" by keyboard, then the file (or the list of files) in
+        the chooser it opens. hold: the upload waits (Fetch) until release() is called."""
         b = self.b
         b.cdp.call("Page.setInterceptFileChooserDialog", enabled=True)
         b.js("document.querySelector(%s).focus(), 1" % json.dumps(form + " .img-add"))
@@ -354,14 +354,15 @@ class NeedsImagesInChrome(unittest.TestCase):
         b.cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter", windowsVirtualKeyCode=13)
         self.assertIsNotNone(ev, "no file chooser opened")
         self.assertTrue(ev.get("mode") in ("selectMultiple", None), ev)
+        paths = path if isinstance(path, list) else [path]
         if hold:
             b.cdp.call("Fetch.enable", patterns=[{"urlPattern": "*/api/images/%s?key=*" % P,
                                                   "requestStage": "Request"}])
-            paused = b.call_until("DOM.setFileInputFiles", "Fetch.requestPaused", files=[path],
+            paused = b.call_until("DOM.setFileInputFiles", "Fetch.requestPaused", files=paths,
                                   backendNodeId=ev["backendNodeId"])
             self.assertIsNotNone(paused, "the upload never started")
             return paused["requestId"]
-        b.cdp.call("DOM.setFileInputFiles", files=[path], backendNodeId=ev["backendNodeId"])
+        b.cdp.call("DOM.setFileInputFiles", files=paths, backendNodeId=ev["backendNodeId"])
         b.cdp.call("Page.setInterceptFileChooserDialog", enabled=False)
         return None
 
@@ -500,6 +501,104 @@ class NeedsImagesInChrome(unittest.TestCase):
                                        "n.getBoundingClientRect().top))).size" % json.dumps(form + " .img-tile"))
                         self.assertEqual(per_row, 1)
                     self.shot("%d-%s" % (w, mode))
+
+    def heard_js(self):
+        """Collect what announce() says (the #announcer region) from now on."""
+        return ("(() => { window.__heard = []; const a = document.getElementById('announcer');"
+                " new MutationObserver(() => { if (a.textContent) __heard.push(a.textContent); })"
+                ".observe(a, {childList: true, characterData: true, subtree: true}); return 1; })()")
+
+    def msg(self, form):
+        return self.b.js("(() => { const m = document.querySelector(%s); return m.hidden ? null : m.textContent; })()"
+                         % json.dumps(form + " .img-msg"))
+
+    def test_3_a_batch_past_six_then_keep_it(self):
+        """Seven PNGs and an SVG at once: six go in and one message says
+        what happened to the other two (the SVG too); a later refusal of
+        Send ("Keep it" with images) replaces it, a paste at the limit
+        replaces that, and a remove takes the message away."""
+        c = self.conn()
+        if not db.get_task(c, P, "n-lim"):
+            db.add_task(c, P, "n-lim", "Pick the hosting plan", sprint=db.active_sprint(c, P)["name"],
+                        priority="P2", owner="you")
+        pngs = []
+        for i in range(8):
+            path = os.path.join(self.b.tmp, "lim%d.png" % i)
+            with open(path, "wb") as f:
+                f.write(fx.png(120 + 10 * i, 90, (20 + 25 * i, 90, 140)))
+            pngs.append(path)
+        batch = pngs[:7] + [self.files["bad.svg"]]
+        words = ("An answer can carry at most 6 images, so 2 of the 8 files weren't added: remove one to add "
+                 "another. Of those, 1 is an SVG image, and SVG isn't accepted because it can carry scripts: "
+                 "export it as PNG.")
+        form = self.form("n-lim")
+        for w, mode in ((1440, "light"), (390, "dark")):
+            with self.subTest(w=w, mode=mode):
+                c = self.conn()
+                for img in images.drafts(c, P, "task:n-lim"):
+                    images.remove_draft(c, P, img["id"])
+                b = self.load(w, mode, touch=w == 390)
+                self.open_row("n-lim")
+                b.js(self.heard_js())
+                self.choose(batch, form)
+                self.ready(form, 6)
+                b.wait("(window.__heard || []).indexOf(%s) >= 0" % json.dumps(words), 10)
+                self.assertEqual(self.msg(form), words)
+                self.assertFalse(b.js("!!document.querySelector(%s)"
+                                      % json.dumps(form + ' .img-tile[data-state="failed"]')))
+                self.no_overflow("limit at %d" % w)
+                b.js("document.querySelector(%s).scrollIntoView({block: 'center'}), 1" % json.dumps(form + " .img-msg"))
+                self.shot("%d-%s-limit" % (w, mode))
+                # "Keep it" with images, sent by keyboard: its refusal, alone.
+                b.js("document.querySelector(%s).focus(), 1" % json.dumps(form + ' input[value="Keep it"]'))
+                for t in ("keyDown", "keyUp"):
+                    b.cdp.call("Input.dispatchKeyEvent", type=t, key=" ", code="Space", windowsVirtualKeyCode=32,
+                               **({"text": " "} if t == "keyDown" else {}))
+                self.assertTrue(b.js("document.querySelector(%s).checked" % json.dumps(form + ' input[value="Keep it"]')))
+                b.js("document.querySelector(%s).focus(), 1" % json.dumps(form + " .needs-send"))
+                b.key("Enter")
+                err = form + " > .field-error"
+                b.wait("!document.querySelector(%s).hidden" % json.dumps(err), 5)
+                self.assertEqual(b.js("document.querySelector(%s).textContent" % json.dumps(err)), na.KEEP_NO_IMAGES)
+                self.assertIsNone(self.msg(form))
+                self.shot("%d-%s-keep-it" % (w, mode))
+                # A paste at the limit: the limit's words, alone.
+                b.js("document.querySelector(%s).focus(), 1" % json.dumps(form + " .needs-send"))
+                self.paste(pngs[7], form)
+                b.wait("(() => { const m = document.querySelector(%s); return !m.hidden && m.textContent === %s; })()"
+                       % (json.dumps(form + " .img-msg"), json.dumps(images.TOO_MANY)), 5)
+                self.assertTrue(b.js("document.querySelector(%s).hidden" % json.dumps(err)))
+                b.wait("__heard[__heard.length - 1] === %s" % json.dumps(images.TOO_MANY), 5)
+                # A remove: no message.
+                b.js("document.querySelector(%s).focus(), 1" % json.dumps(form + " .img-remove"))
+                b.key("Enter")
+                self.ready(form, 5)
+                self.assertIsNone(self.msg(form))
+
+    def test_4_the_words_for_files_left_out(self):
+        """limitWords, every shape of a batch stopped at six."""
+        b = self.load(1440, "light")
+        cases = [
+            ({"total": 1, "left": 1, "wrong": 0, "svg": 0}, True, images.TOO_MANY),
+            ({"total": 1, "left": 1, "wrong": 1, "svg": 0}, True, images.TOO_MANY + " That file isn't a PNG, "
+             "JPEG, WebP or GIF image, so it can't be added at all."),
+            ({"total": 3, "left": 3, "wrong": 0, "svg": 0}, True, "An answer can carry at most 6 images, so the "
+             "3 files weren't added: remove one to add another."),
+            ({"total": 7, "left": 1, "wrong": 0, "svg": 0}, True, "An answer can carry at most 6 images, so 1 of "
+             "the 7 files wasn't added: remove one to add another."),
+            ({"total": 9, "left": 3, "wrong": 2, "svg": 2}, True, "An answer can carry at most 6 images, so 3 of "
+             "the 9 files weren't added: remove one to add another. Of those, 2 are SVG images, and SVG isn't "
+             "accepted because it can carry scripts: export them as PNG."),
+            ({"total": 9, "left": 3, "wrong": 2, "svg": 1}, True, "An answer can carry at most 6 images, so 3 of "
+             "the 9 files weren't added: remove one to add another. Of those, 2 aren't PNG, JPEG, WebP or GIF "
+             "images, so they can't be added at all."),
+            # One of the six was refused after: "remove one" no longer applies.
+            ({"total": 8, "left": 2, "wrong": 0, "svg": 0}, False, "An answer can carry at most 6 images, so 2 of "
+             "the 8 files weren't added."),
+        ]
+        got = b.js("import('/needs-images-data.js').then(m => %s.map(c => m.limitWords(c[0], c[1])))"
+                   % json.dumps([[a, f] for a, f, _ in cases]))
+        self.assertEqual(got, [want for _, _, want in cases])
 
 
 if __name__ == "__main__":

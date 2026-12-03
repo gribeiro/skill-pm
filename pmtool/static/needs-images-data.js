@@ -20,6 +20,24 @@ export var TOO_MANY = "An answer can carry at most 6 images: remove one to add a
 export var SVG = NAME + " is an SVG image, and SVG isn't accepted because it can carry scripts. Export it as PNG and add that.";
 export var NOT_IMAGE = NAME + " isn't a PNG, JPEG, WebP or GIF image (pm looks at what is in the file, not its name), so it wasn't added.";
 export var EMPTY = NAME + " is empty.";
+// A batch stopped at MAX_COUNT: one message for every file left out.
+// b: {total (files in the batch), left (not added), wrong (of those, not
+// a PNG, JPEG, WebP or GIF), svg (of those wrong, SVG)}; full: the answer
+// still holds MAX_COUNT (else "remove one" doesn't apply). One file alone
+// at the limit is TOO_MANY, as the server says it.
+export function limitWords(b, full) {
+  var head = TOO_MANY.split(":")[0], tail = full ? ": remove one to add another." : ".";
+  var words = b.total === 1 ? (full ? TOO_MANY : head + ", so the file wasn't added.") :
+    head + ", so " + (b.left === b.total ? "the " + b.total + " files weren't added" :
+      b.left + " of the " + b.total + " files " + (b.left === 1 ? "wasn't" : "weren't") + " added") + tail;
+  if (!b.wrong) return words;
+  var one = b.wrong === 1, who = b.left === 1 ? "That file" : "Of those, " + b.wrong;
+  return words + " " + who + (b.svg === b.wrong ?
+    (one ? " is an SVG image" : " are SVG images") + ", and SVG isn't accepted because it can carry scripts: export " +
+      (one ? "it" : "them") + " as PNG." :
+    (one ? " isn't a PNG, JPEG, WebP or GIF image, so it" : " aren't PNG, JPEG, WebP or GIF images, so they") +
+      " can't be added at all.");
+}
 // needs_ask.KEEP_NO_IMAGES: the answer that sends nothing takes none.
 export var KEEP_NO_IMAGES = "“Keep it” sends nothing, so it takes no images: remove them or pick another answer.";
 
