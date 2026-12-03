@@ -198,7 +198,7 @@
 
 990 | `POST /api/roadmap/<project>/approve` / `POST /api/roadmap/<project>/unapprove` | `{ids: [N, ...]}`: approve goals / take approvals back (all or none); `{items, roadmap}` |
 
-1000 | `GET /api/route/<project>/<slug>?host=` | `pm route SLUG --json`: `{slug, model, by, rule, why, warnings, checks, default, task_model, size, suggested_size, worker, hosts, host}` (the task sheet's Model row) |
+1000 | `GET /api/route/<project>/<slug>?host=` | `pm route SLUG --json`: `{slug, model, by, rule, why, warnings, checks, default, task_model, size, suggested_size, worker, hosts, host, launch}` (`launch`: how it starts from `host`, also under each host; the task sheet's Model row) |
 
 1010 | `GET /api/route-rules/<project>` / `POST ...` | the project's routing rules in order (`{project, rules: [{id, rule, labels, priorities, sizes, squads, model, model_state, text}], default, max_rules}`) / add one (`{model, labels?, priorities?, sizes?, squads?, at?}`, 201 and the listing) |
 

@@ -5,6 +5,7 @@ routing rules (:mod:`pmtool.routing`, docs/routing.md).
 ``pm route`` takes a task slug, or ``rule`` and an action::
 
     pm route fix-login [--host codex] [--json]
+    pm route --sprint [NAME] [--host codex] [--json]
     pm route rule list
     pm route rule add --label security --priority P0 --model sonnet [--at N]
     pm route rule update 2 [--label ...] [--no-labels] [--model M] ...
@@ -17,7 +18,7 @@ squad leads and the request assistant are refused).
 
 import argparse
 
-from pmtool import cli, plugin_trust, routing
+from pmtool import cli, plugin_trust, routing, sprint_text
 
 RULE_ACTIONS = ("list", "add", "update", "remove", "move")
 WRITES = ("add", "update", "remove", "move")
@@ -84,6 +85,7 @@ def fmt_route(r, rules, host):
         c = r["hosts"][h]
         lines.append("  %s%s: %s" % (h, " (this host)" if h == host else "",
                                      c["text"]))
+        lines.append("    launch: %s" % launch_line(c["launch"], h))
     if r["size"]:
         lines.append("size: %s" % r["size"])
     else:
@@ -92,6 +94,46 @@ def fmt_route(r, rules, host):
                      "only, set it with pm task update %s --size %s)"
                      % (s["size"], s["why"], r["slug"], s["size"]))
     return "\n".join(lines)
+
+
+def launch_line(launch, host):
+    """``pm route SLUG``'s ``launch:`` line for one host."""
+    text = routing.launch_text(launch, host)
+    if launch["how"] == "none":
+        return text
+    if launch["command"]:
+        text += ": " + launch["command"]
+    return text
+
+
+def _table(plan, host):
+    rows = [(t["slug"], t["model"], t["why"],
+             routing.launch_text(t["launch"] if plan["host"] else
+                                 t["hosts"][host], host))
+            for t in plan["tasks"]]
+    n = len(rows)
+    if plan["sprint"] is None:
+        where = "Every sprint"
+    else:
+        where = sprint_text.named(plan["sprint"], quoted=False)
+        if not plan["sprint"].lower().startswith("sprint "):
+            where = "Sprint " + sprint_text.named(plan["sprint"],
+                                                  quoted=False)
+    head = "%s, host %s: %s" % (
+        where, host, "no open tasks" if not n else
+        "%d open task%s" % (n, "" if n == 1 else "s"))
+    if not rows:
+        return head
+    w = [max(len(r[i]) for r in rows) for i in range(3)]
+    return "\n".join([head] + ["  %-*s  %-*s  %-*s  %s" % (
+        w[0], r[0], w[1], r[1], w[2], r[2], r[3]) for r in rows])
+
+
+def fmt_sprint(plan):
+    """``pm route --sprint``: one table, or one per host when pm runs in
+    none and no --host was given."""
+    hosts = [plan["host"]] if plan["host"] else list(routing.HOSTS)
+    return "\n\n".join(_table(plan, h) for h in hosts)
 
 
 # ---------------------------------------------------------------- commands
@@ -111,7 +153,7 @@ def _conditions(args, update=False):
 
 def _only(args, allowed, what):
     used = [f for f in ("label", "priority", "size", "squad", "model", "at",
-                        "up", "down", "to", "host")
+                        "up", "down", "to", "host", "sprint")
             if getattr(args, f) not in (None, [], False)]
     used += ["no-" + k for k in FLAGS if getattr(args, "no_" + k)]
     bad = [u for u in used if u not in allowed]
@@ -129,6 +171,18 @@ def _number(rest, action):
 
 def cmd_route(ctx, args):
     ctx.require_project()
+    if args.sprint is not None:
+        if args.target is not None:
+            raise ValueError("pm route takes a task slug or --sprint [NAME], "
+                             "not both")
+        _only(args, ("host", "sprint"), "pm route --sprint")
+        host = args.host or plugin_trust.host_kind()
+        plan = routing.sprint_plan(ctx.conn, ctx.project, args.sprint or None,
+                                   host=host)
+        return plan, fmt_sprint(plan)
+    if args.target is None:
+        raise ValueError("pm route takes a task slug, --sprint [NAME], or "
+                         "`rule` and an action (%s)" % ", ".join(RULE_ACTIONS))
     if args.target == "rule":
         return _cmd_rule(ctx, args)
     if args.rest:
@@ -203,7 +257,7 @@ def register(subparsers):
                         "which model a task runs on and why; edit the "
                         "routing rules (pm route rule ...)")
     p.set_defaults(rule_write=False)
-    p.add_argument("target", metavar="SLUG|rule",
+    p.add_argument("target", metavar="SLUG|rule", nargs="?",
                    help="a task slug, or `rule` to list or edit the rules")
     p.add_argument("rest", nargs="*", action=_Rest, metavar="ACTION [N]",
                    help="after `rule`: list, add, update N, remove N or "
@@ -211,6 +265,10 @@ def register(subparsers):
     p.add_argument("--host", choices=routing.HOSTS,
                    help="explain the sub-agent choice for this host "
                         "(default: the one running pm, else all three)")
+    p.add_argument("--sprint", nargs="?", const="", metavar="NAME",
+                   help="every open task of a sprint (default: the active "
+                        "one): its model, why, and how it starts from this "
+                        "host")
     for k, flag in FLAGS.items():
         p.add_argument("--" + flag, action="append", default=[],
                        metavar="VALUE", help="rule condition: %s is any of "
