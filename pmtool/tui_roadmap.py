@@ -808,7 +808,10 @@ def key_bar(state, width):
     if mode in LIMITS:
         send = {"vision_edit": "Save", "position": "Move", "other": "Keep answer",
                 "filter": "Filter"}.get(mode, "Send")
-        keep = "Keep the draft" if mode in ("write", "vision_edit") else "Back"
+        # Esc keeps a message or the vision being written, keeps an Other
+        # answer, and drops a filter or a position (as Ask's filter does).
+        keep = {"write": "Keep the draft", "vision_edit": "Keep the draft",
+                "other": "Back"}.get(mode, "Cancel")
         keys = [_key("Enter", send), _key("Esc", keep)]
         if mode in ("write", "vision_edit"):
             keys.insert(1, _key("Ctrl+O", rank=3))
@@ -818,7 +821,10 @@ def key_bar(state, width):
         verb = "Move anyway" if kind == "move" else GOAL_ACTIONS[kind][0].capitalize()
         return [_key("y", verb), _key("Esc", "Cancel"), _key("↑↓", "Scroll")]
     if mode == "questions":
-        return [_key("1-4"), _key("o"), _key("Enter", "Next or send"),
+        form = screen.questions
+        count = len(form.questions[form.index]["options"])
+        choose = (f"1-{count}" if count > 1 else "1", KEYS["1-4"].bar)  # as Ask shows it
+        return [choose, _key("o"), _key("Enter", "Next or send"),
                 _key("Esc", rank=0), _key("←"), _key("↑↓", "Scroll")]
     if mode == "move":
         return [_key("u d"), _key("t"), _key("n", "Position"), _key("Esc", "Cancel", 0)]

@@ -2,11 +2,7 @@
 shell around every screen (tab bar, key bar, sheet layer, keys page)."""
 
 from pmtool import tui_frame, tui_model
-from pmtool.tui_frame import ESCAPE as _ESCAPE, Run, line as _line
 
-
-Cell = Run  # a row is a tuple of runs; a run of one character is a cell
-__all__ = ("Cell", "Run", "render", "sections", "_ESCAPE", "_line")
 
 NOTES = ("Every compose box: Enter sends, Ctrl+O starts a new line, "
          "Esc leaves and keeps the draft.",

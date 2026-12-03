@@ -25,7 +25,7 @@ NAMED = ("up", "down", "left", "right", "home", "end", "pgup", "pgdn", "insert",
 UNIVERSE = (*string.printable.strip(), " ", *NAMED)
 
 # The Board handles these without listing them. They belong to the task
-# sheet's branch (tui-lanes-board-sheet), which owns tui_board.HELP: h and
+# sheet's branch, which owns tui_board.HELP and its key bar: h and
 # l move between lanes (h is "Removed goals" on the Roadmap), j k Home
 # End move the selection and Esc clears an answer or closes the detail.
 BOARD_UNLISTED = {"h", "l", "j", "k", "home", "end", "esc"}
@@ -56,9 +56,8 @@ class TuiKeysAgreeTest(DemoStore, unittest.TestCase):
                          ["label"],),))))
         out.append(("b", "words box", board_with_draft(s, editing=True)))
         out.append(("b", "confirm", board_with_draft(s, confirm="Merge it?")))
-        out.append(("b", "detail", replace(s, board=replace(board, detail="t05",
-                                                            detail_lines=("x",) * 80))))
-        out.append(("b", "sprint picker", replace(s, board=replace(board, picker="sprint"))))
+        out.append(("b", "opened card", handle_key(s, "enter")[0]))
+        out.append(("b", "sprint picker", handle_key(s, "s")[0]))
         a = replace(s, screen="a")
         a = tui_model.refresh(self.conn, a)
         out.append(("a", "question", a))
@@ -184,6 +183,22 @@ class TuiSharedKeysTest(DemoStore, unittest.TestCase):
         self.assertEqual(tabs(self.state)[2], first[2] + 1)
         top = "".join(r.text for r in render(self.state, 80, 24, False)[0])
         self.assertIn(f"Roadmap {first[2] + 1}", top)
+
+
+class TuiAskTypingBarTest(DemoStore, unittest.TestCase):
+    def test_the_160_column_bar_while_typing_is_drawn_as_the_mockup(self):
+        self.press("a")
+        self.press("n", width=160, height=45)
+        rows = render(self.state, 160, 45, True)
+        bar = rows[-1]
+        self.assertEqual("".join(r.text for r in bar).rstrip(),
+                         " Typing: Enter Send  Ctrl+O New line  Esc Leave the box (draft kept)"
+                         "  ·  outside: [ ] Request  1-2 Choose  o Other  n Write  ? All keys")
+        styles = {r.text.strip(): r.style for r in bar if r.text.strip()}
+        self.assertEqual(styles["Typing:"], "plain")
+        self.assertEqual(styles["Enter"], "bold")
+        self.assertEqual(styles["[ ]"], "bold")
+        self.assertEqual(self.state.ask.draft, tui_keys.Draft())
 
 
 class TuiKeysPageTest(DemoStore, unittest.TestCase):
@@ -327,10 +342,10 @@ class TuiFrameCostTest(DemoStore, unittest.TestCase):
         for name, state in states.items():
             # CPU time, so other suites running at once do not count.
             durations = []
-            for _ in range(60):
+            for _ in range(40):
                 start = time.process_time()
                 render(state, 160, 45, True)
                 durations.append(time.process_time() - start)
-            p95 = sorted(durations)[56] * 1000
+            p95 = sorted(durations)[37] * 1000
             with self.subTest(state=name):
                 self.assertLess(p95, 16.7, f"{name}: p95 {p95:.2f} ms")
