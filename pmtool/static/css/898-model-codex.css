@@ -9,7 +9,9 @@
 
 .settings-field[data-field="model_id"] > button[hidden] { display: none; }
 .mf-codex-note { margin: 0; max-width: 680px; padding: var(--space-2) var(--space-3); background: var(--amber-soft); color: var(--fg); border-left: 3px solid var(--warn); border-radius: var(--radius-sm); font-size: var(--text-sm); }
-.mf-codex-note[hidden], .mf-codex-find[hidden] { display: none; }
+.mf-codex-note[hidden], .mf-codex-find[hidden], .mf-local-only[hidden] { display: none; }
+.mf-local-only { flex: 1 1 100%; margin: 0; max-width: 680px; }
+.model-local-only { margin: 0; }
 .mf-codex-find { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); max-width: 680px; padding: var(--space-3); background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); min-width: 0; }
 .mf-codex-status { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .model-form .model-result { overflow-wrap: anywhere; }

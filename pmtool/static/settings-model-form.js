@@ -16,9 +16,9 @@
 //     optional model id, the full-access sentence and "Find Codex's models".
 import { api, el, enc, errorText, feature } from "/core.js";
 import { announce } from "/keys.js";
-import { HOSTS, backendText, loadModels, modelsData, recordTest, renderList, storeModel, testText } from "/settings-models.js";
+import { HOSTS, backendText, loadModels, modelsData, recordTest, renderList, storeModel, testText, thisComputer } from "/settings-models.js";
 import { BASE_HINT, buildModelForm } from "/settings-model-build.js";
-import { buildCodex, isCodex } from "/settings-model-codex.js";
+import { PROGRAM_CHOICES, buildCodex, isCodex, runsAProgram } from "/settings-model-codex.js";
 
 var NAME_RE = /^[A-Za-z0-9._:-]{1,64}$/, ALIAS_RE = NAME_RE, ENV_RE = /^[A-Z_][A-Z0-9_]{0,127}$/, RUNNER_RE = /^[a-z0-9._-]{0,32}$/;
 
@@ -89,12 +89,20 @@ function sync() {
   form.fetch.hidden = !form.model || !http;
   form.test.hidden = !form.model;
   form.codex.show(codex, m);
+  // A device on the network: no choice that runs a program, and no Save or
+  // Test on a model that does (lan_rules.LOOPBACK_ONLY_WHEN).
+  var local = thisComputer(), away = !local && (PROGRAM_CHOICES.indexOf(p) >= 0 || runsAProgram(m));
+  form.box.querySelectorAll('input[name="mf-provider"]').forEach(function (r) {
+    r.disabled = !local && PROGRAM_CHOICES.indexOf(r.value) >= 0 && !r.checked;
+  });
+  form.codex.away(!local, away);
+  [form.save, form.test, form.fetch].forEach(function (b) { b.disabled = away; });
 }
 
 function fill(m) {
   var f = form.f, o = (m && m.options) || {};
   form.box.querySelectorAll('input[name="mf-provider"]').forEach(function (r) {
-    r.checked = r.value === (isCodex(m) ? "codex" : m ? m.provider : "openai");
+    r.checked = r.value === (isCodex(m) ? "codex" : m ? m.provider : thisComputer() ? "openai" : "anthropic");
   });
   f.name.value = m ? m.name : "";
   f.name.readOnly = !!m;

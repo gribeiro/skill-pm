@@ -349,6 +349,123 @@ class TestCodexFormStatic(unittest.TestCase):
         self.assertIn("Find Codex's models", entry("model-form-codex-preset"))
 
 
+# ---------------------------------------------------------------- network
+
+from tests.test_lan import LanCase  # noqa: E402
+
+
+class TestCodexStaysOnThisComputer(LanCase):
+    """A device logged in over the network (pm serve --lan) can't start
+    the codex program or make a model that runs one: the discovery routes
+    (lan_rules.LOOPBACK_ONLY), and adding, changing or testing a model
+    that runs the codex program or a command (LOOPBACK_ONLY_WHEN). On this
+    computer every one of them works."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = FakeCodex(self, self.tmp)
+        from pmtool import model_registry
+        conn = db.connect()
+        try:
+            model_registry.add(conn, "claude-api", provider="anthropic",
+                               model_id="x", base_url="http://127.0.0.1:9")
+            model_registry.add(conn, "sol", preset="codex",
+                               model_id="gpt-6.2-sol")
+            model_registry.add(conn, "runner-cmd", provider="command",
+                               model_id="x", options={"command": "my-agent"})
+        finally:
+            conn.close()
+        self.c = self.cookie()
+        self.tok = self.page_token(self.c)
+
+    def net(self, method, path, body=None):
+        from pmtool import server
+        resp, data = self.request(method, path, body, cookie=self.c, headers={
+            server.TOKEN_HEADER: self.tok, "Origin": "http://" + self.host})
+        return resp.status, json.loads(data or b"null")
+
+    def here(self, method, path, body=None):
+        from pmtool import server
+        port = self.srv.port
+        resp, data = self.request(method, path, body, port=port, headers={
+            server.TOKEN_HEADER: self.srv.write_token})
+        return resp.status, json.loads(data or b"null")
+
+    REFUSED = (
+        ("POST", "/api/model-discover/codex", {}),
+        ("POST", "/api/model-discover/codex/register",
+         {"names": ["gpt-6.2-astra"]}),
+        ("POST", "/api/models", {"name": "c2", "preset": "codex"}),
+        ("POST", "/api/models", {"name": "o2", "provider": "openai",
+                                 "model_id": "gpt-x"}),
+        ("POST", "/api/models", {"name": "k2", "provider": "command",
+                                 "model_id": "x",
+                                 "options": {"command": "run"}}),
+        ("POST", "/api/models", {"name": "a2", "provider": "anthropic",
+                                 "model_id": "x", "runner": "codex"}),
+        ("POST", "/api/models/claude-api", {"runner": "codex"}),
+        ("POST", "/api/models/claude-api", {"options": {"sandbox": "none"}}),
+        ("POST", "/api/models/claude-api",
+         {"options": {"command": "my-agent"}}),
+        ("POST", "/api/models/sol", {"enabled": False}),
+        ("POST", "/api/models/sol", {"options": {"sandbox": "read-only"}}),
+        ("POST", "/api/models/runner-cmd", {"model_id": "y"}),
+        ("POST", "/api/models/sol/test", {}),
+    )
+
+    def test_a_device_on_the_network_is_refused_each_one(self):
+        from pmtool import lan_rules
+        before = raw_rows(self.dbfile)
+        for method, path, body in self.REFUSED:
+            with self.subTest(path=path, body=body):
+                st, out = self.net(method, path, body)
+                self.assertEqual(st, 403, out)
+                self.assertIn(out["error"], (lan_rules.PROGRAM_TEXT,
+                                             lan_rules.DISCOVER_TEXT))
+                self.assertIn("from this computer", out["error"])
+        self.assertEqual(raw_rows(self.dbfile), before)
+        self.assertEqual(self.fake.calls(), [])
+        st, out = self.net("GET", "/api/models")
+        self.assertEqual((st, out["this_computer"]), (200, False))
+
+    def test_what_a_device_still_may_do(self):
+        st, out = self.net("POST", "/api/models", {
+            "name": "a3", "provider": "anthropic", "model_id": "x"})
+        self.assertEqual(st, 201, out)
+        st, out = self.net("POST", "/api/models/claude-api",
+                           {"enabled": False})
+        self.assertEqual(st, 200, out)
+        st, out = self.net("POST", "/api/models/opus/test", {})
+        self.assertEqual((st, out["ok"]), (200, True))
+        self.assertEqual(self.fake.calls(), [])
+
+    def test_on_this_computer_each_one_works(self):
+        st, out = self.here("GET", "/api/models")
+        self.assertEqual((st, out["this_computer"]), (200, True))
+        for method, path, body in self.REFUSED:
+            with self.subTest(path=path, body=body):
+                st, out = self.here(method, path, body)
+                self.assertIn(st, (200, 201), out)
+        self.assertIn(["debug", "models"], self.fake.calls())
+
+    def test_the_lists_name_them(self):
+        from pmtool import lan_rules, routes
+        whens = {(m, p) for m, p, _ in lan_rules.LOOPBACK_ONLY_WHEN}
+        self.assertEqual(whens, {("POST", "models"),
+                                 ("POST", "models/<name>"),
+                                 ("POST", "models/<name>/test")})
+        for m, p in whens:
+            routes.find(m, p)
+        for m, p in (("POST", "model-discover/codex"),
+                     ("POST", "model-discover/codex/register")):
+            self.assertIsNotNone(lan_rules.loopback_only_route(m, p))
+            self.assertIsNotNone(routes.find(m, p).guard)
+        self.assertTrue(lan_rules.runs_a_program({"provider": "openai"}))
+        self.assertFalse(lan_rules.runs_a_program({"provider": "anthropic"}))
+        self.assertFalse(lan_rules.runs_a_program({"provider": "openai",
+                                                   "runner": "agent"}))
+
+
 # ---------------------------------------------------------------- Chrome
 
 from tests.test_board_leftovers_3 import BROWSER  # noqa: E402
@@ -583,6 +700,62 @@ class TestCodexPresetInChrome(unittest.TestCase):
 
     def test_390_dark(self):
         self.flow(390, "dark")
+
+    def test_a_network_session_is_not_offered_what_is_refused(self):
+        from pmtool import lan_rules
+        b = self.b
+        b.size(390, 900)
+        b.cdp.call("Emulation.setEmulatedMedia", features=[
+            {"name": "prefers-color-scheme", "value": "dark"}])
+        with mock.patch.object(lan_rules, "this_computer",
+                               lambda req: False):
+            b.open("/settings/models?project=demo", rendered=False)
+            b.wait("!!document.querySelector('.model-row')", 20)
+        b.js("document.getElementById('model-add').focus(), 1")
+        self.press("Enter")
+        b.wait("document.activeElement && document.activeElement.name"
+               " === 'mf-provider'")
+        self.assertTrue(self.active("a.value === 'anthropic' && a.checked"))
+        off = b.js("[...document.querySelectorAll('input[name=mf-provider]')]"
+                   ".filter(r => r.disabled).map(r => r.value)")
+        self.assertEqual(sorted(off), ["codex", "command", "openai",
+                                       "openai-compatible"])
+        self.press("ArrowRight")  # disabled choices are skipped
+        self.assertTrue(self.active("a.value === 'anthropic'"))
+        line = ".model-form .mf-local-only"
+        self.assertFalse(b.js("document.querySelector(%r).hidden" % line))
+        self.assertIn("On this computer only", self.text(line))
+        self.assertFalse(b.js("!!document.querySelector('.model-form "
+                              ".mf-codex-note').offsetParent"))
+        self.no_overflow("390-dark network form")
+        b.shot("codex-network-form-390-dark")
+        self.press("Escape")
+        trial = '.model-row[data-model="trial-cli"]'
+        self.assertTrue(b.js("document.querySelector(%r).querySelector("
+                             "'[data-k=\"test:trial-cli\"]').disabled"
+                             % trial))
+        self.assertTrue(b.js("document.querySelector(%r).querySelector("
+                             "'input[type=checkbox]').disabled" % trial))
+        self.assertIn("Changed and tested on this computer only: it runs "
+                      "the codex program.", self.text(trial))
+        b.js("document.querySelector(%r).scrollIntoView({block: 'center'}), 1"
+             % trial)
+        b.shot("codex-network-list-390-dark")
+        # Its form: Save and Test are off, the Codex choice stays shown.
+        b.js("document.querySelector('[data-k=\"edit:trial-cli\"]')"
+             ".focus(), 1")
+        self.press("Enter")
+        b.wait("document.querySelector('.model-form h4').textContent === "
+               "'Edit trial-cli'")
+        self.assertTrue(b.js("document.querySelector('.model-form "
+                             ".primary').disabled"))
+        self.assertTrue(b.js("[...document.querySelectorAll('.mf-actions "
+                             "button')].find(n => n.textContent === 'Test')"
+                             ".disabled"))
+        self.assertTrue(b.js("[...document.querySelectorAll('.model-form "
+                             "button')].find(n => n.textContent === "
+                             "\"Find Codex's models\").disabled"))
+        self.press("Escape")
 
     def test_no_list_and_not_logged_in_say_so(self):
         b = self.b

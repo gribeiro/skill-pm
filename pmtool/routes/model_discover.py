@@ -22,6 +22,9 @@ branch of ``POST /api/models/<name>/test``.
   program` (the agent guard: a refusal is the answer's ``error``), then
   :func:`pmtool.codex_preflight._run` (a timeout, stdin closed, an empty
   folder, its own session killed afterwards; ``codex exec`` never starts).
+* **This computer only** (``pmtool.lan_rules.LOOPBACK_ONLY``): both
+  start the codex program and register models that run with the user's
+  full access, so a device on the network gets 403.
 * **A slow Codex never holds the server**: the board server answers each
   request on its own thread, and this one opens no database connection
   until Codex has answered. When ``codex debug models`` takes 30 seconds
@@ -36,6 +39,12 @@ import threading
 
 from pmtool import agent_guard, codex_models as cm
 from pmtool.routes import HTTPError, route
+
+def _this_computer(req):
+    # pmtool.lan_rules.LOOPBACK_ONLY: never a device on the network.
+    from pmtool import lan_rules
+    lan_rules.loopback_only(req, lan_rules.DISCOVER_TEXT)
+
 
 BUSY = ("Codex is already being asked for its models; wait for that "
         "answer")
@@ -122,7 +131,7 @@ def _once(fn):
         _ONE.release()
 
 
-@route("POST", "model-discover/codex", doc="""{all?}: the models Codex
+@route("POST", "model-discover/codex", guard=_this_computer, doc="""{all?}: the models Codex
        lists against the registry (pm model discover codex --json, plus
        summary and each model's text); runs codex debug models, never
        codex exec; 409 while one runs""")
@@ -132,7 +141,8 @@ def list_codex(req):
     return _once(lambda: discover(req, everything))
 
 
-@route("POST", "model-discover/codex/register", doc="""{names, all?}:
+@route("POST", "model-discover/codex/register", guard=_this_computer,
+       doc="""{names, all?}:
        register those of names that are new in Codex's catalog (runner
        codex, sandbox none, unverified); never changes a model; the same
        answer with registered""")

@@ -23,6 +23,26 @@ export function isCodex(m) {
   return !!m && m.runner === "codex" && !(m.options && m.options.command != null);
 }
 
+// Does pm worker launch start a program for `m` (the codex program or a
+// command; an OpenAI model with no runner runs codex)? A device on the
+// network can't add, change or test one (lan_rules.LOOPBACK_ONLY_WHEN).
+// (Only the kinds that run a program; any other provider runs none here.)
+var DEFAULT_KIND = { openai: "codex", "openai-compatible": "codex", command: "command" };
+export function runsAProgram(m) {
+  if (!m) return false;
+  if (m.options && m.options.command != null) return true;
+  var kind = m.runner || DEFAULT_KIND[m.provider];
+  return kind === "codex" || kind === "command";
+}
+// The providers a device on the network can't choose, and why.
+export var PROGRAM_CHOICES = ["openai", "openai-compatible", "codex", "command"];
+export var LOCAL_ONLY = "On this computer only: OpenAI, OpenAI-compatible, Codex and Custom command models (they run the codex program or a command), and Find Codex's models.";
+// A model row's line, for a device on the network.
+export function rowLocalOnly(m) {
+  return (isCodex(m) ? "Changed and tested" : "Changed") + " on this computer only: it runs " +
+    (m.provider === "command" || (m.options && m.options.command != null) ? "a command." : "the codex program.");
+}
+
 // What the form says about a Codex model's sandbox (options.sandbox).
 export function sandboxText(m) {
   var s = m && m.options && m.options.sandbox;
@@ -70,6 +90,12 @@ export function buildCodex(form, h) {
   label.append(radio, document.createTextNode(" " + CODEX_LABEL));
   var cmd = card.querySelector('input[name="mf-provider"][value="command"]');
   cmd.closest("label").before(label);
+  // On a device on the network: why some choices are off (the server
+  // refuses them, lan_rules.LOOPBACK_ONLY_WHEN).
+  var away = el("p", "muted small mf-local-only", LOCAL_ONLY);
+  away.id = "mf-local-only";
+  away.hidden = true;
+  card.querySelector(".mf-presets").before(away);
 
   var find = btn("Find Codex's models", function () { ask(null); });
   var idWrap = form.wrap.model_id;
@@ -191,6 +217,15 @@ export function buildCodex(form, h) {
                             : helpWas;
       if (on) form.save.setAttribute("aria-describedby", note.id);
       else form.save.removeAttribute("aria-describedby");
+    },
+    // `network`: a device on the network; `locked`: this choice or model
+    // runs a program, so nothing here may be sent.
+    away: function (network, locked) {
+      away.hidden = !network;
+      if (network) form.box.querySelector(".mf-providers").setAttribute("aria-describedby", away.id);
+      else form.box.querySelector(".mf-providers").removeAttribute("aria-describedby");
+      if (locked) find.disabled = true;
+      else find.disabled = ui.asking;
     },
     reset: function () { ui.answer = null; ui.confirm = false; status.textContent = ""; draw(); }
   };

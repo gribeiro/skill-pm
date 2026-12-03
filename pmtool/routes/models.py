@@ -30,11 +30,28 @@ def _loopback_only(req):
     lan_rules.loopback_only(req, "API keys can only be set from this machine")
 
 
-@route("GET", "models", doc="{models: [...], key_backend}")
+def _program_model(req, before, body):
+    """lan_rules.LOOPBACK_ONLY_WHEN: a model that runs the codex program
+    or a command is added and changed from this computer only."""
+    from pmtool import lan_rules
+    after = dict(before or {})
+    preset = body.get("preset")
+    if before is None and preset in model_registry.PRESETS:
+        after.update(model_registry.PRESETS[preset])
+    after.update({k: body[k] for k in ("provider", "runner", "options")
+                  if k in body})
+    lan_rules.program_model(req, before, after)
+
+
+@route("GET", "models", doc="""{models: [...], key_backend,
+       this_computer}: ``this_computer`` false for a device on the network,
+       which can't add, change or test a model that runs a program""")
 @_secrets
 def list_models(req):
+    from pmtool import lan_rules
     return {"models": model_registry.list_all(req.conn),
-            "key_backend": model_registry.store(req.conn).backend_name}
+            "key_backend": model_registry.store(req.conn).backend_name,
+            "this_computer": lan_rules.this_computer(req)}
 
 
 @route("POST", "models", doc="""{name, provider?, model_id, preset?,
@@ -45,6 +62,7 @@ def add_model(req):
     model_api._check_fields(body, model_api.CREATE_FIELDS)
     if not isinstance(body.get("name"), str):
         raise HTTPError(400, "field 'name' is required", field="name")
+    _program_model(req, None, body)
     fields = {k: body[k] for k in body if k != "name"}
     try:
         m = model_registry.add(req.conn, body["name"], **fields)
@@ -66,6 +84,8 @@ def get_model(req):
 @_secrets
 def edit_model(req):
     model_api._check_fields(req.body, model_api.EDIT_FIELDS)
+    _program_model(req, model_registry.get(req.conn, req.params["name"]),
+                   req.body)
     try:
         return model_registry.update(req.conn, req.params["name"], **req.body)
     except ValueError as e:
@@ -92,8 +112,11 @@ def test_model(req):
     m = model_registry.get(req.conn, req.params["name"])
     if m.get("runner") == "codex" and model_cli.runs_on_codex(m):
         # As pm model test: an OpenAI model with no runner keeps the HTTP
-        # check (pmtool/routes/model_discover.py).
+        # check (pmtool/routes/model_discover.py). This one starts the
+        # codex program: this computer only (lan_rules.LOOPBACK_ONLY_WHEN).
+        from pmtool import lan_rules
         from pmtool.routes import model_discover
+        lan_rules.loopback_only(req, lan_rules.PROGRAM_TEXT)
         return model_discover.test_codex(req.conn, m)
     return model_registry.test_model(req.conn, req.params["name"])
 
