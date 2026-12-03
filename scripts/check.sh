@@ -173,7 +173,11 @@ step_tests() {
   if [[ "${CHECK_VERBOSE:-0}" == "1" ]]; then args+=(-v); fi
   if [[ "${CHECK_SERIAL:-0}" == "1" ]]; then args+=(--serial); fi
   if [[ "${CHECK_QA:-0}" == "1" ]]; then args+=(--qa); fi
-  if [[ -n "${CHECK_JOBS:-}" ]]; then args+=(--jobs "$CHECK_JOBS"); fi
+  # Not with PM_TEST_ONLY names: the runner used to ignore --jobs for
+  # names and now honours it; those stay one process, as before.
+  if [[ -n "${CHECK_JOBS:-}" && $ONLY_N -eq 0 ]]; then
+    args+=(--jobs "$CHECK_JOBS")
+  fi
   args+=(--retry-failed "${CHECK_RETRY:-1}")
   if [[ $ONLY_N -gt 0 ]]; then args+=(-- "${ONLY[@]}"); fi
   # exec: the runner's parent is check.sh itself, so it sees check.sh go.
