@@ -28,6 +28,7 @@ SKILL_RUN_CMD = "pmtool.skill_run_cmd."
 SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
 USER_ONLY_TEXT = "Only you can change saved jobs."
+SOURCE_SECRET_ONLY_TEXT = "Only you can manage source secrets."
 SOURCE_PM_ONLY_TEXT = "Changing sources is for the PM or you."
 _USER_ONLY_REFUSALS = {
     prefix + "cmd_" + command: message
@@ -38,8 +39,10 @@ _USER_ONLY_REFUSALS = {
                               "remove", "pause_all", "resume_all", "limit"), USER_ONLY_TEXT))
     for command in commands
 }
+_USER_ONLY_REFUSALS["pmtool.source_tools_cmd.cmd_secret"] = SOURCE_SECRET_ONLY_TEXT
 USER_ONLY = frozenset(_USER_ONLY_REFUSALS)
 USER_ONLY_TEXTS = tuple(dict.fromkeys(_USER_ONLY_REFUSALS.values()))
+FIXED_REFUSALS = (*USER_ONLY_TEXTS, SOURCE_PM_ONLY_TEXT)
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.
 SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,

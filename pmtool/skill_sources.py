@@ -2,14 +2,15 @@
 
 import contextlib
 import fcntl
-import importlib
 import json
 import os
 import re
 import unicodedata
 from pathlib import Path
 
-from pmtool import db, model_registry, skills, source_versions
+from pmtool import db, model_registry, skills, source_folder, source_secrets, source_versions
+
+from pmtool.source_records import SourceError
 
 KINDS = ("folder", "program")
 CONTENTS = ("mail", "notes", "calendar", "other")
@@ -72,17 +73,6 @@ def list_sources(conn):
     return {"sources": [public(conn, row) for row in rows]}
 
 
-def _secret_store():
-    # The readers task owns the named backend and the real-database check.
-    try:
-        source_secrets = importlib.import_module("pmtool.source_secrets")
-    except ModuleNotFoundError as error:
-        if error.name != "pmtool.source_secrets":
-            raise
-        return None
-    return source_secrets
-
-
 def _version(conn, row, proposed):
     version = "proposed" if proposed else "approved"
     digest = row[version + "_digest"]
@@ -112,9 +102,7 @@ def status(conn, name):
     out["secrets"] = dict.fromkeys(sorted(keys), False)
     if keys:
         try:
-            store = _secret_store()
-            if store is not None:
-                out["secrets"] = store.status(model_registry.db_file(conn), name, sorted(keys))
+            out["secrets"] = source_secrets.status(model_registry.db_file(conn), name, sorted(keys))
         except (OSError, ValueError):
             raise skills.Conflict("Could not check the source secrets.") from None
     return out
@@ -128,7 +116,7 @@ def show(conn, name, *, proposed=False):
     if row["kind"] == "folder":
         if proposed:
             raise skills.Conflict("This source has no proposed version.")
-        protocol = source_versions.folder_protocol(json.loads(row["config_json"]))
+        protocol = source_folder.protocol_text(json.loads(row["config_json"]))
         return dict(protocol=protocol, checks=None, listing=[], digest=None, code=None)
     files, digest = _version(conn, row, proposed or not row["approved_digest"])
     manifest = source_versions.manifest(files, name)
@@ -154,17 +142,7 @@ def _folder_identity(conn, root):
         protected.append(Path(database).parent)
     if any(path.is_relative_to(Path(directory).resolve()) for directory in protected):
         raise OSError("Unsupported source folder")
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
-    fd = os.open("/", flags)
-    try:
-        for part in parts:
-            child = os.open(part, flags, dir_fd=fd)
-            os.close(fd)
-            fd = child
-        stat = os.fstat(fd)
-        return {"device": stat.st_dev, "inode": stat.st_ino}
-    finally:
-        os.close(fd)
+    return source_folder.identity(root)
 
 
 def _event(conn):
@@ -183,8 +161,8 @@ def add_folder(conn, name, root, *, content):
     if not os.path.isabs(root):
         raise skills.Invalid("path", "Choose an absolute folder path.")
     try:
-        config = dict(root=root, **_folder_identity(conn, root))
-    except OSError:
+        config = _folder_identity(conn, root)
+    except (OSError, SourceError):
         raise skills.Invalid("path", "The selected folder could not be opened.") from None
     with lock_name(conn, name), db.write_tx(conn):
         existing = conn.execute(
@@ -266,10 +244,7 @@ def _change_availability(conn, name, *, paused=False, remove=False):
         cleanup_error = False
         if keys:
             try:
-                store = _secret_store()
-                if store is None:
-                    raise OSError
-                store.remove(model_registry.db_file(conn), name, keys)
+                source_secrets.remove(model_registry.db_file(conn), name, keys)
             except (OSError, ValueError):
                 cleanup_error = True
             else:

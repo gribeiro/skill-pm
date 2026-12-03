@@ -95,11 +95,10 @@ def cmd_remove(ctx, args):
 
 
 def register(subparsers):
-    if "source" in subparsers.choices:
-        commands = cli.subcommands(subparsers, "source")
-    else:
-        root = cli.add_command(subparsers, "source", None, "Manage saved-job sources")
-        commands = root.add_subparsers(dest="source_cmd", required=True)
+    from pmtool import source_tools_cmd
+    root = cli.add_command(subparsers, "source", None, "Manage saved-job sources")
+    commands = root.add_subparsers(dest="source_cmd", required=True)
+    source_tools_cmd.register(commands)
     cli.add_command(commands, "list", cmd_list, "List sources")
     show = cli.add_command(commands, "show", cmd_show, "Read a source protocol and code")
     show.add_argument("name", metavar="NAME")

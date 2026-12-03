@@ -532,6 +532,9 @@ COMMANDS = [
     (["source", "pause", "missing"], "AARRRR"),
     (["source", "resume", "missing"], "AARRRR"),
     (["source", "remove", "missing"], "AARRRR"),
+    (["source", "check-output", "--from", "missing", "--mode", "fetch",
+      "--file", "missing.json"], "AAAAAA"),
+    (["source", "secret", "fixture", "password"], "ARRRRR"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["project", "slots"], "AAAAAA"),

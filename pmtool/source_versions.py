@@ -111,21 +111,3 @@ def recorded_secret_names(conn, row):
         except (skills.Conflict, skills.Invalid):
             continue
     return sorted(key for key in keys if isinstance(key, str) and SECRET_NAME.fullmatch(key))
-
-
-def folder_protocol(config):
-    root = config["root"]
-    template = Path(__file__).parent / "templates" / "sources" / "folder-protocol.md"
-    if template.is_file():
-        return template.read_text(encoding="utf-8").replace(
-            "{{PATH}}", root).replace("{{DEVICE}}", str(config["device"])).replace(
-            "{{INODE}}", str(config["inode"]))
-    return (
-        "## Input\nTop-level .md and .txt files in " + root + ", pinned by device and inode.\n\n"
-        "## How it is reached\nRead-only, with no links, hidden files, subfolders or mount crossings.\n\n"
-        "## One item\nFile name, modification time and UTF-8 text.\n\n"
-        "## Records\nName without extension as title, modification time as date, normalized text.\n\n"
-        "## Selection\nModification time in the window, newest first then name.\n\n"
-        "## Never\nWrite, rename, delete or read other folders.\n\n"
-        "## Secrets\nNone.\n\n## Failures\nFolder missing or moved.\n"
-    )
