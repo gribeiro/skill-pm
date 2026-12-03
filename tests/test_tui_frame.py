@@ -254,7 +254,7 @@ class TuiFrameSizeTest(unittest.TestCase):
         bar = text([F.key_bar(39, BOARD_KEYS)])[0]
         self.assertEqual(bar, " ←→ Lane  ↑↓ Card  Enter Open  ? Keys ")  # 38: last row
         band = text([F.sprint_band(39, "Board polish", 7, 29, ["7/29 done", "4 running"])])[0]
-        self.assertEqual(band, " Board polish  █████░░░░░░░░░░░░░░░    ")
+        self.assertEqual(band, " Board polish  ███░░░░░░░░░░░ 7/29 done")  # the first fact stays
         self.assertEqual(text([F.sprint_band(30, "Board polish", 7, 29)])[0],
                          " Board polish  ████░░░░░░░░░░░")
         self.assertEqual(text(F.card(30, "Validate squad scopes (2)", "in_progress", "P0",
