@@ -176,7 +176,7 @@ def _finish(conn, project, t, run, outcome, verdict):
 
 
 def start_run(conn, project, slug, model=None, note=None, force=False,
-              extra=None):
+              extra=None, *, check_pool=False):
     """Log a ``run_start``; returns ``{run, model, note, abandoned}`` where
     ``abandoned`` is the finish data logged for an open run (``force``).
     ``extra``: more event data (``pm worker launch`` adds ``runner``,
@@ -185,11 +185,17 @@ def start_run(conn, project, slug, model=None, note=None, force=False,
 
     The open-run check, the abandon and the start are one write
     transaction (:func:`db.write_tx`): of two concurrent starts on a task,
-    one starts the run and the other sees it open and is refused."""
+    one starts the run and the other sees it open and is refused.
+    ``check_pool`` also checks capacity in that transaction for
+    ``pm run start``. A worker launch already has a reservation.
+    """
     from pmtool import text_mask
     t = _task(conn, project, slug)
     note = text_mask.prepare(conn, text_mask.AGENT, note)  # agents only
     with db.write_tx(conn):
+        if check_pool:
+            from pmtool import model_slots
+            model_slots.check(conn, project, model, t["slug"])
         runs = list_runs(conn, project, t["slug"])
         abandoned = None
         open_run = _open_run(runs)
