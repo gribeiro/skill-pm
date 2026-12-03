@@ -11,6 +11,9 @@ from pmtool.tui_render import render
 
 
 POLL_SECONDS = 1
+KEY_NAMES = {curses.KEY_DOWN: "down", curses.KEY_UP: "up",
+             curses.KEY_LEFT: "left", curses.KEY_RIGHT: "right",
+             curses.KEY_BACKSPACE: "backspace", curses.KEY_ENTER: "\n"}
 
 
 def _palette():
@@ -55,9 +58,11 @@ def _loop(window, conn, state):
             key = window.get_wch()
         except curses.error:  # input timeout
             continue
-        state, actions = handle_key(state, key)
+        state, actions = handle_key(state, KEY_NAMES.get(key, key), width, height)
         if "quit" in actions:
             return
+        for action in actions:
+            state = action(conn, state)
 
 
 def run(conn, state):
