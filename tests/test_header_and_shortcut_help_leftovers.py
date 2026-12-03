@@ -39,7 +39,7 @@ STATE = """(() => { const k = document.querySelector('header.top nav.views a.plu
   return { kb: shown(k) ? Math.round(k.getBoundingClientRect().left) : null,
            rm: shown(rm) ? Math.round(rm.getBoundingClientRect().left) : null,
            ins: shown(ins) ? Math.round(ins.getBoundingClientRect().left) : null,
-           last: document.querySelector('header.top nav.views > a:last-child').id,
+           afterInsights: ins.nextElementSibling?.id,
            h: Math.round(document.querySelector('header.top .bar').getBoundingClientRect().height),
            room: bar.getAttribute('data-room') || '',
            // The items every view's row has, shown or given way.
@@ -64,8 +64,9 @@ class TestStatic(unittest.TestCase):
         self.assertIn('a.dataset.navFit = "";', pages)
         self.assertIn('import { fitNav, fitNavSoon } from "/nav-room.js";', pages)
         self.assertNotIn("function fits(", pages)
-        # Insights follows the same rule, kept last in the views.
+        # Insights and Skill board follow the same rule, after plugin views.
         self.assertIn('link.dataset.navFit = "end";', read("insights.js"))
+        self.assertIn('desktop.dataset.navFit = "end";', read("skills.js"))
         self.assertIn("""nav.insertBefore(a, nav.querySelector(':scope > a[data-nav-fit="end"]'));""", pages)
         self.assertNotIn("(max-width: 1599px)", read("css/540-insights.css"))  # its old width rule
 
@@ -162,7 +163,7 @@ class _Sweep(unittest.TestCase):
                         board = self.state(big)
                         self.assertIsNotNone(board["kb"], "Knowledge on the Board")
                         self.assertIsNotNone(board["rm"], "Roadmap on the Board")
-                        self.assertEqual(board["last"], "nav-insights")
+                        self.assertEqual(board["afterInsights"], "nav-skills")
                         if board["ins"] is None:
                             # It gives way only once every step is taken.
                             self.assertIn("pickers", board["room"].split(), board)
