@@ -10,7 +10,7 @@ EVENTS_DEFAULT_LIMIT = 100
 EVENTS_MAX_LIMIT = 500
 # Events logged under no project that every project's board shows: global
 # preference writes and pm update's ``app_update`` (pmtool/update.py).
-GLOBAL_KINDS = prefs.EVENT_KINDS + ("app_update",)
+GLOBAL_KINDS = prefs.EVENT_KINDS + ("app_update", "skill_source_change")
 
 
 @route("GET", "info", doc="""{pid, db, url, build, code, self_restart} of

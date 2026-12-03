@@ -24,6 +24,22 @@ to you. The sprint job leaves scope and task status alone. The knowledge
 job preserves bodies, tags and attempts, and leaves overlapping entries
 in place.
 
+## Sources for saved jobs
+
+Open Settings → Sources → Connect source to register a notes folder, mail
+scope, Apple container or compatible local MCP reader. Check access from
+Settings or from a terminal with `pm source check ID`. Use
+`pm source set-password ID` in a terminal for an IMAP app password.
+For Apple Automation consent, run the check from the terminal that
+starts the board.
+
+In the saved job editor, select up to four ready sources. Clear both direct
+folder lists and use only `skill done`, `kb add` and `triage add`; include
+`skill done`. A copy starts with no sources. Disconnect stops affected
+open runs. Remove or replace the disconnected selection in each job before
+running it again. Past results remain. Jobs with sources require a model
+runner certified to operate with its tools disabled.
+
 ## What a run is
 
 A run starts the job's model in the background on **your own login**: the

@@ -130,7 +130,7 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has eleven sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data, Plugins and Plugins from suggestions. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has twelve sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data, Sources, Plugins and Plugins from suggestions. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 

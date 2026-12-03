@@ -288,6 +288,12 @@ COMMANDS = {
     ("run", "archive-transcript"): ["run", "archive-transcript", "t-ready"],
     ("run", "list"): [["run", "list", "t-done"], ["run", "list", "t-ready"]],
     ("serve",): ["serve", "--status"],
+    ("source", "list"): ("user", ["source", "list"]),
+    ("source", "connect"): ["source", "connect", "--file", "missing.json"],
+    ("source", "targets"): SKIP,
+    ("source", "set-password"): ["source", "set-password", "999"],
+    ("source", "check"): ["source", "check", "999"],
+    ("source", "disconnect"): ["source", "disconnect", "999"],
     ("skill", "list"): ["skill", "list"],
     ("skill", "show"): ["skill", "show", "fixture-job"],
     ("skill", "add"): ("user", ["skill", "add", "--file", "{world}/skill-add.json"]),
@@ -381,6 +387,7 @@ COMMANDS = {
 
 # Why the commands marked SKIP are not run.
 SKIPPED = {
+    ("source", "targets"): "foreground Apple access; tested with synthetic targets",
     ("lan", "passcode"): "reads a passcode from a terminal or stdin and "
                          "prints only its own text (tests/test_lan.py)",
     ("model", "set-key"): "stores a key in the macOS Keychain",

@@ -444,7 +444,8 @@ def build_brief(conn, project, snap, run_id, segment, rt, question=None,
 # ---------------------------------------------------------------- start
 
 def _snapshot(job, choice, sprint):
-    return {
+    from pmtool import skill_sources
+    snap = {
         "slug": job["slug"], "title": job["title"],
         "description": job["description"],
         "instructions": job["instructions"], "commands": job["commands"],
@@ -456,6 +457,17 @@ def _snapshot(job, choice, sprint):
         "sprint": sprint,
         "builtin_key": (job.get("builtin") or {}).get("key"),
     }
+    if job.get("source_ids"):
+        snap["sources"] = skill_sources.snapshot_sources(job)
+    return snap
+
+
+def _check_sources(job):
+    from pmtool import skill_sources
+    skill_sources.check_definition(job)
+    reason = skill_sources.run_disabled_reason(job)
+    if reason:
+        raise skills.Conflict(reason)
 
 
 def _check_choice(job, choice):
@@ -481,6 +493,7 @@ def start(conn, project, slug, revision, hint=None):
         raise skills.Conflict(skills.STALE)
     if job["id"] is not None and skills.has_open_run(conn, project, job["id"]):
         raise skills.Conflict(skills.OPEN_JOB)
+    _check_sources(job)
     choice = resolve_model(conn, job["model"])
     _check_choice(job, choice)
     key = (job.get("builtin") or {}).get("key")
@@ -491,8 +504,9 @@ def start(conn, project, slug, revision, hint=None):
     preflight_runner(choice, env)
     with db.write_tx(conn):
         stored = skills.materialize(conn, project, slug, revision)
-        if any(stored[f] != job[f] for f in skills.FIELDS):
+        if any(stored[f] != job[f] for f in skills.EDITABLE_FIELDS):
             raise skills.Conflict(skills.STALE)
+        _check_sources(stored)
         if model_slots_full(conn, project, choice["name"]):
             raise skills.Conflict(SLOT_FULL)
         prerequisites(conn, project, key)
@@ -838,30 +852,30 @@ def _sweep(conn, project):
 
 # ---------------------------------------------------------------- stop
 
+def request_stop(conn, row, *, disconnect=False):
+    """Revoke commands inside the caller's transaction before signalling."""
+    project, state = row["project"], row["state"]
+    rt = runtime(row)
+    if state == "waiting" and not disconnect:
+        _update(conn, row, "waiting", state="stopped",
+                reason="user_stopped", ended=db.now(),
+                runtime_json=dict(rt, token_hash=None))
+        _event(conn, project, row, "skill_run_end", "stopped", "user_stopped")
+    elif state in ("starting", "running", "waiting"):
+        rt.update(finish="stop", token_hash=None)
+        _update(conn, row, state, state="stopping", runtime_json=rt)
+        _event(conn, project, row, "skill_run_stopping", "stopping")
+
+
 def stop(conn, project, run_id):
-    """Stop run ``run_id``: record ``stopping`` and revoke its commands,
-    then SIGTERM the verified wrapper group, SIGKILL after
-    :data:`STOP_GRACE` seconds, and settle once the group is gone. A
-    waiting run closes at once; a terminal one is returned as it is."""
-    row = results.get_row(conn, project, run_id)
+    """Revoke commands, then stop and settle the verified wrapper group."""
+    results.get_row(conn, project, run_id)
     settle(conn, project, run_id)
     with db.write_tx(conn):
         row = results.get_row(conn, project, run_id)
-        rt = runtime(row)
-        if row["state"] == "waiting":
-            _update(conn, row, "waiting", state="stopped",
-                    reason="user_stopped", ended=db.now(),
-                    runtime_json=dict(rt, token_hash=None))
-            _event(conn, project, row, "skill_run_end", "stopped",
-                   "user_stopped")
-            return results.public(conn, _row(conn, run_id))
-        if row["state"] in ("starting", "running"):
-            rt["finish"] = "stop"
-            rt["token_hash"] = None  # revoked before any signal
-            _update(conn, row, ("starting", "running"), state="stopping",
-                    runtime_json=rt)
-            _event(conn, project, row, "skill_run_stopping", "stopping")
-        elif row["state"] != "stopping":
+        request_stop(conn, row)
+        row = _row(conn, run_id)
+        if row["state"] != "stopping":
             return results.public(conn, row)
     row = _row(conn, run_id)
     rt = runtime(row)
@@ -907,6 +921,8 @@ def answer(conn, project, run_id, body, writer, hint=None):
     if row["state"] != "waiting" or q.get("ask_id") != ask:
         raise Stale(STALE_QUESTION)
     snap, rt = snapshot(row), runtime(row)
+    if snap.get("sources"):
+        raise skills.Conflict("Saved jobs with sources cannot ask questions.")
     choice = resolve_model(conn, snap["model"])
     if choice is None or any(choice[k] != snap[k] for k in
                              ("model_id", "runner", "provider")):

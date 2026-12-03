@@ -907,6 +907,50 @@ MIGRATIONS = [
       WHERE CASE WHEN json_valid(data)
                THEN json_type(data, '$.skill_run') = 'integer' END;
     """,
+    # v24: local source connections, per-job grants and source output receipts.
+    """
+    CREATE TABLE skill_sources (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL CHECK(kind IN
+        ('folder','imap','apple_notes','apple_calendar','mcp')),
+      name TEXT NOT NULL,
+      config_json TEXT,
+      state TEXT NOT NULL CHECK(state IN
+        ('unchecked','ready','needs_access','unavailable','disconnected')),
+      created TEXT NOT NULL,
+      checked TEXT,
+      disconnected TEXT,
+      CHECK((state = 'disconnected') = (disconnected IS NOT NULL)),
+      CHECK((state = 'disconnected') = (config_json IS NULL))
+    );
+    CREATE UNIQUE INDEX skill_sources_live_name ON skill_sources(name COLLATE NOCASE)
+      WHERE disconnected IS NULL;
+    CREATE TABLE skill_job_sources (
+      project TEXT NOT NULL,
+      job_id INTEGER NOT NULL,
+      source_id INTEGER NOT NULL REFERENCES skill_sources(id),
+      PRIMARY KEY (project,job_id,source_id),
+      FOREIGN KEY (project,job_id)
+        REFERENCES skill_jobs(project,id) ON UPDATE CASCADE ON DELETE CASCADE
+    );
+    CREATE INDEX skill_job_sources_source ON skill_job_sources(source_id);
+    CREATE TABLE skill_source_outputs (
+      event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+      run_id INTEGER NOT NULL REFERENCES skill_runs(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('knowledge','triage')),
+      object_id INTEGER NOT NULL,
+      sources_json TEXT NOT NULL,
+      row_hash TEXT NOT NULL,
+      UNIQUE(run_id,kind,object_id)
+    );
+    CREATE INDEX skill_source_outputs_run ON skill_source_outputs(run_id,event_id);
+    CREATE TABLE skill_source_undos (
+      run_id INTEGER PRIMARY KEY REFERENCES skill_runs(id) ON DELETE CASCADE,
+      knowledge INTEGER NOT NULL,
+      triage INTEGER NOT NULL,
+      created TEXT NOT NULL
+    );
+    """,
 ]
 
 

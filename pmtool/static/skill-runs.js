@@ -8,6 +8,7 @@ import { syncChildren } from "/reconcile.js";
 import { acceptSkillRun, onSkillList, reconcileSkills } from "/skills.js";
 import { content, OPEN_STATES } from "/skills-card.js";
 import { FULL_ACCESS, skillButton } from "/skills-editor.js";
+import { sourceDisclosure } from "/skill-source-editor.js";
 import { followLink, paintRunDetail, runChanges, runCost, runLabel, runReason, runTime, runUrl } from "/skill-run-detail.js";
 
 const cardNodes = new WeakMap();
@@ -30,6 +31,7 @@ function updateLink(link, run) {
 function buildCardRuns(root) {
   const box = el("div", "skill-card-run");
   const disclosure = el("p", "skills-access", FULL_ACCESS);
+  const sources = el("p", "skills-access");
   const actions = el("div", "row skill-run-actions");
   const control = skillButton("Run", "primary");
   const reason = el("p", "skills-help");
@@ -37,10 +39,10 @@ function buildCardRuns(root) {
   const summary = el("div", "skill-card-outcome");
   const needs = skillButton("Needs you");
   const result = resultLink({ project: "", id: 0, title: "" });
-  const card = { root, box, disclosure, control, reason, error, summary, needs, result };
+  const card = { root, box, disclosure, sources, control, reason, error, summary, needs, result };
   cardNodes.set(root, card);
   actions.append(result, needs, control);
-  box.append(summary, disclosure, reason, error, actions);
+  box.append(summary, disclosure, sources, reason, error, actions);
   control.addEventListener("click", () => mutate(card));
   needs.addEventListener("click", async () => {
     const { id } = card.job.latest_run;
@@ -83,17 +85,20 @@ function updateCard(card, job, snapshot) {
 }
 
 function paintControls(card) {
-  const { job, control, disclosure, reason, needs, result, project } = card;
+  const { job, control, disclosure, sources, reason, needs, result, project } = card;
+  sources.id = disclosure.id + "-sources";
   const status = job.latest_run?.state;
   const open = OPEN_STATES.has(status), stopping = status === "stopping";
   const local = card.writable;
+  sources.hidden = open || !local || !job.source_ids?.length;
+  if (!sources.hidden) content(sources, sourceDisclosure(job.model));
   const unavailable = !open && job.run_disabled_reason;
   control.hidden = !local;
   control.className = open ? "skill-stop" : "primary";
   content(control, stopping || card.writing === "stop" ? "Stopping…" : open ? "Stop" : "Run");
   control.setAttribute("aria-disabled", String(!!(card.writing || stopping || unavailable)));
   control.setAttribute("aria-describedby", [
-    !open && disclosure.id, unavailable && reason.id,
+    !open && disclosure.id, !sources.hidden && sources.id, unavailable && reason.id,
   ].filter(Boolean).join(" "));
   disclosure.hidden = !local || open;
   reason.hidden = !local || !unavailable;

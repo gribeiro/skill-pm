@@ -1,6 +1,7 @@
 // PM local board: definition forms for the Skill board.
 import { api, el } from "/core.js";
 import { announce } from "/keys.js";
+import { buildSourceEditor, sourceDisclosure } from "/skill-source-editor.js";
 
 export const FULL_ACCESS = "pm checks the command list when the job uses pm, but the agent runs with your full file and network access and can ignore its folder rules or open the database directly.";
 const SPEND_HELP = "Stops when reported or estimated spend reaches this amount. A model call can go over.";
@@ -67,7 +68,17 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
   }
 
   const modelOptions = new Map(models.map(model => [model.name, model]));
-  let name, spend, spendStatus, checks;
+  let name, spend, spendStatus, checks, sources;
+  let saveControl;
+  const sourceAccess = el("p", "skills-access");
+  sourceAccess.id = "skills-source-access";
+  sourceAccess.hidden = true;
+  function updateSourceAccess() {
+    sourceAccess.hidden = !sources?.values().length;
+    sourceAccess.textContent = sourceAccess.hidden ? "" : sourceDisclosure(fields.model.value);
+    saveControl?.setAttribute("aria-describedby",
+      sourceAccess.hidden ? "skills-access" : "skills-access skills-source-access");
+  }
   if (deleting) {
     const question = el("p", "skills-delete-question", "Delete " + job.title + "? You can still see its previous runs.");
     question.id = "skills-delete-question";
@@ -100,6 +111,11 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
         input.rows = 2;
         input.placeholder = "One project-relative path per line";
       }
+      sources = buildSourceEditor();
+      fields.source_ids = sources.legend;
+      scroll.append(sources.group);
+      sources.group.addEventListener("change", updateSourceAccess);
+      fields.model.addEventListener("change", updateSourceAccess);
       field("max_minutes", "Time limit (minutes)").inputMode = "numeric";
       spend = field("budget_cents", "Spend limit (USD)");
       spend.inputMode = "decimal";
@@ -143,7 +159,11 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
     if (!/^[0-9]+$/.test(minutes) || Number(minutes) < 1 || Number(minutes) > 60) {
       throw { field: "max_minutes", message: "Use an integer from 1 to 60." };
     }
+    if (sources.disconnected()) {
+      throw { field: "source_ids", message: "This source was disconnected." };
+    }
     return {
+      source_ids: sources.values(),
       title: name.value, description: fields.description.value, instructions: fields.instructions.value,
       model: fields.model.value || null, commands: checks.filter(check => check.box.checked).map(check => check.command),
       read_folders: folders("read_folders"), write_folders: folders("write_folders"),
@@ -163,6 +183,8 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
     fields.max_minutes.value = definition?.max_minutes ?? 10;
     spend.value = definition?.budget_cents == null ? "" : (definition.budget_cents / 100).toFixed(2);
     updateSpend();
+    sources.fill(definition);
+    updateSourceAccess();
     original = definition;
   }
 
@@ -183,7 +205,10 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
     const disclosure = el("p", "skills-access", FULL_ACCESS);
     disclosure.id = "skills-access";
     submit.setAttribute("aria-describedby", disclosure.id);
+    saveControl = submit;
+    if (sources) updateSourceAccess();
     footer.append(disclosure);
+    if (sources) footer.append(sourceAccess);
   }
   footer.append(actions);
   form.append(scroll, footer);
@@ -269,6 +294,7 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
   dialog.addEventListener("close", () => {
     dialog.remove();
     active = null;
+    sources?.unsubscribe();
     if (result) saved(result.job);
     closed(result?.job);
   });

@@ -26,7 +26,10 @@ FORCE_FLAG = "--force-pm"
 SKILL_CLI = "pmtool.skill_cli."
 SKILL_RUN_CMD = "pmtool.skill_run_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
-USER_ONLY = frozenset(
+SOURCE_USER_ONLY = frozenset(
+    "pmtool.source_cli.cmd_" + command for command in
+    ("list", "connect", "targets", "set_password", "check", "disconnect"))
+USER_ONLY = SOURCE_USER_ONLY | frozenset(
     [SKILL_CLI + "cmd_" + command
      for command in ("add", "edit", "copy", "delete")] +
     [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")])
@@ -241,6 +244,9 @@ def check(ctx, args, force=False, environ=None):
         # (check_skill); one that got here anyway gets nothing.
         raise Refused(SKILL_INACTIVE)
     if name in USER_ONLY and role != "user":
+        if name in SOURCE_USER_ONLY:
+            from pmtool.skill_sources import HUMAN_ONLY
+            raise Refused(HUMAN_ONLY)
         raise Refused(USER_ONLY_TEXT)
     if role == "user":
         return None  # the user is never recorded, never refused

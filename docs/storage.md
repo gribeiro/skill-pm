@@ -722,6 +722,7 @@ insert and commit, measured on the 10× copy).
 | images on Needs-you questions and answers (v21) | `images` (+ files `<pm home>/images/<id>.<ext>`) | `pmtool/images.py` (see below; design in `docs/spikes/needs-you-images.md`) |
 | hidden projects (v22) | `projects.hidden` | `db.upsert_project(conn, name, hidden=True)`, `db.hidden_projects`; the rules in `pmtool/project_hidden.py` (see "Hidden projects" below) |
 | Skill board saved jobs and run history (v23) | `skill_jobs`, `skill_runs` | `pmtool/skills.py` (see below) |
+| Saved job sources (v24) | `skill_sources`, `skill_job_sources`, `skill_source_outputs`, `skill_source_undos` | `pmtool/skill_sources.py` (see below) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
@@ -979,6 +980,21 @@ error line of a failed runner. Run events are quiet `skill_run_start`,
 slug, state, reason}`, and `skill_export` with `{path}`. Every event a run's
 pm commands log carries integer `skill_run` and `skill_segment`, set only
 by `db.attributed`; a caller's own values for them are dropped.
+
+### Saved job sources (v24)
+
+`skill_sources` holds installation-wide labels, kinds, validated scope
+configuration and check status. Disconnect clears the configuration and
+reserves the ID. Reconnecting creates a new ID. IMAP passwords use the
+macOS Keychain service `skillpm.sources.imap` with account `src-ID`.
+The global `skill_source_change` event has an empty payload.
+
+`skill_job_sources` holds explicit grants in the same transaction as the
+job revision. Copies start with no grants. Job deletion removes grants and
+project rename updates their project key. A disconnected grant remains on
+the job until edited so it stays unavailable to run. The migration also
+creates `skill_source_outputs` for provenance receipts and
+`skill_source_undos` for an undo receipt per run.
 
 ## Not here
 

@@ -112,6 +112,10 @@ TABLES = {
     "models": {"model_id": KEEP},
     "skill_jobs": {"project": PROJECT, "id": KEEP},
     "skill_runs": {"project": PROJECT, "id": KEEP, "job_id": KEEP},
+    "skill_sources": {"id": KEEP},
+    "skill_job_sources": {"project": PROJECT, "job_id": KEEP, "source_id": KEEP},
+    "skill_source_outputs": {"event_id": KEEP, "run_id": KEEP, "object_id": KEEP},
+    "skill_source_undos": {"run_id": KEEP},
     "sqlite_sequence": {},
 }
 # Tables whose foreign keys point at a project or a task.

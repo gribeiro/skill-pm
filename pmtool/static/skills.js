@@ -312,6 +312,7 @@ function render() {
 
 function onEvents(events) {
   if (visible() && events.some(event => event.kind.startsWith("model_") ||
+      event.kind === "skill_source_change" ||
       (event.project === project && (event.kind.startsWith("skill_") ||
         /^(sprint_|plugin_)/.test(event.kind))))) reconcileSkills();
 }
