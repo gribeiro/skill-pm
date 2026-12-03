@@ -269,6 +269,39 @@ def _repo(w):
     return "%s %s" % (sys.executable, script)
 
 
+def _skill_draft(w):
+    """A saved job draft (pmtool/skill_draft.py, a state file, no run):
+    the user's description and answer, the drafting assistant's
+    questions, draft and assumptions, all hostile."""
+    from pmtool import skill_draft as sd
+    with mock.patch.dict(os.environ, {"PM_HOME": w.pmhome,
+                                      "PM_DB": w.dbfile}):
+        did = sd.new_id(PROJECT)
+        q = {"header": "Q", "question": hostile("MKDRAFTQ"), "multi_select":
+             False, "options": [{"label": hostile("MKDRAFTOPT", one=True)[:60],
+                                 "description": hostile("MKDRAFTOPTD", True)},
+                                {"label": "B", "description": ""}]}
+        job = {"slug": "drafted-job", "title": hostile("MKDRAFTTITLE", True),
+               "description": hostile("MKDRAFTJOBDESC", True),
+               "instructions": hostile("MKDRAFTBODY"), "model": None,
+               "commands": ["skill done"], "read_folders": [],
+               "write_folders": [], "max_minutes": 10, "budget_cents": None}
+        st = {"id": did, "project": PROJECT, "created": db.now(),
+              "updated": db.now(), "status": "drafted",
+              "description": hostile("MKDRAFTDESC"), "writer": "user",
+              "messages": [], "runs": [], "session": None,
+              "token_digest": None, "saved": None}
+        sd.add_message(st, "assistant", "questions", round=1, questions=[q])
+        sd.add_message(st, "you", "answers", round=1, answers=[{
+            "header": "Q", "question": hostile("MKDRAFTQ"), "selected": [],
+            "other": hostile("MKDRAFTANS")}])
+        sd.add_message(st, "assistant", "draft", job=job,
+                       understood=hostile("MKDRAFTUND"),
+                       assumptions=[hostile("MKDRAFTASSUME", True)])
+        sd.write(PROJECT, st)
+    w.ids["draft"] = str(did)
+
+
 def _insights(w):
     """A finished analyst run with one insight whose text is hostile,
     a reaction, and a question asked about it."""
@@ -458,6 +491,7 @@ def build(root):
                "owner": ["you"], "q": hostile("MKVIEWQ", one=True)[:80]}))
     w.must("user", "prefs", "set", "note.x", hostile("MKPREF", one=True))
     _insights(w)
+    _skill_draft(w)
     w.must(pm, "kb", "export", "--format", "import", "--out",
            os.path.join(w.live, "kb-export.json"))
     with open(os.path.join(w.live, "transcript.jsonl"), "w") as f:

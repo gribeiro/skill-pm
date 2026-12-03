@@ -54,7 +54,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
 - **Codex models, from Codex:** `pm model discover codex --register` registers the models the installed Codex CLI lists; each says unverified until a run on it succeeds.
 - **Model routing:** rules in Settings > Models pick each task's model by label, priority, size or squad, a model set on one task wins, and `pm route` says why.
 - **QA at sprint end:** with `pm project set --qa`, a permanent QA squad tests what each sprint delivered and files the bugs it finds.
-- **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: recurring problems with every attempt, why it was tried, what it should do and what it did (failures too), plus plain wiki pages you can read and edit.
+- **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: pm records attempts from worker reports and outcomes from run and merge events. Read and edit problems and wiki pages on the board.
 - **Skill board saved jobs** (`pm skill`) include jobs to sort Triage, post a sprint update, clarify Knowledge summaries and recap the last stand-up from one ready source.
 - **Saved job sources** require a certified runner with tools disabled. Source additions cite their records and can be undone together.
 - **Plugins:** local Python packages that add commands, react to events or refuse a merge.

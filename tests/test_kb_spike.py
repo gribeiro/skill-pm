@@ -712,7 +712,7 @@ class TestLinkedPageIsNotTheTarget(SpikeCase):
         self.tech()
         rc, out, err = self.run_pm(*self.P, "merge", "tech-stack-spike")
         self.assertNotEqual(rc, 0)
-        self.assertNotIn("knowledge base", out + err)
+        self.assertNotIn("as page tech-stack-spike", out + err)
         self.assertEqual([e for e in kb.list_entries(self.conn, "demo")
                           if e["slug"] == "tech-stack-spike"], [])
         d = self.j(*self.P, "merge", "tech-stack-spike")

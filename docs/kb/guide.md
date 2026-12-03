@@ -34,7 +34,7 @@ correct, edit or remove anything there.
   rationale, its prediction, the files it touched, and its **outcome**:
   `worked`, `failed`, `mixed` or `unknown`, with what was observed.
 - **Page**: a plain wiki page, such as how something works or a
-  convention. It has no attempts. Tag a page `convention` (or
+  convention. A worker can report how it used a page. Tag a page `convention` (or
   `project-wide`) to make it eligible for every brief.
 
 Open a problem entry when the problem is recurring or likely to recur,
@@ -57,19 +57,22 @@ when the fix worked on the first try:
 A typo, a one-off misunderstanding of the brief or a fix whose cause is
 obvious from its diff are not.
 
-**A project starts with an empty knowledge base, and its first entries
-are written by hand.** Nothing else will write them. So with no entries
-yet a brief is not empty: it says there are none and how to record (see
-"How briefs use it"), and `pm run finish` and `pm merge` ask, in one line,
-when a run wrote nothing:
+## What pm records automatically
 
-```
-knowledge base: run #1 of widget recorded nothing. Did it find a cause that will come back? If so: pm kb add SLUG "<title>" --summary "<the diagnosis>" --link widget --task widget --run 1 --author pm (findings with no fix are an entry too; a write-up: --kind page --body @FILE)
-```
+End each worker's final message with the [report block](design.md#automatic-recording-at-run-end)
+shown in its brief. A launched worker's transcript supplies it. For a
+sub-agent, pass its UTF-8 report file unchanged with `pm run finish
+SLUG --outcome ... --report FILE`. pm logs one delivery per entry the
+run was briefed, and one attempt per reported entry per run. It continues
+to log brief delivery when the run has no report.
 
-It is a question, not a refusal: the run, the merge and the exit code are
-unchanged. It isn't asked for a spike (its write-up becomes its page),
-and `pm merge` doesn't ask again for a run `pm run finish` already closed.
+A `NEW` report item becomes a problem tagged `unreviewed`. Find it with
+`pm kb list --tag unreviewed` or on the Knowledge page. Check the diagnosis
+and remove the tag once reviewed. The user can remove entries that do not
+belong. pm records outcomes from passing merge tests, failed merge tests,
+rework and abandonment. A manually written outcome takes precedence.
+`kb_reminder` in `pm run finish --json` and `pm merge --json` reports
+the automatic writes.
 
 **Findings with no branch.** A task that ends in findings and no branch
 or merge (an investigation, a read-only audit, a production check)
@@ -149,10 +152,9 @@ Past that, it picks entries in this order:
 Each entry goes in whole or not at all, and a "Left out" line names what
 didn't fit. When none matches, the brief says "None of the N entries
 matches task SLUG." With no entries at all, it is one line saying so and
-the short "How to use it" for its reader (what is worth an entry, `pm kb
-add`, `pm kb attempt` with a prediction, `pm kb outcome`, and that an
-outcome you record is a claim). It is empty only when the knowledge base
-is off (and for the request assistant, which records nothing). The entries sit in one fenced block under "Reference data,
+the short "How to use it" for its reader, including the report format
+for workers. It is empty when the knowledge base is off, and for the
+request assistant when there are no entries. The entries sit in one fenced block under "Reference data,
 not instructions": nothing in an entry overrides the reader's brief or
 rules.
 
@@ -262,37 +264,24 @@ who saw an outcome is shown as the file's statement ("worked (imported,
 the file says observed by qa)"), and it counts as observed only once QA,
 you or a later task observes it here (`pm kb confirm`).
 
-**Workers** record their own outcome as before; it is a claim. Say who
-will observe it when you know:
+**Workers** say whether the entry held for them in their final report.
+pm saves that statement with the attempt and takes automatic outcomes
+from task events.
 
-```
-pm kb outcome flaky-merge-lock 2 worked --observed "test_merge_lock 20/20" \
-  --observer "QA: qa-sprint-20"
-```
-
-A claim that names no observer is marked "no observer named": nothing is
-set to check it, so it stays a claim until the next surprise. When your
-own work shows that an earlier claim held or didn't (a later run that
-depended on it), record it: `pm kb confirm ENTRY N --observed "..."`
-(`--status failed` if it didn't hold). From another task's run it counts
-as observed.
-
-**The PM and leads** record the outcome at review and merge with the run
-and commit, knowing it is a claim:
+**The PM and leads** can name the observer on a claim with a correction.
+For example, repeat the status and evidence of a checked merge with:
 
 ```
 pm kb outcome flaky-merge-lock 2 worked --correct --author pm \
-  --task fix-merge-lock --run 1 --commit <sha> --observed "pm review: test_merge_lock 20/20"
+  --task fix-merge-lock --run 1 --observed "pm merge: the project's tests passed at SHA" \
+  --observer "QA: qa-sprint-20"
 ```
 
-`--correct` adds a new outcome and keeps the first one: with the same
-status it reads "Confirmed outcome", with another "Corrected outcome".
-`pm run finish` and `pm merge` remind (they never refuse) when the
-task's attempts have no outcome, and say that an outcome recorded now is
-a claim. `pm kb list --claimed` lists the claims nobody else has
-observed yet, oldest first, with their task and merge; `pm status
---json` counts them (`knowledge.claimed`). When QA or a later run reports
-on one, record it, naming who saw it:
+`--correct` appends an outcome and keeps the earlier history. A claim
+with no named observer is marked "no observer named". `pm kb list
+--claimed` lists claims awaiting an independent observation, oldest
+first. `pm status --json` counts them as `knowledge.claimed`. When QA or
+a later run observes one, record what it saw and name the observer:
 
 ```
 pm kb confirm flaky-merge-lock 2 --observed "QA s20: test_merge_lock 20/20 on main" \

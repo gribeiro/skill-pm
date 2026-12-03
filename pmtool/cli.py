@@ -2207,7 +2207,7 @@ def _merge_guard(t):
                       "pass --force" % (slug, slug))
 
 
-def _close_run_after_merge(ctx, t, data, lines):
+def _close_run_after_merge(ctx, t, data, lines, *, tested_sha=None):
     """Close the task's open worker run, if any, as ``ok`` after a merge.
 
     Sets ``data["run_closed"]`` (the ``run_finish`` data, or None) and
@@ -2220,18 +2220,18 @@ def _close_run_after_merge(ctx, t, data, lines):
         lines.append("warning: closed open run #%d of %s (closed by pm merge)"
                      % (closed["run"], t["slug"]))
     data["run_closed"] = closed
-    # A reminder, never a refusal: attempts this task's runs recorded in
-    # the knowledge base with no outcome yet (pmtool.kb_brief.reminder),
-    # or the question when the task recorded nothing, unless `pm run
-    # finish` already asked it for the run this merge lands.
-    from pmtool import kb_brief
-    data["kb_reminder"] = kb_brief.reminder(
-        ctx.conn, ctx.project, t["slug"],
-        ask=closed is not None or not runs.list_runs(ctx.conn, ctx.project,
-                                                     t["slug"]))
+    from pmtool import kb_run_records
+    sha = data.get("merge_sha") or data.get("sha")
+    checked_sha = tested_sha or (
+        sha if (data.get("tests") or {}).get("returncode") == 0 else None)
+    summary = kb_run_records.merge_pass(
+        ctx.conn, ctx.project, t["slug"], checked_sha)
+    if summary is not None and closed and closed.get("kb"):
+        summary = dict(closed["kb"],
+                       outcomes=closed["kb"]["outcomes"] + summary["outcomes"])
+    data["kb_reminder"] = kb_run_records.reminder(summary)
     if data["kb_reminder"]:
-        lines.append(("" if data["kb_reminder"].get("nothing_recorded")
-                      else "warning: ") + data["kb_reminder"]["text"])
+        lines.append(data["kb_reminder"]["text"])
     # A finished spike's write-up becomes its knowledge base page, read
     # from the merged tree (pmtool.kb_spike; never refuses the merge).
     from pmtool import kb_spike
@@ -2248,7 +2248,7 @@ def cmd_merge(ctx, args):
     # rewrites the checkout, a module imported here for the first time is
     # the new code over the old modules already loaded (that ended the
     # roadmap-store merge in an AttributeError; pmtool/board_refresh.py).
-    from pmtool import (board_refresh, flaky, kb_brief,  # noqa: F401
+    from pmtool import (board_refresh, flaky, kb_run_records,  # noqa: F401
                         kb_spike, merge_train, plugin_suggest_arrive, runs,
                         squad_checks)
     args.wait_s, leftover = merge_train.parse_wait(getattr(args, "wait",
@@ -2287,10 +2287,9 @@ def cmd_merge(ctx, args):
         except gitops.MergeError as e:
             if "tests" in e.info:
                 failure = e.info["tests"].get("_failure", {"failed_tests": []})
-                db.log_event(ctx.conn, ctx.project, "merge_failed", t["id"], {
-                    "slug": t["slug"], "branch": branches[0], "target": target,
-                    "reason": "tests_failed", **failure})
-                e.info["merge_failure"] = failure
+                reminder = kb_run_records.merge_failure(
+                    ctx, t, branches[0], target, failure)
+                e.info["merge_failure"] = dict(failure, kb_reminder=reminder)
             raise
         lines = [text] if text else []
         _close_run_after_merge(ctx, t, data, lines)
@@ -2808,6 +2807,8 @@ def _fail(msg, as_json, usage=None, merge_failure=None):
             for line in merge_test_failures.text_lines(merge_failure):
                 sys.stderr.write(ref_fence.error_text(usage_mask.elide(line))
                                  + "\n")
+            if merge_failure.get("kb_reminder"):
+                sys.stderr.write(merge_failure["kb_reminder"]["text"] + "\n")
     if as_json:
         _emit_json(data)
     return 2

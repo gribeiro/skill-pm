@@ -67,6 +67,16 @@ NEVER_STARTS = {
         "loopback only: a device can never start a scheduled saved job run",
     ("POST", "skills/<project>/runs/<id>/answer"):
         "loopback only: a device can never resume a saved job run",
+    # A saved job drafted from your words (pmtool/routes/skill_drafts.py):
+    # starting, answering and retrying a draft start its assistant, and
+    # stay on this computer (lan_rules.LOOPBACK_ONLY); a device may read
+    # drafts, and a read never starts one.
+    ("POST", "skills/<project>/drafts"):
+        "loopback only: a device can never start a draft's assistant",
+    ("POST", "skills/<project>/drafts/<id>/answers"):
+        "loopback only: a device can never resume a draft's assistant",
+    ("POST", "skills/<project>/drafts/<id>/retry"):
+        "loopback only: a device can never restart a draft's assistant",
 }
 
 

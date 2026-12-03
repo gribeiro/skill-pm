@@ -157,7 +157,7 @@ class TestSelection(BriefCase):
         b = self.brief()
         self.assertEqual((b["mode"], b["entries"]), ("empty", []))
         self.assertIn(kb_brief.EMPTY_LINE, b["text"])
-        self.assertIn("pm kb attempt ENTRY", b["text"])
+        self.assertIn("<<<PM-KB-REPORT:1>>>", b["text"])
         self.assertIn("no knowledge base entries yet",
                       self.pm("kb", "brief"))
         self.assertEqual(self.events("kb_brief"), [])
@@ -243,24 +243,20 @@ class TestFraming(BriefCase):
         self.assertEqual(md.count("(claimed)."), 2)
         self.assertNotIn("no observer named", md)  # nothing waits now
 
-    def test_instructions_name_the_task_and_run(self):
+    def test_instructions_give_the_report_format(self):
         self.pj("kb", "add", "lock", "Merge lock", "--link", "merge-retry")
         runs.start_run(self.conn, "demo", "merge-retry", model="opus")
         text = self.brief()["text"]
         how = text[text.index("How to use it"):]
-        for s in ("--task merge-retry --run 1 --author worker",
-                  "pm kb attempt ENTRY --change",
-                  "--predicted \"<a test and its expected result",
-                  "pm kb outcome ENTRY N worked|failed|mixed|unknown",
-                  "also when it failed", "It is a claim until someone else "
-                  "observes it", "pm kb confirm ENTRY N --observed",
-                  "a claimed \"worked\" is not yet the fix"):
+        for s in ("<<<PM-KB-REPORT:1>>>", "ENTRY example-slug",
+                  "Diagnosis:", "Change:", "Result: held",
+                  "<<<END-PM-KB-REPORT>>>",
+                  'a claimed "worked" is not yet the fix'):
             self.assertIn(s, how)
         pm = self.pj("kb", "brief", "--task", "merge-retry", "--for",
                      "pm")["text"]
-        for s in ("pm kb brief --task merge-retry", "--author pm",
-                  "After `pm review` (and `pm merge`)", "`--correct`",
-                  "When you send work back, record why"):
+        for s in ("pm kb brief --task merge-retry", "--report FILE",
+                  "unreviewed", "name an observer", "pm kb confirm"):
             self.assertIn(s, pm)
 
 
@@ -344,19 +340,12 @@ class TestStatusAndReminders(BriefCase):
                 "--task", "merge-retry", "--run", "1", "--outcome", "worked")
         out = self.pj("run", "finish", "merge-retry", "--outcome", "ok")
         rem = out["kb_reminder"]
-        self.assertEqual([(p["entry"], p["attempt"], p["run"])
-                          for p in rem["pending"]], [("stale-lock", 1, 1)])
-        self.assertIn("pm kb outcome stale-lock 1 STATUS", rem["text"])
-        self.assertIn("--task merge-retry --run 1", rem["text"])
+        self.assertEqual((rem["briefed"], rem["attempts"], rem["outcomes"]),
+                         (0, 0, 0))
+        self.assertEqual(kb_brief.pending(self.conn, "demo", "merge-retry")[0]
+                         ["entry"], "stale-lock")
         self.assertEqual(runs.list_runs(self.conn, "demo",
                                         "merge-retry")[0]["outcome"], "ok")
-        # A run that recorded nothing gets the question instead
-        # (kb-starts-from-empty; tests/test_kb_starts_from_empty.py).
-        runs.start_run(self.conn, "demo", "flaky", model="opus")
-        rem = self.pj("run", "finish", "flaky", "--outcome",
-                      "failed")["kb_reminder"]
-        self.assertEqual((rem["pending"], rem["nothing_recorded"]),
-                         ([], True))
 
     def test_merge_reminds_and_merges(self):
         repo = self.make_repo("demo")
@@ -376,8 +365,7 @@ class TestStatusAndReminders(BriefCase):
         d = self.j(*P, "merge", "merge-retry", "--no-tests")
         self.assertEqual(db.get_task(self.conn, "demo",
                                      "merge-retry")["status"], "done")
-        self.assertEqual(d["kb_reminder"]["pending"][0]["entry"],
-                         "stale-lock")
+        self.assertEqual(d["kb_reminder"]["outcomes"], 0)
         self.assertEqual(kb_brief.pending(self.conn, "demo",
                                           task="merge-retry")[0]["attempt"],
                          1)
@@ -406,7 +394,7 @@ class TestWorkerLaunch(WorkerCase):
         self.assertTrue(text.startswith("Do task one. Commit on pm/t1.\n"))
         self.assertIn(kb_brief.HEADING, text)
         self.assertIn("# Merge lock times out", text)
-        self.assertIn("--task t1 --run 1 --author worker", text)
+        self.assertIn("<<<PM-KB-REPORT:1>>>", text)
         self.assertEqual(d["kb_chars"], len(text) - len(
             "Do task one. Commit on pm/t1.\n"))
         ev = [e for e in self.events("kb_brief")]
@@ -428,6 +416,7 @@ class TestWorkerLaunch(WorkerCase):
         d = self.launch()
         self.assertEqual(self.brief_text(d).count(kb_brief.HEADING), 1)
         self.assertEqual(d["kb_chars"], 0)
+        self.assertEqual(self.events("kb_brief"), [])
 
     def test_failed_launch_logs_no_brief(self):
         # The runner's executable is missing: the launch is refused before
@@ -459,7 +448,7 @@ class TestWorkerLaunch(WorkerCase):
         drop_setup_page()
         d = self.launch()
         self.assertIn(kb_brief.EMPTY_LINE, self.brief_text(d))
-        self.assertIn("--task t1 --run 1 --author worker", self.brief_text(d))
+        self.assertIn("<<<PM-KB-REPORT:1>>>", self.brief_text(d))
         self.wait_ended()
         os.environ["FAKE_MODE"] = "no_commit"
         conn = db.connect()
@@ -489,9 +478,9 @@ class TestSquadLead(SquadRuntimeCase):
         self.assertIn(kb_brief.HEADING, rules)
         self.assertIn("- `auth-flaky` (linked to this task)", rules)
         self.assertIn("token clock skew", rules)
-        self.assertIn("Put `pm kb brief --task SLUG` in each worker's prompt",
+        self.assertIn("Give a sub-agent the text of `pm kb brief --task SLUG --json`",
                       rules)
-        self.assertIn("--author lead", rules)
+        self.assertIn("pm run finish --report FILE", rules)
         self.assertLessEqual(len(rules) - len(
             rules.split(kb_brief.HEADING)[0]), kb_brief.CAPS["lead"])
         self.assertEqual([e for e in db.list_events(conn, "demo")
@@ -502,7 +491,7 @@ class TestSquadLead(SquadRuntimeCase):
         drop_setup_page()
         d = self.pj("squad", "launch", "api", "--dry-run")
         self.assertIn(kb_brief.EMPTY_LINE, self.rules(d))
-        self.assertIn("did it find a cause that will come back", self.rules(d))
+        self.assertIn("pm run finish --report FILE", self.rules(d))
         conn = db.connect()
         self.addCleanup(conn.close)
         add_entry(conn, "auth-flaky")
