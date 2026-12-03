@@ -38,8 +38,9 @@ Five kinds, each counted, never guessed:
 |---|---|
 | A task filed again and again: the same slug with a different number (`board-leftovers-2`, `-3`, ...) | in 3 or more sprints |
 | The same step, word for word, written into briefs (8 words or more) | in 5 or more briefs over 3 or more sprints, and not already in a convention page |
-| A script under `scripts/` or `tests/` that briefs name | in 5 or more briefs over 3 or more sprints; never your project's test command, which pm already runs at every review and merge |
-| A problem that keeps coming back | a knowledge base problem with 5 or more attempts from 3 or more tasks, or 5 or more QA bugs in one area over 3 or more sprints |
+| An instruction to run a script under `scripts/` or `tests/` | in 5 or more briefs over 3 or more sprints, excluding scripts already run by the project's test command |
+| A problem that keeps coming back | 5 or more attempts from 3 or more tasks for one knowledge base problem, or 5 or more QA bugs in one area. Both need 3 or more sprints |
+| Triage items filed again and again | 5 or more items from the same source over 3 or more sprints, grouped by text before the first colon. Case and spacing are ignored, and duplicates count |
 | The same request asked again | 3 or more requests that share most of their words, on 3 or more days |
 
 Two rules apply to all of them:
@@ -47,17 +48,33 @@ Two rules apply to all of them:
 - **Sprints are the clock.** Repetition is counted in occurrences and in
   sprints, never in hours or days. A suggestion needs at least one
   occurrence in the last 5 sprints that started: something you stopped
-  doing is not suggested.
+  doing is not suggested. A done task in a sprint that has yet to start
+  counts in the sprint when it last moved to Done.
 - **Enough history first.** A project with fewer than 5 closed sprints or
   30 done tasks gets no suggestion, and one line saying why.
 
 What a plugin would save is shown the same way, as the count behind it:
-"named in 13 briefs over 10 sprints", "5 attempts from 5 tasks".
+“run requested in 5 briefs over 4 sprints”, “5 attempts from 5 tasks”,
+or “5 triage items over 4 sprints (2 closed as duplicates)”.
+
+For script suggestions, pm counts each brief once if a sentence opens
+with an instruction like “Run `python3 scripts/board_shots.py`” or
+“Then run `./scripts/check.sh`”. This catches explicit commands and misses
+paraphrases or instructions that name the script later in the sentence.
+The test-command exclusion follows up to three levels of literal calls
+in repository files of up to 256 KiB. It reads root-relative shell
+commands and literal Python `subprocess` argument lists. Paths assembled
+at runtime or relative to a changed working directory are outside that
+rule.
 
 Each suggestion says what kind of plugin it would be: a **command**, a
 **check** (something that can stop a merge until its evidence is there),
 a **board panel**, or **not a plugin** at all: a step that only needs to
 be in every brief is offered as a convention page in the knowledge base.
+A recurring knowledge base problem also gets a convention draft when every
+counted attempt was recorded as worked. The draft starts with the diagnosis
+and up to five successful changes. Other problems are offered as checks.
+The outcomes are a heuristic for choosing the format.
 
 ## What it never does without your yes
 
