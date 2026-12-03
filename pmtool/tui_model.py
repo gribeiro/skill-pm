@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 
-from pmtool import archive, db, requests_store, roadmap, tui_board
+from pmtool import archive, db, requests_store, roadmap, tui_ask, tui_board
 from pmtool import tui_roadmap
 
 
@@ -17,7 +17,7 @@ SCREENS = (
 class Snapshot:
     event_id: int
     tasks: tuple[str, ...]
-    requests: tuple[str, ...]
+    requests: tuple[dict, ...]
     goals: tuple[str, ...]
 
 
@@ -30,6 +30,7 @@ class State:
     repo_hint: str | None = None
     roadmap: tui_roadmap.Screen | None = None
     board: tui_board.Board | None = None
+    ask: tui_ask.AskState = tui_ask.AskState()
 
 
 def refresh(conn, state):
@@ -52,7 +53,7 @@ def refresh(conn, state):
         snapshot = Snapshot(
             event_id,
             tuple(f"{task['status']}  {task['title']}" for task in tasks),
-            tuple(f"#{request['id']}  {request['body']}" for request in requests),
+            tuple(requests),
             tuple(f"{goal['title']}  {goal['goal']}" for goal in goals),
         )
     return replace(state, snapshot=snapshot)
@@ -69,6 +70,10 @@ def handle_key(state, key, width=80, height=24, raw=None):
         result = tui_roadmap.handle_key(state, key if raw is None else raw)
         if result is not None:
             return result
+    if state.screen == "a" and not state.help_open:
+        handled = tui_ask.handle_key(state, key, (width, height))
+        if handled is not None:
+            return handled
     if key == "q":
         return state, ("quit",)
     if key == "?":
