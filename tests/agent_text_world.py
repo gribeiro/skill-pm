@@ -327,6 +327,11 @@ def build(root):
     with open(os.path.join(w.live, "skill-edit.json"), "w", encoding="utf-8") as f:
         json.dump({"description": soft(hostile("MKJOBDESC", True))}, f)
     w.must("user", "skill", "add", "--file", skill_add)
+    schedule_file = os.path.join(w.live, "skill-schedule.json")
+    with open(schedule_file, "w", encoding="utf-8") as f:
+        json.dump({"kind": "event", "event": "sprint_close"}, f)
+    w.must("user", "skill", "schedule", "set", "fixture-job", "--revision",
+           "0", "--job-revision", "1", "--file", schedule_file)
     # A finished run of it, with an agent's hostile result and question
     # and the user's answer (pm skill result and history print them).
     conn = db.connect(w.dbfile)
@@ -334,6 +339,12 @@ def build(root):
         job_id, job_title = conn.execute(
             "SELECT id, title FROM skill_jobs WHERE slug = 'fixture-job'"
         ).fetchone()
+        conn.execute(
+            "INSERT INTO skill_schedule_attempts (job_id, schedule_revision,"
+            " schedule_generation, source, trigger_json, observed, outcome, reason)"
+            " VALUES (?, 1, 1, 'event', ?, 1800000000, 'skipped', 'user_skip')",
+            (job_id, json.dumps({"kind": "sprint_close",
+                                 "sprint": hostile("MKSCHEDULESPRINT")})))
         snap = {"slug": "fixture-job", "title": job_title, "model": "opus",
                 "runner": "claude", "max_minutes": 10, "budget_cents": None,
                 "sprint": None, "commands": ["skill done"]}
