@@ -26,9 +26,10 @@ Host sub-agents (:func:`host_choice`): a registered model maps to a host's
 own model choice through ``options.host_alias`` (``{"claude-code": "opus",
 "codex": "gpt-5-codex", "antigravity": "pro"}``); by convention a model
 with the ``agent`` runner is Claude Code's Agent tool model named by its
-model id. A model with no mapping is "not available in this host": run it
-with ``pm worker launch`` (any runner but ``agent``), or fall back to the
-default.
+model id. A model with no mapping is "not available in this host": its
+text says what :func:`launch_plan` says (``pm worker launch``, or that the
+task stays ready); what a sub-agent would run on instead is only
+reported.
 
 How a task starts (:func:`launch_plan`, ``pm route --sprint``): as the
 host's own sub-agent when the host can run its routed model, else through
@@ -549,12 +550,15 @@ def host_alias(m, host):
 def host_choice(ctx, routed, default, host):
     """``{available, model, text, fallback, fallback_model}`` for running
     model ``routed`` as a sub-agent in ``host``: its host name when it has
-    one; else not available, and the fallback is ``pm worker launch`` (a
-    model it can run), the default's host name, or the host's own
-    default; ``session_model`` is then true when a sub-agent runs on the
-    session's own model (``inherit`` in Codex and Antigravity: the run
-    records ``inherit``, and the model its transcript names, see
-    :mod:`pmtool.run_model`)."""
+    one; else not available, and ``text`` says what :func:`launch_plan`
+    says (``pm worker launch``, ``--runner claude`` for Opus outside
+    Claude Code, the user's ``options.fallback``, or that the task stays
+    ready). ``fallback``/``fallback_model`` name what a sub-agent would
+    run on (the default's host name, or the host's own default), which pm
+    no longer suggests; ``session_model`` is true when that is the
+    session's own model (``inherit`` in Codex and Antigravity: a ``pm run
+    start`` there records ``inherit``, and the model its transcript
+    names, see :mod:`pmtool.run_model`)."""
     tool = HOST_TOOL[host]
     alias = host_alias(ctx["models"].get(routed), host)
     if alias is not None and _unusable(ctx, routed) is None:
@@ -574,13 +578,21 @@ def host_choice(ctx, routed, default, host):
         fb_text = ("the session's own model (%s %s)" % (tool, fb_model)
                    if fb_model else "the session's own model (leave the "
                    "Agent tool's model unset)")
-    if launch:
+    # The text follows the launch plan (launch_plan), which the PM acts
+    # on: what a sub-agent would run on is said only as "would".
+    plan = launch_plan(ctx, routed, host)
+    if plan.get("fallback_from"):
+        text = "%s is not available in this host: %s" % (routed, plan["why"])
+    elif plan["how"] == "worker_launch":
+        run = ("--runner %s" if " --runner " in plan["command"] else
+               "(runner %s)") % plan["runner"]
         text = ("%s is not available in this host: run it with pm worker "
-                "launch (runner %s); as a sub-agent the task would run on "
-                "%s" % (routed, runner_of(m), fb_text))
+                "launch %s; as a sub-agent the task would run on %s"
+                % (routed, run, fb_text))
     else:
-        text = ("%s is not available in this host: the task runs as a "
-                "sub-agent on %s" % (routed, fb_text))
+        text = ("%s is not available in this host and can't start here "
+                "(%s): the task stays ready; a sub-agent would run on %s, "
+                "only if the user says so" % (routed, plan["why"], fb_text))
     return {"available": False, "model": None, "fallback": fb,
             "fallback_model": fb_model, "worker_launch": launch,
             "session_model": fb is None, "text": text}

@@ -228,6 +228,9 @@ SCRIPT_CALLERS = {
 SCRIPT_PID_ONLY = {
     ("chrome_procs.py", "pid_alive"),
     ("proc_watch.py", "_exists"),
+    # Step 5 of the host trial report: is the board serve.json names
+    # still running. It only reads, never signals.
+    ("host_trial_report.py", "_pid_alive"),
 }
 
 _PARSED = []

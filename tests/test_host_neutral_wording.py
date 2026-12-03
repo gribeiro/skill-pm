@@ -273,6 +273,9 @@ ALLOWED = [
     ("pmtool/routing.py", "pm worker launch needs --runner claude", RUNNER),
     ("pmtool/routing.py", "own sub-agent: pm worker launch runs it headless",
      RUNNER),
+    ("skills/pm/SKILL.md", "| `pm worker launch SLUG [--model NAME] "
+     "[--runner claude", RUNNER),
+    ("skills/pm/SKILL.md", "`--runner claude` is Opus outside", RUNNER),
     ("pmtool/squad_actions.py", "claude executable", LEADS),
     ("pmtool/squad_actions.py", "The claude command is not installed on "
      "this computer", LEADS),
