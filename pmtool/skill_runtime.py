@@ -379,6 +379,8 @@ def _fenced(title, body):
 
 def build_brief(conn, project, snap, run_id, segment, rt, question=None,
                 answer=None):
+    from pmtool.skill_commands import MAX_ATTEMPTS, mutation_limit
+
     commands = snap.get("commands") or []
     lines = [
         "You are running a saved job of the SkillPM project %s. Nobody is "
@@ -400,12 +402,16 @@ def build_brief(conn, project, snap, run_id, segment, rt, question=None,
         "Read and write only within those folders, relative to the project's "
         "folder. Use no network for this job.",
         "",
-        "Limits: %s in all; spend: %s. You may run at most 100 pm commands "
-        "and make at most 20 changes." % (
+        "Limits: %s in all; spend: %s. You may run at most %d pm commands "
+        "and make at most %d changes." % (
             "%d minute%s" % (snap["max_minutes"],
                              "" if snap["max_minutes"] == 1 else "s"),
-            results.spend_limit_label(snap.get("budget_cents"))),
+            results.spend_limit_label(snap.get("budget_cents")), MAX_ATTEMPTS,
+            mutation_limit(snap.get("builtin_key"))),
     ]
+    if snap.get("builtin_key"):
+        lines.append("Use only the listed pm commands. Never open the "
+                     "SkillPM database directly or bypass the command checks.")
     if "skill done" in commands:
         lines.append("When you are done, record the result with `pm skill "
                      "done --summary TEXT` (one line) and optionally "
@@ -489,6 +495,7 @@ def start(conn, project, slug, revision, hint=None):
             raise skills.Conflict(skills.STALE)
         if model_slots_full(conn, project, choice["name"]):
             raise skills.Conflict(SLOT_FULL)
+        prerequisites(conn, project, key)
         sprint = db.active_sprint(conn, project)
         snap = _snapshot(stored, choice, sprint["name"] if sprint else None)
         rt = dict(RUNTIME_DEFAULTS, nonce=secrets.token_hex(16), root=root)
@@ -937,7 +944,7 @@ def answer(conn, project, run_id, body, writer, hint=None):
         return (fresh, crt, words), None
 
     fresh, crt, words = db.log_event(
-        conn, project, "skill_run_answer", change=change, writer=writer,
+        conn, project, "skill_run_answer", None, change=change, writer=writer,
         text_fields={"text": text})
     _launch(conn, project, run_id, 2, crt["nonce"], snap, crt, env,
             question=q, answer=words, prior_cost=prior_cost)
