@@ -45,6 +45,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor. A finished squad can be archived from its card on the Squads page (or `pm squad archive`): it leaves the lists with its history kept, Show archived lists it again, and Restore brings it back.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
+- **Codex models, from Codex:** `pm model discover codex --register` registers the models the installed Codex CLI lists; each says unverified until a run on it succeeds.
 - **Model routing:** rules in Settings > Models pick each task's model by label, priority, size or squad, a model set on one task wins, and `pm route` says why.
 - **QA at sprint end:** with `pm project set --qa`, a permanent QA squad tests what each sprint delivered and files the bugs it finds.
 - **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: recurring problems with every attempt, why it was tried, what it should do and what it did (failures too), plus plain wiki pages you can read and edit.

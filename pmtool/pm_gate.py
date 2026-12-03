@@ -52,6 +52,9 @@ PM_ONLY = {
     # Routing rules are project settings: the user or the PM.
     "pmtool.route_cli.cmd_route": (PM, "pm route rule add/update/remove/"
                                        "move", "rule_write"),
+    # Registering Codex's models changes where tasks can go: like a rule.
+    "pmtool.model_discover_cli.cmd_discover": (
+        PM, "pm model discover codex --register", "register"),
     # Approved roadmap goals become sprints: the PM's (docs/roadmap.md).
     "pmtool.roadmap_cli.cmd_planned": (PM, "pm roadmap planned", None),
     "pmtool.roadmap_cli.cmd_ack": (PM, "pm roadmap ack", None),
