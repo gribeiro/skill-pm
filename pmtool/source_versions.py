@@ -8,7 +8,7 @@ import re
 import stat
 from pathlib import Path
 
-from pmtool import home, model_registry, skills
+from pmtool import home, model_registry, skills, source_protocol, source_records
 
 FILES = ("ingest.py", "protocol.md", "source.json")
 LIMIT = 64 * 1024
@@ -71,34 +71,10 @@ def read(conn, name, version):
         raise skills.Conflict("The source version could not be read.") from None
 
 
-def _object(pairs):
-    out = dict(pairs)
-    if len(out) != len(pairs):
-        raise ValueError
-    return out
-
-
-def _reaches_valid(value):
-    return isinstance(value, list) and len(value) <= 8 and all(
-        isinstance(item, str) and item.isprintable() and 0 < len(item.encode()) <= 120
-        for item in value)
-
-
 def manifest(files, name):
-    from pmtool import skill_sources
     try:
-        out = json.loads(files["source.json"], object_pairs_hook=_object)
-        if not isinstance(out, dict) or out.keys() != {"name", "content", "secrets", "reaches"}:
-            raise ValueError
-        keys = out["secrets"]
-        if out["name"] != name or out["content"] not in skill_sources.CONTENTS or not (
-            isinstance(keys, list) and len(keys) <= 4 and all(
-                isinstance(key, str) and SECRET_NAME.fullmatch(key) for key in keys
-            ) and len(set(keys)) == len(keys) and _reaches_valid(out["reaches"])
-        ):
-            raise ValueError
-        return out
-    except (ValueError, RecursionError):
+        return source_protocol.parse_manifest(files["source.json"].encode("utf-8"), name=name)
+    except source_records.SourceError:
         raise skills.Invalid("source.json", "The source manifest is invalid.") from None
 
 

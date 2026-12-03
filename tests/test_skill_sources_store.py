@@ -9,10 +9,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 from unittest import mock
 
 from pmtool import db, hosts, project_rename, skill_runtime, skill_sources
-from pmtool import skills, source_review, source_secrets, source_versions, text_mask
+from pmtool import skills, source_review, source_run, source_secrets, source_versions, text_mask
 from pmtool.plugins import state as plugin_state
 from tests.test_cli import CLITestCase
 from tests.test_skills_store import add_run
@@ -53,8 +54,9 @@ def program(conn, name="fixture-program", *, code=CODE, secrets=(), approved=Fal
         if approved:
             conn.execute(
                 "INSERT INTO skill_source_approvals(source_id,digest,approver,project,proposer_task,"
-                "acks_json,checks_json,created) VALUES (?,?,'pm','demo','source-writer','[]','{}',?)",
-                (source_id, digest, "2026-12-03T14:02:00Z"))
+                "acks_json,checks_json,python_version,created)"
+                " VALUES (?,?,'pm','demo','source-writer','[]','{}',?,?)",
+                (source_id, digest, source_run.interpreter_version(), "2026-12-03T14:02:00Z"))
         skill_sources._event(conn)
     return skill_sources.public(conn, skill_sources.by_name(conn, name))
 
@@ -84,6 +86,21 @@ def guard_keychain(add_cleanup):
         if attempts:
             raise AssertionError("System access attempted: %r" % attempts)
     add_cleanup(check)
+
+
+class SourceReachListingCase(unittest.TestCase):
+    def test_only_matching_reach_kinds_lift_network_and_program_flags(self):
+        code = "import socket\nimport ssl\nfrom subprocess import run\nrun([])\nclient.connect(())\nos.execve()"
+        for reaches, network, program in (
+                ([], True, True), (["/tmp/export.csv"], True, True),
+                (["Notes"], True, True), (["imap.example.com:993"], False, True),
+                (["program:/tmp/fake-reader"], True, False),
+                (["127.0.0.1:1993", "program:/tmp/fake-reader"], False, False)):
+            with self.subTest(reaches=reaches):
+                hard = {flag["line"] for flag in source_review.listing(code, PROTOCOL, reaches)
+                        if flag["level"] == "hard"}
+                self.assertEqual(hard, ({1, 2, 5} if network else set()) |
+                                 ({3, 4, 6} if program else set()))
 
 
 class SkillSourceStore(CLITestCase):

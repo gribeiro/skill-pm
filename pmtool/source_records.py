@@ -13,6 +13,12 @@ TEXT = 4096
 TITLE = 240
 UTC = dt.timezone.utc
 RECORD_FIELDS = ("from", "title", "at", "text")
+FIXED_REASONS = frozenset((
+    "exit_status", "timed_out", "output_too_big", "not_json", "bad_shape", "bad_item",
+    "items_out_of_order", "bad_record", "undeclared_error", "printed_secret",
+    "not_deterministic", "not_conforming", "uses_left_out_field", "bad_protocol",
+    "input_changed",
+))
 TIME = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
                   r"(?:\.([0-9]{1,6}))?Z")
 

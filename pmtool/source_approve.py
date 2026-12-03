@@ -12,7 +12,7 @@ import stat
 import tempfile
 
 from pmtool import db, hosts, model_registry, pm_gate, skill_sources, skills
-from pmtool import source_checks, source_live, source_protocol, source_review
+from pmtool import source_checks, source_live, source_protocol, source_review, source_run
 from pmtool import source_records as wire, source_secrets, source_versions
 
 DIGEST = re.compile(r"(?:sha256:)?[0-9a-f]{12,64}")
@@ -183,9 +183,9 @@ def _sample(conn, version, *, name):
         raise CheckFailed(name, err) from None
 
 
-def _read_candidate(path, name, *, sidecar=False):
+def _read_candidate(path, name, *, author_folder=False):
     try:
-        return source_protocol.load_version(path, name=name, allow_sample=sidecar)
+        return source_protocol.load_version(path, name=name, author_folder=author_folder)
     except wire.SourceError as err:
         raise CheckFailed(name, err) from None
 
@@ -205,7 +205,7 @@ def propose(conn, name, folder, *, project):
         project = skills._identifier("project", project)
     proposer = _actor()
     task = db._clean_slug(os.environ["PM_WORKER_TASK"]) if proposer == "worker" else None
-    version = _read_candidate(folder, name, sidecar=True)
+    version = _read_candidate(folder, name, author_folder=True)
     listing = _review(version)
     _no_hard_flags(listing)
     digest = source_versions.digest_files(version.files)
@@ -282,10 +282,10 @@ def _record(conn, row, version, digest, role, acknowledgements, checks):
     source_id = row["id"]
     conn.execute(
         "INSERT INTO skill_source_approvals"
-        " (source_id,digest,approver,project,proposer_task,acks_json,checks_json,created)"
-        " VALUES (?,?,?,?,?,?,?,?)", (source_id, digest, role, row["proposal_project"] or "",
-                                     row["proposer_task"], skills.encode(acknowledgements),
-                                     skills.encode(checks), db.now()))
+        " (source_id,digest,python_version,approver,project,proposer_task,acks_json,checks_json,created)"
+        " VALUES (?,?,?,?,?,?,?,?,?)", (source_id, digest, source_run.interpreter_version(),
+                                       role, row["proposal_project"] or "", row["proposer_task"],
+                                       skills.encode(acknowledgements), skills.encode(checks), db.now()))
     conn.execute("UPDATE skill_sources SET approved_digest=?,content=?,state='ready',"
                  " last_try_json=NULL WHERE id=?", (digest, version.manifest["content"], source_id))
     if row["approved_digest"] != digest:

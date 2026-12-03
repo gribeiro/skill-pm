@@ -8,8 +8,9 @@ import re
 import unicodedata
 from pathlib import Path
 
-from pmtool import db, model_registry, skills
-from pmtool import source_folder, source_secrets, source_standup, source_versions
+from pmtool import db, model_registry, skills, source_folder, source_run
+from pmtool import source_secrets, source_standup, source_versions
+
 from pmtool.source_records import SourceError
 
 KINDS = ("folder", "program")
@@ -50,8 +51,17 @@ def changed_message(name):
     return "%s changed since it was approved. It needs a new approval." % name
 
 
-def state(conn, row):
+def _approval(conn, row):
+    return conn.execute(
+        "SELECT approver, project, proposer_task, digest, python_version, acks_json, checks_json, created"
+        " FROM skill_source_approvals WHERE source_id = ? AND digest = ?"
+        " ORDER BY id DESC LIMIT 1", (row["id"], row["approved_digest"])).fetchone()
+
+
+def _state(conn, row, approval):
     if not row["removed"] and row["kind"] == "program" and row["approved_digest"]:
+        if approval is None or approval["python_version"] != source_run.interpreter_version():
+            return "changed"
         try:
             _, digest = source_versions.read(conn, row["name"], "approved")
         except skills.Conflict:
@@ -61,22 +71,28 @@ def state(conn, row):
     return row["state"]
 
 
-def grant(conn, row):
+def state(conn, row):
+    approval = _approval(conn, row) if row["approved_digest"] else None
+    return _state(conn, row, approval)
+
+
+def _grant(conn, row, approval):
     out = {field: row[field] for field in
            ("id", "name", "kind", "content", "approved_digest", "paused")}
-    return dict(out, state=state(conn, row))
+    return dict(out, state=_state(conn, row, approval))
+
+
+def grant(conn, row):
+    return _grant(conn, row, _approval(conn, row) if row["approved_digest"] else None)
 
 
 def public(conn, row):
-    out = grant(conn, row)
+    approval = _approval(conn, row) if row["approved_digest"] else None
+    out = _grant(conn, row, approval)
     out["paused"] = bool(out["paused"])
     out.update({field: row[field] for field in ("proposed_digest", "created", "removed")})
     out["checks"] = json.loads(row["checks_json"] or "null")
     out["last_try"] = json.loads(row["last_try_json"] or "null")
-    approval = conn.execute(
-        "SELECT approver, project, proposer_task, digest, acks_json, checks_json, created"
-        " FROM skill_source_approvals WHERE source_id = ? AND digest = ?"
-        " ORDER BY id DESC LIMIT 1", (row["id"], row["approved_digest"])).fetchone()
     out["approval"] = dict(approval) if approval else None
     if approval:
         for field in ("acks", "checks"):
