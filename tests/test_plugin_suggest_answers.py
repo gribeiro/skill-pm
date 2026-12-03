@@ -251,6 +251,63 @@ class Create(Case):
         self.assertNotIn("ignore", json.dumps(self.events()))
 
 
+class FiledTaskIsNotEvidence(Case):
+    """The task Create files names the script (or quotes the step) in its
+    own detail; it is the answer to the repetition, not one more of it."""
+
+    def plan(self, slug, sprint=8):
+        # The PM plans the filed task into a sprint, so it is counted if
+        # anything counts it.
+        with self.conn:
+            self.conn.execute("UPDATE tasks SET sprint = ? WHERE id = ?",
+                              ("Sprint %d" % sprint, db.task_id("p", slug)))
+
+    def counted(self, sid):
+        data = self.suggest(all=True)
+        every = {s["id"]: s for s in data["suggestions"] + data["answered"]}
+        return every[sid]
+
+    def test_create_does_not_turn_five_times_into_six(self):
+        out = self.answer(SHOTS, "create")
+        slug = out["made"]["slug"]
+        self.assertIn("scripts/shots_check.py",
+                      db.get_task(self.conn, "p", slug)["detail"])
+        self.plan(slug)
+        s = self.counted(SHOTS)
+        self.assertEqual(s["saving"]["text"], "named in 5 briefs over 4 "
+                                              "sprints")
+        self.assertIn("5 times over 4 sprints", s["sentence"])
+        self.assertNotIn(slug, s["evidence"]["tasks"])
+        # After an Undo the same suggestion is open again, same id, same
+        # count.
+        self.answer(SHOTS, "undo")
+        back = {x["id"]: x for x in self.suggest()["suggestions"]}[SHOTS]
+        self.assertEqual(back["saving"]["occurrences"], 5)
+
+    def test_every_detector_leaves_the_filed_tasks_out(self):
+        for sid in (SHOTS, SWEEP, FLAKY):
+            self.plan(self.answer(sid, "create")["made"]["slug"])
+        filed = set(self.tasks())
+        self.assertEqual(len(filed), 3)
+        # A worker on a filed task records attempts at the problem.
+        flaky = self.conn.execute(
+            "SELECT id FROM kb_entries WHERE slug = 'flaky-layout'"
+        ).fetchone()[0]
+        with self.conn:
+            for seq in (6, 7):
+                self.conn.execute(
+                    "INSERT INTO kb_attempts (entry_id, seq, change, writer,"
+                    " author, host, task, created) VALUES (?, ?, 'a change',"
+                    " 'agent', 'pm', 'claude-code', 'plugin-flaky-layout',"
+                    " ?)", (flaky, seq, ts(23.5)))
+        data = self.suggest(all=True)
+        self.assertEqual(data["suggestions"], [])
+        for s in data["answered"]:
+            self.assertFalse(filed & set(s["evidence"]["tasks"]), s["id"])
+        got = {s["id"]: s["saving"]["occurrences"] for s in data["answered"]}
+        self.assertEqual(got, {SHOTS: 5, SWEEP: 3, FLAKY: 5})
+
+
 class LaterAndNever(Case):
     def test_later_hides_until_the_evidence_grows_by_three(self):
         self.answer(SHOTS, "later")

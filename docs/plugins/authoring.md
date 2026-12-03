@@ -348,6 +348,44 @@ importing it in place writes `__pycache__` into your source tree.
 - The digest pin means a changed plugin stops loading until you enable it
   again.
 
+### Plugins built from a suggestion
+
+Insights can suggest a plugin for work the project keeps repeating
+(`pm insights plugins`; the design is
+`docs/spikes/plugin-suggestions.md`). When you choose **Create it**, pm
+files one task, `plugin-<name>`, for the PM to plan; its brief tells the
+worker to build a project plugin in `.pm/plugins/<name>/` (a
+`pm-plugin.json` and a `plugin.py`, as in this guide) and never to run
+`pm plugin add` or `pm plugin enable` or write a `plugins.*` pref.
+
+The plugin arrives disabled:
+
+- `pm merge` of that task reads `.pm/plugins/<name>/pm-plugin.json` from
+  the merge commit with git, as JSON only (nothing in the folder is
+  checked out, imported or run), and logs a `plugin_suggestion` event
+  `{action: "arrived", id, plugin, version, digest, task}`. The digest is
+  the one `pm plugin enable` will pin, so you can check that what you
+  read is what you enable. The merge line says what arrived and how to
+  read it; the Activity feed says "The plugin NAME arrived; it is not
+  enabled". With no manifest in the merge, `pm merge` prints a warning
+  and still merges. A merge into a squad branch records nothing (the
+  plugin is not on the base branch yet).
+- Nothing is registered: no `plugins.enabled` record, no
+  `plugins.disabled` entry. The plugin is `available`, origin `project`,
+  in `pm plugin list`, like any plugin committed to a repository.
+- To use it, read `.pm/plugins/<name>/`, then run `pm plugin enable
+  <name>` in a terminal in the repository. As always, agents are refused.
+  Settings > Plugins from suggestions lists the arrived plugins you have
+  not enabled yet, with that command, their task and the suggestion's
+  evidence; `pm insights plugins` shows "arrived (not enabled until you
+  run pm plugin enable NAME)" and, once you have, "enabled on DATE".
+- The detectors offer a command, a check (a before-merge or
+  before-run-start veto) and a board panel. They never offer a test
+  runner or a model runner (pm has no call site for `boot.test_runner`
+  or `boot.model_runner` yet) or a veto that needs more than 120 seconds;
+  a plugin of another kind that a worker builds on such a task arrives
+  the same way, with nothing special.
+
 ## 8. Safe mode
 
 `PM_NO_PLUGINS=1` (environment) or `pm --no-plugins <command>` (one

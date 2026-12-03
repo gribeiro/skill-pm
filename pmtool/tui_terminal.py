@@ -6,6 +6,7 @@ import math
 import os
 import time
 
+from pmtool import tui_ask
 from pmtool.tui_model import handle_key, refresh
 from pmtool.tui_render import render
 
@@ -39,14 +40,16 @@ def _draw(window, rows, palette):
     curses.doupdate()
 
 
-def _loop(window, conn, state):
+def _loop(window, conn, state, paste):
+    if state.screen == "a":
+        paste.enter_context(tui_ask.bracketed_paste())
     palette = _palette()
     drawn, size = None, None
     next_poll = time.monotonic()
     while True:
         now = time.monotonic()
         if now >= next_poll:
-            state = refresh(conn, state)
+            state = tui_ask.refresh(conn, refresh(conn, state), state.repo_hint)
             next_poll = time.monotonic() + POLL_SECONDS
         height, width = window.getmaxyx()
         if state is not drawn or (height, width) != size:
@@ -55,13 +58,19 @@ def _loop(window, conn, state):
 
         window.timeout(max(1, math.ceil((next_poll - time.monotonic()) * 1000)))
         try:
-            key = window.get_wch()
+            key = tui_ask.read_key(window) if state.screen == "a" else window.get_wch()
         except curses.error:  # input timeout
             continue
-        previous_screen = state.screen
-        state, actions = handle_key(state, KEY_NAMES.get(key, key), width,
-                                    height, raw=key)
-        if state.screen != previous_screen:
+        previous = state
+        named_key = (tui_ask.screen_key(key) if state.screen == "a"
+                     else KEY_NAMES.get(key, key))
+        state, actions = handle_key(state, named_key, width, height, raw=key)
+        if state.screen != previous.screen:
+            paste.close()
+            if state.screen == "a":
+                paste.enter_context(tui_ask.bracketed_paste())
+            next_poll = 0
+        elif state.screen == "a" and (actions or state.ask.opened != previous.ask.opened):
             next_poll = 0
         if "quit" in actions:
             return
@@ -77,7 +86,8 @@ def run(conn, state):
         window.keypad(True)
         with contextlib.suppress(curses.error):
             curses.curs_set(0)
-        _loop(window, conn, state)
+        with contextlib.ExitStack() as paste:
+            _loop(window, conn, state, paste)
     finally:
         with contextlib.suppress(curses.error):
             window.keypad(False)
