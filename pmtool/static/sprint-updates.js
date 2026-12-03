@@ -1,15 +1,4 @@
-// PM local board: sprint updates (the idea of Linear's project updates).
-//   - the sprint strip shows the selected sprint's latest update as one line
-//     under the goal: a health badge (text and shape, not colour alone), the
-//     first line of the text, the author and its age; the phone's folded strip
-//     shows only the badge;
-//   - the line opens a popover with the full history (newest first, plain
-//     text with its line breaks) and a small form that posts one as you;
-//     your own updates have Delete (it asks inline);
-//   - Activity sentences for the sprint_update kinds, a command-menu entry.
-// Data: GET /api/sprint-updates/<project> once per project, again when a
-// sprint event arrives. The popover lives outside the strip, so polls never
-// touch the form; the strip's line is rebuilt only when its text changes.
+// PM local board: sprint update strip, history popover and Activity sentences.
 import { $, SPRINT_PREFIX, ago, api, el, enc, errorText, eventKind, feature, state, ui, when } from "/core.js";
 import { registerCommand } from "/cmdk.js";
 import { announce } from "/keys.js";
@@ -32,8 +21,6 @@ var rows = [], loadedFor = null, loadSeq = 0;
 var line = null, mini = null, lineBtn = null, lineSig = "";
 var pop = null, open = false, F = {}, listSig = "", confirmId = null, posting = false;
 
-// ------------------------------------------------------------ data
-
 function selectedName() {
   if (!state.project || state.sprint.indexOf(SPRINT_PREFIX) !== 0) return null;
   var name = state.sprint.slice(SPRINT_PREFIX.length);
@@ -52,10 +39,9 @@ function load() {
     if (seq !== loadSeq || project !== state.project) return;
     rows = (data && data.updates) || [];
     paint();
+    ui.sprintUpdatesLoaded?.();
   }).catch(function () { /* the strip keeps what it had; the next event retries */ });
 }
-
-// ------------------------------------------------------------ pieces
 
 export function firstLine(text) {
   var s = String(text || "").split(/\r?\n/).map(function (l) { return l.trim(); })
@@ -330,6 +316,23 @@ function submit() {
   }).then(function () { posting = false; F.post.disabled = false; });
 }
 
+export function openSprintUpdate(id) {
+  const update = loadedFor === state.project && rows.find(row => row.id === id);
+  if (!update || !state.sprints.some(sprint => sprint.name === update.sprint)) return false;
+  state.sprint = SPRINT_PREFIX + update.sprint;
+  ui.renderSprintPicker();
+  ui.render();
+  if ($("sprint-toggle") && !lineBtn.getClientRects().length) $("sprint-toggle").click();
+  openPop();
+  const item = F.list.querySelector('.su-item[data-id="' + id + '"]');
+  if (item) {
+    item.tabIndex = -1;
+    item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: "nearest" });
+  }
+  return !!item;
+}
+
 function openPop() {
   var name = selectedName();
   if (!name || open) return;
@@ -360,8 +363,6 @@ function close(refocus) {
   lineBtn.setAttribute("aria-expanded", "false");
   if (refocus) (lineBtn.getClientRects().length ? lineBtn : $("sprint-toggle") || lineBtn).focus({ preventScroll: true });
 }
-
-// ------------------------------------------------------------ hooks
 
 function author(d) { return d.author === "you" ? "You" : d.author === "worker" ? "A worker" : "The PM"; }
 eventKind("sprint_update", { board: false, sentence: function (d) {

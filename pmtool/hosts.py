@@ -32,6 +32,9 @@ Who is who (:func:`detect`):
   analyst run (``analyst``: ``PM_INSIGHTS``, :data:`INSIGHTS_ENV`;
   ``docs/insights-store.md``). They act for the PM that started them, are
   not recorded and never claim.
+- ``skill``: a Skill board saved job run (any of :data:`SKILL_MARKERS`),
+  checked before every other role. ``cli.main`` hands it to the saved
+  job command gate (:mod:`pmtool.skill_commands`) before anything else.
 
 The rules for the role (:func:`decide`): with a preferred host kind set
 (the project pref :data:`PREF_PREFERRED`, default ``any``), a session of
@@ -81,6 +84,10 @@ SUB_SEP = "/"   # a sub-agent's row: "<parent id>/<its id>" (ids have no /)
 ENABLE_ENV = "PM_HOSTS"         # 1: on; always on for the real DB
 ROADMAP_ENV = "PM_ROADMAP"      # <project>: the roadmap's product owner run
 INSIGHTS_ENV = "PM_INSIGHTS"    # <run id>: the Insights analyst run
+# A Skill board saved job run's markers (docs/skill-board.md, section 4):
+# any one of them makes the process the ``skill`` role, before every other
+# agent role, and it is never recorded as a host session.
+SKILL_MARKERS = ("PM_SKILL_RUN", "PM_SKILL_SEGMENT", "PM_SKILL_TOKEN")
 
 PREF_PREFERRED = "hosts.preferred_pm"
 PREF_CONNECTED = "hosts.connected_minutes"
@@ -170,9 +177,18 @@ def role_of(environ=None):
     nothing while hosts are off (:func:`active`), need not pay on every
     command."""
     env = os.environ if environ is None else environ
+    if is_skill(env):
+        return "skill"
     if env.get(plugin_trust.AGENT_ENV):
         return detect(env)["role"]  # from variables only: no id checked
     return "user" if plugin_trust.host_kind(env) is None else "host"
+
+
+def is_skill(environ=None):
+    """Whether any saved job run marker is set (:data:`SKILL_MARKERS`),
+    complete or not: the ``skill`` role is sticky."""
+    env = os.environ if environ is None else environ
+    return any(name in env for name in SKILL_MARKERS)
 
 
 def names_parent(environ=None):
@@ -190,12 +206,15 @@ def names_parent(environ=None):
 def detect(environ=None):
     """Who runs this process: ``{"role", "host", "session", "pid",
     "squad"}``; ``role`` is ``user``, ``host``, ``lead``, ``worker``,
-    ``assistant``, ``owner`` or ``analyst`` (module docstring).
+    ``assistant``, ``owner``, ``analyst`` or ``skill`` (module docstring).
     :func:`role_of` is the role alone, cheaper."""
     env = os.environ if environ is None else environ
     kind = plugin_trust.host_kind(env)
     out = {"role": "user", "host": kind, "session": None, "pid": None,
            "squad": None}
+    if is_skill(env):
+        out.update(role="skill", host=None)
+        return out
     if env.get(plugin_trust.AGENT_ENV):
         if env.get("PM_WORKER_TASK"):
             out["role"] = "worker"

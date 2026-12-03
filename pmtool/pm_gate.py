@@ -23,6 +23,24 @@ from pmtool import hosts
 
 FORCE_FLAG = "--force-pm"
 
+SKILL_CLI = "pmtool.skill_cli."
+SKILL_RUN_CMD = "pmtool.skill_run_cmd."
+SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
+SKILL_MARKERS = hosts.SKILL_MARKERS
+USER_ONLY = frozenset(
+    [SKILL_CLI + "cmd_" + command
+     for command in ("add", "edit", "copy", "delete")] +
+    [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")] +
+    [SKILL_SCHEDULE_CMD + "cmd_" + command for command in
+     ("set", "pause", "resume", "skip_next", "run_now", "remove",
+      "pause_all", "resume_all", "limit")])
+USER_ONLY_TEXT = "Only you can change saved jobs."
+SKILL_INACTIVE = "This saved job run is no longer accepting commands."
+# Delegated roles a saved job run must not carry along with its markers.
+SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
+                   hosts.INSIGHTS_ENV, hosts.SQUAD_ENV, hosts.PARENT_ENV)
+
+
 PM = "pm"                  # the PM session only
 PM_OR_LEAD = "pm-or-lead"  # also squad leads (for their own squad's work)
 MERGE = "merge"            # leads: only --into squad/<their squad>
@@ -95,6 +113,10 @@ OWNER_READS = (  # handler names: tests/test_roadmap.py names each command
     "pmtool.milestone_cli.cmd_list", "pmtool.milestone_cli.cmd_show",
     "pmtool.kb_cli.cmd_list", "pmtool.kb_cli.cmd_show",
     "pmtool.kb_cli.cmd_search", "pmtool.kb_cli.cmd_brief",
+    SKILL_CLI + "cmd_list", SKILL_CLI + "cmd_show",
+    SKILL_RUN_CMD + "cmd_history", SKILL_RUN_CMD + "cmd_result",
+    SKILL_SCHEDULE_CMD + "cmd_show", SKILL_SCHEDULE_CMD + "cmd_history",
+    SKILL_SCHEDULE_CMD + "cmd_status",
     "pmtool.hosts_cli.cmd_pm_status",
 )
 
@@ -218,7 +240,14 @@ def check(ctx, args, force=False, environ=None):
     if force and rule is None:
         raise Refused("%s only applies to PM-only commands (%s)"
                       % (FORCE_FLAG, pm_only_text()))
+    name = handler_name(getattr(args, "func", None))
     role = hosts.role_of(environ)
+    if role == "skill":
+        # cli.main hands a saved job run to its own gate before the parser
+        # (check_skill); one that got here anyway gets nothing.
+        raise Refused(SKILL_INACTIVE)
+    if name in USER_ONLY and role != "user":
+        raise Refused(USER_ONLY_TEXT)
     if role == "user":
         return None  # the user is never recorded, never refused
     if role == "owner":
@@ -241,6 +270,30 @@ def check(ctx, args, force=False, environ=None):
         hosts.warn("couldn't check the PM role (%s: %s); running the command"
                    " anyway" % (type(e).__name__, e))
         return None
+
+
+def check_skill(environ=None):
+    """``(run, segment, token)`` from a saved job run's markers, or
+    :class:`Refused` (:data:`SKILL_INACTIVE`): incomplete markers, no
+    ``PM_AGENT=1``, a delegated role beside them, a malformed run id,
+    segment or token. Called by :mod:`pmtool.skill_commands` before it
+    opens the database; the token itself is checked there, against the
+    run's stored digest. These checks catch mistakes in an ordinary pm
+    call (docs/skill-board.md, section 4); they are not a security
+    boundary against the account that runs the model."""
+    import os
+    import re
+    env = os.environ if environ is None else environ
+    values = [env.get(name) for name in SKILL_MARKERS]
+    if any(v is None for v in values) or env.get("PM_AGENT") != "1" or \
+            any(env.get(name) for name in SKILL_CONFLICTS):
+        raise Refused(SKILL_INACTIVE)
+    run, segment, token = values
+    if not re.fullmatch(r"[1-9][0-9]{0,17}", run) or \
+            segment not in ("1", "2") or \
+            not re.fullmatch(r"[0-9a-f]{64}", token):
+        raise Refused(SKILL_INACTIVE)
+    return int(run), int(segment), token
 
 
 def _check(ctx, args, rule, actor, force):

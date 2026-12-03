@@ -1,0 +1,93 @@
+/* contrast: focus on progress-soft text: starting and running badges */
+/* contrast: muted on lane text: unavailable run actions */
+/* contrast: muted on card text: run metadata */
+.skill-card-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+.skill-card-run:has(.skill-run-actions > :not([hidden])) { flex: 1; }
+.skill-card-run p:not(.skills-access) { margin: 0; }
+.skill-run-actions { flex-wrap: wrap; justify-content: flex-end; margin-block-start: auto; }
+.skill-run-actions a, .skill-history-row a, .skill-run-changes :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding-inline: var(--space-1);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.skill-run-actions button[aria-disabled="true"], .skill-history-rows + button[aria-disabled="true"] {
+  cursor: default;
+  color: var(--muted);
+  background: var(--lane);
+  border-color: var(--line);
+}
+.skill-card-run .field-error:empty,
+.skill-card-outcome:empty,
+.skill-run-actions:not(:has(> :not([hidden]))),
+.skill-history-rows + button[hidden] { display: none; }
+
+.skills-card [data-run-state="starting"], .skills-card [data-run-state="running"] {
+  color: var(--focus);
+  background: var(--progress-soft);
+}
+.skill-card-outcome {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-end: var(--space-1);
+}
+.skill-run-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.skill-run-cost, .skill-history-row { font-size: var(--text-sm); }
+.skill-run-open > :is(.skills-grid, .skills-empty, .skills-history),
+.skill-run-open > .page-head .page-head-acts { display: none; }
+.skill-run-detail {
+  max-width: 640px;
+  margin-inline: auto;
+  padding: var(--space-4);
+  background: var(--card);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.skill-run-detail h3 { margin: 0; font-size: var(--text-xl); }
+.skill-run-detail h4 { margin: var(--space-4) 0 var(--space-1); }
+.skill-run-detail p { margin: var(--space-1) 0; }
+.skill-run-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+.skill-run-facts dt { color: var(--muted); font-size: var(--text-xs); }
+.skill-run-facts dd { margin: 0; }
+.skill-run-changes { margin: 0; padding-inline-start: var(--space-4); }
+.skill-run-changes button { max-width: 100%; white-space: normal; }
+.skill-history-rows { padding: 0; margin: 0 0 var(--space-3); list-style: none; }
+.skill-history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  background: var(--card);
+  border-block-end: var(--border-width) solid var(--line);
+  overflow-wrap: anywhere;
+}
+.skill-answer-field { width: 100%; resize: vertical; }
+
+@media (max-width: 767px) {
+  .skill-history-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .skill-history-row a { justify-self: start; }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .skill-run-actions :is(a, button), .skill-history-row a, .skill-run-changes :is(a, button), .skill-answer .needs-send {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  html.view-skills main .wrap { padding-block-end: calc(var(--space-12) + var(--space-8)); }
+}

@@ -721,6 +721,8 @@ insert and commit, measured on the 10× copy).
 | event host sessions (v20) | `events.host_session` | `pmtool/event_host.py` (`writer`, filled by `db._log` for every event: `<host>:<id>` with ids cut to 8 characters, `<host>:<parent>/<id>` for a sub-agent, NULL for the user, the board and pm's own agents; `parse`; design in `docs/hosts.md`, "Events name their host session") |
 | images on Needs-you questions and answers (v21) | `images` (+ files `<pm home>/images/<id>.<ext>`) | `pmtool/images.py` (see below; design in `docs/spikes/needs-you-images.md`) |
 | hidden projects (v22) | `projects.hidden` | `db.upsert_project(conn, name, hidden=True)`, `db.hidden_projects`; the rules in `pmtool/project_hidden.py` (see "Hidden projects" below) |
+| Skill board saved jobs and run history (v23) | `skill_jobs`, `skill_runs` | `pmtool/skills.py` (see below) |
+| Saved job schedules (v25) | `skill_scheduler`, `skill_schedules`, `skill_schedule_attempts`, `skill_schedule_deleted_spend` | `pmtool/skill_schedules.py` (see below) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
@@ -939,6 +941,84 @@ outcomes are append-only: no function updates them.
 - Sizes: a body holds `MAX_TEXT` (16,384) characters, a page's `MAX_PAGE_BODY` (48,000; `max_body(kind)`)
 - Spike results (`pmtool/kb_spike.py`, through `add_entry`/`edit_entry`/`link_task`): `save(conn, project, task, text, path, sha, decision_text=None, entry=None, writer=None, author=None, run=None, dry_run=False, force=False)`, `sync(conn, project, task, root, revs, ...)`, `after_finish(ctx, task, revs, data, lines)` (`pm merge`, `pm task move ... done`)
 - Events: `kb_add`, `kb_edit`, `kb_attempt`, `kb_outcome`, `kb_link`, `kb_unlink`, `kb_remove`, `kb_restore`, `kb_purge` (no task id; data has `entry`, `author`, `writer`)
+
+### Skill board saved jobs (v23)
+
+`skill_jobs` stores one definition per project and slug. It holds a title,
+description, instructions, JSON arrays of allowed commands and relative read
+and write folders, optional registry model and spend limit in US cents, time
+limit in minutes, revision and creation, update and deletion timestamps. A
+soft deletion leaves the slug and definition reserved. Built-in definitions
+also record the preset key, version and SHA-256 of the shipped recipe fields
+(excluding slug and model). A packaged preset is read at revision 0 until its
+first write. New packaged versions are applied on write for unchanged,
+undeleted recipes, preserving model selection and run history.
+
+`skill_runs` holds the saved job ID and revision, definition and model snapshot,
+state and reason, start, update and end timestamps, segment, runtime state,
+question, answer, result and usage. The composite foreign key ties a run to a
+job in the same project. A partial unique index permits one starting, running,
+waiting or stopping run per job. Project rename refuses while such a run
+exists. Project deletion cascades through definitions and their runs. The
+event index covers valid JSON events with integer `skill_run` attribution.
+Its predicate is `CASE WHEN json_valid(data) THEN json_type(data,
+'$.skill_run') = 'integer' END`, which leaves malformed legacy events out
+of the index. The migration creates the tables and indexes without
+backfilling rows.
+
+Definition changes log quiet `skill_job_add`, `skill_job_edit`,
+`skill_job_copy` and `skill_job_delete` events with `{slug, revision}`.
+
+Runs (`pmtool/skill_runtime.py`, docs/skill-board.md) keep `runtime_json`
+as `{nonce, token_hash, wrapper_pid, wrapper_start, elapsed_seconds,
+commands, mutations, argument_bytes, finish, staged, root, diagnostic}`:
+the token's SHA-256 only, never the token; `root` is the project folder
+found at start (where `skill export` writes); `diagnostic` the masked last
+error line of a failed runner. Run events are quiet `skill_run_start`,
+`skill_run_running`, `skill_run_question`, `skill_run_answer`,
+`skill_run_stopping` and `skill_run_end` with `{skill_run, skill_segment,
+slug, state, reason}`, and `skill_export` with `{path}`. Every event a run's
+pm commands log carries integer `skill_run` and `skill_segment`, set only
+by `db.attributed`; a caller's own values for them are dropped.
+
+### Saved job schedules (v25)
+
+The migration seeds only the `skill_scheduler` singleton. It stores the
+global pause, timer lifecycle fields, scan cursor, daily cap (500 US cents
+initially) and UTC budget-day high-water mark. Public status derives its
+effective day, charge total and outstanding reservations without writing.
+The timer token digest, scan cursor and activation timestamp stay private.
+
+`skill_schedules` holds one row per job ID. It stores a canonical JSON
+rule, its revision and generation, the approved job revision, state,
+a pending skip, failure count and timestamp, interval anchor, and clock
+and event cursors. Time fields are UTC Unix seconds. A new rule starts
+paused. Job reads expose `schedule` and `schedule_revision`, using null
+and revision 0 for a job with no row. Removal clears the public schedule
+and keeps its revision for recreation. An active rule whose approval lags
+the effective job revision reads as `review`. Calendar due times are
+derived from the cursor and current zone data. Intervals cache the next
+due time and preserve their anchor when resumed. Resume moves clock
+cursors forward and discards events already committed in the project.
+
+`skill_schedule_attempts` stores the schedule revision and generation at
+claim time, source, due time, event ID and captured trigger JSON, observed
+time, outcome, reason, optional unique run ID, admission day, reserved
+cents and nullable charged cents. History is newest first by attempt ID
+and survives schedule removal. A run read projects
+`schedule_trigger` from its snapshot as `{attempt, source, due_utc,
+event_id, event}` or null. A project's jobs scope schedule and
+history reads. Physical project, job and run deletion retain current-day
+charges in `skill_schedule_deleted_spend`, keyed by UTC admission day.
+SQLite refuses deletion of open runs or unsettled reservations and drops
+older deleted spend when the stored budget day advances. Soft job
+deletion disables its schedule in the same transaction and preserves
+its attempts.
+
+Schedule changes log quiet `skill_schedule_change` events with
+`{job_id, revision, attempt, outcome}`, with null attempt and outcome.
+Global edits log one change per project with a schedule, with null job_id.
+
 
 ## Not here
 

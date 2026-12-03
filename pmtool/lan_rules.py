@@ -62,6 +62,23 @@ ACTIONS = {
 # What stays on this computer: (method, route path, what it is). A path
 # ending in "..." covers every depth below it (a plugin's own routes).
 LOOPBACK_ONLY = (
+    ("POST", "skills/<project>", "adding saved jobs"),
+    ("PATCH", "skills/<project>/jobs/<slug>", "editing saved jobs"),
+    ("POST", "skills/<project>/jobs/<slug>/copy", "copying saved jobs"),
+    ("DELETE", "skills/<project>/jobs/<slug>", "deleting saved jobs"),
+    ("POST", "skills/<project>/jobs/<slug>/run",
+     "starting saved job runs (an agent with your full access)"),
+    ("POST", "skills/<project>/runs/<id>/stop", "stopping saved job runs"),
+    ("POST", "skills/<project>/runs/<id>/answer",
+     "answering saved job runs (it starts the run again)"),
+    ("PUT", "skills/<project>/jobs/<slug>/schedule", "saving saved job schedules"),
+    ("DELETE", "skills/<project>/jobs/<slug>/schedule", "removing saved job schedules"),
+    ("POST", "skills/<project>/jobs/<slug>/schedule/pause", "pausing a saved job schedule"),
+    ("POST", "skills/<project>/jobs/<slug>/schedule/resume", "resuming a saved job schedule"),
+    ("POST", "skills/<project>/jobs/<slug>/schedule/skip-next", "skipping a scheduled run"),
+    ("POST", "skills/<project>/jobs/<slug>/schedule/run-now", "starting a scheduled run"),
+    ("POST", "skill-scheduler/pause", "pausing all saved job schedules"),
+    ("POST", "skill-scheduler/resume", "resuming all saved job schedules"),
     ("PUT", "models/<name>/key", "model API keys"),
     ("DELETE", "models/<name>/key", "model API keys"),
     ("PUT", "plugins/<name>", "turning plugins on or off"),

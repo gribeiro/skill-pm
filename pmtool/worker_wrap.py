@@ -3,7 +3,7 @@
 Usage (run by path, ``python3 -I worker_wrap.py``, never imported by the
 runner's cwd)::
 
-    worker_wrap.py [--then JSON_ARGV] [--finish JSON_ARGV]
+    worker_wrap.py [--then JSON_ARGV] [--finish JSON_ARGV] [--skill]
                    [--deadline SECONDS] EXIT_FILE STDIN_FILE|- -- ARGV...
 
 Runs ``ARGV`` (no shell) with stdin from ``STDIN_FILE`` (``-``: /dev/null)
@@ -26,6 +26,12 @@ ending its turn wakes it again (docs/squad-messages.md, section 12.4).
 ``--finish JSON_ARGV`` runs pm's worker completion callback for every
 recorded exit, including a deadline. The watchdog runs it after killing
 the process group at a deadline. It has a bounded wait like ``--then``.
+
+``--skill`` (a Skill board saved job segment, docs/skill-board.md section
+3): the exit file also records ``elapsed_seconds`` (the runner's time on the
+monotonic clock), and after an ordinary exit too the watchdog SIGKILLs
+whatever is left in the process group before ``--finish`` runs, so the
+finisher sees the group cleaned up. ``--then`` is not used with it.
 
 ``--deadline SECONDS``: the runner's time limit (``pm worker launch
 --max-minutes``), counted on the monotonic clock, which does not run while
@@ -158,9 +164,16 @@ def _callback(argv):
 
 
 def _options(argv):
-    """``(then, finish, deadline, rest)`` from the leading options."""
+    """``(then, finish, deadline, skill, rest)`` from the leading
+    options."""
     then = finish = deadline = None
-    while len(argv) >= 2 and argv[0] in ("--then", "--finish", "--deadline"):
+    skill = False
+    while argv and argv[0] == "--skill" or len(argv) >= 2 and argv[0] in (
+            "--then", "--finish", "--deadline"):
+        if argv[0] == "--skill":
+            skill = True
+            argv = argv[1:]
+            continue
         if argv[0] != "--deadline":
             import json
             try:
@@ -183,18 +196,18 @@ def _options(argv):
                 raise ValueError("--deadline takes a number of seconds "
                                  "above 0")
         argv = argv[2:]
-    return then, finish, deadline, argv
+    return then, finish, deadline, skill, argv
 
 
 def main(argv):
     try:
-        then, finish, deadline, argv = _options(argv)
+        then, finish, deadline, skill, argv = _options(argv)
     except ValueError as e:
         sys.stderr.write("worker_wrap.py: %s\n" % e)
         return 2
     if len(argv) < 4 or argv[2] != "--":
         sys.stderr.write("usage: worker_wrap.py [--then JSON_ARGV] "
-                         "[--finish JSON_ARGV] [--deadline SECONDS] "
+                         "[--finish JSON_ARGV] [--skill] [--deadline SECONDS] "
                          "EXIT_FILE STDIN_FILE|- -- ARGV...\n")
         return 2
     exit_file, stdin_file, cmd = argv[0], argv[1], argv[3:]
@@ -216,6 +229,7 @@ def main(argv):
         _callback(finish)
         return 126
     watch = _start_watchdog(finish)
+    started = time.monotonic()
     try:
         with stdin:
             proc = subprocess.Popen(cmd, stdin=stdin,
@@ -223,10 +237,12 @@ def main(argv):
     except OSError as e:
         out.update(returncode=127, ended=_now(),
                    error="can't start %s: %s" % (cmd[0], e.strerror))
+        if skill:
+            out["elapsed_seconds"] = 0
         _write(exit_file, out)
         _callback(finish)
         _done(watch)
-        if not received:
+        if not received and not skill:
             _callback(then)
         return 127
     rc = _wait(proc, deadline)
@@ -240,9 +256,15 @@ def main(argv):
         except ValueError:
             out["signal"] = str(-rc)
     out["ended"] = _now()
+    if skill:
+        out["elapsed_seconds"] = round(time.monotonic() - started, 3)
     _write(exit_file, out)
-    if out.get("deadline"):
+    if out.get("deadline") or (skill and watch is not None):
+        # The watchdog ends what is left of the group, then runs --finish.
         _end_group(watch)
+        _callback(finish)
+        return rc if rc >= 0 else 128 - rc
+    if skill:  # no watchdog to clean up: --finish checks the group itself
         _callback(finish)
         return rc if rc >= 0 else 128 - rc
     _callback(finish)

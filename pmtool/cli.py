@@ -2273,11 +2273,20 @@ def cmd_merge(ctx, args):
         targets = [target]
     with merge_train.merge_lock(ctx.project, targets, wait=args.wait_s,
                                 branches=branches):
-        if getattr(args, "into", None):
-            from pmtool import squad_merge
-            data, text = squad_merge.merge_into_squad(ctx, args, t)
-        else:
-            data, text = _merge_into_base(ctx, args, t)
+        try:
+            if getattr(args, "into", None):
+                from pmtool import squad_merge
+                data, text = squad_merge.merge_into_squad(ctx, args, t)
+            else:
+                data, text = _merge_into_base(ctx, args, t)
+        except gitops.MergeError as e:
+            if "tests" in e.info:
+                failure = e.info["tests"].get("_failure", {"failed_tests": []})
+                db.log_event(ctx.conn, ctx.project, "merge_failed", t["id"], {
+                    "slug": t["slug"], "branch": branches[0], "target": target,
+                    "reason": "tests_failed", **failure})
+                e.info["merge_failure"] = failure
+            raise
         lines = [text] if text else []
         _close_run_after_merge(ctx, t, data, lines)
     if not getattr(args, "into", None):
@@ -2769,7 +2778,7 @@ def _emit_json(obj, stream=None):
                             ensure_ascii=False, default=str) + "\n")
 
 
-def _fail(msg, as_json, usage=None):
+def _fail(msg, as_json, usage=None, merge_failure=None):
     # Secret- and generated-looking values never reach the terminal, logs
     # or transcripts, whatever raised the error (pmtool.usage_mask). Names
     # pm made itself (usage_mask.own) stay readable, except in a usage
@@ -2785,8 +2794,17 @@ def _fail(msg, as_json, usage=None):
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")
+    data = {"error": msg}
+    if merge_failure is not None:
+        from pmtool import merge_test_failures
+        from pmtool import text_mask
+        data.update(text_mask.mask_value(merge_failure))
+        if not as_json:
+            for line in merge_test_failures.text_lines(merge_failure):
+                sys.stderr.write(ref_fence.error_text(usage_mask.elide(line))
+                                 + "\n")
     if as_json:
-        _emit_json({"error": msg})
+        _emit_json(data)
     return 2
 
 
@@ -2849,6 +2867,13 @@ def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     argv = list(argv)
+    from pmtool import hosts
+    if hosts.is_skill():
+        # A Skill board saved job run: its own gate and typed commands, in
+        # this process, before the parser, plugins and global options, with
+        # no way back to the general dispatcher (docs/skill-board.md, 4).
+        from pmtool import skill_commands
+        return skill_commands.main(argv)
     off = _plugins_off(argv)
     deferred = []  # a read's plugin mount, waiting (_mount_plugins)
     # Git answers that can't change during this command are asked once
@@ -2914,7 +2939,10 @@ def _main(argv, plugins=True, deferred=None):
             OSError) as e:
         # A command's own checks may fail before it opens the database:
         # the home's refusal still comes first.
-        return _fail(_unsettled_home(argv) or _err_text(e), ctx.json)
+        refused = _unsettled_home(argv)
+        failure = (e.info.get("merge_failure")
+                   if isinstance(e, gitops.MergeError) and not refused else None)
+        return _fail(refused or _err_text(e), ctx.json, merge_failure=failure)
     finally:
         ctx.close()
 

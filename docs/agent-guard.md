@@ -116,6 +116,15 @@ The caller gets what a failed launch gives, with no traceback:
   test until it is one or the other, and every function that calls
   `squad_runtime._spawn` must call `agent_guard.which`.
 
+Skill board saved job runs (`pmtool/skill_runtime.py`) resolve the stock
+`claude` or `codex` through `agent_guard.which` before the run is claimed
+(a refusal there creates no run) and again in `_spawn_segment`, which
+starts `worker_wrap.py --skill` through `squad_runtime._spawn`. The
+wrapper runs the segment entry, which starts the approved runner
+(`skill_runtime._run_model`, listed in the walk). A saved job's own `pm`
+calls go to its command gate (`pmtool/skill_commands.py`,
+docs/skill-board.md), never to a launch.
+
 Plugin model runners (`api.model_runner`) are registered but pm never
 calls their `launch()` today; if it starts to, that call goes through the
 guard too.

@@ -622,6 +622,27 @@ def worker_reservations(conn, project, model):
     return slugs
 
 
+def worker_reservation_models(conn, project):
+    """``[(slug, model)]`` of every pending worker launch that reserves a
+    slot (as :func:`worker_reservations`, any model): a Skill board run on
+    a model of the shared pool counts them all (pmtool/model_slots.py)."""
+    rows = conn.execute(
+        "SELECT value FROM prefs WHERE scope = 'project' AND project = ?"
+        " AND key LIKE 'launch.worker.%' ORDER BY key", (project,))
+    out = []
+    for (raw,) in rows:
+        try:
+            holder = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if (isinstance(holder, dict) and holder.get("token")
+                and isinstance(holder.get("model"), str)
+                and isinstance(holder.get("name"), str)
+                and fresh(holder, same=_pid_alive(holder.get("pid")))):
+            out.append((holder["name"], holder["model"]))
+    return out
+
+
 def claim(conn, project, kind, name, still_free=None, *, model=None):
     """Claim the launch of ``kind`` ``name``; returns the claim (pass it to
     :func:`release`). Raises :class:`db.Conflict`, with nothing written,
