@@ -451,6 +451,64 @@ class Detectors(Case):
         self.assertEqual(got["saving"]["text"],
                          "run requested in 5 briefs over 5 sprints")
 
+    def test_screenshot_briefs_count_runs_and_requests_for_results(self):
+        h = done_when_history(self.conn)
+        for n in (9, 10, 11, 12):
+            name = "Sprint %d" % n
+            db.add_sprint(self.conn, "p", name)
+            self.conn.execute("UPDATE sprints SET status = 'closed', started = ?,"
+                              " closed = ? WHERE project = 'p' AND name = ?",
+                              (ts((n - 1) * SPRINT_DAYS),
+                               ts(n * SPRINT_DAYS - 0.01), name))
+        standing = {
+            "named_script:scripts/shots_check.py",
+            "problem_returns:kb:flaky-layout",
+            "repeated_task:nightly-sweep-#",
+        }
+        self.assertEqual(set(self.ids(self.suggest())), standing)
+        run = "Run `python3 scripts/board_shots.py`."
+        check = "Check in real Chrome with `./scripts/board_shots.py`."
+        widths = ("Screenshots at 390, 1024 and 1440 using "
+                  "`scripts/board_shots.py`.")
+        results = "Attach screenshots from `scripts/board_shots.py`."
+        uses = h.mentions("screenshot-run", (3, 3, 4, 4, 4), run)
+        uses += h.mentions("chrome", (1, 2, 5), check)
+        uses += h.mentions("widths", (6, 7, 8), widths)
+        uses += h.mentions("result", (9, 10), results)
+        h.mentions("edit-shots", (10, 11, 12),
+                   "Update `scripts/board_shots.py` to save JPEGs. " + run)
+        h.mentions("mention-shots", (10, 11, 12),
+                   "`scripts/board_shots.py` was used last time.")
+        h.mentions("unnamed", (12,), "Screenshots at 390, 1024 and 1440.")
+        by_id = {x["id"]: x for x in self.suggest()["suggestions"]}
+        sid = "named_script:scripts/board_shots.py"
+        self.assertEqual(set(by_id), standing | {sid})
+        got = by_id[sid]
+        self.assertEqual((got["kind"], got["plugin"]), ("check", "board-shots"))
+        self.assertCountEqual(got["evidence"]["tasks"], uses)
+        self.assertEqual(got["evidence"]["counts"],
+                         {"occurrences": 13, "sprints": 10, "in_window": 3})
+        self.assertEqual(got["sentence"],
+                         "In 13 briefs over 10 sprints, workers were asked to "
+                         "run `scripts/board_shots.py` or use its results. A "
+                         "check could require evidence from that script "
+                         "before a merge.")
+        self.assertEqual(got["saving"]["text"],
+                         "run or results requested in 13 briefs over 10 sprints")
+
+    def test_run_tests_stays_out_even_with_requests_for_its_results(self):
+        h = self.base()
+        h.mentions("test-run", (3, 4, 5, 6, 7), "Run `scripts/run_tests.py`.")
+        h.mentions("test-result", (3, 4, 5, 6, 7),
+                   "Attach the report from `scripts/run_tests.py`.")
+        sid = "named_script:scripts/run_tests.py"
+        self.assertIn(sid, self.ids(self.suggest()))
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            (repo / "scripts").mkdir()
+            (repo / "scripts/check.sh").write_text("python3 scripts/run_tests.py\n")
+            self.assertEqual(self.ids(self.suggest(repo=repo)), [])
+
     def test_test_cmd_excludes_indirect_runs_and_stays_in_the_repo(self):
         h = self.base()
         with tempfile.TemporaryDirectory() as folder:
@@ -493,12 +551,12 @@ class Detectors(Case):
             self.assertEqual(brief_steps, [])
             self.assertFalse((scripts / "executed").exists())
 
-    def test_kb_problems_need_three_sprints_and_can_offer_a_convention(self):
+    def test_kb_problems_can_qualify_by_sprint_spread(self):
         h = self.base()
-        tasks = [h.task("fix-" + c, 4) for c in "abc"]
+        tasks = [h.task("fix-" + c, 4) for c in "ab"]
         h.kb_problem("clock-rule", "Deadlines jump after a clock correction", [
             (4, tasks[0], "worked"), (4, tasks[1], "worked"),
-            (5, tasks[2], "worked"), (5, tasks[0], "worked"),
+            (5, tasks[1], "worked"), (5, tasks[0], "worked"),
             (5, tasks[1], "worked")])
         self.assertEqual(self.ids(self.suggest()), [])
         with self.conn:
@@ -510,6 +568,24 @@ class Detectors(Case):
         self.assertIsNone(got["plugin"])
         self.assertTrue(got["sentence"].endswith(
             "A convention page could carry the prevention guidance into briefs."))
+
+    def test_machine_sleep_attempts_in_two_sprints_offer_a_convention(self):
+        h = self.base(closed=9)
+        attempts = [(n, h.task("clock-" + c, n), "worked")
+                    for c, n in zip("abcde", (8, 8, 9, 9, 9))]
+        h.kb_problem("machine-sleep", "Machine sleep jumps the wall clock",
+                     attempts)
+        got, = self.suggest()["suggestions"]
+        self.assertEqual(got["id"], "problem_returns:kb:machine-sleep")
+        self.assertEqual((got["kind"], got["plugin"]), ("page", None))
+        self.assertEqual(got["evidence"]["kb"], ["machine-sleep"])
+        self.assertCountEqual(got["evidence"]["tasks"], [a[1] for a in attempts])
+        self.assertEqual(got["evidence"]["counts"],
+                         {"occurrences": 5, "sprints": 2, "in_window": 5})
+        self.assertEqual(got["sentence"],
+                         "The problem “Machine sleep jumps the wall clock” "
+                         "needed 5 attempts from 5 tasks. A convention page "
+                         "could carry the prevention guidance into briefs.")
 
     def test_done_tasks_in_a_planned_sprint_use_the_last_finish_event(self):
         h = self.base()

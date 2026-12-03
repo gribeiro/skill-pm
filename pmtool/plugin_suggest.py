@@ -11,10 +11,11 @@ The detectors:
 * ``brief_step``: one normalized sentence of 8 or more words in the
   details of :data:`MIN_BRIEFS` or more tasks over 3 or more sprints, not
   already in a live convention page;
-* ``named_script``: explicit instructions to run a script in 5 or more
-  briefs over 3 or more sprints, excluding scripts the test command runs;
+* ``named_script``: instructions to run a script or use its results in 5
+  or more briefs over 3 or more sprints, excluding scripts the test
+  command runs;
 * ``problem_returns``: a knowledge base problem with 5 or more attempts
-  from 3 or more tasks across 3 or more sprints, or a QA bug area (the
+  across at least 3 sprints or from at least 5 tasks, or a QA bug area (the
   ``bug_area`` grouping of :mod:`pmtool.findings`) with 5 or more bugs
   over 3 or more sprints;
 * ``same_request``: 3 or more requests whose word sets overlap by 0.6 or
@@ -67,7 +68,7 @@ FRESH_SPRINTS = 5       # and is seen in one of the last this many started
 MIN_BRIEFS = 5          # brief_step and named_script: this many tasks
 MIN_WORDS = 8           # a brief step has at least this many words
 MIN_ATTEMPTS = 5        # problem_returns (knowledge base)
-MIN_ATTEMPT_TASKS = 3
+MIN_ATTEMPT_TASKS = 5
 MIN_BUGS = 5            # problem_returns (QA bug area)
 MIN_TRIAGE = 5
 MIN_REQUESTS = 3        # same_request
@@ -94,11 +95,21 @@ NOTHING = "Nothing repeats often enough to suggest a plugin."
 PATH_RE = re.compile(r"\b((?:scripts|tests)/[A-Za-z0-9_./-]*[A-Za-z0-9_]"
                      r"\.(?:py|sh))\b")
 _INTERPRETER = r"(?:python(?:3(?:\.\d+)?)?|bash|sh|zsh)"
+_DIRECTIVE = r"^(?:(?:first|then|also|always|please)\s+)*"
+_BRIEF_SCRIPT_PATH = r"[`'\"]?(?:\./)?" + PATH_RE.pattern
 _RUN_SCRIPT = re.compile(
-    r"^(?:(?:first|then|also|always|please)\s+)*"
-    r"(?:run|rerun|execute|invoke)\s+(?:the script\s+)?"
+    _DIRECTIVE + r"(?:run|rerun|execute|invoke)\s+(?:the script\s+)?"
     r"[`'\"]?(?:" + _INTERPRETER + r"\s+)?(?:\./)?" + PATH_RE.pattern,
     re.I)
+_RESULT_SCRIPT = re.compile(
+    _DIRECTIVE + r"(?:(?:check|verify|test)\s+[^`]*?\b(?:with|using)|"
+    r"(?:(?:take|capture|collect|record|attach|review|compare|use)\s+)?"
+    r"(?:the\s+)?(?:screenshots?|output|results?|reports?|logs?|evidence)"
+    r"\b[^`]*?\b(?:from|with|using|of))\s+" + _BRIEF_SCRIPT_PATH, re.I)
+_EDIT_SCRIPT = re.compile(
+    _DIRECTIVE + r"(?:add|build|change|create|edit|extend|fix|implement|"
+    r"modify|patch|refactor|rename|replace|rewrite|update|write)\s+"
+    + _BRIEF_SCRIPT_PATH, re.I)
 _SCRIPT_TOKEN = re.compile(r"(?:\./)?([\w./-]+\.(?:sh|py))")
 _SHELL_PREFIX = re.compile(r"(?:exec|command|env|if|then|elif|else|do|!|"
                            r"[A-Za-z_]\w*=.*)")
@@ -718,29 +729,45 @@ def _test_cmd_paths(test_cmd, repo):
 
 
 def named_script(ctx):
-    """Count one brief per script after an explicit run instruction."""
-    named = {}
-    skip = ctx.test_paths
+    """Count each brief that asks for a script's run or results."""
+    named, result_only = {}, set()
     for slug, sents in ctx.sentences().items():
+        changed, runs, uses = set(), set(), set()
         for raw in sents:
-            instruction = _RUN_SCRIPT.match(_BULLET.sub("", raw))
-            if instruction and not ctx.pm_wrote(norm(raw)):
-                named.setdefault(instruction[1], set()).add(slug)
+            line = _BULLET.sub("", raw)
+            if match := _EDIT_SCRIPT.match(line):
+                paths = changed
+            elif match := _RUN_SCRIPT.match(line):
+                paths = runs
+            elif match := _RESULT_SCRIPT.match(line):
+                paths = uses
+            else:
+                continue
+            if not ctx.pm_wrote(norm(raw)):
+                paths.add(match[1])
+        for path in (runs | uses) - changed - ctx.test_paths:
+            named.setdefault(path, set()).add(slug)
+            if path not in runs:
+                result_only.add(path)
+
     out = []
     for path in sorted(named):
         slugs = named[path]
-        if path in skip:
-            continue
         sprints = _enough(ctx, slugs)
         if sprints is None:
             continue
+        span = "%s over %s" % (_n(len(slugs), "brief"),
+                               _n(len(sprints), "sprint"))
+        request = "run `%s`" % path
+        counted = "run requested"
+        if path in result_only:
+            request += " or use its results"
+            counted = "run or results requested"
         out.append(suggestion(
             "named_script", path, "check",
-            "In %s over %s, workers were asked to run `%s`. A check "
-            "could require evidence from that script before a merge." % (
-                _n(len(slugs), "brief"), _n(len(sprints), "sprint"), path),
-            "briefs", "run requested in %s over %s" % (
-                _n(len(slugs), "brief"), _n(len(sprints), "sprint")),
+            "In %s, workers were asked to %s. A check could require evidence "
+            "from that script before a merge." % (span, request),
+            "briefs", "%s in %s" % (counted, span),
             len(slugs), sprints, ctx.in_window(slugs),
             tasks=ctx.newest(slugs), plugin=path))
     return out
@@ -776,9 +803,8 @@ def _bug_areas(ctx):
 
 
 def problem_returns(ctx):
-    """A knowledge base problem with 5 or more attempts from 3 or more
-    tasks, or a QA bug area with 5 or more bugs. Both need 3 or more
-    sprints and a recent occurrence."""
+    """Five or more KB attempts across 3 sprints or from 5 tasks, or
+    five or more QA bugs across 3 sprints. Both need a recent occurrence."""
     out = []
     for e in ctx.data["kb"] or ():
         att = [a for a in e["attempts"] if a["task"] not in ctx.filed]
@@ -786,8 +812,9 @@ def problem_returns(ctx):
         windows = [ctx.clock.at(a["created"]) for a in att]
         sprints = ctx.clock.newest_first(windows)
         recent = sum(s in ctx.clock.window for s in windows)
-        if (len(att) < MIN_ATTEMPTS or len(set(tasks)) < MIN_ATTEMPT_TASKS
-                or len(sprints) < MIN_SPRINTS or not recent):
+        spread = (len(sprints) >= MIN_SPRINTS
+                  or len(set(tasks)) >= MIN_ATTEMPT_TASKS)
+        if len(att) < MIN_ATTEMPTS or not spread or not recent:
             continue
         bad = sum(1 for a in att if a["status"] in ("failed", "mixed"))
         # Repeated successful remedies suggest guidance worth sharing.
