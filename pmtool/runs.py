@@ -1,7 +1,7 @@
 """Worker runs, stored as events (no table of their own).
 
 Each time the PM starts a worker on a task it logs a ``run_start`` event
-with data ``{run, model, note}``; when the PM has reviewed what came back
+with data ``{run, model, note, runner, host, routed_model, routed_by}``; when the PM has reviewed what came back
 it logs a ``run_finish`` event with data ``{run, outcome, verdict,
 seconds}``. ``run`` numbers the starts of a task from 1. A task has at most
 one open run (a start with no finish). A ``run_transcript`` event ``{run,
@@ -64,6 +64,7 @@ def _pair(events):
                          "model": d.get("model"), "note": d.get("note"),
                          "routed_model": d.get("routed_model"),
                          "routed_by": d.get("routed_by"),
+                         "runner": d.get("runner"), "host": d.get("host"),
                          "verdict": None, "model_used": None,
                          "transcript": d.get("transcript"), "archive": None})
             continue
@@ -92,10 +93,14 @@ def _pair(events):
 
 def list_runs(conn, project, slug):
     """``[{run, started, finished, outcome, seconds, model, verdict,
-    note, transcript, archive, routed_model, routed_by, model_used}]`` for
-    the task, oldest first. ``model`` is the model the run was started on
-    (``inherit`` for a Codex or Antigravity sub-agent on the session's own
-    model); ``model_used`` the one its transcript names (None until a
+    note, transcript, archive, routed_model, routed_by, runner, host,
+    model_used}]`` for the task, oldest first. ``model`` is the model the
+    run was started on (``inherit`` for a Codex or Antigravity sub-agent on
+    the session's own model); ``runner`` what ran it (``subagent``: the PM
+    host's own sub-agent, ``pm run start``; ``claude``, ``codex`` or
+    ``command``: ``pm worker launch``) and ``host`` the PM's host kind for
+    a sub-agent run (None for launched runs and for runs from before
+    either was recorded); ``model_used`` the one its transcript names (None until a
     transcript naming one is attached or archived; :mod:`pmtool.run_model`);
     ``routed_model`` and ``routed_by`` what routing chose when it started
     (None for runs from before routing; see :mod:`pmtool.routing`).
