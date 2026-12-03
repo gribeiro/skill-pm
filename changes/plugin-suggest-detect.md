@@ -1,0 +1,3 @@
+section: Added
+- `pm insights plugins` (and `GET /api/plugin-suggestions/<project>`) finds work a project keeps repeating that a plugin could take over: a task filed again sprint after sprint, a step or a script written into brief after brief, a problem that keeps coming back, the same request asked again. It counts rows with no model; each suggestion says how often it happened and in which sprints, never hours.
+- A project needs 5 closed sprints and 30 done tasks before anything is suggested, and the command says so until then. What pm writes into briefs itself (QA briefs, task templates, the knowledge base brief), QA tasks, the test command, work older than the last 5 sprints and areas a knowledge base page tagged `frozen` names are left out.
