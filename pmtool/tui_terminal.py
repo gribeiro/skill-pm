@@ -130,11 +130,6 @@ class Palette:
             for n, (word, fg) in enumerate(_COLOURS.items(), 1):
                 curses.init_pair(n, fg, background)
                 self.pairs[word] = curses.color_pair(n)
-            # Today's title and status bars, until the shell is framed.
-            curses.init_pair(6, curses.COLOR_BLACK, curses.COLOR_CYAN)
-            curses.init_pair(7, curses.COLOR_BLACK, curses.COLOR_WHITE)
-            self.pairs["heading"] = curses.color_pair(6) | curses.A_BOLD
-            self.pairs["status"] = curses.color_pair(7)
 
     def attr(self, style):
         if style not in self.cache:
