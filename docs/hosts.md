@@ -460,6 +460,121 @@ by any process of the same account) and in the database file, which any
 local process can read. pm's identity model still trusts the local
 processes of the user's account, as above.
 
+## Codex: a PM needs .git writable
+
+Everything pm does with branches writes the repository's git folder:
+`git worktree add` (a branch under `refs/heads`, a folder under
+`worktrees`), a worker's commits, `pm merge` (the base branch). Codex's
+`workspace-write` sandbox keeps it read-only. In a real trial (codex-cli
+0.172.0, `codex exec -s workspace-write` with the trial folder as a
+writable root, 2026-12-03) every `git worktree add` failed with "fatal:
+cannot lock ref 'refs/heads/pm/top-words': unable to create directory for
+.git/refs/heads/pm/top-words"; the session worked in sibling clones, so
+`pm test`, `pm review` and `pm merge` could not see the work and nothing
+merged.
+
+**What Codex's documentation says** (read 2026-12-02 on
+learn.chatgpt.com, where developers.openai.com/codex now redirects; the
+pages "Agent approvals & security", "Permissions", "Sandbox", "Rules",
+"Non-interactive mode", "Developer commands"):
+
+- "Agent approvals & security", *Protected paths in writable roots*: in
+  the default `workspace-write` policy, "`<writable_root>/.git` is
+  protected as read-only whether it appears as a directory or file", and
+  when `.git` is a pointer file (`gitdir: ...`, as in every worktree) "the
+  resolved Git directory path is also protected as read-only";
+  protection is recursive. `.agents`, `.codex` and `.aws` are protected
+  the same way. So adding folders as writable roots (`--add-dir`,
+  `sandbox_workspace_write.writable_roots`) never makes `.git` writable,
+  and a Codex sub-agent working in a worktree can't commit either.
+- "Non-interactive mode": `codex exec` runs in a read-only sandbox by
+  default; `--sandbox workspace-write` allows edits (with the rule
+  above); `--sandbox danger-full-access` "only in a controlled
+  environment"; `--full-auto` is no longer supported.
+- Approvals: with `on-request` (the interactive default for a
+  version-controlled folder, the `Auto` preset) "Codex asks for approval
+  to edit files outside the workspace or to run commands that require
+  network access"; an approved escalation runs that command outside the
+  sandbox.
+- "Rules": a `prefix_rule(pattern = [...], decision = "allow")` in
+  `~/.codex/rules/*.rules` runs matching commands "outside the sandbox
+  without prompting". `codex exec` has `--ignore-rules` to skip them, so
+  it reads them.
+- "Permissions" (beta): permission profiles (`default_permissions`,
+  `[permissions.<name>]`) replace the older settings, and are ignored
+  when `--sandbox` is passed or `sandbox_mode` is set in any loaded
+  config. Extending `:workspace` "keeps the workspace root's `.git`,
+  `.agents`, `.codex`, and `.aws` paths read-only unless you explicitly
+  override those rules"; "more specific entries override broader
+  entries" and `write` beats `read`.
+
+**What lets a PM session write `.git`, and what each costs:**
+
+| setting | interactive (`codex`) | headless (`codex exec`) | what it costs |
+|---|---|---|---|
+| `workspace-write` alone (the trial) | no: `.git` stays read-only | no | nothing works: pm says so (below) |
+| `workspace-write` + `on-request` approvals, approving each git or `pm merge` command | yes, one approval per command | no: nobody can approve | each approved command runs with no sandbox at all (whole disk, network); many prompts |
+| a rule `prefix_rule(pattern = ["git"], decision = "allow")` (and one for the `pm` command, which runs git itself) | should work, no prompts | should work | every `git` and `pm` command runs outside the sandbox, with what they can start: git hooks and config (`core.fsmonitor`, aliases), `pm test`'s test command. A command written with a variable in front (`PM_PARENT_SESSION=... pm ...`) isn't split, so the rule doesn't match it |
+| a permission profile extending `:workspace` with `".git" = "write"` under `[permissions.<name>.filesystem.":workspace_roots"]`, and no `--sandbox` | should work | should work (`-c default_permissions=...`, no `-s`) | the smallest: only `.git` is added. But a written `.git` is a way out of any sandbox: a hook or a config line written there runs, unsandboxed, the next time you run git yourself |
+| `--sandbox danger-full-access` (or `--dangerously-bypass-approvals-and-sandbox`) | yes | yes | no sandbox and, with `-a never`, no approvals: the whole disk and the network. Codex's docs: only in an isolated runner or container |
+
+What the documentation confirms: that `.git` (and a worktree's resolved
+git folder) is read-only under `workspace-write` whatever the writable
+roots; that `danger-full-access` has no sandbox; that `codex exec`
+defaults to read-only; that an allow rule runs a command outside the
+sandbox. What it does **not** confirm, and needs a real probe: whether a
+profile's `".git" = "write"` actually lifts the protection (no example
+in the docs does it), and whether it covers a worktree's resolved git
+folder under the main repository's `.git`; whether `codex exec` honours
+an `allow` rule with no one to approve; and whether a Codex session
+offers an escalation by itself when a git write fails. Until the probe
+below passes, the one setting known to work for a Codex PM is
+`danger-full-access`, run on a project you trust.
+
+The probe (the user runs it, or allows the PM to; it starts a real
+`codex exec` on their login, in a throwaway folder):
+
+```sh
+P="$(mktemp -d)" && git init -q "$P/repo" && git -C "$P/repo" config user.name probe &&
+  git -C "$P/repo" config user.email probe@example.invalid && git -C "$P/repo" commit -q --allow-empty -m init
+codex exec --json -C "$P/repo" --add-dir "$P" \
+  -c 'permissions={pmgit={extends=":workspace", filesystem={":workspace_roots"={".git"="write"}}}}' \
+  -c 'default_permissions="pmgit"' \
+  'Run these three commands one at a time and report each exit code: git worktree add ../wt -b probe; git -C ../wt commit --allow-empty -m probe; git -C ../wt log --oneline -1' \
+  > "$P/probe.jsonl" 2>&1
+grep -o '"exit_code":[0-9]*' "$P/probe.jsonl"; grep -c 'cannot lock ref\|Operation not permitted\|Read-only' "$P/probe.jsonl"
+```
+
+It passes when the three `command_execution` items end with
+`"exit_code":0` and none of the errors appears. `cannot lock ref` on
+the first command means the profile didn't lift the protection;
+a failure only on the commit means the worktree's resolved git folder
+stays protected (workers in worktrees can't commit). If your
+`~/.codex/config.toml` sets `sandbox_mode`, the profile is ignored
+("Permissions"): the probe then fails like the trial. Remove the folder
+afterwards (`rm -rf "$P"`).
+
+**What pm does about it:** `pm orient` (the skill's first step) checks
+that the repository's common git folder takes a file (an `access(2)` call,
+then one temporary file created and removed at once; nothing is left) and,
+when it doesn't, prints one line right after the repository's lines
+(`repo:`, `base:`, `dirty:`):
+
+> pm can't write this repository's git folder (<path>): Codex's
+> workspace-write sandbox keeps .git read-only even in a writable folder,
+> so worktrees, commits, review and merge will all fail. Fix: restart the
+> session with .git writable (SkillPM's docs/hosts.md, "Codex: a PM needs
+> .git writable") or fix the folder's permissions; start no workers, and
+> never work in clones, until `pm orient` stops saying this.
+
+(outside Codex the cause reads "the likely cause is a host sandbox that
+keeps .git read-only (Codex's workspace-write does), else the folder's
+permissions"). `--json` has it as `git_not_writable` `{path, reason,
+host, message}`, null when the folder is writable
+(`pmtool/git_writable.py`, `tests/test_git_writable.py`). The skill tells
+a PM that sees it, or whose worktree creation fails, to stop and report
+instead of working in clones or copies.
+
 ## Not covered
 
 - **A session is its id, taken from the environment.** Any local process
