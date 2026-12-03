@@ -459,7 +459,7 @@ class HostTrialReportTest(TrialCase):
                 ("reading-time", "textkit/timing.py")), 1):
             self.pm("task", "move", slug, "in_progress", "--owner",
                     "worker", "--branch", "pm/" + slug)
-            self.pm("run", "start", slug)
+            self.pm("run", "start", slug, "--as-subagent")
             self.worker_commit(slug, rel, "# %s\n" % slug)
             self.pm("comment", "add", slug, "--author", "worker", "started",
                     who="sub%d" % n)
@@ -587,7 +587,7 @@ class HostTrialReportTest(TrialCase):
                     "--detail", "Done when the tests pass.")
             self.pm("task", "move", slug, "in_progress", "--owner",
                     "worker", "--branch", "pm/" + slug)
-            self.pm("run", "start", slug)
+            self.pm("run", "start", slug, "--as-subagent")
         self.worker_commit("by-pm", "textkit/extra.py", "# by-pm\n")
         self.pm("review", "by-pm", "--json")
         self.pm("review", "by-hand", "--json", rc=2)  # no such branch
