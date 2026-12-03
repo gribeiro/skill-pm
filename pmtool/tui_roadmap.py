@@ -14,15 +14,45 @@ DOWN = ("down", "j")
 SCROLL = (*UP, *DOWN, "home", "end", "pgup", "pgdn")
 MOVES = {"u": ("by_step", -1), "d": ("by_step", 1), "t": ("top", True)}
 LIMITS = {"write": roadmap.MAX_BODY, "vision_edit": roadmap.MAX_BODY,
-          "ask": roadmap.MAX_BODY, "position": 8, "other": 1000, "filter": 200}
+          "position": 8, "other": 1000, "filter": 200}
 STATES = roadmap.STATES
-GOAL_KEYS = {
-    "proposed": (("p", "Approve"), ("x", "Remove")),
-    "approved": (("u", "Unapprove"), ("x", "Remove")),
-    "planned": (),
-    "removed": (("R", "Restore"),),
-}
-DIALOGUE_KEYS = (("w", "Write"), ("f", "Answer"), ("s", "Start or retry"))
+GOAL_KEYS = {"proposed": ("p", "x"), "approved": ("u", "x"), "planned": (),
+             "removed": ("R",)}  # a goal's own keys, by its state
+Key = frame.Key
+# The one key table: the key bar and the keys page are both drawn from it.
+KEYS = frame.key_table(
+    Key("←→", "State", group=("←→ ↑↓", "State, goal")),
+    Key("↑↓", "Goal", group=("←→ ↑↓", "State, goal")),
+    Key("Enter", "Open", "Open the goal"),
+    Key("p", "Approve", group=("p u", "Approve, unapprove")),
+    Key("u", "Unapprove", group=("p u", "Approve, unapprove")),
+    Key("x", "Remove", "Remove a goal"),
+    Key("m", "Move", group=("m z", "Move, undo the move")),
+    Key("z", "Undo", group=("m z", "Move, undo the move")),
+    Key("w", "Write", group=("w f", "Write, answer the owner")),
+    Key("f", "Answer", group=("w f", "Write, answer the owner")),
+    Key("s", "Start or retry", "Start or retry the owner"),
+    Key("e", "Edit vision", group=("e v", "Edit, read the vision")),
+    Key("v", "Vision", group=("e v", "Edit, read the vision")),
+    Key("h", "Removed", group=("h R", "Removed goals, restore")),
+    Key("R", "Restore", group=("h R", "Removed goals, restore")),
+    Key("d", "Dialogue", "Open the dialogue"),
+    Key("Tab", "Next pane", group=("Tab Shift+Tab", "Next, previous pane")),
+    Key("Shift+Tab", "", group=("Tab Shift+Tab", "Next, previous pane")),
+    Key("/", "Filter", "Filter goals"),
+    Key("j k", "", "Down, up"),
+    Key("PgUp PgDn", "Page", "A page"),
+    Key("Home End", "", "First, last"),
+    Key("Esc", "Back", "Back; clear the filter"),
+    # Keys only a prompt or a box shows (its key bar says what they do).
+    Key("y"), Key("n"), Key("1-4", "Choose"), Key("o", "Other"), Key("←", "Previous"),
+    Key("Ctrl+O", "New line"), Key("u d", "Up/down"), Key("t", "Top"),
+)
+DIALOGUE_KEYS = ("w", "f", "s")
+
+
+def _key(keys, label=None, rank=None):
+    return frame.bar_entry(KEYS, keys, rank, label)
 GOAL_ACTIONS = {
     "p": ("approve", roadmap.approve, "Approved. The PM can now plan this goal."),
     "u": ("unapprove", roadmap.unapprove, "Approval taken back."),
@@ -55,7 +85,6 @@ class Screen:
     kept: str = ""
     vision_draft: str | None = None
     vision_base: tuple = ()
-    ask_draft: str = ""
     query: str = ""
     questions: Questions | None = None
     confirm: tuple = ()
@@ -87,11 +116,11 @@ def _sheet_goal(state):
     return None
 
 
-def refresh(conn, state):
+def refresh(conn, state, settle=True):
     screen = state.roadmap
     project = state.project
     # Settling can resume a queued turn. Do it outside the read transaction.
-    run = roadmap_run.state(conn, project, hint=state.repo_hint)
+    run = roadmap_run.state(conn, project, hint=state.repo_hint, reconcile_first=settle)
     with db.read_tx(conn):
         event = db.latest_event_id(conn, project)
         aged = screen is not None and any(
@@ -199,17 +228,6 @@ def _save_vision(conn, state, screen):
                    notice="Vision saved.")
 
 
-def _ask_pm(conn, state, screen):
-    from pmtool import assistant
-
-    if not screen.draft.strip():
-        raise ValueError("Write what you'd like the PM to do.")
-    view = assistant.submit(conn, state.project, screen.draft,
-                            hint=state.repo_hint, writer=text_mask.USER)
-    return replace(_mode(screen, "goals", draft="", cursor=0, ask_draft=""),
-                   notice=f"Request #{view['request']['id']} sent.")
-
-
 def _start_questions(screen):
     pending = screen.view["questions"]
     if pending is None:
@@ -234,7 +252,7 @@ def _input(screen, mode, text):
 def _input_key(screen, key, act):
     mode = screen.mode
     draft, outcome = tui_keys.box_key(tui_keys.Draft(screen.draft, screen.cursor), key,
-                                     multiline=mode in ("write", "vision_edit", "ask"),
+                                     multiline=mode in ("write", "vision_edit"),
                                      limit=LIMITS[mode])
     if not outcome:
         if (draft.text, draft.cursor) == (screen.draft, screen.cursor):
@@ -247,15 +265,13 @@ def _input_key(screen, key, act):
             changes["selected"] = []
         return act(_input(_choice(screen, **changes), "questions", ""))
     if outcome == "close":
-        kept = {"write": "kept", "vision_edit": "vision_draft", "ask": "ask_draft"}.get(mode)
+        kept = {"write": "kept", "vision_edit": "vision_draft"}.get(mode)
         changes = {kept: draft.text} if kept else {}
         return act(_mode(screen, "goals", draft="", cursor=0, **changes))
     if mode == "write":
         return act(screen, _owner, body=draft.text)
     if mode == "vision_edit":
         return act(screen, _save_vision)
-    if mode == "ask":
-        return act(screen, _ask_pm)
     if mode == "filter":
         return act(_mode(screen, "goals", query=draft.text.strip(), draft="", cursor=0))
     if not draft.text.isascii() or not draft.text.isdecimal() or int(draft.text) < 1:
@@ -376,8 +392,6 @@ def handle_key(state, key, width=80, height=24):
         text = screen.vision_draft if base == screen.vision_base else None
         return act(replace(_input(screen, "vision_edit", base[0] if text is None else text),
                            vision_base=base), sheet=None)
-    if key == "n":
-        return act(_input(screen, "ask", screen.ask_draft), sheet=None)
 
     if mode == "dialogue" and key in SCROLL:
         return act(replace(screen, offset=_dialogue_offset(screen, key, width, height)))
@@ -507,7 +521,7 @@ def _goal_card(goal, width, selected, compact, wide):
         lines.append(frame.row("    ", frame.fit(meta, width - 4, tone)))
     keys = GOAL_KEYS[goal["state"]]
     if goal["state"] in ("proposed", "removed"):
-        lines.append(frame.row("    ", (" · ".join(f"{k} {v}" for k, v in keys), "you")))
+        lines.append(frame.row("    ", (" · ".join(f"{k} {KEYS[k].bar}" for k in keys), "you")))
     return lines
 
 
@@ -630,6 +644,10 @@ def _summary(screen, width, room):
 
 def _overview(screen, width, height):
     summary = _summary(screen, width, height)
+    if width < frame.WIDE and height < 18 and screen.view["questions"]:
+        # Below 20 rows the drawer goes; what waits in it stays one line.
+        summary.append(frame.fit(frame.row(" ", ("◉ The product owner asks you", "you bold"),
+                                           "  ", ("f", "bold"), " Answer"), width))
     room = height - len(summary)
     if width >= frame.WIDE:
         # Give the dialogue a little more room for wrapping than the columns.
@@ -712,7 +730,7 @@ def _question_content(screen):
 
 TITLES = {"confirm": "Confirm", "move": "Move goal", "questions": "Product owner asks",
           "vision": "Vision", "vision_edit": "Edit vision", "write": "Write to the product owner",
-          "ask": "Ask the PM", "other": "Other answer", "position": "Move to position",
+          "other": "Other answer", "position": "Move to position",
           "filter": "Filter goals by title or #id"}
 
 
@@ -791,40 +809,39 @@ def key_bar(state, width):
     if mode in LIMITS:
         send = {"vision_edit": "Save", "position": "Move", "other": "Keep answer",
                 "filter": "Filter"}.get(mode, "Send")
-        keys = [("Enter", send), ("Esc", "Back")]
-        if mode in ("write", "vision_edit", "ask"):
-            keys.insert(1, ("Ctrl+O", "New line", 3))
+        keep = "Keep the draft" if mode in ("write", "vision_edit") else "Back"
+        keys = [_key("Enter", send), _key("Esc", keep)]
+        if mode in ("write", "vision_edit"):
+            keys.insert(1, _key("Ctrl+O", rank=3))
         return keys
     if mode == "confirm":
         kind = screen.confirm[0]
         verb = "Move anyway" if kind == "move" else GOAL_ACTIONS[kind][0].capitalize()
-        return [("n", "Cancel"), ("y", verb), ("↑↓", "Scroll")]
+        return [_key("y", verb), _key("Esc", "Cancel"), _key("↑↓", "Scroll")]
     if mode == "questions":
-        return [("1-4", "Choose"), ("o", "Other"), ("Enter", "Next or send"),
-                ("Esc", "Back", 0), ("←", "Previous"), ("↑↓", "Scroll")]
+        return [_key("1-4"), _key("o"), _key("Enter", "Next or send"),
+                _key("Esc", rank=0), _key("←"), _key("↑↓", "Scroll")]
     if mode == "move":
-        return [("u d", "Up/down"), ("t", "Top"), ("n", "Position"), ("Esc", "Cancel", 0)]
-    if mode == "dialogue" or screen.dialogue_focus:
-        return [("↑↓", "Scroll"), *DIALOGUE_KEYS, ("Esc", "Back", 0)] if mode == "dialogue" else [
-            ("Tab", "Next pane"), ("Enter", "Open"), *DIALOGUE_KEYS, ("d", "Dialogue")]
+        return [_key("u d"), _key("t"), _key("n", "Position"), _key("Esc", "Cancel", 0)]
+    if mode == "dialogue":
+        return [_key("↑↓", "Scroll"), *map(_key, DIALOGUE_KEYS), _key("Esc", rank=0)]
+    if screen.dialogue_focus:
+        return [_key("Tab"), _key("Enter"), *map(_key, DIALOGUE_KEYS), _key("d")]
     if mode == "vision":
-        return [("↑↓", "Scroll"), ("e", "Edit vision"), ("Esc", "Back", 0)]
+        return [_key("↑↓", "Scroll"), _key("e"), _key("Esc", rank=0)]
     if state.sheet is not None and state.sheet.screen == "r":
         goal = _sheet_goal(state)
         actions = GOAL_KEYS[goal["state"]] if goal else ()
-        return [("↑↓", "Scroll"), *actions, ("Esc", "Close", 0)]
+        return [_key("↑↓", "Scroll"), *map(_key, actions), _key("Esc", "Close", 0)]
     if width >= frame.WIDE:
-        keys = [("←→", "Column"), ("↑↓", "Goal"), ("Enter", "Open"),
-                ("p", "Approve"), ("u", "Unapprove"), ("x", "Remove"),
-                ("m", "Move"), ("z", "Undo"), ("w", "Write"), ("f", "Answer"),
-                ("e", "Edit vision"), ("h", "Removed")]
+        names = ["←→", "↑↓", "Enter", "p", "u", "x", "m", "z", "w", "f", "e", "h"]
         if screen.lane == "removed":
-            keys[3:6] = [("R", "Restore")]
-        return keys
-    actions = GOAL_KEYS[screen.lane]
-    move = () if screen.lane == "removed" else (("m", "Move"),)
-    return [("←→", "State"), ("↑↓", "Goal"), *actions, *move, ("w", "Write"),
-            ("d", "Dialogue"), ("Enter", "Open", 6 if screen.lane != "proposed" else 10)]
+            names[3:7] = ["R"]  # a removed goal is restored, not moved
+        return [_key("←→", "Column"), *map(_key, names[1:])]
+    actions = list(GOAL_KEYS[screen.lane])
+    move = [] if screen.lane == "removed" else ["m"]
+    return [*map(_key, ["←→", "↑↓", *actions, *move, "w", "d"]),
+            _key("Enter", rank=6 if screen.lane != "proposed" else 10)]
 
 
 def badge(state):
@@ -834,12 +851,7 @@ def badge(state):
     return view["counts"]["proposed"] + bool(view["questions"])
 
 
-HELP = (("←→ ↑↓", "State, goal"), ("Enter", "Open the goal"),
-        ("p u", "Approve/unapprove"), ("x", "Remove a goal"),
-        ("m z", "Move, undo move"), ("w f", "Write, answer"),
-        ("s", "Start or retry"), ("e v", "Edit, read the vision"),
-        ("h R", "Removed, restore"), ("d", "Open the dialogue"),
-        ("Tab", "Next pane"), ("n", "Ask the PM"), ("/", "Filter goals"))
+HELP = frame.help_rows(KEYS)
 
 
 def modal(state):
@@ -848,10 +860,12 @@ def modal(state):
 
 
 def _refresh(conn, state):
-    return refresh(conn, state) if state.screen == "r" else state
+    # Off the Roadmap the poll only follows the store, for the tab's badge;
+    # settling the product owner's run waits until the Roadmap is on show.
+    return refresh(conn, state, settle=state.screen == "r")
 
 
 SCREEN = frame.Screen(
     key="r", name="Roadmap", empty="No goals.", render=render,
     handle_key=handle_key, refresh=_refresh, modal=modal, key_bar=key_bar,
-    badge=badge, help=HELP, render_sheet=render_sheet, framed=True)
+    badge=badge, help=HELP, render_sheet=render_sheet)

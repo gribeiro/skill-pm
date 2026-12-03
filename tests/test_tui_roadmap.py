@@ -161,7 +161,7 @@ class TuiRoadmapTest(unittest.TestCase):
         db.update_task(self.conn, PROJECT, "follow-up", depends_on=["foundation"])
         self.keys("right", "right", "down", "down", "m", "u")
         self.assertIn("S3 builds on S2", self.screen_text())
-        self.assertIn("n Cancel  y Move anyway", self.screen_text())
+        self.assertIn("y Move anyway  Esc Cancel", self.screen_text())
         self.assertEqual(self.sprints(), ["S1", "S2", "S3"])
         self.keys("n", "m", "u", "y")
         self.assertEqual(self.order(), [1, 3, 2, 4, 5])
@@ -285,12 +285,15 @@ class TuiRoadmapTest(unittest.TestCase):
         self.keys("esc", "left", "left", "left")
         self.assertIn("› #4 Proposed idea", self.screen_text())
 
-    def test_ask_pm_from_roadmap(self):
+    def test_n_asks_the_pm_from_the_roadmap_through_the_shared_route(self):
         prefs.set_pref(self.conn, "project", "assistant.enabled", False, PROJECT)
-        self.keys("n", *"Ask about qra?", "esc", "n", "enter")
+        self.keys("n")
+        self.assertEqual(self.state.screen, "a")
+        self.keys(*"Ask about qra?", "esc", "r", "n", "enter")
         request, = requests_store.list_requests(self.conn, PROJECT)
         self.assertEqual(request["body"], "Ask about qra?")
         self.assertIn("Request #1 sent.", self.screen_text())
+        self.assertEqual(self.state.roadmap.mode, "goals")
 
     def test_data_cannot_become_terminal_controls_or_keys(self):
         screen = self.state.roadmap

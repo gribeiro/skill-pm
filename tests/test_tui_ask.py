@@ -314,7 +314,7 @@ class TuiAskLanesPtyTest(unittest.TestCase):
         terminal.setUp()
         self.addCleanup(terminal.doCleanups)
         with terminal.session(NO_COLOR="", PM_CLAUDE_BIN="/nonexistent/claude") as (child, master, _):
-            terminal.read_until(master, b"Live")
+            terminal.read_until(master, b"Backlog")  # the Board has loaded
             os.write(master, b"an")
             terminal.read_until(master, b"Enter Send")
             os.write(master, b"Keep my draft\x1b")

@@ -6,8 +6,33 @@ from functools import partial
 from pmtool import assistant, db, request_goal, request_waiting, text_mask
 from pmtool import tui_frame, tui_keys
 from pmtool.storage import MAX_BODY
-from pmtool.tui_frame import ESCAPE, Run, box, clip, fit, line, restyle, row, width_of
+from pmtool.tui_frame import ESCAPE, Key, Run, box, clip, fit, line, restyle, row, width_of
 from pmtool.tui_keys import Draft, Paste
+
+
+# The one key table: the key bar and the keys page are both drawn from it.
+KEYS = tui_frame.key_table(
+    Key("n", "Write", "New request"),
+    Key("1-4", "Choose", group=("1-4 o", "Choose, other")),
+    Key("o", "Other", group=("1-4 o", "Choose, other")),
+    Key("Enter", "Send", "Send"),
+    Key("Ctrl+O", "New line", "New line"),
+    Key("R", "Retry", "Retry failed one"),
+    Key("z", "Drop tasks", "Drop its new tasks"),
+    Key("[ ]", "Request", "Previous, next request"),
+    Key("↑↓", "Scroll", "Scroll, or request when wide"),
+    Key("PgUp PgDn", "Page", "A page of the thread"),
+    Key("←→", "Question", "Previous, next question"),
+    Key("/", "Filter", "Filter requests"),
+    Key("Tab", "Next pane", "Next pane"),
+    Key("Esc", "Keep the draft", "Leave the box, keep the draft"),
+    Key("Ctrl+B Ctrl+R", "", "Board, Roadmap while typing"),
+    Key("y", "Drop"),  # the drop prompt's own key
+)
+
+
+def _key(keys, label=None, rank=None):
+    return tui_frame.bar_entry(KEYS, keys, rank, label)
 
 
 @dataclass(frozen=True)
@@ -248,9 +273,21 @@ def _edit(ask, key):
     return replace(ask, form=form, offset=None), ()
 
 
+def compose(state):
+    """Open the compose box with the kept draft, from any screen (`n`)."""
+    ask = state.ask
+    if ask.draft is None:
+        ask = _compose(ask)
+    return replace(state, screen="a", ask=ask)
+
+
+def _compose(ask):
+    return replace(ask, draft=ask.kept or Draft(), kept=None, notice="")
+
+
 def _browse(ask, key, width, height):
-    if key == "n" or (key == "tab" and ask.focus == "thread"):
-        return replace(ask, draft=ask.kept or Draft(), kept=None, notice=""), ()
+    if key == "tab" and ask.focus == "thread":
+        return _compose(ask), ()
     if key == "tab":
         return replace(ask, focus="thread"), ()
     if key == "/":
@@ -412,11 +449,16 @@ class Layout:
     compose_height: int
 
 
+SHORT = 18  # body rows below which (a window under 20 rows) the box folds
+
+
 def _layout(ask, width, height):
     wide = width >= tui_frame.WIDE
     list_width = width * 11 // 40 if wide else 0
     thread_width = width - list_width - (4 if wide else 0)
     compose_height = min(8 if wide else 5, max(3, height - 5))
+    if not wide and height < SHORT and ask.draft is None:
+        compose_height = 1  # below 20 rows the box folds to one line
     thread_height = max(0, height - compose_height - (2 if wide else 1)
                         - bool(ask.notice))
     return Layout(wide, list_width, thread_width, thread_height, compose_height)
@@ -528,8 +570,14 @@ def _thread_window(ask, layout):
         return [], 0
     rows = list(_thread_rows(ask, layout.thread_width, layout.wide))
     end = max(0, len(rows) - layout.thread_height)
-    offset = (end if _pending(ask) else 0) if ask.offset is None else ask.offset
-    return rows, min(end, offset)
+    if ask.offset is not None:
+        return rows, min(end, ask.offset)
+    if not _pending(ask):
+        return rows, 0
+    # Open at the question; when it is taller than the room, at its top.
+    card = next((i for i, value in enumerate(rows)
+                 if any("The assistant asks" in r.text for r in value)), end)
+    return rows, min(end, card)
 
 
 def _requests(ask, layout, height):
@@ -575,6 +623,12 @@ def _compose_box(ask, layout):
     width, height = layout.thread_width, layout.compose_height
     draft = ask.draft if ask.draft is not None else ask.kept
     active = ask.draft is not None
+    if height == 1:
+        if draft and draft.text:
+            text = row(" ", ("n", "bold"), " Draft kept: ", (draft.text, "dim"))
+        else:
+            text = row(" ", ("n", "bold"), (" Ask the PM something new…", "dim"))
+        return [fit(text, width)]
     note = ""
     if active and layout.wide:
         note = f"{len(draft.text)} of {MAX_BODY}"
@@ -625,38 +679,36 @@ def key_bar(state, width):
         prompt = f"Drop untouched tasks from #{ask.confirm}?"
         if width < len(prompt) + 22:
             prompt = f"Drop from #{ask.confirm}?"
-        return (("", prompt), ("y", "Drop"), ("Esc", "Cancel"))
+        return (("", prompt), _key("y"), _key("Esc", "Cancel"))
     if ask.search is not None:
         value = _draft_rows(ask.search, max(1, width - 32), 1)[0]
-        return (("/", "".join(r.text for r in value)), ("Enter", "Filter"), ("Esc", "Cancel"))
+        return (("/", "".join(r.text for r in value)), _key("Enter", "Filter"),
+                _key("Esc", "Cancel"))
     if form and form.other is not None:
-        return (("Enter", "Keep answer"), ("Ctrl+O", "New line"), ("Esc", "Back"))
+        return (_key("Enter", "Keep answer"), _key("Ctrl+O"), _key("Esc", "Back"))
     choices = ()
     if form:
-        choices = ((_question_keys(form), "Choose"), ("o", "Other"))
-    retry = (("R", "Retry"),) if _can_retry(ask.detail) else ()
+        # "1-2" for a question of two options: the keys "1-4" stands for.
+        choices = ((_question_keys(form), KEYS["1-4"].bar), _key("o"))
+    retry = (_key("R"),) if _can_retry(ask.detail) else ()
     if ask.draft is not None:
         if wide:
-            return (("Typing:", "Enter Send"), ("Ctrl+O", "New line"),
-                    ("Esc", "Leave the box (draft kept)"),
-                    ("", "·"), ("outside:", "[ ] Request"), *choices,
-                    ("n", "Write"), *retry, ("?", keys_name))
-        return (("Enter", "Send"), ("Ctrl+O", "New line"), ("Esc", "Keep the draft"))
-    send = (("Enter", "Send"),) if form else ()
-    more = (("←→", "Question"),) if form and len(form.answers) > 1 else ()
-    drop = (("z", "Drop tasks"),) if _can_drop(ask.detail) else ()
-    arrows = ("↑↓", "Request" if wide and ask.focus == "requests" else "Scroll")
-    return (("[ ]", "Request"), *choices, *send, ("n", "Write"), arrows,
+            return ((row("Typing: ", ("Enter", "bold")), KEYS["Enter"].bar), _key("Ctrl+O"),
+                    _key("Esc", "Leave the box (draft kept)"), ("", "·"),
+                    (row("outside: ", ("[ ]", "bold")), KEYS["[ ]"].bar), *choices,
+                    _key("n"), *retry, ("?", keys_name))
+        return (_key("Enter"), _key("Ctrl+O"), _key("Esc"))
+    send = (_key("Enter"),) if form else ()
+    more = (_key("←→"),) if form and len(form.answers) > 1 else ()
+    drop = (_key("z"),) if _can_drop(ask.detail) else ()
+    arrows = _key("↑↓", "Request" if wide and ask.focus == "requests" else None)
+    return (_key("[ ]"), *choices, *send, _key("n"), arrows,
             *retry, *drop, *more, ("?", keys_name, 0))
 
 
 SCREEN = tui_frame.Screen(
     key="a", name="Ask the PM", empty="No requests.", render=render,
-    handle_key=handle_key, refresh=refresh, after_snapshot=True, framed=True,
+    handle_key=handle_key, refresh=refresh, after_snapshot=True,
     modal=lambda state: _modal(state.ask), key_bar=key_bar,
     badge=lambda state: sum(r.phase in ("waiting", "failed") for r in state.ask.rows),
-    help=(("n", "New request"), ("1-4 o", "Choose, other"), ("Enter", "Send"),
-          ("Ctrl+O", "New line"), ("R", "Retry failed one"), ("z", "Drop its new tasks"),
-          ("[ ]", "Previous, next request"), ("↑↓", "Scroll or select when wide"),
-          ("←→", "Previous, next question"), ("/", "Filter requests"),
-          ("Tab", "Next pane"), ("Esc", "Keep the draft")))
+    help=tui_frame.help_rows(KEYS), shared=(("n", "Ask the PM", compose),))

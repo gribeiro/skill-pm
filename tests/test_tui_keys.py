@@ -119,9 +119,9 @@ class TuiDecoderTest(unittest.TestCase):
 
 
 class TuiScreenPlugTest(unittest.TestCase):
-    def framed(self, **changes):
+    def plugged(self, **changes):
         board = replace(
-            tui_board.SCREEN, framed=True,
+            tui_board.SCREEN,
             render=lambda state, width, height, theme: [tui_frame.fit("Body", width)],
             key_bar=lambda state, width: [("←→", "Lane"), ("Enter", "Open")],
             render_sheet=lambda state, width, height, theme: tui_frame.box(
@@ -138,8 +138,8 @@ class TuiScreenPlugTest(unittest.TestCase):
             result = spec.handle_key(state, "f12", 80, 24)
             self.assertTrue(result is None or result[0] is state)
 
-    def test_a_framed_screen_gets_the_tab_bar_key_bar_and_its_sheet(self):
-        with self.framed():
+    def test_a_screen_gets_the_tab_bar_key_bar_and_its_sheet(self):
+        with self.plugged():
             for width, height in ((80, 24), (160, 45), (60, 20), (39, 10)):
                 for theme in (True, False, tui_frame.Theme(False, True)):
                     rows = render(State("demo"), width, height, theme)
@@ -157,23 +157,24 @@ class TuiScreenPlugTest(unittest.TestCase):
             elsewhere = State("demo", sheet=tui_frame.Sheet("a", "task"))
             self.assertNotIn("Task", text(render(elsewhere, 80, 24, True))[1])
 
-    def test_framed_keys_page_and_a_key_to_try(self):
-        with self.framed():
+    def test_keys_page_and_a_key_to_try(self):
+        with self.plugged():
             state, _ = handle_key(State("demo"), "?")
             lines = text(render(state, 80, 24, False))
             self.assertEqual(lines[0].rstrip()[-4:], "Keys")
             body = "\n".join(line.rstrip() for line in lines)
             self.assertLess(body.index("Everywhere"), body.index("   Board"))
-            self.assertLess(body.index("   Board"), body.index("Ask the PM\n"))
+            self.assertLess(body.index("\n   Board"), body.index("\n   Ask the PM"))
             self.assertIn("     ←→      Lane", body)
             self.assertIn("     b a r   Switch screen", body)
+            self.assertIn("     n       Ask the PM", body)  # shared by Ask the PM
             tried, _ = handle_key(state, "x")
             self.assertFalse(tried.help_open)
             self.assertEqual(handle_key(state, "esc")[0].help_open, False)
             self.assertEqual(handle_key(state, "q")[1], ("quit",))
 
     def test_modal_screen_hides_the_help_key_and_too_small(self):
-        with self.framed(modal=lambda state: True):
+        with self.plugged(modal=lambda state: True):
             lines = text(render(State("demo"), 80, 24, False))
             self.assertEqual(lines[-1].strip(), "←→ Lane  Enter Open")
             self.assertEqual([l.rstrip() for l in text(render(State("demo"), 38, 10, False))],
