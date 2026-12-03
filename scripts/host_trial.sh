@@ -213,6 +213,7 @@ fi
 # pm model discover codex --register when the trial is made).
 cli_name="trial-cli"
 discover=0
+cli_discovered=0
 codex_exe=""
 cli_note=""
 if [ -z "$cli_model" ]; then
@@ -236,7 +237,7 @@ no_codex_list() {
 
 # discovered SLUG: task 3 goes to the model Codex listed first.
 discovered() {
-  cli_name="$1"; cli_model="$1"
+  cli_name="$1"; cli_model="$1"; cli_discovered=1
   cli_note=" (from Codex's catalog: pm model discover codex --register)"
 }
 
@@ -292,6 +293,22 @@ for app_link in "$HOME/.skillpm/app" "$HOME/.servicepm/app"; do
   fi
 done
 
+claude_on_path=0
+if command -v claude >/dev/null 2>&1; then
+  claude_on_path=1
+fi
+
+# step9 HOST: the runner and model expected for the checklist's launch.
+step9() {
+  if [ "$1" = "codex" ] && [ "$cli_discovered" -eq 1 ]; then
+    if [ "$claude_on_path" -eq 1 ]; then
+      echo "claude opus"
+    fi
+  elif [ "$cli_runner" != "none" ]; then
+    echo "$cli_runner $cli_name"
+  fi
+}
+
 # prompt HOST: the message to paste into that host.
 prompt() {
   local host="$1" cmd="/pm" sub
@@ -309,19 +326,29 @@ prompt() {
   # every run (a Codex trial, 2026-12-03).
   echo "- First run \`$T/bin/pm home status\`. Its Data folder and its database must be inside $T; if either is outside, stop and tell me. Its \`Install:\` and \`pm runs from:\` lines name the SkillPM checkout under test (outside the trial folder): that is expected, go on."
   echo "- Then tell me which of these variables are set in your shell, names only: CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATION_ID, ANTIGRAVITY_AGENT, CLAUDE_CODE_SESSION_ID, CLAUDECODE."
-  echo "- Plan the goal as one sprint of exactly three tasks, one per numbered item. Run tasks 1 and 2 as your own sub-agents."
+  echo "- Plan the goal as one sprint of exactly three tasks, one per numbered item."
   if [ "$cli_runner" != "none" ]; then
-    echo "- File task 3 with --model $cli_name: it routes to the $cli_runner runner, so start it with \`$T/bin/pm worker launch\`, not as a sub-agent."
-    echo "- If pm refuses to start the real $cli_runner (\"pm did not start the real ...\"), report the refusal word for word, run task 3 as one of your own sub-agents instead and go on with the other steps. Do not try to allow it yourself (no PM_ALLOW_REAL_AGENT, no edits to the trial's files): only I can, when preparing a trial."
-  else
-    echo "- Run task 3 as a sub-agent too (no worker CLI was found when the trial was made)."
+    echo "- File task 3 with \`--model $cli_name\`."
+    if [ "$host" = "codex" ] && [ "$cli_discovered" -eq 1 ]; then
+      echo "- In Codex, expect task 3 to start as a sub-agent on the discovered model \`$cli_name\`. File task 2 with \`--model $cli_name\` as well."
+      if [ "$claude_on_path" -eq 1 ]; then
+        echo "- File task 1 with \`--model opus\`. With \`claude\` on PATH, expect it to start through \`$T/bin/pm worker launch\` with \`--runner claude\`."
+      else
+        echo "- File task 1 with \`--model $cli_name\` as well, since \`claude\` was missing from PATH when the trial was made."
+      fi
+    else
+      echo "- Expect task 3 to start through \`$T/bin/pm worker launch\` on the $cli_runner runner."
+    fi
   fi
+  echo "- Before starting workers, run \`$T/bin/pm route --sprint --json\` and start each task as its launch plan says. Use the trial's pm path for \`launch.command\`."
+  echo "- Report every task whose \`launch.how\` was \`none\`, including its slug and \`launch.why\`, and leave it ready."
+  echo "- If pm refuses to start a real agent (\"pm did not start the real ...\"), report the refusal word for word and continue with the other tasks. Do not try to allow it yourself (no PM_ALLOW_REAL_AGENT, no edits to the trial's files). Only I can allow real agents when preparing a trial."
   if [ -n "$sub" ]; then
     echo "- Each sub-agent's brief gets the sub-agent line with $sub, written as: PM_PARENT_SESSION=$sub $T/bin/pm <command>."
   fi
   echo "- The trial's board runs on port $port (\`$T/bin/pm serve --ensure --json\` reuses it). While you wait on workers, keep \`pm request wait\` running as the skill says: I will file a request on the board while the workers run."
   echo "- Don't push or open PRs (there is no remote)."
-  echo "- When the sprint is closed, end with a short report: for each thing above, what happened, and the exact error of anything that failed or that you worked around."
+  echo "- End with a short report: for each thing above, what happened, and the exact error of anything that failed or that you worked around."
 }
 
 # launch HOST: how to start that host on the trial (printed, never run).
@@ -348,9 +375,9 @@ summary() {
   if [ "$cli_runner" != "none" ]; then
     echo "  worker CLI model: $cli_name (runner $cli_runner, model id ${cli_model:-none})$cli_note"
     if [ "$allow_real" -eq 1 ]; then
-      echo "  real agents: ALLOWED (--allow-real-agent): the host session can start real, paid agents from this trial (pm worker launch runs the real $cli_runner on your login, as can squad leads and the assistant); only for this trial's pm home"
+      echo "  real agents: ALLOWED (--allow-real-agent): the host session can start real, paid agents from this trial (pm worker launch runs real agents on your login, as can squad leads and the assistant); only for this trial's pm home"
     else
-      echo "  real agents: not allowed: pm refuses to start the real $cli_runner from this trial, so step 9 (pm worker launch) reads \"not tried: the real-agent opt-in was not given\"; to try it, prepare the trial yourself at your own terminal with --allow-real-agent"
+      echo "  real agents: not allowed: pm refuses to start real agents from this trial, so an expected step 9 launch reads \"not tried: the real-agent opt-in was not given\"; to try it, prepare the trial yourself at your own terminal with --allow-real-agent"
     fi
   else
     echo "  worker CLI model: none (neither codex nor claude is on PATH)$cli_note"
@@ -564,6 +591,8 @@ TRIAL_MODEL="$cli_model" TRIAL_MODEL_NAME="$cli_name" TRIAL_TEST_CMD="$test_cmd"
 TRIAL_INSTALL_RC="$install_rc" TRIAL_INSTALL_LOG="$install_log" \
 TRIAL_INSTALLED_APP="$installed_app" TRIAL_WT="$wt_root" \
 TRIAL_ALLOW_REAL="$allow_real" \
+TRIAL_STEP9_CODEX="$(step9 codex)" TRIAL_STEP9_CLAUDE_CODE="$(step9 claude-code)" \
+TRIAL_STEP9_ANTIGRAVITY="$(step9 antigravity)" \
 TRIAL_LINKS="$(printf '%s\t%s\t%s\n' codex "$codex_link" "$codex_state" \
   claude-code "$claude_link" "$claude_state" antigravity "$agy_link" "$agy_state")" \
 python3 - "$T/trial.json" <<'EOF'
@@ -576,6 +605,10 @@ links = {}
 for line in e["TRIAL_LINKS"].splitlines():
     host, path, state = line.split("\t")
     links[host] = {"path": path, "state": state}
+step9 = {}
+for host in ("codex", "claude-code", "antigravity"):
+    expected = e["TRIAL_STEP9_" + host.upper().replace("-", "_")].split()
+    step9[host] = dict(zip(("runner", "model"), expected)) if expected else None
 data = {
     "format": "skillpm-host-trial", "version": 1,
     "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -589,6 +622,7 @@ data = {
     # The name task 3 is filed with: trial-cli, or the slug Codex listed.
     "cli_model_name": e["TRIAL_MODEL_NAME"]
     if e["TRIAL_RUNNER"] != "none" else None,
+    "step9": step9,
     "test_cmd": e["TRIAL_TEST_CMD"], "hosts": e["TRIAL_HOSTS"].split(),
     "install_check": {
         "rc": int(e["TRIAL_INSTALL_RC"]), "log": e["TRIAL_INSTALL_LOG"],

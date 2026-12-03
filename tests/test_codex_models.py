@@ -461,7 +461,7 @@ class TrialDiscoversTest(TrialCase):
         out = self.script("--dry-run", "--host", "codex").stdout
         self.assertIn("worker CLI model: gpt-6.2-sol (runner codex, model "
                       "id gpt-6.2-sol) (from Codex's catalog", out)
-        self.assertIn("File task 3 with --model gpt-6.2-sol:", out)
+        self.assertIn("File task 3 with `--model gpt-6.2-sol`.", out)
         self.assertNotIn("gpt-5-codex", out)
         self.assert_no_host_started()
 
@@ -470,8 +470,7 @@ class TrialDiscoversTest(TrialCase):
         out = self.script("--dry-run", "--host", "codex").stdout
         self.assertIn("worker CLI model: trial-cli (runner claude, model id "
                       "sonnet) (Codex did not give a model list)", out)
-        self.assertIn("File task 3 with --model trial-cli: it routes to the "
-                      "claude runner", out)
+        self.assertIn("File task 3 with `--model trial-cli`.", out)
         # Only `debug models` was asked (twice: refreshed, then bundled).
         with open(self.calls + ".codex") as f:
             self.assertEqual(f.read().splitlines(), [
