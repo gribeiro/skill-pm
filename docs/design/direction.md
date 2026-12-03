@@ -699,7 +699,10 @@ any row a feature adds there: `main .wrap`'s visible children before
 `.board-layout`). While any of them reaches into its band (the bottom
 72 px of the screen: scrolled there, or pushed down by an open Filters) it
 steps aside, as it does for the selection bar (hidden, out of the tab
-order, never while it has focus), and comes back once they have passed.
+order, never while it has keyboard focus; focus a tap left there, as
+closing the Ask the PM box hands it back, doesn't hold it:
+`tests/test_phone_fab_covers_needs_form.py`), and comes back once they
+have passed.
 This holds at every scroll position, not only at rest, which is why it is
 a step-aside and not reserved room: bottom padding cannot keep a banner
 clear mid-scroll, and wrapping every banner's text short of the button
