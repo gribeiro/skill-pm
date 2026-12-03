@@ -18,10 +18,23 @@ def fmt_run(r):
         bits.append("model: " + r["model"])
     if r.get("model_used") and r["model_used"] != r.get("model"):
         bits.append("ran on: " + r["model_used"])
+    if r.get("runner"):
+        bits.append("runner: " + runner_words(r))
     if r.get("verdict"):  # the reviewer's line: quoted for an agent
         from pmtool import ref_fence
         bits.append("verdict: " + ref_fence.quote(r["verdict"], 200))
     return "  ".join(bits)
+
+
+SUBAGENT = "subagent"  # the runner a pm run start records
+
+
+def runner_words(r):
+    """``codex``, ``sub-agent in claude-code``, ``sub-agent``: how run
+    ``r`` ran, for ``pm run list``."""
+    if r.get("runner") != SUBAGENT:
+        return r.get("runner") or ""
+    return "sub-agent" + (" in " + r["host"] if r.get("host") else "")
 
 
 def fmt_summary(s):
@@ -65,8 +78,12 @@ SESSION_TEXT = ("%s is not available in %s: this run is on the session's own "
 
 
 def cmd_run_start(ctx, args):
+    from pmtool import plugin_trust
     t = cli._get_task(ctx, args.slug)
     routed, extra = routed_extra(ctx, t)
+    # The PM host's own sub-agent runs it (pm worker launch records its
+    # own runner); host: the PM's host kind, None outside one.
+    extra.update(runner=SUBAGENT, host=plugin_trust.host_kind())
     host, own = (None, None) if args.model is not None else \
         session_model(ctx, t, routed)
     if own is not None:  # Codex or Antigravity: the session's own model
@@ -82,7 +99,8 @@ def cmd_run_start(ctx, args):
     out = runs.start_run(ctx.conn, ctx.project, t["slug"], model=args.model,
                          note=args.note, force=args.force, extra=extra)
     out = dict(out, routed_model=extra["routed_model"],
-               routed_by=extra["routed_by"], route_warnings=routed["warnings"])
+               routed_by=extra["routed_by"], runner=extra["runner"],
+               host=extra["host"], route_warnings=routed["warnings"])
     text = "started run #%d on %s (model %s" % (out["run"], t["slug"],
                                                 args.model)
     if args.model != routed["model"]:
