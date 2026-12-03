@@ -31,6 +31,8 @@ FAKE_COMMIT is 1, exits FAKE_EXIT."""
 import os, subprocess, sys, time
 sys.stdin.read()
 print("fake codex started", flush=True)
+if sys.argv[1:3] == ["login", "status"]:  # the launch's login check: logged in
+    sys.exit(0)
 time.sleep(float(os.environ.get("FAKE_SLEEP", "1")))
 if os.environ.get("FAKE_COMMIT") == "1":
     with open("work.txt", "w") as f:
