@@ -56,6 +56,21 @@ planned, in the roadmap goal "No part needs Claude").
      and prints how to start each host, the prompt, the request to file,
      the report command and the clean-up command.
 
+   Step 9 starts a real, paid agent, and pm refuses that from the
+   trial's temporary pm home unless **you** allow it: prepare the trial
+   yourself, at your own terminal, with `scripts/host_trial.sh
+   --allow-real-agent`. That records `"allow_real_agent": true` in
+   `trial.json`, and pm's agent guard then lets this trial's host session
+   start real agents on your login: `pm worker launch` runs the real
+   worker CLI of `trial-cli`'s runner, and so would a squad lead or the
+   request assistant started from the trial. It holds only for this
+   trial's pm home. The script refuses the flag from an agent session
+   (`CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT` or `PM_AGENT`
+   set) or without a terminal, so the PM can't give it; the summary's
+   `real agents:` line says which you chose. Without it the trial's `pm worker launch` is
+   refused with how to give it, the session runs task 3 as a sub-agent,
+   and step 9 reads `not tried: the real-agent opt-in was not given`.
+
    It refuses a trial folder that is your home folder or inside
    `~/.skillpm`, `~/.servicepm`, `~/.claude` (so `~/.claude/pm` too),
    `~/.codex`, `~/.gemini`, `~/.agents` or `~/.local`, and it never starts
@@ -74,7 +89,14 @@ planned, in the roadmap goal "No part needs Claude").
    worktrees, pm opens only the trial's database and refuses any other
    ("this folder is a SkillPM host trial ... Run <trial>/bin/pm";
    `pmtool/trial_guard.py`). A bare `pm` run from a folder outside the
-   project (say `cd ~`) is not fenced: only the rule covers it. Allow access outside the workspace for the
+   project (say `cd ~`) is not fenced: only the rule covers it. Codex's
+   `workspace-write` sandbox keeps `.git` read-only even in a writable
+   root, so a Codex PM started with `-s workspace-write` (and writable
+   roots) can't create worktrees, and nothing merges (the 2026-12-03
+   trial): start Codex with `.git` writable as
+   [hosts.md](hosts.md), "Codex: a PM needs .git writable", says, and
+   check that the session's `pm orient` has no "pm can't write this
+   repository's git folder" line. Allow access outside the workspace for the
    trial folder when Antigravity asks (the database is in `pmhome/`, and
    workers' worktrees are under `~/projects/.pm-worktrees/`).
 4. Paste the prompt. It starts with `$pm <goal>` (Codex) or `/pm <goal>`;
@@ -189,9 +211,17 @@ the trial. The host itself uses `<trial>/bin/pm`.
   `agent`, so the skill writes a brief and runs `pm worker launch <slug>
   --brief <file> --json`. With the `codex` runner that is a real `codex
   exec` run, on your Codex login (or `OPENAI_API_KEY`); it has never been
-  run outside tests before this checklist.
-- **See:** `launched worker <slug> on trial-cli`; later `pm worker ps`
-  says `exited` (or `failed` with a `stop_reason`).
+  run outside tests before this checklist. It runs only in a trial you
+  prepared with `--allow-real-agent` ("Before the trial", 1); otherwise
+  pm refuses (`pm did not start the real codex (...): ... it is the host
+  trial in <trial>, prepared without the real-agent opt-in: ...`), and the
+  prompt tells the session to report that, run task 3 as a sub-agent and
+  go on, never to allow it itself.
+- **See:** `pm: the host trial in <trial> was prepared with
+  --allow-real-agent: starting the real codex outside your real setup` on
+  stderr, then `launched worker <slug> on trial-cli`; later `pm worker ps`
+  says `exited` (or `failed` with a `stop_reason`). Without the opt-in the
+  report writes `not tried: the real-agent opt-in was not given`.
 - **Check from outside:** `PM worker ps --json`; `PM run list <slug>
   --json` (a run whose note is `pm worker launch (codex)`); `PM worker logs
   <slug>`.
@@ -249,8 +279,13 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **Do:** nothing: as each worker lands, the session runs `pm review <slug>
   --json` and reads the diff.
 - **See:** a verdict per task.
-- **Check from outside:** `PM run list <slug> --json`: the run is finished
-  with an `outcome` and a `verdict`.
+- **Check from outside:** `PM log --json`: a `review` event (or a `merge`
+  event, since `pm merge` checks the merge and runs the tests) for each
+  task after its run started; a refused `pm review` logs nothing. `PM run
+  list <slug> --json`: the run is finished with an `outcome` and a
+  `verdict`. A verdict with no pm review on record means the session
+  reviewed outside pm: the report says "works with limits: reviewed
+  outside pm".
 
 ### 15. Merge into main
 
@@ -412,7 +447,12 @@ by the tests, `tests/test_standalone_e2e.py`), never in a real session:
   on its exit, or falls back to rounds (step 12);
 - whether the `codex` runner's command line (`codex exec --json
   --sandbox workspace-write --skip-git-repo-check -`) matches the
-  installed Codex CLI (step 9);
+  installed Codex CLI (step 9), and whether that worker can commit:
+  Codex documents a worktree's resolved git folder as read-only under
+  `workspace-write`;
+- whether a permission profile with `".git" = "write"` lets a Codex
+  session write `.git` (the probe in [hosts.md](hosts.md), "Codex: a PM
+  needs .git writable");
 - whether Antigravity's terminal sandbox lets `pm serve` bind its port and
   pm reach the trial's database outside the workspace (steps 5 and 7);
 - whether a Codex sub-agent's session file is
