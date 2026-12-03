@@ -242,6 +242,7 @@ NOT_AGENTS = {
     ("request_wait_code.py", "_probe"): "pm itself (the new code's check)",
     ("request_wait_code.py", "follow"): "pm itself (re-exec)",
     ("secrets_store.py", "KeychainBackend._run"): "macOS security",
+    ("source_readers.py", "fixed_process"): "fixed macOS Automation or IMAP reader helper",
     ("serve_handover.py", "Watcher.handover"): "pm serve (pm itself)",
     ("server.py", "_spawn"): "pm serve (pm itself)",
     ("squad_reach.py", "_spawn_detached"):

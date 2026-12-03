@@ -46,6 +46,9 @@ PS_RUNS = {
         "the ancestors (fewer pids watched), it never ends a wait",
 }
 
+# The source helper uses its own Popen handle for cleanup and never calls ps.
+SOURCE_HELPER_START = ("source_readers.py", "fixed_process")
+
 # The functions that read ps's answer, by module, and the names other
 # modules import that module under.
 READERS = {
@@ -373,6 +376,15 @@ class PsCallerWalk(unittest.TestCase):
                          "'check again', never 'dead'. Say what it becomes "
                          "there in CALLERS")
         self.assertEqual(sorted(set(CALLERS) - found), [], "stale CALLERS")
+
+    def test_source_helper_uses_no_ps_or_pid_probe(self):
+        found = [(rel, fn, call) for rel, tree in modules() for fn, call in calls(tree)
+                 if (rel, fn) == SOURCE_HELPER_START]
+        self.assertTrue(found)
+        self.assertFalse(any(runs_ps(call) for _, _, call in found))
+        self.assertFalse(any(isinstance(call.func, ast.Attribute)
+                             and call.func.attr in {"killpg", "getpgid"}
+                             for _, _, call in found))
 
     def test_every_pid_only_check_is_listed(self):
         found = set()
