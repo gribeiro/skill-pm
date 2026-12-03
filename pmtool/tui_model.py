@@ -1,8 +1,9 @@
-"""Read-only data and key handling for the terminal app."""
+"""Data and key handling for the terminal app."""
 
 from dataclasses import dataclass, replace
 
 from pmtool import archive, db, requests_store, roadmap
+from pmtool import tui_roadmap
 
 
 SCREENS = (
@@ -26,10 +27,14 @@ class State:
     screen: str = "b"
     help_open: bool = False
     snapshot: Snapshot | None = None
+    repo_hint: str | None = None
+    roadmap: tui_roadmap.Screen | None = None
 
 
 def refresh(conn, state):
-    """Return the same state if the project has no new events."""
+    """Refresh the active screen and the shared previews."""
+    if state.screen == "r":
+        state = tui_roadmap.refresh(conn, state)
     with db.read_tx(conn):
         event_id = db.latest_event_id(conn, state.project)
         if state.snapshot is not None and event_id == state.snapshot.event_id:
@@ -52,6 +57,10 @@ def refresh(conn, state):
 
 def handle_key(state, key):
     """Return (state, actions) for one key from the terminal."""
+    if state.screen == "r" and not state.help_open:
+        result = tui_roadmap.handle_key(state, key)
+        if result is not None:
+            return result
     if key == "q":
         return state, ("quit",)
     if key == "?":

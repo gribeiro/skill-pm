@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from pmtool import tui_roadmap
 from pmtool.tui_model import SCREENS
 
 
@@ -57,11 +58,13 @@ def render(state, width, height, colour):
     width -= 1  # avoid writing the lower-right cell, where curses scrolls
     heading = "heading" if colour else "plain"
     status = "status" if colour else "plain"
+    road = state.roadmap if state.screen == "r" and not state.help_open else None
+    modal = road is not None and tui_roadmap.captures_shell_keys(road)
     if width < 39 or height < 10:
         lines = [_line("Window too small", width)]
         if height > 1:
             lines.extend([()] * (height - 2))
-            lines.append(_line("q Quit", width, status))
+            lines.append(_line("Esc Cancel" if modal else "q Quit", width, status))
         return tuple(lines)
 
     index = next(i for i, (key, _, _) in enumerate(SCREENS)
@@ -75,6 +78,8 @@ def render(state, width, height, colour):
         content += ["  ?   Toggle help", "  Esc Close help", "  q   Quit"]
         lines.extend(_line(text, width, heading if i == 0 else "plain")
                      for i, text in enumerate(content[:room]))
+    elif road is not None:
+        lines.extend(tui_roadmap.render(road, width, room, _line, _ESCAPE))
     else:
         snapshot = state.snapshot
         previews = (snapshot.tasks, snapshot.requests, snapshot.goals
@@ -84,5 +89,5 @@ def render(state, width, height, colour):
             visible = (*visible[:room - 1], f"… {len(visible) - room + 1} more")
         lines.extend(_line(text, width) for text in visible)
     lines.extend([()] * (height - 1 - len(lines)))
-    lines.append(_line("Live   ? Help   q Quit", width, status))
+    lines.append(_line("Live" if modal else "Live   ? Help   q Quit", width, status))
     return tuple(lines)

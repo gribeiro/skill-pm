@@ -55,9 +55,14 @@ def _loop(window, conn, state):
             key = window.get_wch()
         except curses.error:  # input timeout
             continue
+        previous_screen = state.screen
         state, actions = handle_key(state, key)
+        if state.screen != previous_screen:
+            next_poll = 0
         if "quit" in actions:
             return
+        for action in actions:
+            state = action(conn, state)
 
 
 def run(conn, state):
