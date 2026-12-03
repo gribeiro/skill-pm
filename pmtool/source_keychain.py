@@ -2,9 +2,14 @@
 
 import contextlib
 import ctypes as c
+import hashlib
+import os
 import sys
 
+from pmtool import home, images, install_guard, serve_lifeline
+
 SERVICE = "skillpm.sources.imap"
+DISABLE_ENV = "PM_SOURCE_KEYCHAIN_DISABLED"
 _NOT_FOUND = -25300
 _DUPLICATE = -25299
 _CF_UTF8 = 0x08000100
@@ -14,8 +19,24 @@ class Unavailable(Exception):
     """A fixed, credential-free Keychain refusal."""
 
 
+def backend(conn):
+    """Return the Keychain backend only for the installed app's home database."""
+    if DISABLE_ENV in os.environ or serve_lifeline.OWNER_ENV in os.environ:
+        raise Unavailable()
+    # The login Keychain follows the OS account, even when HOME is redirected.
+    if os.path.realpath(home.user_home()) != os.path.realpath(home.user_home({})):
+        raise Unavailable()
+    path = images.db_file(conn)
+    if not path or not home.is_default_db(path):
+        raise Unavailable()
+    app = home.app_link()
+    if not app or not install_guard.runs_installed_app(app) or not images.home_matches(conn):
+        raise Unavailable()
+    return _Keychain(conn, hashlib.sha256(os.fsencode(path)).hexdigest())
+
+
 @contextlib.contextmanager
-def _item(source_id, *, interactive=False):
+def _item(account, *, interactive=False):
     if sys.platform != "darwin":
         raise Unavailable()
     security = c.CDLL("/System/Library/Frameworks/Security.framework/Security")
@@ -63,7 +84,7 @@ def _item(source_id, *, interactive=False):
         query = dictionary()
         put(query, constant("kSecClass"), constant("kSecClassGenericPassword"))
         put(query, constant("kSecAttrService"), text(SERVICE))
-        put(query, constant("kSecAttrAccount"), text("src-%d" % source_id))
+        put(query, constant("kSecAttrAccount"), text(account))
 
         def replace(value):
             raw = value.encode("utf-8")
@@ -92,28 +113,38 @@ def _item(source_id, *, interactive=False):
         yield replace, lambda: remove(query) in (0, _NOT_FOUND), read, lambda: copy(query, None)
 
 
-def replace(source_id, password):
-    """Replace with foreground consent if the login Keychain requires it."""
-    with _item(source_id, interactive=True) as (write, _, _, _):
-        if not write(password):
+class _Keychain:
+    def __init__(self, conn, namespace):
+        self._conn = conn
+        self._namespace = namespace
+
+    def _account(self, source_id):
+        row = self._conn.execute(
+            "SELECT credential_id FROM skill_sources WHERE id = ? AND kind = 'imap'",
+            (source_id,)).fetchone()
+        if row is None:
             raise Unavailable()
+        return "src-%s-%s" % (self._namespace, row[0])
 
+    def replace(self, source_id, password):
+        """Replace with foreground consent if the login Keychain requires it."""
+        with _item(self._account(source_id), interactive=True) as (write, _, _, _):
+            if not write(password):
+                raise Unavailable()
 
-def remove(source_id):
-    with _item(source_id) as (_, delete, _, _):
-        return delete()
+    def remove(self, source_id):
+        with _item(self._account(source_id)) as (_, delete, _, _):
+            return delete()
 
+    def present(self, source_id):
+        """Query metadata without returning a password or prompting."""
+        with _item(self._account(source_id)) as (_, _, _, metadata):
+            status = metadata()
+            if status not in (0, _NOT_FOUND):
+                raise Unavailable()
+            return status == 0
 
-def present(source_id):
-    """Query metadata without returning a password or prompting."""
-    with _item(source_id) as (_, _, _, metadata):
-        status = metadata()
-        if status not in (0, _NOT_FOUND):
-            raise Unavailable()
-        return status == 0
-
-
-def read(source_id):
-    """Read in the dedicated reader context, with Keychain prompting off."""
-    with _item(source_id) as (_, _, load, _):
-        return load()
+    def read(self, source_id):
+        """Read in the dedicated reader context, with Keychain prompting off."""
+        with _item(self._account(source_id)) as (_, _, load, _):
+            return load()

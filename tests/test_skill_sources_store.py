@@ -1,6 +1,7 @@
 """Source setup, grants, run revocation and credential containment."""
 
 from contextlib import closing
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import unittest
 from unittest import mock
 
 import pmtool
-from pmtool import db, hosts, project_rename, skill_runtime, skill_sources
+from pmtool import db, home, hosts, project_rename, serve_lifeline, skill_runtime, skill_sources
 from pmtool import skills, source_keychain, text_mask
 from tests.test_cli import CLITestCase
 from tests.test_skills_store import add_run
@@ -37,9 +38,40 @@ def fake_reader(**methods):
     return mock.patch.object(pmtool, "source_readers", types.SimpleNamespace(**methods), create=True)
 
 
+def guard_keychain(add_cleanup):
+    env = mock.patch.dict(os.environ, {source_keychain.DISABLE_ENV: "1"})
+    env.start()
+    add_cleanup(env.stop)
+    cdll = ctypes.CDLL
+    attempts = []
+
+    def load(path, *args, **kwargs):
+        if "Security.framework" in str(path):
+            attempts.append(path)
+            raise AssertionError("A test attempted to load Security.framework")
+        return cdll(path, *args, **kwargs)
+
+    loader = mock.patch.object(ctypes, "CDLL", side_effect=load)
+    loader.start()
+    add_cleanup(loader.stop)
+    # Even when a store operation catches the loader's exception, fail the test.
+    def check():
+        if attempts:
+            raise AssertionError("A test attempted to load Security.framework: %r" % attempts)
+
+    add_cleanup(check)
+
+
+def copied_mail(conn):
+    """Seed IMAP metadata as if copied from a home database."""
+    with mock.patch.object(source_keychain, "backend", return_value=mock.Mock()):
+        return connect(conn, MAIL)
+
+
 class SkillSourceStore(CLITestCase):
     def setUp(self):
         super().setUp()
+        guard_keychain(self.addCleanup)
         env = mock.patch.dict(os.environ, {"PM_HOSTS": "0"})
         env.start()
         self.addCleanup(env.stop)
@@ -140,9 +172,9 @@ class SkillSourceStore(CLITestCase):
         with self.assertRaises(skills.Invalid):
             connect(self.conn, dict(MAIL, config=dict(MAIL["config"], password="fixture")))
         for index in range(30):
-            connect(self.conn, dict(MAIL, name="Fixture %d" % index))
+            connect(self.conn, folder(self.notes, "Fixture %d" % index))
         with self.assertRaisesRegex(skills.Conflict, "32 sources"):
-            connect(self.conn, dict(MAIL, name="One too many"))
+            connect(self.conn, folder(self.notes, "One too many"))
         skill_sources.disconnect(self.conn, original["id"])
         new = connect(self.conn, folder(self.notes))
         self.assertGreater(new["id"], source["id"])
@@ -151,7 +183,7 @@ class SkillSourceStore(CLITestCase):
 
     def test_grants_revision_project_copy_and_delete(self):
         two = [connect(self.conn, folder(self.notes, name))["id"] for name in ("A", "B")]
-        pending = connect(self.conn, MAIL)["id"]
+        pending = copied_mail(self.conn)["id"]
         job = self.add()
         self.assertEqual(job["source_ids"], [])
         with self.assertRaises(skills.Conflict):
@@ -224,6 +256,10 @@ class SkillSourceStore(CLITestCase):
         fake = Path(self.tmp) / "fake-keychain"
         result = Path(self.tmp) / "results.json"
         logs = Path(self.tmp) / "terminal.log"
+        backend = mock.Mock()
+        factory = mock.patch.object(source_keychain, "backend", return_value=backend)
+        factory.start()
+        self.addCleanup(factory.stop)
         source = connect(self.conn, MAIL)
         source_id = str(source["id"])
         terminal_logs = []
@@ -239,9 +275,9 @@ class SkillSourceStore(CLITestCase):
             self.assertEqual(key, int(source_id))
             fake.write_text(password, encoding="utf-8")
 
+        backend.replace.side_effect = replace
         with (mock.patch("sys.stdin.isatty", return_value=True),
-              mock.patch("getpass.getpass", return_value=token),
-              mock.patch.object(source_keychain, "replace", side_effect=replace)):
+              mock.patch("getpass.getpass", return_value=token)):
             printed = terminal("source", "set-password", source_id, structured=False)
             self.assertEqual(printed, "Check access to Team mail.\n")
             response = terminal("source", "set-password", source_id)
@@ -250,9 +286,9 @@ class SkillSourceStore(CLITestCase):
         with fake_reader(check=mock.Mock(side_effect=OSError(token))):
             checked = terminal("source", "check", source_id)
         self.assertEqual(checked["source"]["state"], "unavailable")
-        with mock.patch.object(source_keychain, "remove", side_effect=[OSError(token), True]):
-            failed = terminal("source", "disconnect", source_id)
-            retry = terminal("source", "disconnect", source_id)
+        backend.remove.side_effect = [OSError(token), True]
+        failed = terminal("source", "disconnect", source_id)
+        retry = terminal("source", "disconnect", source_id)
         self.assertIs(failed["credential_removed"], False)
         self.assertIs(retry["credential_removed"], True)
         job = self.add()
@@ -270,6 +306,95 @@ class SkillSourceStore(CLITestCase):
         for path in paths:
             if path.is_file():
                 self.assertNotIn(token.encode(), path.read_bytes(), path.name)
+
+    def test_temp_db_refusals_and_subprocess_disconnect(self):
+        message = "Passwords are stored only for the real data folder."
+        source = copied_mail(self.conn)
+        source_id = str(source["id"])
+        self.assertTrue(os.environ[source_keychain.DISABLE_ENV])
+        # Exercise the real eligibility check with the refusal-only guard off.
+        with mock.patch.dict(os.environ):
+            os.environ.pop(source_keychain.DISABLE_ENV)
+            os.environ.pop(serve_lifeline.OWNER_ENV, None)
+            with self.assertRaises(source_keychain.Unavailable):
+                source_keychain.backend(self.conn)
+            before = db.list_events(self.conn)
+            with mock.patch("getpass.getpass") as prompt:
+                for argv in (("connect", "--file", self.file(MAIL)),
+                             ("set-password", source_id)):
+                    rc, stdout, stderr = self.run_pm("--json", "source", *argv)
+                    self.assertEqual(rc, 2, stdout + stderr)
+                    self.assertEqual(json.loads(stdout), {"error": message})
+                prompt.assert_not_called()
+            self.assertEqual(db.list_events(self.conn), before)
+
+        proc = subprocess.run([sys.executable, str(ROOT / "bin/pm"), "--json",
+                               "source", "disconnect", source_id],
+                              capture_output=True, text=True, timeout=15)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertIsNone(out["credential_removed"])
+        self.assertEqual(out["source"]["state"], "disconnected")
+        self.assertIsNone(skill_sources.disconnect(self.conn, source["id"])["credential_removed"])
+
+    def test_backend_requires_own_database_and_installed_app(self):
+        # Model an installed home entirely inside the temporary test directory.
+        with mock.patch.dict(os.environ, {"HOME": self.tmp, "PM_HOME": home.new_home(
+                {"HOME": self.tmp})}), mock.patch.object(home, "user_home", return_value=self.tmp):
+            os.environ.pop(source_keychain.DISABLE_ENV)
+            test_pid = os.environ.pop(serve_lifeline.OWNER_ENV, str(os.getpid()))
+            home_dir = Path(home.new_home())
+            home_dir.mkdir()
+            app = home_dir / home.APP_LINK
+            original = home_dir / home.DB_NAME
+            with closing(db.connect(original)) as conn:
+                with self.assertRaises(source_keychain.Unavailable):
+                    source_keychain.backend(conn)
+                app.symlink_to(self.notes, target_is_directory=True)
+                with self.assertRaises(source_keychain.Unavailable):
+                    source_keychain.backend(conn)
+                app.unlink()
+                app.symlink_to(ROOT, target_is_directory=True)
+                # Neither PM_DB nor a matching directory confers eligibility.
+                with closing(db.connect(home_dir / "copy.db")) as copy:
+                    with self.assertRaises(source_keychain.Unavailable):
+                        source_keychain.backend(copy)
+                with mock.patch.dict(os.environ, {"PM_HOME": self.notes.as_posix()}):
+                    with self.assertRaises(source_keychain.Unavailable):
+                        source_keychain.backend(conn)
+                with mock.patch.dict(os.environ, {source_keychain.DISABLE_ENV: ""}):
+                    with self.assertRaises(source_keychain.Unavailable):
+                        source_keychain.backend(conn)
+                with mock.patch.dict(os.environ, {serve_lifeline.OWNER_ENV: test_pid}):
+                    with self.assertRaises(source_keychain.Unavailable):
+                        source_keychain.backend(conn)
+                first = connect(conn, MAIL)
+                backend = source_keychain.backend(conn)
+                with mock.patch.object(source_keychain, "_item") as item:
+                    operations = (mock.Mock(return_value=True), mock.Mock(return_value=True),
+                                  mock.Mock(return_value="fixture"), mock.Mock(return_value=0))
+                    item.return_value.__enter__.return_value = operations
+                    backend.replace(first["id"], "fixture")
+                    self.assertTrue(backend.present(first["id"]))
+                    self.assertEqual(backend.read(first["id"]), "fixture")
+                    self.assertTrue(backend.remove(first["id"]))
+                    account = item.call_args.args[0]
+                    self.assertRegex(account, r"^src-[0-9a-f]{64}-[0-9a-f]{32}$")
+                    self.assertEqual(item.call_args_list, [
+                        mock.call(account, interactive=True), mock.call(account),
+                        mock.call(account), mock.call(account)])
+
+                # Even an exact SQLite copy at another recognized home uses
+                # a different Keychain account for the same source.
+                other_dir = Path(home.servicepm_home())
+                other_dir.mkdir()
+                with closing(db.connect(other_dir / home.DB_NAME)) as copy:
+                    conn.backup(copy)
+                    with (mock.patch.dict(os.environ, {"PM_HOME": str(other_dir)}),
+                          mock.patch.object(source_keychain, "_item") as item):
+                        item.return_value.__enter__.return_value = operations
+                        source_keychain.backend(copy).present(first["id"])
+                        self.assertNotEqual(item.call_args.args[0], account)
 
     def test_role_refusals_precede_management(self):
         for env in ({"PM_AGENT": "1"}, {"PM_SKILL_SEGMENT": "1"},

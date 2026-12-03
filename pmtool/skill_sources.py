@@ -9,6 +9,7 @@ import unicodedata
 from pathlib import Path
 
 from pmtool import db, skills
+from pmtool.pm_gate import SOURCE_USER_ONLY_TEXT as HUMAN_ONLY
 
 KINDS = dict(folder="notes", imap="mail", apple_notes="notes",
              apple_calendar="calendar", mcp=None)
@@ -23,7 +24,7 @@ CHECK_STATES = ("ready", "needs_access", "unavailable")
 CHANGED = "skill_source_change"
 UNKNOWN = "Unknown source."
 DISCONNECTED = "This source was disconnected."
-HUMAN_ONLY = "Only you can manage sources."
+PASSWORDS_HOME_ONLY = "Passwords are stored only for the real data folder."
 PROFILE_UNAVAILABLE = "This model runner cannot read sources with tools disabled."
 SOURCE_COMMANDS = frozenset(("kb add", "triage add", "skill done"))
 MAX_SOURCES = 32
@@ -145,6 +146,14 @@ def _event(conn):
     db.log_event(conn, "", CHANGED, None, {})
 
 
+def _credential_backend(conn):
+    from pmtool import source_keychain
+    try:
+        return source_keychain.backend(conn)
+    except source_keychain.Unavailable:
+        raise skills.Conflict(PASSWORDS_HOME_ONLY) from None
+
+
 def connect(conn, body, *, writer):
     _keys(body, ("kind", "name", "config"), "body")
     kind = body["kind"]
@@ -154,6 +163,8 @@ def connect(conn, body, *, writer):
     config = _config(kind, body["config"])
     if kind == "folder":
         config = _folder_config(conn, config)
+    if kind == "imap":
+        _credential_backend(conn)
 
     def change(prepared):
         name = _text("name", prepared["name"], 80)
@@ -233,10 +244,10 @@ def targets(kind):
 
 
 def set_password(conn, source_id, read_password):
-    from pmtool import source_keychain
     row = _live(conn, source_id)
     if row["kind"] != "imap":
         raise skills.Invalid("id", "Only IMAP sources use a password.")
+    backend = _credential_backend(conn)
     if _open_runs(conn, source_id):
         raise skills.Conflict("A saved job using this source has an open run.")
     password = read_password()
@@ -249,7 +260,7 @@ def set_password(conn, source_id, read_password):
                          " WHERE id = ?", (source_id,))
             _event(conn)
         try:
-            source_keychain.replace(source_id, password)
+            backend.replace(source_id, password)
         except Exception:
             raise skills.Conflict("Could not save the password in Keychain.") from None
         finally:
@@ -286,9 +297,14 @@ def disconnect(conn, source_id):
         removed = None
         if source["kind"] == "imap":
             try:
-                removed = source_keychain.remove(source_id)
-            except Exception:
-                removed = False
+                backend = source_keychain.backend(conn)
+            except source_keychain.Unavailable:
+                pass
+            else:
+                try:
+                    removed = backend.remove(source_id)
+                except Exception:
+                    removed = False
     for run in runs:
         try:
             skill_runtime.stop(conn, run["project"], run["id"])

@@ -8,11 +8,13 @@ import tempfile
 import unittest
 from unittest import mock
 
-from pmtool import db, lan_rules, server, skill_sources, skills, source_keychain, text_mask
+from pmtool import db, lan_rules, server, skill_sources, skills, text_mask
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_header_pin import Browser, shot
 from tests.test_server import ServerTestCase
-from tests.test_skill_sources_store import JOB, MAIL, PUBLIC, connect, fake_reader, folder
+from tests.test_skill_sources_store import (
+    JOB, MAIL, PUBLIC, connect, copied_mail, fake_reader, folder, guard_keychain,
+)
 
 SOURCES = "/api/sources"
 EDITOR = ".skills-dialog[open]"
@@ -23,9 +25,16 @@ PROFILE = skill_sources.PROFILE_UNAVAILABLE
 
 
 class SkillSourceRoutes(ServerTestCase):
+    def setUp(self):
+        guard_keychain(self.addCleanup)
+        super().setUp()
+
     def test_every_route_and_refusal_shape(self):
         with tempfile.TemporaryDirectory() as tmp:
-            response, raw = self.request("POST", SOURCES, folder(Path(tmp).resolve()))
+            choice = folder(Path(tmp).resolve())
+            response, raw = self.request("POST", SOURCES, choice)
+            self.assertEqual(self.post(SOURCES, choice, status=409),
+                             {"error": "A source already uses this name."})
         self.assertEqual(response.status, 201, raw)
         self.assertEqual(response.getheader("Cache-Control"), "no-store")
         source = json.loads(raw)["source"]
@@ -53,9 +62,18 @@ class SkillSourceRoutes(ServerTestCase):
         response, raw = self.request("DELETE", SOURCES + "/999")
         self.assertEqual((response.status, json.loads(raw)), (404, {"error": "Unknown source."}))
         self.assertEqual(self.post(SOURCES, dict(MAIL, config={}), status=400)["field"], "config")
-        self.post(SOURCES, MAIL, status=201)
         self.assertEqual(self.post(SOURCES, MAIL, status=409),
-                         {"error": "A source already uses this name."})
+                         {"error": "Passwords are stored only for the real data folder."})
+
+    def test_disconnect_copied_mail(self):
+        with closing(db.connect(self.dbfile)) as conn:
+            source = copied_mail(conn)
+        response, raw = self.request("DELETE", SOURCES + "/" + str(source["id"]))
+        self.assertEqual(response.status, 200, raw)
+        body = json.loads(raw)
+        self.assertEqual(body["source"]["state"], "disconnected")
+        self.assertEqual(body["stops_requested"], 0)
+        self.assertIsNone(body["credential_removed"])
 
     def test_lan_origin_write_token_and_saved_job_role(self):
         methods = [("GET", SOURCES, None), ("POST", SOURCES, MAIL),
@@ -118,6 +136,7 @@ def prepare(conn):
 class SkillSourcesInChrome(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        guard_keychain(cls.addClassCleanup)
         notes = tempfile.TemporaryDirectory()
         cls.addClassCleanup(notes.cleanup)
         cls.notes = Path(notes.name).resolve()
@@ -173,6 +192,26 @@ class SkillSourcesInChrome(unittest.TestCase):
         self.b.key("Enter")
         self.wait("!!document.querySelector(%r)" % EDITOR)
         return trigger
+
+    def test_imap_connect_refusal(self):
+        self.enter("/settings/sources", 390, "light")
+        self.wait("!!document.querySelector(%r)" % (CONNECT + ":not([hidden])"))
+        self.tap(CONNECT)
+        self.type(MAIL["name"])
+        self.b.key("Tab")
+        for event in ("rawKeyDown", "keyUp"):
+            self.b.cdp.call("Input.dispatchKeyEvent", type=event, key="ArrowDown",
+                            code="ArrowDown", windowsVirtualKeyCode=40)
+        for field in ("host", "account", "mailbox"):
+            self.b.key("Tab")
+            self.type(MAIL["config"][field])
+        self.b.key("Enter")
+        self.wait("document.querySelector('.source-dialog .field-error:not([hidden])')"
+                  "?.textContent === 'Passwords are stored only for the real data folder.'")
+        self.assert_focus(".source-dialog .field-error")
+        self.save_shot("imap-refused-390-light")
+        self.b.key("Escape")
+        self.wait("!document.querySelector('.source-dialog[open]')")
 
     def test_connect_choose_and_disconnect_at_all_widths_and_themes(self):
         b = self.b
@@ -257,7 +296,7 @@ class SkillSourcesInChrome(unittest.TestCase):
         self.wait("!document.querySelector('.source-dialog[open]')")
         self.assert_focus(CONNECT)
         with closing(db.connect(b.db_path)) as conn:
-            mail = connect(conn, MAIL)
+            mail = copied_mail(conn)
             apple = connect(conn, {"kind": "apple_calendar", "name": "Fixture calendar",
                                    "config": {"container_id": "fixture"}})
         try:
@@ -268,8 +307,7 @@ class SkillSourcesInChrome(unittest.TestCase):
             self.assertIn("In the terminal that starts the board, run pm source check %d and allow Automation if asked." %
                           apple["id"], text)
         finally:
-            with closing(db.connect(b.db_path)) as conn, mock.patch.object(
-                    source_keychain, "remove", return_value=True):
+            with closing(db.connect(b.db_path)) as conn:
                 skill_sources.disconnect(conn, mail["id"])
                 skill_sources.disconnect(conn, apple["id"])
 

@@ -527,7 +527,7 @@ COMMANDS = [
 ]
 WHO = ("user", "pm", "other", "lead", "worker", "assistant")
 GATE_WORDS = ("is for the PM", "merges only into", "into the base branch is "
-              "for the PM", pm_gate.USER_ONLY_TEXT, "Only you can manage sources.")
+              "for the PM", *pm_gate.USER_ONLY_TEXTS)
 
 
 class WhoMayRun(Base):

@@ -87,6 +87,8 @@ def cmd_check(ctx, args):
 
 
 def _password():
+    if not sys.stdin.isatty():
+        raise skills.Invalid("password", "Enter the password in a terminal.")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
@@ -99,12 +101,8 @@ def _password():
 
 
 def cmd_set_password(ctx, args):
-    def run():
-        if not sys.stdin.isatty():
-            raise skills.Invalid("password", "Enter the password in a terminal.")
-        return skill_sources.set_password(ctx.conn, _id(args), _password)
-
-    return _call(ctx, run, lambda out: "Check access to %s." % out["source"]["name"])
+    return _call(ctx, lambda: skill_sources.set_password(ctx.conn, _id(args), _password),
+                 lambda out: "Check access to %s." % out["source"]["name"])
 
 
 def cmd_disconnect(ctx, args):

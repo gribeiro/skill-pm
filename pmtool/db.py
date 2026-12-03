@@ -920,6 +920,7 @@ MIGRATIONS = [
       created TEXT NOT NULL,
       checked TEXT,
       disconnected TEXT,
+      credential_id TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),
       CHECK((state = 'disconnected') = (disconnected IS NOT NULL)),
       CHECK((state = 'disconnected') = (config_json IS NULL))
     );

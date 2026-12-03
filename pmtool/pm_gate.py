@@ -26,14 +26,19 @@ FORCE_FLAG = "--force-pm"
 SKILL_CLI = "pmtool.skill_cli."
 SKILL_RUN_CMD = "pmtool.skill_run_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
-SOURCE_USER_ONLY = frozenset(
-    "pmtool.source_cli.cmd_" + command for command in
-    ("list", "connect", "targets", "set_password", "check", "disconnect"))
-USER_ONLY = SOURCE_USER_ONLY | frozenset(
-    [SKILL_CLI + "cmd_" + command
-     for command in ("add", "edit", "copy", "delete")] +
-    [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")])
 USER_ONLY_TEXT = "Only you can change saved jobs."
+SOURCE_USER_ONLY_TEXT = "Only you can manage sources."
+_USER_ONLY_REFUSALS = {
+    prefix + "cmd_" + command: message
+    for prefix, commands, message in (
+        (SKILL_CLI, ("add", "edit", "copy", "delete"), USER_ONLY_TEXT),
+        (SKILL_RUN_CMD, ("run", "stop", "answer"), USER_ONLY_TEXT),
+        ("pmtool.source_cli.", ("list", "connect", "targets", "set_password", "check",
+                                "disconnect"), SOURCE_USER_ONLY_TEXT))
+    for command in commands
+}
+USER_ONLY = frozenset(_USER_ONLY_REFUSALS)
+USER_ONLY_TEXTS = tuple(dict.fromkeys(_USER_ONLY_REFUSALS.values()))
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.
 SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
@@ -244,10 +249,7 @@ def check(ctx, args, force=False, environ=None):
         # (check_skill); one that got here anyway gets nothing.
         raise Refused(SKILL_INACTIVE)
     if name in USER_ONLY and role != "user":
-        if name in SOURCE_USER_ONLY:
-            from pmtool.skill_sources import HUMAN_ONLY
-            raise Refused(HUMAN_ONLY)
-        raise Refused(USER_ONLY_TEXT)
+        raise Refused(_USER_ONLY_REFUSALS[name])
     if role == "user":
         return None  # the user is never recorded, never refused
     if role == "owner":

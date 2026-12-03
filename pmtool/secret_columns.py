@@ -55,6 +55,7 @@ COLUMNS = {
         "name": (TEXT, "db.log_event (source connection label prepared for its writer)"),
         "config_json": (TEXT, "JSON (scope identifiers always checked by skill_sources)"),
         "state": (OPAQUE, "connection state enum"),
+        "credential_id": (OPAQUE, "random Keychain item identifier"),
         "created": _TS, "checked": _TS, "disconnected": _TS},
     "skill_job_sources": {"project": _PROJECT, "job_id": _ID, "source_id": _ID},
     "skill_source_outputs": {
