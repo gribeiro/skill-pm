@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "title": "Tidy the knowledge base",
+  "description": "Clarify short summaries and flag entries that may overlap.",
+  "instructions": "Read the first 25 active entries. Improve at most 10 missing or unclear summaries when the entry itself supports the wording. Preserve claims, uncertainty and provenance. Leave bodies, tags and attempts alone. Flag likely duplicates by name in the result and leave them intact. If a necessary decision is ambiguous, ask one focused question. Report how many entries you examined and changed and which pairs may overlap.",
+  "commands": ["kb edit", "kb list", "kb show", "skill ask", "skill done"],
+  "read_folders": [],
+  "write_folders": [],
+  "model": null,
+  "max_minutes": 10,
+  "budget_cents": null
+}

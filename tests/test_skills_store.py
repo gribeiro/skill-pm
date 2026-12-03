@@ -58,6 +58,9 @@ class Presets:
 class SavedJobCLI(CLITestCase):
     def setUp(self):
         super().setUp()
+        presets = mock.patch.object(skills, "PRESET_DIR", Path(self.tmp) / "presets")
+        presets.start()
+        self.addCleanup(presets.stop)
         self.commands = ("-p", "alpha", "skill")
         env = mock.patch.dict(os.environ, {"PM_HOSTS": "0"})
         env.start()

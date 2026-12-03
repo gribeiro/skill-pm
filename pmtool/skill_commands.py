@@ -68,6 +68,10 @@ class Refusal(ValueError):
     pass
 
 
+def mutation_limit(builtin_key):
+    return PRESET_MUTATIONS.get(builtin_key, MAX_MUTATIONS)
+
+
 # ---------------------------------------------------------------- shapes
 
 def _opt(argv, i, flag):
@@ -540,7 +544,7 @@ def _charged(conn, row, rt, run_id, segment, argv):
         return {"error": DENIED % (parsed[0] if parsed else
                                    command_name(argv))}, 2
     cap, params = parsed
-    limit = PRESET_MUTATIONS.get(snap.get("builtin_key"), MAX_MUTATIONS)
+    limit = mutation_limit(snap.get("builtin_key"))
     if cap in MUTATING and int(rt["mutations"] or 0) >= limit:
         return {"error": LIMIT_CHANGES}, 2
     c = {"conn": conn, "project": row["project"], "run": run_id,

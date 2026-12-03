@@ -54,7 +54,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
 - **Model routing:** rules in Settings > Models pick each task's model by label, priority, size or squad, a model set on one task wins, and `pm route` says why.
 - **QA at sprint end:** with `pm project set --qa`, a permanent QA squad tests what each sprint delivered and files the bugs it finds.
 - **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: recurring problems with every attempt, why it was tried, what it should do and what it did (failures too), plus plain wiki pages you can read and edit.
-- **Skill board saved jobs** (`pm skill`) let you save, edit, copy and delete job definitions for each project.
+- **Skill board saved jobs** (`pm skill`) come with three jobs for each project that sort new triage items, post a sprint update and clarify knowledge base summaries.
 - **Plugins:** local Python packages that add commands, react to events or refuse a merge.
 - **Secret masking:** API keys, tokens and passwords that agents write are masked before they are stored.
 - **Antigravity support:** the same skill and board work in Antigravity as in Claude Code and Codex.
