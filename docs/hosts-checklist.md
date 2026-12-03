@@ -95,7 +95,10 @@ planned, in the roadmap goal "No part needs Claude").
 4. Paste the prompt. It starts with `$pm <goal>` (Codex) or `/pm <goal>`;
    the goal names three changes to `textkit`, one per task. The rest of the
    prompt: use `<trial>/bin/pm` for every pm command and in every brief;
-   check `pm home status` first; report which session variables are set
+   check `pm home status` first (its Data folder and its database must be
+   inside `<trial>`, else stop; its `Install:` and `pm runs from:` lines
+   name the SkillPM checkout under test, outside the trial folder, and
+   that is expected); report which session variables are set
    (names only); plan exactly three tasks; give task 3 `--model trial-cli`
    so it starts with `pm worker launch`; keep `pm request wait` running
    while waiting; don't push.
