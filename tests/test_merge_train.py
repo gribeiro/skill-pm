@@ -135,7 +135,7 @@ class BatchTest(TrainTestCase):
                                          "files": ["shared.txt"]}])
         self.assertEqual(d["tests"]["runs"], 1)
         self.assertIn("pm/b", self.branches())
-        self.assertEqual(self.show("b")["status"], "in_progress")
+        self.assertEqual(self.show("b")["status"], "review")
         with open(os.path.join(self.repo, "shared.txt")) as f:
             self.assertEqual(f.read(), "from a\n")
         self.assert_no_train()
@@ -165,7 +165,7 @@ class BatchTest(TrainTestCase):
                        "%s..main" % before).splitlines()
         self.assertEqual(subjects, ["Merge pm/d: Task d", "Merge pm/b: Task b",
                                     "Merge pm/a: Task a"])
-        self.assertEqual(self.show("c")["status"], "in_progress")
+        self.assertEqual(self.show("c")["status"], "review")
         self.assertIn("pm/c", self.branches())
         self.assert_no_train()
 
@@ -200,7 +200,7 @@ class BatchTest(TrainTestCase):
         out, err = self.pm_fail("--json", *self.G, "merge", "a", "b")
         self.assertIn("uncommitted changes", json.loads(out)["error"])
         self.assertEqual(self.state(), before)
-        self.assertEqual(self.show("a")["status"], "in_progress")
+        self.assertEqual(self.show("a")["status"], "review")
         self.assert_no_train()
 
     def test_not_on_base_refused(self):
@@ -219,7 +219,7 @@ class BatchTest(TrainTestCase):
         out, err = self.pm_fail("--json", *self.G, "merge", "a", "b")
         self.assertIn("task b is owned by you", json.loads(out)["error"])
         self.assertEqual(self.state(), before)
-        self.assertEqual(self.show("a")["status"], "in_progress")
+        self.assertEqual(self.show("a")["status"], "review")
         d = self.merge("a", "b", "--force")
         self.assertEqual(sorted(m["slug"] for m in d["merged"]), ["a", "b"])
 
@@ -258,7 +258,7 @@ class BatchTest(TrainTestCase):
         self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
                          "user commit")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
-        self.assertEqual(self.show("a")["status"], "in_progress")
+        self.assertEqual(self.show("a")["status"], "review")
         self.assertIn("pm/a", self.branches())
         self.assert_no_train()
 
