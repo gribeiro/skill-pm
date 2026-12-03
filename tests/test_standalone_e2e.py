@@ -94,6 +94,7 @@ PM_ONLY_ARGV = {
     "pmtool.slots_hold_cli.cmd_hold": [("pm", "hold", "--reason", "x")],
     "pmtool.update_cli.cmd_update": [("update",)],
     "pmtool.stale_run_cli.cmd_alive": [("run", "alive", "t-ui")],
+    "pmtool.model_slots_cli.cmd_slots": [("project", "slots", "opus", "2")],
 }
 
 # What a session that isn't the PM still does as a worker or observer

@@ -3,7 +3,7 @@
 Usage (run by path, ``python3 -I worker_wrap.py``, never imported by the
 runner's cwd)::
 
-    worker_wrap.py [--then JSON_ARGV] EXIT_FILE STDIN_FILE|- -- ARGV...
+    worker_wrap.py [--then JSON_ARGV] [--deadline SECONDS] EXIT_FILE STDIN_FILE|- -- ARGV...
 
 Runs ``ARGV`` (no shell) with stdin from ``STDIN_FILE`` (``-``: /dev/null)
 and the wrapper's own stdout/stderr (the transcript), waits for it, and
@@ -21,6 +21,16 @@ wrapper's environment and process group) and wait for it, at most
 :data:`THEN_TIMEOUT` seconds. Squad leads use it to run ``pm squad wake
 NAME --after-run EXIT_FILE``: a message that came in while the lead was
 ending its turn wakes it again (docs/squad-messages.md, section 12.4).
+
+``--deadline SECONDS``: the runner's time limit (``pm worker launch
+--max-minutes``), counted on the monotonic clock, which does not run while
+the machine sleeps (a closed lid is not the worker's time). At the limit
+the wrapper sends SIGTERM to its process group (the runner and whatever
+it started there; the wrapper ignores its own), waits up to
+:data:`GRACE` seconds for the runner, SIGKILLs it if it is still there,
+writes the exit file with ``"deadline": true``, then has the watchdog
+SIGKILL whatever is left in the group (the wrapper included), so nothing
+it started outlives the limit. ``--then`` does not run after a deadline.
 
 If the wrapper itself dies without finishing (SIGKILL, a crash), the
 runner would carry on orphaned while its run is reported lost. So the
@@ -42,6 +52,7 @@ import time
 
 GRACE = 10.0  # seconds between the watchdog's SIGTERM and SIGKILL
 THEN_TIMEOUT = 300.0  # seconds a --then command may take
+TICK = 0.2  # seconds between checks while a deadline runs
 
 
 def _now():
@@ -87,7 +98,11 @@ def _watchdog(rfd, pgid):
             if not chunk:
                 break
             data += chunk
-        if data != b"done":
+        if data == b"kill":
+            # The wrapper's deadline: it has written the exit file; end
+            # what is left of the group (the wrapper too) at once.
+            os.killpg(pgid, signal.SIGKILL)
+        elif data != b"done":
             os.killpg(pgid, signal.SIGTERM)
             deadline = time.monotonic() + GRACE
             while time.monotonic() < deadline:
@@ -134,23 +149,42 @@ def _then(argv, received):
         pass
 
 
-def main(argv):
-    then = None
-    if len(argv) >= 2 and argv[0] == "--then":
-        import json
-        try:
-            then = json.loads(argv[1])
-        except ValueError:
-            then = None
-        if not (isinstance(then, list) and then
-                and all(isinstance(a, str) for a in then)):
-            sys.stderr.write("worker_wrap.py: --then takes a JSON list of "
-                             "strings\n")
-            return 2
+def _options(argv):
+    """``(then, deadline, rest)`` from the leading ``--then`` and
+    ``--deadline`` options; ValueError with the message to print."""
+    then = deadline = None
+    while len(argv) >= 2 and argv[0] in ("--then", "--deadline"):
+        if argv[0] == "--then":
+            import json
+            try:
+                then = json.loads(argv[1])
+            except ValueError:
+                then = None
+            if not (isinstance(then, list) and then
+                    and all(isinstance(a, str) for a in then)):
+                raise ValueError("--then takes a JSON list of strings")
+        else:
+            try:
+                deadline = float(argv[1])
+            except ValueError:
+                deadline = 0
+            if not deadline > 0:
+                raise ValueError("--deadline takes a number of seconds "
+                                 "above 0")
         argv = argv[2:]
+    return then, deadline, argv
+
+
+def main(argv):
+    try:
+        then, deadline, argv = _options(argv)
+    except ValueError as e:
+        sys.stderr.write("worker_wrap.py: %s\n" % e)
+        return 2
     if len(argv) < 4 or argv[2] != "--":
         sys.stderr.write("usage: worker_wrap.py [--then JSON_ARGV] "
-                         "EXIT_FILE STDIN_FILE|- -- ARGV...\n")
+                         "[--deadline SECONDS] EXIT_FILE STDIN_FILE|- -- "
+                         "ARGV...\n")
         return 2
     exit_file, stdin_file, cmd = argv[0], argv[1], argv[3:]
     received = []
@@ -181,12 +215,10 @@ def main(argv):
         _done(watch)
         _then(then, received)
         return 127
-    while True:
-        try:
-            rc = proc.wait()
-            break
-        except InterruptedError:
-            continue
+    rc = _wait(proc, deadline)
+    if rc is None:  # the time limit
+        out["deadline"] = True
+        rc = _stop_at_deadline(proc)
     out["returncode"] = rc
     if rc < 0:
         try:
@@ -195,9 +227,82 @@ def main(argv):
             out["signal"] = str(-rc)
     out["ended"] = _now()
     _write(exit_file, out)
+    if out.get("deadline"):
+        _end_group(watch)
+        return rc if rc >= 0 else 128 - rc
     _done(watch)
     _then(then, received)
     return rc if rc >= 0 else 128 - rc
+
+
+def _wait(proc, deadline):
+    """The runner's return code, or None when ``deadline`` seconds passed
+    first on the monotonic clock (no deadline: wait as long as it runs)."""
+    if not deadline:
+        while True:
+            try:
+                return proc.wait()
+            except InterruptedError:
+                continue
+    end = time.monotonic() + deadline
+    while True:
+        rc = proc.poll()
+        if rc is not None:
+            return rc
+        left = end - time.monotonic()
+        if left <= 0:
+            return None
+        time.sleep(min(TICK, left))
+
+
+def _leads_group():
+    return os.getpgid(0) == os.getpid()
+
+
+def _stop_at_deadline(proc):
+    """SIGTERM to the wrapper's process group (the wrapper ignores its
+    own), then SIGKILL to the runner after :data:`GRACE` seconds if it is
+    still there; the runner's return code."""
+    if _leads_group():
+        old = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        try:
+            os.killpg(os.getpgid(0), signal.SIGTERM)
+        except OSError:
+            pass
+        finally:
+            signal.signal(signal.SIGTERM, old)
+    else:  # never signal the group of whoever ran it in the foreground
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    end = time.monotonic() + GRACE
+    while proc.poll() is None and time.monotonic() < end:
+        time.sleep(TICK)
+    if proc.poll() is None:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    while True:
+        try:
+            return proc.wait()
+        except InterruptedError:
+            continue
+
+
+def _end_group(watch):
+    """After a deadline: the watchdog SIGKILLs what is left of the
+    wrapper's process group (the wrapper too, once its exit file is
+    written)."""
+    if watch is None:
+        return
+    try:
+        os.write(watch, b"kill")
+        os.close(watch)
+    except OSError:
+        return
+    time.sleep(GRACE)  # the watchdog's SIGKILL ends this wait
 
 
 def _done(watch):
