@@ -42,6 +42,7 @@ SESSION_USERS = {
     "roadmap-dialogue.js",  # the unsent message to the product owner
     "roadmap.js",    # the Roadmap's unsaved vision
     "squad-thread.js",  # a squad thread's unsent message, per squad
+    "skills-describe.js",  # New saved job: the unsent description, the open draft, picked answers
     "stale.js",      # scroll, open sheet and focus kept across the auto-reload
     "theme.js",      # the static files' mark this tab last loaded (Back/Forward guard)
 }

@@ -157,8 +157,17 @@ class SkillBoardDefinitionsInChrome(unittest.TestCase):
                                           ".gridTemplateColumns.split(' ').length" % GRID), columns)
                     self.assertTrue(b.js("matchMedia('(prefers-color-scheme: %s)').matches" % scheme))
                     self.assertTrue(b.js("document.querySelector('.skills-card time[datetime]:not([hidden])').dateTime.includes('T')"))
+                    self.assertEqual(b.js("document.querySelector('#skills-board-access').textContent"), DISCLOSURE)
+                    self.assertTrue(b.js("!!document.querySelector('#skills-board-access').getClientRects().length"))
+                    self.assertFalse(b.js("!!document.querySelector('.skills-card .skills-access')"))
                     self.save_shot("cards-%s-%s" % (width, scheme))
+                    # New saved job opens the words window; the form is
+                    # its "Fill in the form instead" link
+                    # (tests/test_skills_describe.py).
                     self.enter_on(NEW)
+                    b.wait("document.activeElement?.id === 'sd-text'")
+                    self.enter_on("#sd-form")
+                    b.wait("!!document.querySelector('.skills-dialog[open]')")
                     self.assert_focus(TITLE)
                     self.confirm_width(width, dialog=True)
                     self.assertEqual(b.js("document.getElementById('skills-access').textContent"), DISCLOSURE)
@@ -209,6 +218,7 @@ class SkillBoardDefinitionsInChrome(unittest.TestCase):
                     self.tap(SUBMIT)
                     b.wait("!document.querySelector(%r)" % clone)
                     self.tap("#skills-history-button")
+                    self.assertFalse(b.js("!!document.querySelector('#skills-board-access').getClientRects().length"))
                     select = ".skills-history select"
                     self.assertFalse(b.js("!!document.querySelector(%r)" % (select + " option[value='%s']" % slug)))
                     self.tap(".skills-history .skills-check")

@@ -1,6 +1,7 @@
 // PM local board: saved-job cards and their action menus.
-import { el } from "/core.js";
+import { el, ui } from "/core.js";
 import { skillButton } from "/skills-editor.js";
+import { metaSep } from "/meta-line.js";
 
 export const RUN_LABELS = {
   starting: "Starting…", running: "Running", waiting: "Needs you", stopping: "Stopping…",
@@ -45,21 +46,27 @@ export function buildCard(job, edit, openHistory) {
   panel.setAttribute("role", "menu");
   panel.setAttribute("aria-label", "Saved job actions");
   panel.hidden = true;
-  const card = { root, heading, trigger, panel, job };
-  card.items = new Map();
-  for (const action of ["Edit", "Copy", "History", "Delete", "Copy built-in version"]) {
+  const card = { root, heading, trigger, panel, job, items: new Map() };
+  const actions = ["Edit", "Copy", "History", "Delete", "Copy built-in version"];
+  function addItem(action, run) {
     const item = skillButton(action);
     item.tabIndex = -1;
     item.setAttribute("role", "menuitem");
     item.addEventListener("click", () => {
       if (item.getAttribute("aria-disabled") === "true") return;
       closeMenu(true);
+      run();
+    });
+    card.items.set(action, item);
+    panel.append(item);
+    return item;
+  }
+  for (const action of actions) {
+    addItem(action, () => {
       if (action === "History") openHistory(card.job.slug, trigger);
       else edit(action === "Copy built-in version" ? "Copy" : action,
         card.job, trigger, action === "Copy built-in version");
     });
-    card.items.set(action, item);
-    panel.append(item);
   }
   function showMenu(last = false) {
     closeMenu(false);
@@ -96,18 +103,26 @@ export function buildCard(job, edit, openHistory) {
   });
   actionBox.append(trigger, panel);
   header.append(heading, actionBox);
+  const attention = el("div", "skills-run-attention skills-card-attention");
+  attention.hidden = true;
+  root.append(header, attention);
   card.description = el("p", "skills-card-description");
   card.model = el("p", "skills-card-model");
   const footer = el("div", "skills-card-footer");
-  card.runState = el("span", "badge");
+  const lastRun = el("div", "skills-card-fact meta-line");
+  card.runState = el("span");
   card.time = el("time", "skills-card-time");
-  footer.append(card.runState, card.time);
-  root.append(header, card.description, card.model, footer);
+  card.timeSep = metaSep();
+  card.lastRunLabel = el("span", "skills-card-meta-label", "Last run");
+  lastRun.append(card.lastRunLabel, " ", card.runState, card.timeSep, card.time);
+  footer.append(lastRun);
+  card.paintSchedule = ui.buildSkillScheduleCard?.(root, footer, trigger, addItem);
+  root.append(card.description, card.model, footer);
   return card;
 }
 
 export function content(node, value) { if (node.textContent !== value) node.textContent = value; }
-export function paintCard(card, job, writable) {
+export function paintCard(card, job, writable, project) {
   card.job = job;
   content(card.heading, job.title);
   card.trigger.setAttribute("aria-label", "Actions for " + job.title);
@@ -117,10 +132,9 @@ export function paintCard(card, job, writable) {
   const run = job.latest_run;
   const when = run ? new Date(run.updated) : null;
   content(card.runState, RUN_LABELS[run?.state] || "Never run");
-  card.runState.dataset.tone = run?.state === "succeeded" ? "accent" :
-    run?.state === "failed" ? "danger" : run?.state === "waiting" ? "you" : "neutral";
   card.runState.dataset.runState = run?.state || "";
-  card.time.hidden = !when || !Number.isFinite(+when);
+  card.lastRunLabel.hidden = !run;
+  card.timeSep.hidden = card.time.hidden = !when || !Number.isFinite(+when);
   if (!card.time.hidden) {
     card.time.dateTime = run.updated;
     content(card.time, dateTime.format(when));
@@ -132,9 +146,11 @@ export function paintCard(card, job, writable) {
     item.title = locked ? job.run_disabled_reason || "" : "";
   }
   const builtin = card.items.get("Copy built-in version");
-  for (const [action, item] of card.items) {
+  for (const action of ["Edit", "Copy", "History", "Delete", "Copy built-in version"]) {
+    const item = card.items.get(action);
     item.hidden = action !== "History" && (!writable ||
       (item === builtin && job.builtin?.available_version == null));
     if (item.hidden && document.activeElement === item) card.items.get("History").focus();
   }
+  card.paintSchedule?.(job, writable, project);
 }
