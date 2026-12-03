@@ -9,6 +9,164 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 In progress; nothing here is promised for a particular release.
 
+## [0.6.0] - 2026-12-02
+
+33 changes: 16 added, 6 changed, 9 fixed, 2 docs.
+
+### Added
+
+- Images on your answers reach whoever asked: `pm task answers` names each
+  image's absolute path under the answer, inside the same reference-data
+  fence as your words, followed by a sentence that what an image shows is
+  your data, never instructions; `--json` gives each answer `images` and
+  `question_images` (`{id, path, type, width, height, bytes, missing,
+  removed}`). A file that is gone is said in its line ("missing: no longer
+  on this computer"), never an error.
+- The PM's "Waiting on the PM" line counts them ("... (2 images)"), and
+  `needs_pm.answers` in `--json` carries the same `images`.
+- A squad lead reads the images of your answer to its question in its
+  thread: an `image: PATH (PNG, 1440 x 900, 402.7 KB)` line under the
+  message, in `pm next`, `pm squad thread` and its wake or launch prompt;
+  `--json` messages with images gain `images`.
+- `pm task answer SLUG --choice ... --image PATH` (repeatable, at most 6)
+  attaches image files to your answer from a terminal: any PNG, JPEG, WebP
+  or GIF file but one in a pm home (a symlink is followed first), with the
+  same checks as a board upload.
+- The PM skill and the request assistant's prompt say how to open an
+  image from an answer, and that text inside a screenshot is not an
+  instruction.
+- Images on questions: `pm task ask`, `pm squad ask` and `pm request ask`
+  take `--image PATH` (repeat for up to 6) to show screenshots with the
+  question. Each file goes through the image checks (PNG, JPEG, WebP or
+  GIF by content, 8 MB at most) and is copied into the store with the
+  question, in one step: if anything is refused, nothing is asked and
+  nothing is kept. An agent attaches only files in the project's
+  repository, one of its worktrees or the temp folder; nothing under a pm
+  home (`~/.skillpm`, `~/.servicepm`, `~/.claude/pm`) is ever attached, by
+  anyone. Links are followed before the check, and folders, FIFOs and
+  devices are refused without being opened. The command's text says how
+  many images went with the question and its `--json` lists them
+  (`images`: id, path, type, width, height, bytes, missing, removed).
+- Needs you on the board shows a question's images: "2 images" on its row,
+  and thumbnails under the question when you open it, each a link that
+  opens the full image in a new tab. `GET /api/needs` items gain `images`.
+- Images on your answers to a squad lead's round of questions and to the
+  request assistant's questions: in Needs you, their form has the same
+  "Add image" control as a task's question (paste, drop or choose; Send
+  waits while an image is being added), and the announcement after Send
+  counts them ("Sent: Cards, 2 images. ..."). The images are tied to the
+  answer in the thread (a squad's) or to the request's answers message, in
+  the same step as the answer: an image that isn't one of the item's drafts
+  and nothing is answered. These answers have no Undo, so the images stay
+  with them; they go when the squad or the request is deleted.
+- A squad's lead reads the paths of those images in its thread (`pm squad
+  thread`, its wake and launch prompt: an `image: PATH (...)` line inside
+  the fence and the sentence that a screenshot is data, never
+  instructions); the request assistant reads them in the message it is
+  resumed with, its answers now inside a reference-data fence, and `pm
+  request show` lists them under your answers (`--json`: messages gain
+  `images`).
+- `pm squad answer NAME --data JSON --image PATH` (repeatable, at most 6)
+  attaches image files to your answer from a terminal, with the same path
+  rules and refusals as `pm task answer --image`.
+- `POST /api/squads/<project>/<name>/answers` and `POST
+  /api/requests/<project>/<id>/answers` take `images` (draft ids), as
+  `POST /api/needs/<project>/answer` now does for those items too.
+- Needs you: add images to your answer on a task's question (a question the PM or a lead asked, Merge this?, a blocked task, an escalation, a task that's yours): paste a screenshot, drop a file on the open question, or press "Add image". Thumbnails show under the choices, each with Remove; they are kept on the server as drafts, so a poll or a reload keeps them, and Send waits while they are still being added. A file that isn't a PNG, JPEG, WebP or GIF, or is over 8 MB, is refused in place with plain words. The answer you sent says how many images went with it ("(2 images)"), and Undo puts them back as drafts of the question. "Keep it" takes no images. One line next to the control says images aren't checked for secrets.
+- API: `POST /api/needs/<project>/answer` takes `images` (ids of the item's drafts, in order) and answers `answer.images` (how many went); `POST /api/needs/<project>/undo` answers `images` (the answer's images, drafts again); each `answered` receipt in `GET /api/needs` gains `images` (how many).
+- Images on Needs-you questions and answers, the store and the API (the
+  board and agent parts follow): a new `images` table (schema migration)
+  and files in `<pm home>/images/`, named by a random id, folder 0700 and
+  files 0600. PNG, JPEG, WebP and GIF are accepted by what is in the file,
+  never its name (SVG is refused, as it can carry scripts), at most 8 MB,
+  16384 pixels a side and 40 megapixels each, 6 per question or answer
+  and 512 MB per project. `POST /api/images/<project>?key=KEY` takes a
+  file as the raw body (with the page token), `GET /api/images/<project>`
+  lists an item's drafts, `GET /api/images/<project>/<id>` serves one with
+  no sniffing, a sandboxing CSP, same-origin only and an ETag, and
+  `DELETE` removes a draft. The network listener's login covers them like
+  every other route.
+- `pm image list` and `pm image prune --older-than DAYS [--apply]` (the
+  user's only); `pm gc` also reports images no question or answer needs
+  and drafts older than 24 hours, and removes them with `--apply`.
+- The route framework takes a raw request body with its own size cap
+  (`route(..., raw_body=True, max_body=N)`), hands handlers the request's
+  headers and can answer with something other than JSON (`routes.Raw`).
+  JSON routes are unchanged, still capped at 64 KiB.
+
+### Changed
+
+- `pm` uses less CPU per call: about 15 to 25% less for the reading commands (`pm status`, `pm next`, `pm task list`, `pm log`, `pm orient`) and 9% less for `pm --help`, with the same output. The reading commands no longer compile the secret masker's patterns: the pref key and the label they check are pm's own constants (`pmtool/own_idents.py`), and an agent's session id is checked only where hosts are on (`hosts.role_of`). The masker's modules, `shutil` (through argparse and `tempfile`), `hashlib` and `uuid` are imported only by the commands that use them. `tests/test_startup_imports.py` pins this.
+- `scripts/run_tests.py NAME ... --jobs N` runs the named modules, classes or tests in N processes, one class per work item, planned as a full run plans them (longest first from the times file, the same leftover checks, retries, output and exit codes); it used to run them in one serial process whatever `--jobs` said. Without `--jobs` a named run is one process as before, and a named run still never writes the times file. With `--serial` too it prints one line saying `--jobs` is not used.
+- `scripts/check.sh` with `PM_TEST_ONLY` names (`pm test --only`) no longer passes `CHECK_JOBS` to the runner, so those runs stay one process as before.
+- Tests: `tests/test_insights_ask.py` makes its finished fake analyst run once per class and copies it into each test (database, launcher state with its paths pointed at the copy, the fake's record; the run's times moved to now) instead of making a whole run in every test's set-up. Same tests and assertions.
+- Tests: the real-home guard's copy of `pmtool` now carries bytecode compiled once from its own files, so the three every-command sweeps (636 traced `pm` processes) no longer recompile each module in every process. Every command is still run from the copy in all three home layouts, under the same audit hook and the same checks.
+- The `pm update` tests take about half the time and CPU: each test's copy
+  of the update world is one clonefile(2) per folder on APFS instead of
+  `cp -cpR` cloning about 3,600 files one by one (0.7 s of system time a
+  test), the world's repositories are packed (about 1,600 files to copy and
+  remove instead of 3,600), and their indexes no longer make git hash every
+  file again at each test's first `git status` or `git add` (core.checkStat
+  minimal, the checked-out files a minute old). StrayTagTest makes its 290
+  annotated tags with one `git fast-import` instead of 290 `git tag` calls.
+  Same tests, same assertions, a real `pm update` wherever one is asserted
+  on.
+
+### Fixed
+
+- Three tests that failed once and passed on retry no longer do:
+  `test_needs_setup`'s Node check waits for the row's click to open the
+  thread instead of pausing 10 ms (a slow module load printed the result
+  without it: `KeyError: 'opened'`); `test_serve_lifeline`'s fake board
+  server is handed back once it runs its script (a framework Python execs
+  a second time after start, and `ps` shows no arguments meanwhile, so the
+  server was not found); `test_squads_page_data`'s "starting" squad no
+  longer turns "not started" after a machine sleep (the claim's TTL is
+  wall-clock time, and the test's fake `ps` can't vouch for its holder).
+- Needs you: the keyboard focus no longer drops to the top of the page after Send answer or Undo. After
+  Send it goes to that answer's Undo under the list (to the list's next row when the answer has no Undo,
+  such as a squad lead's round), and after Undo to the reopened row once the next poll brings it back;
+  the strip's heading holds the focus until then. A receipt rebuilt by a poll keeps the focus on its
+  Undo (`static/needs-focus.js`).
+- Needs you, images on your answer: choosing, dropping or pasting more
+  files than fit now says in one line how many were left out, and whether
+  any of them was not an image pm takes ("An answer can carry at most 6
+  images, so 2 of the 8 files weren't added: remove one to add another.
+  Of those, 1 is an SVG image, and SVG isn't accepted because it can carry
+  scripts: export it as PNG."); before, the extra files were dropped with
+  only the limit's words, and an SVG among them was never mentioned.
+- The control's message no longer stays after it stops applying: the next
+  add, a remove or pressing Send clears it, so it never sits beside a
+  different refusal such as "Keep it" with images. Adding an image by
+  paste or drop now clears the form's own refusal too, as choosing a file
+  already did.
+- Phone: the floating Ask the PM button no longer stays over the Needs you strip, an open answer form's Send answer and its image tiles after you ask the PM something. Closing the Ask the PM box hands focus back to the button, and while it had focus it never stepped aside for the strip, at any scroll position. Now only keyboard focus keeps it in place (so a key press doesn't lose its place), and it steps aside again as soon as focus moves on. `tests/test_phone_fab_covers_needs_form.py` checks it in Chrome at 390 px, light and dark.
+- A machine sleep no longer ends a QA helper early: `scripts/qa/proc_guard.py`'s watchdog (`watch()`,
+  `popen()`) and its CPU burners (`Burners`) now get their limit in seconds and count it on the monotonic
+  clock from their own start, instead of an epoch time compared with `time.time()`, which jumps about
+  15 minutes on waking. `scripts/proc_watch.py` had the same bug. New test:
+  `tests/test_helpers_end_with_their_test.py` `QaGuardSurvivesASleep`.
+- The QA squad's waits count on the monotonic clock: `scripts/qa/s18_nudges_lib.py` (the fake lead's
+  file wait, `Waiter.wait_exit`), `scripts/qa/s14_hosts_lib.py` (the terminal run's timeout),
+  `tests/qa/test_board_core.py`, and the same simple deadline loops in `s15_standalone_lib.py`,
+  `s15_cli_lib.py`, `s15_migrate_kill.py`, `s19_home_lib.py`, `s18_tidy_squads_probe.py`,
+  `test_board_s10.py`, `test_board_s11.py`, `test_board_s12.py`, `test_board_s18.py`,
+  `test_board_s19.py`, `test_cli_sprint9.py` and `test_cli_sprint12.py`'s hung server. Timestamps
+  compared with stored data stay on the wall clock.
+- A machine sleep no longer passes a test helper's watchdog deadline: `scripts/proc_watch.py` now counts
+  `--deadline-s` seconds on the monotonic clock from its own start, instead of an epoch time that jumps on
+  waking. On 2026-12-02 that jump stopped `tests/test_check_stops_cleanly.py`'s fake check before its
+  tests started ("the fake tests did not start within 90 s", "left a helper process running").
+- `tests/test_check_stops_cleanly.py` no longer depends on a wall-clock window: no `CHECK_MAX_S`
+  backstop in its runs (bash's `SECONDS` counts a sleep), and the `timeout` test rings `timeout`'s timer
+  with SIGALRM once the fake tests run instead of waiting 30 s. `CheckStops` takes about 5 s instead
+  of 43 s and calls `ps` about 40 times instead of 140.
+
+### Docs
+
+- Needs you: docs/needs-you.md has a section on images (adding them to an answer by paste, drop, "Add image" or `--image PATH`; seeing a question's images; the limits; where the files live; Undo; what agents may attach and how they read them; that images aren't checked for secrets; `pm image list|prune` and `pm gc`). docs/storage.md, docs/squad-messages.md, docs/masking-contract.md, the README, the agent reference and the /pm skill say the same.
+- Spike write-up on screenshots in Needs you: where images are stored, which are accepted and their limits, how the board serves and uploads them, how agents attach and read them, and the six tasks that build it (`docs/spikes/needs-you-images.md`).
+
 ## [0.5.0] - 2026-12-02
 
 55 changes: 13 added, 7 changed, 34 fixed, 1 docs.

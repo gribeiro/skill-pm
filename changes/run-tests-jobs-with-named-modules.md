@@ -1,3 +1,0 @@
-section: Changed
-- `scripts/run_tests.py NAME ... --jobs N` runs the named modules, classes or tests in N processes, one class per work item, planned as a full run plans them (longest first from the times file, the same leftover checks, retries, output and exit codes); it used to run them in one serial process whatever `--jobs` said. Without `--jobs` a named run is one process as before, and a named run still never writes the times file. With `--serial` too it prints one line saying `--jobs` is not used.
-- `scripts/check.sh` with `PM_TEST_ONLY` names (`pm test --only`) no longer passes `CHECK_JOBS` to the runner, so those runs stay one process as before.
