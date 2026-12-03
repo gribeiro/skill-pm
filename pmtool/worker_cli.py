@@ -24,6 +24,12 @@ def register(sub):
     l.add_argument("--max-turns", dest="max_turns", type=int, metavar="N",
                    help="turn cap where the runner has one (default %d)"
                         % wr.DEFAULT_MAX_TURNS)
+    l.add_argument("--max-minutes", dest="max_minutes", type=int,
+                   metavar="N",
+                   help="time limit in minutes, 1 to 1440, any runner "
+                        "(default: the model's options.max_minutes, else "
+                        "90): then the worker and everything it started "
+                        "are stopped and the run fails (time_limit)")
     l.add_argument("--note", help="run note (default: pm worker launch "
                                   "(RUNNER))")
     l.add_argument("--force", action="store_true",
@@ -40,8 +46,8 @@ def register(sub):
     s.add_argument("slug")
 
     g = cli.add_command(wsub, "logs", wr.cmd_logs,
-                        "a worker's transcript (summary for claude, raw "
-                        "tail otherwise)")
+                        "a worker's transcript (summary for claude and "
+                        "codex, raw tail otherwise)")
     g.add_argument("slug")
     g.add_argument("--lines", type=int, default=40, metavar="N")
     g.add_argument("--raw", action="store_true", help="raw lines")
