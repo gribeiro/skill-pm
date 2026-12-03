@@ -17,9 +17,12 @@ Runner kinds (the model's ``runner`` column; ``""`` = by provider):
   launched here.
 * ``claude`` - ``claude -p <brief>`` headless, stream-json, dontAsk, a
   tight tool allow-list (default for provider ``anthropic``).
-* ``codex`` - ``codex exec ... -`` with the brief on stdin (default for
-  ``openai`` and ``openai-compatible``). Built from the Codex docs; not
-  tried against a real ``codex`` binary.
+* ``codex`` - ``codex exec [--model ID] --cd WT --sandbox
+  danger-full-access --json --skip-git-repo-check -`` with the brief on
+  stdin (default for ``openai`` and ``openai-compatible``): no Codex
+  sandbox, so the worker can commit; ``options.sandbox`` sets one
+  (:mod:`pmtool.codex_sandbox`), and the launch then warns that the
+  worker can't commit.
 * ``command`` - the argv template in ``options.command`` (default for
   provider ``command``).
 
@@ -190,9 +193,14 @@ def _template(m, kind, allowed, tools=()):
                "--allowedTools"] + list(allowed) + [
                    t for t in tools if t not in allowed]
     elif kind == "codex":
-        tpl = [codex_bin(), "exec", "--model", "{model}", "--cd",
-               "{worktree}", "--sandbox", "workspace-write", "--json",
-               "--skip-git-repo-check", "-"]
+        # No sandbox unless the model sets one (pmtool/codex_sandbox.py);
+        # no --model without a model id: Codex then uses its own default.
+        from pmtool import codex_sandbox
+        tpl = [codex_bin(), "exec"] + (
+            ["--model", "{model}"] if m.get("model_id") else []) + [
+            "--cd", "{worktree}", "--sandbox",
+            codex_sandbox.flag(codex_sandbox.setting(m)), "--json",
+            "--skip-git-repo-check", "-"]
     else:
         raise ValueError("model %r has runner command but no command: set "
                          "one with `pm model update %s --option "
@@ -484,6 +492,9 @@ def cmd_launch(ctx, args):
         raise cli.PMError("model %r is disabled (pm model enable %s)"
                           % (name, name))
     kind = runner_kind(m, args.runner)
+    # The codex template's sandbox (a bad value is refused here, before
+    # any worktree, claim or run); None for other runners.
+    sandbox = sandbox_setting(m, kind)
     max_turns = args.max_turns if args.max_turns is not None \
         else DEFAULT_MAX_TURNS
     if max_turns < 1:
@@ -568,7 +579,12 @@ def cmd_launch(ctx, args):
                 "env_dropped": dropped, "has_key": has_key, "format": fmt,
                 "kb_chars": sizes["kb"],
                 "type": type_info, "type_chars": type_chars,
-                "tools_added": list(tools)}
+                "tools_added": list(tools), "sandbox": sandbox}
+        if sandbox is not None:
+            from pmtool import codex_sandbox
+            warn = codex_sandbox.warning(sandbox, wt)
+            if warn:
+                info["warning"] = warn
         return argv, shown, stdin, info
 
     if args.dry_run:
@@ -592,6 +608,7 @@ def cmd_launch(ctx, args):
                                     if m.get("api_key_env") else ""))
         if exe is None:
             lines.append("note: runner executable %r not found" % argv0)
+        lines.extend(launch_sandbox_lines(m, kind, sandbox, wt))
         if type_info:
             lines.append("squad type: %s; %s" % (
                 type_info["name"], "adds %d characters to the brief"
@@ -609,6 +626,13 @@ def cmd_launch(ctx, args):
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
                           "%s, runner %s)" % (argv0, m["name"], kind))
+    if sandbox is not None:
+        # Said first, before anything is made: a sandboxed codex worker
+        # can't commit (pmtool/codex_sandbox.py).
+        from pmtool import codex_sandbox
+        warn = codex_sandbox.warning(sandbox, wt)
+        if warn:
+            print("pm: warning: " + warn, file=sys.stderr, flush=True)
     # The "starting" claim (pmtool.launch_claim): of two launches at once,
     # one goes on to the worktree, the brief and the spawn; the other is
     # refused here, before it creates or logs anything.
@@ -666,10 +690,41 @@ def cmd_launch(ctx, args):
         info.update(pid=pid, run=started["run"],
                     created_worktree=made["created_worktree"],
                     created_branch=made["created_branch"])
-        return info, ("launched worker %s on %s: pid %d, run #%d, runner %s\n"
-                      "  worktree: %s\n  transcript: %s"
-                      % (slug, m["name"], pid, started["run"], kind, wt,
-                         transcript))
+        text = ("launched worker %s on %s: pid %d, run #%d, runner %s\n"
+                "  worktree: %s\n  transcript: %s"
+                % (slug, m["name"], pid, started["run"], kind, wt,
+                   transcript))
+        if sandbox is not None:
+            from pmtool import codex_sandbox
+            shown_lines = codex_sandbox.lines(sandbox) if \
+                sandbox == codex_sandbox.DEFAULT else ["sandbox: " + sandbox]
+            text += "".join("\n  " + x for x in shown_lines)
+        return info, text
+
+
+def sandbox_setting(m, kind):
+    """Model ``m``'s codex sandbox (pmtool/codex_sandbox.py) when ``kind``
+    is ``codex`` and its template is used, else None. ValueError for a bad
+    ``options.sandbox`` on a codex model."""
+    if kind != "codex":
+        return None
+    from pmtool import codex_sandbox
+    value = codex_sandbox.setting(m)  # refused even under options.command
+    return None if (m.get("options") or {}).get("command") is not None \
+        else value
+
+
+def launch_sandbox_lines(m, kind, sandbox, wt):
+    """The dry run's lines about the codex runner: its sandbox, and that
+    --max-turns has no codex flag."""
+    if kind != "codex":
+        return []
+    from pmtool import codex_sandbox
+    if sandbox is None:
+        return ["note: options.command replaces the codex command line; "
+                "options.sandbox is not applied"]
+    return codex_sandbox.lines(sandbox, wt) + [
+        "note: --max-turns does not apply to the codex runner"]
 
 
 def tools_line(squad, type_info, granted, tools, kind):
