@@ -472,14 +472,14 @@ def _question_card(form, width, wide):
     title = f"The assistant asks · round {pending['round']} of {assistant.MAX_ROUNDS}"
     if len(form.answers) > 1:
         title += f" · question {form.index + 1} of {len(form.answers)}"
-    note = row((_question_keys(form), "bold"), " Choose  ", ("Enter", "bold"), " Send")
+    note = row((_question_keys(form), tui_frame.KEY), " Choose  ", ("Enter", tui_frame.KEY), " Send")
     values = list(_wrap(question["question"], width - 4))
     labels = [opt["label"] for opt in question["options"]]
     label_width = min(max(map(width_of, labels)), (width - 10) // 2)
     for i, opt in enumerate(question["options"], 1):
         label = opt["label"]
         mark = "x" if label in form.answer["selected"] else " "
-        choice = row(" ", (str(i), "bold"), f" ({mark}) ")
+        choice = row(" ", (str(i), tui_frame.KEY), f" ({mark}) ")
         description = opt["description"]
         if wide and description:
             choice += fit(label, label_width) + row("  ", (description, "dim"))
@@ -489,12 +489,12 @@ def _question_card(form, width, wide):
                 values.append(row(choice if j == 0 else " " * width_of(choice), value))
     other = form.answer["other"]
     if form.other is not None:
-        values.append(row(" ", ("o", "bold"), "     Other"))
+        values.append(row(" ", ("o", tui_frame.KEY), "     Other"))
         values.extend(_draft_rows(form.other, width - 4, 2))
     elif other:
         values.extend(_wrap(f" o     Other: {other}", width - 4))
     else:
-        values.append(row(" ", ("o", "bold"), "     Other…"))
+        values.append(row(" ", ("o", tui_frame.KEY), "     Other…"))
     if not wide:
         values.append(())
     return box(width, len(values) + 2, values, title=title, note=note,
@@ -595,7 +595,7 @@ def _requests(ask, layout, height):
             title = fit(title, title_room - 1, ellipsis=False) + row("…")
         title = row(marker, title)
         title = fit(title, width - 2)
-        rows.extend((restyle(title, "reverse") if selected else title,
+        rows.extend((restyle(title, *tui_frame.SELECTED) if selected else title,
                      row("    ", (item.status, item.style)), ()))
     if not visible:
         rows.append(row(" ", "No matching requests." if ask.query else "No requests."))
@@ -623,9 +623,9 @@ def _compose_box(ask, layout):
     active = ask.draft is not None
     if height == 1:
         if draft and draft.text:
-            text = row(" ", ("n", "bold"), " Draft kept: ", (draft.text, "dim"))
+            text = row(" ", ("n", tui_frame.KEY), " Draft kept: ", (draft.text, "dim"))
         else:
-            text = row(" ", ("n", "bold"), (" Ask the PM something new…", "dim"))
+            text = row(" ", ("n", tui_frame.KEY), (" Ask the PM something new…", "dim"))
         return [fit(text, width)]
     note = ""
     if active and layout.wide:
@@ -691,9 +691,9 @@ def key_bar(state, width):
     retry = (_key("R"),) if _can_retry(ask.detail) else ()
     if ask.draft is not None:
         if wide:
-            return ((row("Typing: ", ("Enter", "bold")), KEYS["Enter"].bar), _key("Ctrl+O"),
+            return ((row("Typing: ", ("Enter", tui_frame.KEY)), KEYS["Enter"].bar), _key("Ctrl+O"),
                     _key("Esc", "Leave the box (draft kept)"), ("", "·"),
-                    (row("outside: ", ("[ ]", "bold")), KEYS["[ ]"].bar), *choices,
+                    (row("outside: ", ("[ ]", tui_frame.KEY)), KEYS["[ ]"].bar), *choices,
                     _key("n"), *retry, ("?", keys_name))
         return (_key("Enter"), _key("Ctrl+O"), _key("Esc"))
     send = (_key("Enter"),) if form else ()

@@ -508,7 +508,7 @@ def _goal_card(goal, width, selected, compact, wide):
         lines = [prefix + first, frame.row("    ") + frame.fit(
             " ".join(run.text for row in rest for run in row), width - 4)]
     if selected:
-        lines = [frame.restyle(frame.pad(value, width), "reverse") for value in lines]
+        lines = [frame.restyle(frame.pad(value, width), *frame.SELECTED) for value in lines]
     if compact:
         return lines
     lines.extend(frame.row("    ", value)
@@ -585,7 +585,7 @@ def _dialogue_rows(screen, width, latest=False):
 
 def _dialogue_title(screen):
     run = screen.view["run"]
-    tone = {"idle": "dim", "running": "done", "failed": "danger"}[run["state"]]
+    tone = {"idle": "dim", "running": "live", "failed": "danger"}[run["state"]]
     queued = " · your turn is queued" if run["queued"] else ""
     return frame.row(("Product owner", "bold"), " · ", (run["state"], tone), queued)
 
@@ -605,11 +605,11 @@ def _dialogue(screen, width, height, window_width, window_height, preview=False)
         hint = frame.row(("Draft kept. Press w to continue." if screen.kept
                           else "Write to the product owner…", "dim"))
         footer = frame.box(width - 4, 5, [hint, "",
-                           frame.row(("Enter", "bold"), " Send · ",
-                                     ("Ctrl+O", "bold"), " New line")], title="Write")
+                           frame.row(("Enter", frame.KEY), " Send · ",
+                                     ("Ctrl+O", frame.KEY), " New line")], title="Write")
     elif footer_height == 1:
-        footer = [frame.row(("w", "bold"), " Write  ", ("f", "bold"), " Answer  ",
-                            ("d", "bold"), " Open the dialogue")]
+        footer = [frame.row(("w", frame.KEY), " Write  ", ("f", frame.KEY), " Answer  ",
+                            ("d", frame.KEY), " Open the dialogue")]
     focused = screen.dialogue_focus and preview
     room = height - 2 - len(footer)
     visible = _dialogue_rows(screen, width - 4, latest=preview and width == window_width)
@@ -645,7 +645,7 @@ def _overview(screen, width, height):
     if width < frame.WIDE and height < 18 and screen.view["questions"]:
         # Below 20 rows the drawer goes; what waits in it stays one line.
         summary.append(frame.fit(frame.row(" ", ("◉ The product owner asks you", "you bold"),
-                                           "  ", ("f", "bold"), " Answer"), width))
+                                           "  ", ("f", frame.KEY), " Answer"), width))
     room = height - len(summary)
     if width >= frame.WIDE:
         # Give the dialogue a little more room for wrapping than the columns.

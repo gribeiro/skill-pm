@@ -182,7 +182,7 @@ def _meta(card):
     if card.squad:
         bits.append(card.squad)
     if card.run is not None:
-        bits.append((f"● run {card.run}", "done"))
+        bits.append((f"● run {card.run}", "live"))
         age = since(card.since)
         if age:
             bits.append(age)
@@ -209,7 +209,7 @@ def _band(board, width, height):
     done, total = counts.get("done", 0), counts.get("total", 0)
     blocked, review = counts.get("blocked", 0), counts.get("review", 0)
     title = board.scope or "All tasks"
-    running = (f"{board.running} running", "done" if board.running else "dim")
+    running = (f"{board.running} running", "live" if board.running else "dim")
     stuck = (f"{blocked} blocked", "danger" if blocked else "dim")
     folded = bool(board.questions) and not can_answer(board, width, height)
     lead = [(f"◉ {len(board.questions)}", "you bold")] if folded else []
@@ -223,7 +223,7 @@ def _band(board, width, height):
     else:
         facts = lead + [f"{done}/{total} done", running, stuck, *quiet]
     if width >= WIDE:
-        keys = F.row(("s", "bold"), " Sprint  ", ("p", "bold"), " Project")
+        keys = F.row(("s", F.KEY), " Sprint  ", ("p", F.KEY), " Project")
         prefix = "Sprint " if board.scope else ""
         return F.sprint_band(width, prefix + title, done, total, [*facts, keys],
                              bar=40, gap="  ", sep="  ·  ")
@@ -240,13 +240,13 @@ def _choice_row(question, form, part, width):
         out = ()
         for i, option in enumerate(options[:9], 1):
             look = "reverse" if option["label"] in picked else "plain"
-            out += F.row(gap, (str(i), F.style("bold", look)), (" " + option["label"], look))
+            out += F.row(gap, (str(i), F.style(F.KEY, look)), (" " + option["label"], look))
         if words.strip():
-            out += F.row(gap, ("e", "bold reverse"), (" “" + words + "”", "reverse"))
+            out += F.row(gap, ("e", F.style(F.KEY, "reverse")), (" “" + words + "”", "reverse"))
         else:
-            out += F.row(gap, ("e", "bold"), " " + words_label)
+            out += F.row(gap, ("e", F.KEY), " " + words_label)
         if send:
-            out += F.row(gap, ("Enter", "bold"), " Send")
+            out += F.row(gap, ("Enter", F.KEY), " Send")
         if F.width_of(out) <= width:
             break
     return F.fit(out, width)
@@ -268,7 +268,7 @@ def confirm_rows(form, width, rows):
     """The warning and "y Send anyway  Esc Cancel" in at most `rows` rows:
     the warning wraps; when it is longer still its end is cut, never the
     keys."""
-    keys = F.row("   ", ("y", "bold"), " " + _b().KEYS["y"].bar + "  ", ("Esc", "bold"),
+    keys = F.row("   ", ("y", F.KEY), " " + _b().KEYS["y"].bar + "  ", ("Esc", F.KEY),
                  " Cancel")
     words = list(_b().wrap((form.confirm,), max(2, width - 3)))
     out = [F.row("   ", (text, "warn bold")) for text in words]
@@ -346,7 +346,7 @@ def _lane_rows(board, lane, width, room, focused, full):
         whole = not board.counts.get("total")
         text = "No tasks in this sprint yet." if whole else EMPTY[lane]
         if whole and width >= 60:
-            return [F.fit(F.row("  ", (text, "dim"), " ", ("s", "bold"),
+            return [F.fit(F.row("  ", (text, "dim"), " ", ("s", F.KEY),
                                 (" picks another sprint.", "dim")), width)], ""
         return [_quiet(text, width)], ""
     full = full and room >= 2
@@ -373,7 +373,7 @@ def _lane_tabs(board, width, hint):
     natural = 1 + sum(F.width_of(f"{name} {count}") + 2 for name, count in lanes) + len(lanes) - 1
     if width < 60 or natural > width:
         name, count = lanes[at]
-        tabs = F.row(" ", ("◂ " if at else "  ", "dim"), (f"{name} {count}", "reverse bold"),
+        tabs = F.row(" ", ("◂ " if at else "  ", "dim"), (f"{name} {count}", F.CURRENT),
                      (" ▸" if at < len(lanes) - 1 else "", "dim"))
         natural = F.width_of(tabs)
     else:
@@ -393,7 +393,7 @@ def _blocked_line(board, width):
     cards = board.cards.get("blocked", ())
     focused = board.lane == "blocked"
     head = F.row(" ", (f"Blocked {lane_count(board, 'blocked')}",
-                       "reverse bold" if focused else "bold"), " ", ("▸", "dim"), " ")
+                       F.CURRENT if focused else "bold"), " ", ("▸", "dim"), " ")
     if not cards:
         return F.fit(head + F.row((EMPTY["blocked"], "dim")), width)
     cursor = _b()._index(board, "blocked")
@@ -435,7 +435,7 @@ def _picker(board, width, room):
     rows = []
     for i, name in enumerate(items[start:start + size], start):
         label = name or "Follow the active sprint"
-        rows.append(F.restyle(F.fit(F.row("› " + label), width - 4), "reverse")
+        rows.append(F.restyle(F.fit(F.row("› " + label), width - 4), *F.SELECTED)
                     if i == pick else F.row("  " + label))
     if not items:
         rows = [F.row(("Loading…", "dim"))]

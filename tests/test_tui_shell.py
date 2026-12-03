@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from pmtool import cli, db, plugin_trust, prefs, requests_store, roadmap, text_mask
-from pmtool import tui_board, tui_cli, tui_frame, tui_model
+from pmtool import tui_board, tui_cli, tui_frame, tui_model, tui_palette
 from pmtool.tui_model import State, handle_key, refresh
 from pmtool.tui_render import render
 from scripts import proc_watch
@@ -364,10 +364,37 @@ class TuiPtyTest(unittest.TestCase):
             self.assertEqual(self.wait_for_exit(child, master), 0)
 
     def test_colour_terminal_uses_the_palette(self):
-        with self.session() as (child, master, _):
+        # 8 colours (TERM=xterm): the terminal's own yellow, as before.
+        with self.session(TERM="xterm", COLORTERM="truecolor") as (child, master, _):
             out = self.read_until(master, b"Board")
             self.assertIn(b"\x1b[33m", out)  # the task's P1, yellow
             os.write(master, b"q")
+            self.assertEqual(self.wait_for_exit(child, master), 0)
+
+    def test_256_colours_draw_the_board_palette(self):
+        index = tui_palette.nearest("dark")
+        with self.session(COLORTERM="", PM_TUI_BACKGROUND="dark") as (child, master, _):
+            out = self.read_until(master, b"Board")
+            self.assertIn(b"\x1b[38;5;%dm1" % index["you"], out)  # Ask's badge, purple
+            self.assertIn(b"\x1b[38;5;%dm\xe2\x96\x8cBoard" % index["accent"], out)
+            self.assertNotIn(b"\x1b]4;", out)  # no colour redefined
+            self.assertNotIn(b"\x1b]11;?", out)  # the background was said
+            os.write(master, b"q")
+            self.assertEqual(self.wait_for_exit(child, master), 0)
+
+    def test_true_colour_redefines_and_restores_the_colours(self):
+        warn = tui_palette.nearest("unknown")["warn"]
+        hue = tui_palette.hues("unknown")["warn"]
+        with self.session(COLORTERM="truecolor", COLORFGBG="") as (child, master, _):
+            out = self.read_until(master, b"Board")
+            # The terminal was asked for its background (nothing answers a
+            # test pty, so the colours are the ones for both).
+            self.assertIn(b"\x1b]11;?", out)
+            red = round(int(hue[1:3], 16) * 1000 / 255) * 255 // 1000
+            self.assertIn(b"\x1b]4;%d;rgb:%02X" % (warn, red), out.upper().replace(
+                b"\x1b]4;%d;RGB:" % warn, b"\x1b]4;%d;rgb:" % warn))
+            os.write(master, b"q")
+            out = self.read_until(master, b"\x1b]104;")
             self.assertEqual(self.wait_for_exit(child, master), 0)
 
     def test_monochrome_terminal_and_ctrl_c_restore_modes(self):
