@@ -31,9 +31,10 @@ briefs, every task template, the roadmap hand-off line), tasks labelled
 ``qa`` (the text detectors and ``repeated_task``), tasks closed as
 duplicates, and the tasks Create filed for a suggestion (their
 ``task_add`` names it: :func:`filed_ids`), which name the script or quote
-the step they answer and are not one more instance of any repetition. Not suggested: the project's ``test_cmd``, anything about an
-area the project froze (:func:`frozen_areas`), and what the user already
-answered (:func:`fold`, :func:`came_back`).
+the step they answer and are not one more instance of any repetition.
+Not suggested: the project's ``test_cmd``, anything about an area the
+project froze (:func:`frozen_areas`), and what the user already answered
+(:func:`fold`, :func:`came_back`).
 
 A project with fewer than :data:`MIN_CLOSED_SPRINTS` closed sprints or
 :data:`MIN_DONE` done tasks gets no suggestion and a note saying why.
