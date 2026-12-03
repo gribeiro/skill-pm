@@ -595,7 +595,7 @@ class TestWorkerLaunchOnTheRoutedModel(WorkerCase):
         start = self.events("run_start")[0]["data"]
         self.assertEqual((start["model"], start["routed_model"],
                           start["routed_by"]), ("fast", "fast", "rule 1"))
-        self.pm("run", "finish", "t1", "--outcome", "failed")
+        os.environ["FAKE_MODE"] = "no_commit"
         # The task's own model wins over the rule.
         self.pm("task", "update", "t1", "--model", "slow")
         d = self.launch()

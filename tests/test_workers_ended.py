@@ -1,15 +1,8 @@
-"""A launched worker's end wakes the PM (pmtool/workers_ended.py,
-``needs_pm.workers_ended``, pmtool/request_wait.py): a running ``pm request
-wait`` returns within 2 seconds of a ``pm worker launch`` worker ending,
-says which task, model and runner, how it ended and how many commits its
-branch has; it only reads (no refresh, no run closed); it wakes once per
-ended worker; ``pm worker ps`` closing a failed run, or ``pm run finish``,
-clears it; state files are read defensively; the model and runner it
-prints are quoted for an agent reader.
+"""A launched worker's end wakes the PM once after the run is closed.
 
-The runner is a fake ``codex`` (``PM_CODEX_BIN``): a small Python script
-that sleeps, may commit, and exits with the code it is told. No real
-codex, claude or provider, no network; every worker is killed at the end.
+Reading needs_pm does not update the card or run. Older, open worker
+states are still reported. The fake Codex runner sleeps, may commit,
+and exits with the requested code.
 """
 
 import json
@@ -124,45 +117,37 @@ class WakeTest(EndedCase):
         item, = out["needs_pm"]["workers_ended"]
         self.assertEqual(item, {
             "slug": "t1", "run": 1, "model": "gpt-6.2-sol",
-            "runner": "codex", "status": "ended", "exit_code": 0,
-            "commits": 1, "transcript": d["transcript"]})
+            "runner": "codex", "status": "exited", "exit_code": 0,
+            "commits": 1, "transcript": d["transcript"],
+            "task_status": "review"})
         self.assertEqual(out["needs_pm"]["count"], 1)
-        # Read only: the state still says running and the run is open.
-        self.assertEqual(worker_runtime.read_state("demo", "t1")["status"],
-                         "running")
-        self.assertEqual(self.open_run(), [1])
-
-        # Not twice for the same worker; pm status still shows it.
+        self.assertEqual(self.open_run(), [])
         self.ended(d)
-        self.assertEqual(self.wait_json("--timeout", "0")[0], 1)
-        self.assertEqual(self.pj("status")["needs_pm"]["workers_ended"],
-                         [item])
-        # pm worker ps notices the clean exit: still open for review.
-        self.assertEqual(self.row()["status"], "exited")
-        self.assertEqual([i["status"] for i in self.listed()], ["exited"])
-        self.assertEqual(self.wait_json("--timeout", "0")[0], 1)
-        # pm run finish on the reviewed run clears it.
-        self.pm("run", "finish", "t1", "--outcome", "ok", "--no-archive")
-        self.assertEqual(self.listed(), [])
-        self.assertNotIn("needs_pm", self.pj("status"))
 
-    def test_failed_worker_says_how_and_ps_clears_it(self):
+        # Status can still show the card after wait already woke for it.
+        self.assertEqual(self.wait_json("--timeout", "0")[0], 1)
+        self.assertEqual(self.pj("status")["needs_pm"]["workers_ended"], [item])
+        self.assertIn("ended with 1 commit (exit 0): task is in review",
+                      self.pm("status"))
+        self.assertEqual(len(self.events("run_finish")), 1)
+        self.pm("project", "set", "--test-cmd", "test -f work.txt")
+        self.pm("merge", "t1")
+        self.assertEqual(self.pj("task", "show", "t1")["status"], "done")
+        self.assertEqual(len(self.events("run_finish")), 1)
+        self.assertEqual(self.listed(), [])
+
+    def test_failed_worker_wakes_with_the_run_already_closed(self):
         d = self.launch_codex(sleep=0.2, code=3, commit=False)
         rc, text = self.wait_text("--interval", "0.2", "--timeout", "30")
         self.assertEqual(rc, 0, text)
         lines = text.rstrip("\n").split("\n")
-        self.assertEqual(lines[0], LINE % ("t1", "0 commits", 3))
-        self.assertEqual(lines[-1], "Run pm worker ps --json and review "
-                         "each ended worker, then run pm request wait "
-                         "again.")
+        self.assertEqual(lines[0], "worker t1 (gpt-6.2-sol, codex) ended with "
+                         "0 commits (exit 3): task is in progress")
+        self.assertEqual(lines[-1], "Check each ended worker, then run pm "
+                         "request wait again.")
         self.ended(d)
-        self.assertEqual(self.open_run(), [1])  # the wait closed nothing
-        # pm worker ps closes the failed run: nothing is listed after.
-        r = self.row()
-        self.assertEqual((r["status"], r["stop_reason"], r["run_closed"]),
-                         ("failed", "error", 1))
         self.assertEqual(self.open_run(), [])
-        self.assertEqual(self.listed(), [])
+        self.assertEqual(self.listed()[0]["task_status"], "in_progress")
         self.assertEqual(self.wait_json("--timeout", "0")[0], 1)
 
     def test_running_worker_costs_a_stat_and_no_git(self):
@@ -199,6 +184,17 @@ class WakeTest(EndedCase):
         self.assertEqual(rc, 0)
         self.assertEqual([i["slug"] for i in
                           out["needs_pm"]["workers_ended"]], ["t1", "t2"])
+        self.assertEqual(self.wait_json("--timeout", "0")[0], 1)
+
+
+    def test_a_user_move_and_return_does_not_repeat_the_notification(self):
+        d = self.launch_codex(sleep=0.1)
+        self.ended(d)
+        self.assertEqual(self.wait_json("--timeout", "0")[0], 0)
+        self.pm("task", "move", "t1", "blocked")
+        self.ended(self.launch_codex("t2", sleep=0.1))
+        self.assertEqual(self.wait_json("--timeout", "0")[0], 0)
+        self.pm("task", "move", "t1", "review")
         self.assertEqual(self.wait_json("--timeout", "0")[0], 1)
 
 
@@ -303,7 +299,7 @@ class StateFilesTest(EndedCase):
         rc, text = self.wait_text("--timeout", "0")
         self.assertIn(LINE % ("t1", "an unknown number of commits", 0),
                       text)
-        self.assertNotIn("review each ended worker", text)
+        self.assertNotIn("check each ended worker", text.lower())
 
     def test_told_record_keeps_only_open_runs(self):
         self.start("t1")
