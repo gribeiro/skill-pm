@@ -246,19 +246,22 @@ the trial. The host itself uses `<trial>/bin/pm`.
   host in `trial.json`. On the Codex runner, the command is
   `codex exec --model <model id> --cd <worktree> --sandbox danger-full-access
   --json --skip-git-repo-check -`, with the brief on stdin. The worker
-  commits on `pm/<slug>` in its worktree and the session reviews it when
-  it ends.
+  commits on `pm/<slug>` in its worktree; when it ends pm closes its run
+  and moves the task to Review by itself, and the session reviews it.
 - **See:** with the opt-in, pm says it is starting the real runner, then
   prints `launched worker <slug> on <model>`. The Codex runner checks
   `codex login status` before starting `codex exec`. Later `pm request wait`
-  reports the worker under `workers_ended`, and `pm worker ps` says
-  `exited` or `failed`, with a `stop_reason` and the runner's error in the
-  verdict on failure. Without the opt-in, pm
+  reports the worker under `workers_ended` ("worker <slug> (<model>,
+  codex) ended with N commits (exit 0): task is in review"), and `pm
+  worker ps` says `exited` or `failed`, with a `stop_reason` and the
+  runner's error in the verdict on failure. Without the opt-in, pm
   refuses the launch and the session reports the error word for word.
 - **Check from outside:** `PM worker ps --json`: `exit_code` 0 and no
   `stop_reason` (`time_limit` means it was stopped at the time limit:
-  "does not work"); `PM run list <slug> --json` (a run whose note is `pm
-  worker launch (<runner>)`); `git -C <trial>/project log pm/<slug>`:
+  "does not work"); `PM run list <slug> --json` (a closed run whose note
+  is `pm worker launch (<runner>)`); `PM task show <slug> --json`
+  (`review`, owner `pm`, when the worker committed); `git -C
+  <trial>/project log pm/<slug>`:
   commits made since the run started, by the launched worker. Exit 0
   with no commit is "works with limits: the worker ran and could not
   commit" (a Codex sandbox such as `workspace-write` keeps `.git`

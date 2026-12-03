@@ -27,7 +27,8 @@ export function firstEvents(p) {
   if (fresh(cur, p)) return cur.req;
   var skip = ui.quietKinds ? ui.quietKinds().join(",") : "";
   var mine = { project: p, gen: state.gen, latest: undefined };
-  mine.req = api("GET", "/api/events?limit=" + FIRST_LIMIT + (p ? "&project=" + enc(p) : "") +
+  // All projects: not the events of projects hidden from the board (projects-shown.js).
+  mine.req = api("GET", "/api/events?limit=" + FIRST_LIMIT + (p ? "&project=" + enc(p) : "&hidden=0") +
                  (skip ? "&skip=" + enc(skip) : "")).then(function (data) {
     mine.latest = data && typeof data.latest_id === "number" ? data.latest_id : null;
     return data;

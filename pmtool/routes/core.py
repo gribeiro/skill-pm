@@ -28,7 +28,9 @@ def info(req):
             "self_restart": getattr(srv, "watcher", None) is not None}
 
 
-@route("GET", "projects", doc="""{projects, renamed}: ``renamed`` maps an
+@route("GET", "projects", doc="""{projects, renamed}: every project, hidden
+       ones too (``hidden`` 1: left out of the board's picker and All
+       projects); ``renamed`` maps an
        old name that ``pm project rename`` moved away from to the project's
        current name, so an open page can follow it""")
 def projects(req):
@@ -45,8 +47,10 @@ def project(req):
     return p
 
 
-@route("GET", "events", query="project=&since=&limit=&skip=",
-       doc="events with id > since (``skip``: kinds to leave out, comma-separated)")
+@route("GET", "events", query="project=&since=&limit=&skip=&hidden=",
+       doc="""events with id > since (``skip``: kinds to leave out,
+       comma-separated; ``hidden=0`` without ``project``: leave out the
+       events of projects hidden from the board)""")
 def events(req):
     """Events with id > since, oldest first.
 
@@ -69,14 +73,20 @@ def events(req):
     since = int_param(query, "since", None)
     skip = [k for k in (query.get("skip") or "").split(",") if k][:100]
     glob = GLOBAL_KINDS if project else ()
+    # The board's All projects leaves out hidden projects (settings-hide-
+    # projects); latest_id still counts every event.
+    unseen = (db.hidden_projects(conn)
+              if not project and query.get("hidden") == "0" else ())
     latest_id = db.latest_event_id(conn, project, global_kinds=glob)
     if since is None:
         events = db.list_events(conn, project, limit=limit,
-                                skip_kinds=skip, global_kinds=glob)[::-1]
+                                skip_kinds=skip, global_kinds=glob,
+                                skip_projects=unseen)[::-1]
         more = False
     else:
         newer = db.list_events(conn, project, limit=limit + 1, since=since,
-                               skip_kinds=skip, global_kinds=glob)
+                               skip_kinds=skip, global_kinds=glob,
+                               skip_projects=unseen)
         events, more = newer[:limit], len(newer) > limit
     out = {"project": project, "since": since, "latest_id": latest_id,
            "more": more, "events": events}

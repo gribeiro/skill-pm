@@ -409,17 +409,24 @@ class TestWhatGoesWrong(Case):
     def test_tasks_sent_back(self):
         self.f.task("twice", 0, moves=[(1, "in_progress")],
                     runs=[(1, 2, "failed", "Tests fail at 390 px"),
-                          (3, 4, "failed", "README rows missing"),
+                          (3, 4, "failed", "original verdict"),
                           (5, None, None, None)])
         self.f.task("once", 0, runs=[(1, 2, "failed", "no"), (3, 4, "ok", "")])
         self.f.task("done-3", 0, moves=[(9, "done")],
-                    runs=[(1, 2, "abandoned", ""), (3, 4, "failed", ""),
-                          (5, 6, "ok", "")])
+                    runs=[(1, 2, "ok", "earlier review passed"),
+                          (3, 4, "failed", ""), (5, 6, "ok", "")])
+        self.f.task("abandoned", 0,
+                    runs=[(1, 2, "abandoned", "stopped by the PM"),
+                          (3, 4, "ok", "review passed"), (5, 6, "ok", "")])
+        self.f.ev("twice", "run_verdict",
+                  {"run": 2, "verdict": "README rows missing"}, 6)
         d = self.run_findings()
         self.check_shape(d)
         got = {f["evidence"]["tasks"][0]: f for f in self.kinds(d,
                                                                 "sent_back")}
-        self.assertEqual(set(got), {"twice", "done-3"})
+        self.assertEqual(set(got), {"twice", "done-3", "abandoned"})
+        self.assertEqual(got["abandoned"]["detail"],
+                         "no reason for sending it back was written down.")
         self.assertEqual(got["twice"]["sentence"],
                          "The task twice needed 3 worker runs (2 failed); "
                          "the last reason it was sent back: “README rows "
@@ -442,10 +449,32 @@ class TestWhatGoesWrong(Case):
         self.check_shape(d)
         (f,) = self.kinds(d, "rework_rate")
         self.assertEqual(f["sentence"],
-                         "In Sprint S7, 4 of 6 tasks needed more than one "
-                         "worker run, against almost none in a usual "
+                         "In Sprint S7, 4 of 6 tasks had a failed or abandoned "
+                         "run, against almost none in a usual "
                          "sprint; they were now-0, now-1, now-2 and now-3.")
         self.assertEqual(f["evidence"]["counts"]["history"], 6)
+
+    def test_rerecorded_runs_do_not_raise_an_alarm(self):
+        self.normal_history()
+        self.f.sprint("Screenshots", 7)
+        slugs = ["shots-store-api", "themes-original"]
+        slugs.extend("shot-%d" % k for k in range(2, 10))
+        for k, slug in enumerate(slugs):
+            h = 24 * 7 + k
+            rs = [(h, h + 0.1, "ok", "review passed")]
+            if k < 4:
+                rs.append((h + 0.2, h + 0.3, "ok", "recorded again"))
+            if k < 2:
+                rs.append((h + 0.4, h + 0.5, "ok", "batch merge"))
+            self.f.task(slug, h, sprint="Screenshots", runs=rs)
+        self.f.task("needs-fix", 178, sprint="Screenshots",
+                    runs=[(178, 179, "failed", "tests failed"),
+                          (180, 181, "ok", "review passed"),
+                          (182, 183, "ok", "batch merge")])
+        d = self.run_findings(window="sprint", now=day(7.9))
+        self.assertEqual(self.kinds(d, "rework_rate"), [])
+        self.assertEqual([f["evidence"]["tasks"] for f in
+                          self.kinds(d, "sent_back")], [["needs-fix"]])
 
 
 class TestWhereWorkGetsStuck(Case):

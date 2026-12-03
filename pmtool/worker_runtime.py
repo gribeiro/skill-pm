@@ -49,13 +49,13 @@ runs and records show env var *names* only.
 
 State: ``<state>/workers/<project>/<slug>.json`` (the task's latest
 launch) and ``<state>/workers/<project>/<slug>/run-<n>/`` (``brief.md``,
-``transcript.log``, ``exit.json``), ``<state>`` as for squads. Exit is
-noticed lazily (``pm worker ps``, ``stop``, ``launch``, ``pm recover``).
-Exit 0 leaves the run open for the PM's review (``pm run finish``); any
-other end (non-zero, a signal, no exit record, the time limit) is recorded
-once as a ``run_finish`` with outcome ``failed`` and a verdict saying how
-(a non-zero exit quotes the runner's last error line), and ``pm worker
-stop`` records one with outcome ``abandoned``. No new event kinds.
+``transcript.log``, ``exit.json``), ``<state>`` as for squads. The wrapper
+records completion without a PM session or board. A clean exit closes
+the run as ``ok`` and hands committed work to the PM in Review. Other
+exits close the run as ``failed`` and hand it back in progress.
+``pm worker ps`` and ``pm recover`` also reconcile exits, including a
+wrapper killed with no exit record. ``pm worker stop`` records
+``abandoned``. No new event kinds.
 
 Before the claim a ``codex`` launch checks the login (``codex login
 status``); every launch has a time limit (``--max-minutes``,
@@ -63,6 +63,7 @@ status``); every launch has a time limit (``--max-minutes``,
 enforces: :mod:`pmtool.codex_preflight`.
 """
 
+import json
 import os
 import re
 import shlex
@@ -387,31 +388,28 @@ def _totals(st):
 
 
 def refresh(ctx, slug, st=None):
-    """Read worker ``slug``'s state, noticing an exit. A clean exit (0)
-    leaves the run open for review; any other end closes it as
-    ``failed`` (a ``run_finish`` whose verdict says why), once. Returns the
-    state with ``alive`` set, or ``{}`` if the task never had a pm
-    worker."""
+    """Reconcile a recorded exit, or a wrapper that went away without one."""
     st = read_state(ctx.project, slug) if st is None else st
     if not st:
         return {}
-    check = wrapper_check(st["pid"]) if st.get("pid") and \
-        st.get("status") == "running" else False
-    # None: ps gave no answer; the run stays running, checked next time.
-    alive = check is not False
-    st["alive"] = alive
-    if check is None:
-        st["liveness"] = "unknown"
-    if alive or st.get("status") != "running":
+    st["alive"] = False
+    if st.get("status") != "running":
         return st
     ex = _exit_info(st)
-    totals = _totals(st)
-    reason = stop_reason(st, ex, totals)
+    if not ex or st.get("stopped"):
+        check = wrapper_check(st["pid"]) if st.get("pid") else False
+        if check is not False:
+            st["alive"] = True
+            if check is None:
+                st["liveness"] = "unknown"
+            return st
+        # The wrapper may have written its exit while we checked its pid.
+        ex = _exit_info(st)
+    reason = stop_reason(st, ex, _totals(st))
     st.update({"status": "exited" if reason is None else "failed",
                "exit_code": ex.get("returncode"), "signal": ex.get("signal"),
                "ended": ex.get("ended") or db.now(), "stop_reason": reason})
     if reason == "error":
-        # The runner's own words (pmtool/codex_preflight.py), masked.
         from pmtool import codex_preflight, transcript_mask
         st["error"] = codex_preflight.last_error(
             st.get("transcript"), st.get("format"),
@@ -419,35 +417,74 @@ def refresh(ctx, slug, st=None):
         if st["error"]:
             st["error"] = _redact(ctx.conn, st.get("model"),
                                   [st["error"]])[0]
-    if reason is not None:
-        st["run_closed"] = _close_run(ctx, slug, st, "failed")
-    elif ex.get("returncode") == 0:
-        # A model Codex's catalog gave is verified by its first exit 0.
-        from pmtool import codex_models
-        try:
-            codex_models.mark_verified(ctx.conn, st.get("model"))
-        except Exception:  # noqa: BLE001 - it must not stop the refresh
-            pass
+    from pmtool import workers_ended
+    st["commits"] = workers_ended.commits(ctx.conn, ctx.project, st, slug)
+    note = (_success_note(st["commits"]) if reason is None
+            else "pm worker: " + exit_text(st))
+    outcome = ("ok" if reason is None else
+               "abandoned" if reason == "stopped" else "failed")
+    st["run_closed"] = _close_run(ctx, slug, st, outcome, note)
     _save(ctx, slug, st)
     return st
 
 
-def _close_run(ctx, slug, st, outcome):
-    """Finish the worker's run (if it is still the task's open one) with
-    a verdict naming how the worker ended; returns the run number or
-    None."""
-    open_runs = [r for r in runs.list_runs(ctx.conn, ctx.project, slug)
-                 if r["finished"] is None]
-    if not open_runs or open_runs[-1]["run"] != st.get("run"):
-        return None
-    runs.finish_run(ctx.conn, ctx.project, slug, outcome,
-                    verdict="pm worker: " + exit_text(st))
-    return st.get("run")
+def _success_note(count):
+    if count is None:
+        return ("worker ended (exit 0): could not count commits: "
+                "look at its worktree")
+    if count == 0:
+        return "worker ended without a commit: look at its worktree"
+    return "worker ended (exit 0, %d commit%s): ready for review" % (
+        count, "" if count == 1 else "s")
+
+
+def _close_run(ctx, slug, st, outcome, note=None):
+    """Close the matching open run and hand off its card in one write."""
+    from pmtool import run_handoff, transcripts
+
+    conn, project = ctx.conn, ctx.project
+    with db.write_tx(conn):
+        task = db.get_task(conn, project, slug)
+        if task is None:
+            return None
+        latest = runs.list_runs(conn, project, slug)[-1:]
+        if not latest or latest[0]["run"] != st.get("run"):
+            return None
+        run = latest[0]
+        current = read_state(project, slug)
+        if current.get("run") == st.get("run") and current.get("stopped"):
+            # A stop request may have arrived after refresh read the state.
+            st.update(status="failed", stop_reason="stopped", stopped=True)
+            st.pop("error", None)
+            outcome, note = "abandoned", None
+        if run["finished"] is not None:
+            # A concurrent refresh may have committed before saving state.
+            return run["run"] if (run["verdict"] or "").startswith(
+                "pm worker: ") else None
+        verdict = "pm worker: " + (note if outcome == "ok" else exit_text(st))
+        runs.finish_run(conn, project, slug, outcome, verdict=verdict,
+                        archive=False)
+        if note is not None and not run_handoff.moved_since_start(conn, task):
+            status = "review" if outcome == "ok" and st.get("commits") else \
+                "in_progress"
+            run_handoff.move(conn, project, task, run["run"], status, note)
+        if outcome == "ok":
+            # A model Codex's catalog gave is verified by its first exit 0.
+            from pmtool import codex_models
+            try:
+                codex_models.mark_verified(conn, st.get("model"))
+            except Exception:  # noqa: BLE001 - it must not stop the refresh
+                pass
+    if run.get("transcript"):
+        transcripts.archive_run(conn, project, task, run)
+    return run["run"]
 
 
 def _save(ctx, slug, st):
-    write_state(ctx.project, slug, {k: v for k, v in st.items()
-                                    if k not in ("alive", "liveness")})
+    with db.write_tx(ctx.conn):
+        if read_state(ctx.project, slug).get("run") == st.get("run"):
+            write_state(ctx.project, slug, {k: v for k, v in st.items()
+                                            if k not in ("alive", "liveness")})
 
 
 def exit_text(st):
@@ -714,7 +751,13 @@ def cmd_launch(ctx, args):
         os.makedirs(rdir, exist_ok=True)
         with open(brief_file, "w", encoding="utf-8") as f:
             f.write(full)
-        wrap = [sys.executable, "-I", WRAP, "--deadline",
+        start_head = gitops.run_git(wt, "rev-parse", "HEAD")
+        from pmtool import worker_complete
+        finish = [sys.executable, "-I", worker_complete.__file__, ctx.project,
+                  slug, str(n), paths.state_dir(), str(db.db_path()),
+                  os.path.expanduser("~")]
+        wrap = [sys.executable, "-I", WRAP, "--finish", json.dumps(finish),
+                "--deadline",
                 str(codex_preflight.deadline_seconds(max_minutes)),
                 exit_file,
                 brief_file if stdin == "brief" else "-", "--",
@@ -723,11 +766,8 @@ def cmd_launch(ctx, args):
             pid = sr._spawn(wrap, wt, transcript, transcript, env)
         finally:
             env = None
-        if t["status"] != "in_progress" or t["owner"] != "worker" or \
-                t["branch"] != branch:
-            db.update_task(ctx.conn, ctx.project, slug,
-                           status="in_progress", owner="worker",
-                           branch=branch)
+        db.update_task(ctx.conn, ctx.project, slug, status="in_progress",
+                       owner="worker", branch=branch)
         rec = {"runner": kind, "pid": pid, "transcript": transcript,
                "brief_file": brief_file, "worktree": wt, "format": fmt,
                "argv": shown, "env_set": env_set}
@@ -740,11 +780,13 @@ def cmd_launch(ctx, args):
               "runner": kind, "pid": pid, "status": "running",
               "started": db.now(), "transcript": transcript,
               "brief_file": brief_file, "exit_file": exit_file,
-              "worktree": wt, "branch": branch, "argv": shown,
+              "worktree": wt, "branch": branch, "start_head": start_head,
+              "argv": shown,
               "env_set": env_set, "format": fmt, "max_turns": max_turns,
               "max_minutes": max_minutes,
               "model_id": m.get("model_id") or ""}
-        write_state(ctx.project, slug, st)
+        with db.write_tx(ctx.conn):
+            write_state(ctx.project, slug, st)
         info.update(pid=pid, run=started["run"],
                     created_worktree=made["created_worktree"],
                     created_branch=made["created_branch"])
@@ -888,15 +930,21 @@ def cmd_stop(ctx, args):
     slug, st = _require_state(ctx, args.slug)
     pid = st.get("pid")
     out = {"slug": slug, "pid": pid, "run": st.get("run"), "signals": []}
+    if st.get("alive"):
+        if st.get("liveness") == "unknown":
+            # Never signal a group whose command line wasn't read.
+            raise cli.PMError(BUSY_TEXT % (slug, pid))
+        with db.write_tx(ctx.conn):
+            ended = bool(_exit_info(st))
+            if not ended:
+                st["stopped"] = True
+                _save(ctx, slug, st)
+        if ended:
+            st = refresh(ctx, slug)
     if not st.get("alive"):
         out.update(was_running=False, status=st.get("status"),
                    stop_reason=st.get("stop_reason"))
         return out, "worker %s was not running (%s)" % (slug, st["status"])
-    if st.get("liveness") == "unknown":
-        # Never signal a process group whose command line wasn't read.
-        raise cli.PMError(BUSY_TEXT % (slug, pid))
-    st["stopped"] = True
-    _save(ctx, slug, st)
     gone, out["signals"] = sr.terminate(pid, kill=os.killpg)
     if not gone:
         raise cli.PMError("worker pid %s did not exit after %s"

@@ -6,7 +6,7 @@
 
 30 | `pm project show` | show the project brief |
 
-40 | `pm project list` | list all projects |
+40 | `pm project list` | list all projects (a hidden one marked `(hidden)`) |
 
 50 | `pm project rename OLD NEW [--dry-run] [--force] [--db-only]` | change a project's id everywhere: tasks, events, folders, worktrees and how pm finds it in the repo (see [Renaming a project](#renaming-a-project)) |
 
@@ -55,6 +55,8 @@
 10 - `pm project set` flags: `--goal`, `--base` (base branch), `--test-cmd`, `--conventions`, `--prefers-pr/--no-prefers-pr`, `--auto-merge/--no-auto-merge`, `--auto-push/--no-auto-push`, `--max-workers N`, `--worker-model NAME`, `--archive-after DAYS`, `--test-timeout SECONDS` (`-` goes back to 900), `--qa/--no-qa`, `--qa-squad NAME`, `--qa-scope GLOB ...`, `--qa-budget USD` (`-` clears it; the user's only: refused to agents and without a terminal) (see [Project settings](#project-settings) and [QA at sprint end](#qa-at-sprint-end)).
 
 20 - Tasks have a status (`backlog`, `in_progress`, `review`, `blocked`, `done`), a priority (`P0`, `P1`, `P2`), an owner (`pm`, `worker`, `you`), a branch, notes, dependencies, a sprint and an optional squad. `pm task add` takes `--detail`, `--priority`, `--owner`, `--dep SLUG` (repeatable, or `a,b`), `--squad NAME`, `--sprint NAME` `--request N` (filed for request N: its `task_add` event records `source: "request:<N>"`, as for the tasks a request's assistant files) and `--roadmap ID` (filed for approved roadmap goal ID, into its sprint: `source: "roadmap:<ID>"`; refused for a goal that isn't approved, into another sprint than a planned goal's, or by an agent that isn't the PM; `pm task show --json` has `roadmap_item: {id, title, state, sprint}`) and `--insight ID` (filed from Insights finding ID, as `pm insights --json` gives it: its `task_add` event records `insight: "<ID>"` beside its usual source, and the finding's `followup` then shows the task), or `--insight-run RUN --insight KEY` (filed from the analyst's insight KEY of run RUN, by you or the PM: its `task_add` event records `insight_run`, `insight_key` and `insight_id`, and the insight records it as acted in the same transaction: "Filed as SLUG", or "The PM filed SLUG from this"); new tasks default to the active sprint, and `--sprint ""` leaves a task unscheduled.
+
+25 - Worker handoff: a launched worker with new commits and exit 0 moves its In progress card to Review, owned by the PM. A failure or no new commits leaves it In progress with a note for the PM. The handoff respects cards moved while the worker ran and cards owned by you. For a sub-agent, `pm run finish --outcome ok` sends an eligible card to Review unless you pass `--no-move`. `pm merge` takes reviewed work to Done.
 
 30 - `pm task move` takes `--owner` and `--branch`. `--note TEXT` sets the notes and logs a `note` event; `--append-note TEXT` adds TEXT on a new line instead.
 

@@ -1,5 +1,5 @@
 """The demo story (scripts/demo_story.py): the believable project the
-README's screenshots come from. Each board feature has content, the same
+README's demos come from. Each board feature has content, the same
 ``now`` gives the same data, the history ends just before ``now``, and
 seeding stays fast. No Chrome."""
 
@@ -307,11 +307,17 @@ class BoardShotsFlags(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()):
                 shots.parse_args(bad)
 
-    def test_readme_shots_are_the_readmes_images(self):
+    def test_readme_demos_exist_and_loop(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for _, rel, _ in shots.README_SHOTS:
-            self.assertIn("](%s)" % rel, readme)
-            self.assertTrue((ROOT / rel).is_file(), rel)
+        for filename in ("request-to-done.gif", "needs-you.gif", "roadmap.gif"):
+            with self.subTest(filename=filename):
+                rel = "docs/design/shots/readme/" + filename
+                self.assertIn("](%s)" % rel, readme)
+                data = (ROOT / rel).read_bytes()
+                self.assertEqual(data[:6], b"GIF89a")
+                self.assertEqual(int.from_bytes(data[6:8], "little"), 1440)
+                self.assertLess(len(data), 600_000)
+                self.assertIn(b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00", data)
 
 
 if __name__ == "__main__":
