@@ -39,7 +39,7 @@ Six kinds of repetition appear in the suggestions.
 |---|---|
 | A task filed again and again: the same slug with a different number (`board-leftovers-2`, `-3`, ...) | in 3 or more sprints |
 | The same step, word for word, written into briefs (8 words or more) | in 5 or more briefs over 3 or more sprints, and not already in a convention page |
-| Instructions to run a script under `scripts/` or `tests/` or use its results | in 5 or more briefs over 3 or more sprints, excluding scripts already run by the project's test command |
+| A script under `scripts/` or `tests/` used as a step | in 5 or more briefs over 3 or more sprints, excluding scripts already run by the project's test command |
 | A problem that keeps coming back | 5 or more attempts for one knowledge base problem, spanning at least 3 sprints or coming from at least 5 distinct tasks. For a QA bug area, 5 or more bugs over at least 3 sprints |
 | Triage items filed again and again | 5 or more items from the same source over 3 or more sprints, grouped by text before the first colon. Case and spacing are ignored, and duplicates count |
 | The same request asked again | 3 or more requests that share most of their words, on 3 or more days |
@@ -54,20 +54,21 @@ Two rules apply to all of them:
 - **Enough history first.** A project with fewer than 5 closed sprints or
   30 done tasks gets no suggestion, and one line saying why.
 
-The evidence shows the count behind each suggestion, such as “run or
-results requested in 13 briefs over 10 sprints”, “5 attempts from 5
-tasks”, or “5 triage items over 4 sprints (2 closed as duplicates)”.
+The evidence shows the count behind each suggestion, such as “used as a
+step in 7 briefs over 6 sprints”, “5 attempts from 5 tasks”, or “5 triage
+items over 4 sprints (2 closed as duplicates)”.
 
-For each script, pm counts a brief once when a sentence asks the worker
-to run the script, use it for a check, or use a result such as its
-screenshots or report. For example, “Check in real Chrome with
-`scripts/board_shots.py`” and “Screenshots at 390, 1024 and 1440 using
-`scripts/board_shots.py`” both count. The rule looks for a run command or
-an instruction that links a check or result to a literal path in the same
-sentence. Bare mentions, nicknames such as “the shots script”, and
-paraphrases outside those patterns are omitted. A direct instruction to
-build or edit the named script excludes that brief for that script, even
-if the brief also asks to run it.
+pm counts a script once per brief that uses its literal path as the
+means of a step, unless the brief directly asks to build or edit that
+script. The rule looks for run instructions, results such as “screenshots
+from `scripts/probe_shots.py`”, checks or retakes that say “with” or
+“using”, a parenthetical path after a check or pass, or an instruction to
+reuse the script, including by import. A done definition can use any of
+these forms. Bare paths in file lists, plain bug reports, and references
+to another script as a neighbor do not supply a step. The rule reads
+wording in the brief. It cannot tell whether the script ran, determine
+which files a task actually changed, or recognize nicknames and uses
+worded outside those patterns.
 
 The test-command exclusion follows up to three levels of literal calls
 in repository files of up to 256 KiB. It reads root-relative shell

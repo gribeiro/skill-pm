@@ -11,9 +11,8 @@ The detectors:
 * ``brief_step``: one normalized sentence of 8 or more words in the
   details of :data:`MIN_BRIEFS` or more tasks over 3 or more sprints, not
   already in a live convention page;
-* ``named_script``: instructions to run a script or use its results in 5
-  or more briefs over 3 or more sprints, excluding scripts the test
-  command runs;
+* ``named_script``: scripts used as a step in 5 or more briefs over 3
+  or more sprints, excluding scripts the test command runs;
 * ``problem_returns``: a knowledge base problem with 5 or more attempts
   across at least 3 sprints or from at least 5 tasks, or a QA bug area (the
   ``bug_area`` grouping of :mod:`pmtool.findings`) with 5 or more bugs
@@ -101,15 +100,21 @@ _RUN_SCRIPT = re.compile(
     _DIRECTIVE + r"(?:run|rerun|execute|invoke)\s+(?:the script\s+)?"
     r"[`'\"]?(?:" + _INTERPRETER + r"\s+)?(?:\./)?" + PATH_RE.pattern,
     re.I)
-_RESULT_SCRIPT = re.compile(
-    _DIRECTIVE + r"(?:(?:check|verify|test)\s+[^`]*?\b(?:with|using)|"
-    r"(?:(?:take|capture|collect|record|attach|review|compare|use)\s+)?"
-    r"(?:the\s+)?(?:screenshots?|output|results?|reports?|logs?|evidence)"
-    r"\b[^`]*?\b(?:from|with|using|of))\s+" + _BRIEF_SCRIPT_PATH, re.I)
+# A path can supply the means of a step without a direct run instruction.
+_SCRIPT_USE = re.compile(
+    r"(?:" + _DIRECTIVE + r"(?:check|verify|test|retake)\b[^`()[\]]*?"
+    r"\b(?:with|using)\s+"
+    r"|\b(?:screenshots?|output|results?|reports?|logs?|evidence)\b"
+    r"[^`()[\]]*?\b(?:from|with|using|of)\s+"
+    r"|\b(?:check|pass)\b[^()[\]]*?[\[(]\s*"
+    r"|(?:^|[\[(]\s*)reuse\s+)"
+    + _BRIEF_SCRIPT_PATH, re.I)
+_REPORTED_FAILURE = re.compile(
+    r"[`'\"]?\s+(?:hangs?|crashes?|fails?|times? out)\b", re.I)
 _EDIT_SCRIPT = re.compile(
     _DIRECTIVE + r"(?:add|build|change|create|edit|extend|fix|implement|"
-    r"modify|patch|refactor|rename|replace|rewrite|update|write)\s+"
-    + _BRIEF_SCRIPT_PATH, re.I)
+    r"modify|patch|refactor|rename|replace|rewrite|update|write)"
+    r"(?:\s*:\s*|\s+(?:the script\s+)?)" + _BRIEF_SCRIPT_PATH, re.I)
 _SCRIPT_TOKEN = re.compile(r"(?:\./)?([\w./-]+\.(?:sh|py))")
 _SHELL_PREFIX = re.compile(r"(?:exec|command|env|if|then|elif|else|do|!|"
                            r"[A-Za-z_]\w*=.*)")
@@ -729,26 +734,27 @@ def _test_cmd_paths(test_cmd, repo):
 
 
 def named_script(ctx):
-    """Count each brief that asks for a script's run or results."""
-    named, result_only = {}, set()
+    """Count a script once per brief that uses it as a step."""
+    named = {}
     for slug, sents in ctx.sentences().items():
-        changed, runs, uses = set(), set(), set()
+        changed, used = set(), set()
         for raw in sents:
             line = _BULLET.sub("", raw)
-            if match := _EDIT_SCRIPT.match(line):
-                paths = changed
-            elif match := _RUN_SCRIPT.match(line):
-                paths = runs
-            elif match := _RESULT_SCRIPT.match(line):
-                paths = uses
+            edit = _EDIT_SCRIPT.match(line)
+            run = _RUN_SCRIPT.match(line)
+            if edit:
+                if not ctx.pm_wrote(norm(raw)):
+                    changed.add(edit[1])
+            elif run:
+                if not ctx.pm_wrote(norm(raw)):
+                    used.add(run[1])
             else:
-                continue
-            if not ctx.pm_wrote(norm(raw)):
-                paths.add(match[1])
-        for path in (runs | uses) - changed - ctx.test_paths:
+                for use in _SCRIPT_USE.finditer(line):
+                    if (not _REPORTED_FAILURE.match(line, use.end())
+                            and not ctx.pm_wrote(norm(raw))):
+                        used.add(use[1])
+        for path in used - changed - ctx.test_paths:
             named.setdefault(path, set()).add(slug)
-            if path not in runs:
-                result_only.add(path)
 
     out = []
     for path in sorted(named):
@@ -758,16 +764,12 @@ def named_script(ctx):
             continue
         span = "%s over %s" % (_n(len(slugs), "brief"),
                                _n(len(sprints), "sprint"))
-        request = "run `%s`" % path
-        counted = "run requested"
-        if path in result_only:
-            request += " or use its results"
-            counted = "run or results requested"
+        counted = "used as a step in %s" % span
         out.append(suggestion(
             "named_script", path, "check",
-            "In %s, workers were asked to %s. A check could require evidence "
-            "from that script before a merge." % (span, request),
-            "briefs", "%s in %s" % (counted, span),
+            "`%s` was %s. A check could require evidence from that script "
+            "before a merge." % (path, counted),
+            "briefs", counted,
             len(slugs), sprints, ctx.in_window(slugs),
             tasks=ctx.newest(slugs), plugin=path))
     return out
