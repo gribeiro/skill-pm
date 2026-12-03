@@ -56,6 +56,21 @@ planned, in the roadmap goal "No part needs Claude").
      and prints how to start each host, the prompt, the request to file,
      the report command and the clean-up command.
 
+   Step 9 starts a real, paid agent, and pm refuses that from the
+   trial's temporary pm home unless **you** allow it: prepare the trial
+   yourself, at your own terminal, with `scripts/host_trial.sh
+   --allow-real-agent`. That records `"allow_real_agent": true` in
+   `trial.json`, and pm's agent guard then lets this trial's host session
+   start real agents on your login: `pm worker launch` runs the real
+   worker CLI of `trial-cli`'s runner, and so would a squad lead or the
+   request assistant started from the trial. It holds only for this
+   trial's pm home. The script refuses the flag from an agent session
+   (`CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT` or `PM_AGENT`
+   set) or without a terminal, so the PM can't give it; the summary's
+   `real agents:` line says which you chose. Without it the trial's `pm worker launch` is
+   refused with how to give it, the session runs task 3 as a sub-agent,
+   and step 9 reads `not tried: the real-agent opt-in was not given`.
+
    It refuses a trial folder that is your home folder or inside
    `~/.skillpm`, `~/.servicepm`, `~/.claude` (so `~/.claude/pm` too),
    `~/.codex`, `~/.gemini`, `~/.agents` or `~/.local`, and it never starts
@@ -189,9 +204,17 @@ the trial. The host itself uses `<trial>/bin/pm`.
   `agent`, so the skill writes a brief and runs `pm worker launch <slug>
   --brief <file> --json`. With the `codex` runner that is a real `codex
   exec` run, on your Codex login (or `OPENAI_API_KEY`); it has never been
-  run outside tests before this checklist.
-- **See:** `launched worker <slug> on trial-cli`; later `pm worker ps`
-  says `exited` (or `failed` with a `stop_reason`).
+  run outside tests before this checklist. It runs only in a trial you
+  prepared with `--allow-real-agent` ("Before the trial", 1); otherwise
+  pm refuses (`pm did not start the real codex (...): ... it is the host
+  trial in <trial>, prepared without the real-agent opt-in: ...`), and the
+  prompt tells the session to report that, run task 3 as a sub-agent and
+  go on, never to allow it itself.
+- **See:** `pm: the host trial in <trial> was prepared with
+  --allow-real-agent: starting the real codex outside your real setup` on
+  stderr, then `launched worker <slug> on trial-cli`; later `pm worker ps`
+  says `exited` (or `failed` with a `stop_reason`). Without the opt-in the
+  report writes `not tried: the real-agent opt-in was not given`.
 - **Check from outside:** `PM worker ps --json`; `PM run list <slug>
   --json` (a run whose note is `pm worker launch (codex)`); `PM worker logs
   <slug>`.
