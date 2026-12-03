@@ -105,8 +105,8 @@ class TrialRealAgentLaunchTest(RealAgentCase):
         trial, out = self.prepare("plain")
         with open(os.path.join(trial, "trial.json")) as f:
             self.assertIs(json.load(f)["allow_real_agent"], False)
-        self.assertIn("real agents: not allowed: pm refuses to start the "
-                      "real codex from this trial", out)
+        self.assertIn("real agents: not allowed: pm refuses to start real "
+                      "agents from this trial", out)
         brief = self.task3(trial)
         proc = self.pm(trial, "worker", "launch", "textkit-cli", "--brief",
                        brief, "--json", rc=2)
@@ -122,9 +122,8 @@ class TrialRealAgentLaunchTest(RealAgentCase):
         # The prompt says what to do then.
         with open(os.path.join(trial, "prompt-codex.txt")) as f:
             prompt = f.read()
-        self.assertIn("If pm refuses to start the real codex", prompt)
-        self.assertIn("run task 3 as one of your own sub-agents instead and "
-                      "go on with the other steps. Do not try to allow it "
+        self.assertIn("If pm refuses to start a real agent", prompt)
+        self.assertIn("continue with the other tasks. Do not try to allow it "
                       "yourself (no PM_ALLOW_REAL_AGENT", prompt)
         self.assert_no_host_started()
 

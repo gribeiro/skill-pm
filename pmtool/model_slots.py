@@ -24,7 +24,8 @@ with ``max_workers`` 3 and ``gpt-6.2-sol`` 4, seven workers can run at once.
   pool of its routed model (:func:`pmtool.routing.decide`).
 * **At the limit** ``pm run start`` and ``pm worker launch`` refuse a run
   on a model whose own pool is full (:func:`refusal`), before any claim,
-  worktree or run. The shared pool is reported, never refused, as before.
+  worktree or run. A worker claim reserves capacity until its run is
+  recorded or the launch fails. The shared pool is reported, never refused.
   A full pool never lends slots to another.
 
 The idle-slots line and ``pm request wait``'s wake-up per pool are in
@@ -248,13 +249,19 @@ def for_next(conn, project, tasks):
 def refusal(conn, project, model, slug):
     """The refusal text when a run of ``slug`` on ``model`` would go over
     the model's own slots, else None. Runs of ``slug`` itself don't count
-    (a forced start abandons them). Shared models: never refused."""
+    (a forced start abandons them). Pending worker launches also count.
+    Shared models: never refused."""
     own = load(conn, project)
     if model not in own:
         return None
     n = own[model]
-    busy = [r["slug"] for r in open_runs(conn, project)
-            if r["model"] == model and r["slug"] != slug]
+    from pmtool import launch_claim
+    busy = dict.fromkeys(r["slug"] for r in open_runs(conn, project)
+                         if r["model"] == model and r["slug"] != slug)
+    # A worker holds its claim until after it records its run. Count it
+    # once during the overlap, and count claims even before a run exists.
+    busy.update(dict.fromkeys(launch_claim.worker_reservations(
+        conn, project, model)))
     if len(busy) < n:
         return None
     return ("pm did not start %s: model %s has %d of %d worker slots in use "
@@ -267,7 +274,9 @@ def refusal(conn, project, model, slug):
 def check(conn, project, model, slug):
     """:func:`refusal` as an error (``cli.PMError``), for ``pm run start``
     and ``pm worker launch``."""
-    why = refusal(conn, project, model, slug)
+    from pmtool import db
+    with db.read_tx(conn):
+        why = refusal(conn, project, model, slug)
     if why:
         from pmtool import cli
         raise cli.PMError(why)

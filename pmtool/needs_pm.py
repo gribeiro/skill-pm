@@ -310,8 +310,7 @@ def summary_line(n, user=None):
                     "answer the lead there (pm squad say NAME \"...\")")
     idle = [e for e in n.get("idle_slots", []) if not e.get("hold")
             and e.get("counts") is not False]
-    for e in idle:
-        todo.append(idle_slots.todo(e))
+    todo.extend(idle_slots.todos(idle))  # once, however many pools
     if n.get("workers_ended"):
         from pmtool import workers_ended
         todo.append(workers_ended.TODO)
