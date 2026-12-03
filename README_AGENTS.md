@@ -394,7 +394,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Runs and stats
 
-<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, 2259ea15 -->
+<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, 24842bb7 -->
 | command | does |
 |---|---|
 | `pm insights [--window sprint\|N\|all] [--all]` | findings to act on, one sentence each: what keeps going wrong, where the work gets stuck, what it cost (default: the last 3 sprints; at most 5 per question, `--all`: every one; `--json`: as `GET /api/insights/findings`) |
@@ -407,6 +407,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm insights fail REASON [--run N]` | stop a running analyst run with a reason (the analyst, you or the PM); nothing it wrote is kept |
 | `pm insights history KEY` | one conclusion (by its key) in every finished run, newest first, with what you did about each |
 | `pm insights memory` | what the next analyst run is told about your reactions: the knowledge base page `analyst-corrections` and the dismissed keys with their reasons |
+| `pm insights plugins [--all]` | work this project keeps repeating that a plugin could take over, counted from its history with no model: each suggestion's sentence, its tasks and sprints, and how often it happened, never hours. `--all` adds the answered ones; `--json`: as the route |
 | `pm insights runs [--limit N]` | the Insights analyst's runs, newest first: state, kind, sprint, insights, cost, turns |
 | `pm insights say TEXT\|-` | the analyst run only: what it is reading now, for the page's band |
 | `pm insights show [RUN]` | the analyst's conclusions from the newest finished run (or run RUN), with receipts, your reactions and "Also on {date}" (`--json`: as `GET /api/insights/<project>/current`) |
@@ -926,7 +927,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, f3af8f6d -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 52d46d1b -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects, plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1030,6 +1031,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/insights/<project>/history/<key>` | one conclusion across finished runs, as `pm insights history KEY --json`: `{project, key, insights: [{run, insight, at, rank, headline, state}]}` |
 | `POST /api/insights/<project>/run` / `GET /api/insights/<project>/run` | `{}`: start the analyst as you: 202 + `{run, launch: {session, log, max_turns, budget_usd, model}}`; 409 while one runs, 400 when the assistant is off / the latest run, settled first: `{latest, launch}` ([docs/insights-store.md](docs/insights-store.md), 13) |
 | `GET /api/insights/<project>/runs?limit=` / `GET /api/insights/<project>/runs/<run>` | the analyst's runs, newest first (`pm insights runs --json`) / one run's conclusions (the payload of `current`) |
+| `GET /api/plugin-suggestions/<project>?all=` | as `pm insights plugins --json`: `{project, generated, history: {closed_sprints, done_tasks, enough}, suggestions: [{id, detector, kind, plugin, sentence, subject, evidence, saving, answer}], answered, note}`; `all=1` adds declined ones |
 | `GET /api/needs?project=` | Needs you as questions ([docs/needs-you.md](docs/needs-you.md), section 5): `{project, items, answered, kept, count}`; each item has `key` (`task:SLUG`, `squad:NAME`, `request:ID`), `kind`, `asker`, `question` and `questions` with their choices; no `project`: every project |
 | `GET /api/needs?project=&rows=` | the board strip's read: `rows` (task ids, comma separated, may be empty) names the tasks whose questions to send; `items` holds those and the items not about a task, `waiting` is `{task id: updated}` for every waiting task, `brief` is true; `count`, `answered`, `kept` as the full read |
 | `GET /api/needs` / `POST /api/needs/<project>/answer`: `held` | on each answer in `answered` its squad's lead hasn't read because you stopped it, and on an answer that went to such a lead: the thread's line (stored, not woken); else null or left out |
