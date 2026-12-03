@@ -25,7 +25,7 @@ def cmd_tui(ctx, args):
 
     ctx.require_project()
     try:
-        tui_terminal.run(ctx.conn, tui_model.State(ctx.project))
+        tui_terminal.run(ctx.conn, tui_model.State(ctx.project, repo_hint=ctx.repo))
     except KeyboardInterrupt:
         ctx.exit_code = 130
     except curses.error:

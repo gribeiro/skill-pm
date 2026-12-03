@@ -1,40 +1,13 @@
-"""``needs_pm.workers_ended``: a launched worker ended and its run is open.
+"""Read the launched workers the PM should hear about.
 
-A host's sub-agent ends back into the PM's session by itself; a worker
-started with ``pm worker launch`` (a Codex worker, an Opus worker under a
-Codex PM) is a detached process, and nothing tells the PM it ended. So
-``pm request wait``, which a waiting PM keeps running, returns for it
-(docs/spikes/mixed-model-routing.md, sections 5 and 8, task 4).
+The wrapper records the end and hands back the card. This module only
+reads the result: status and request wait must work without changing runs
+or cards. A completed worker is shown while it is the task's latest run
+and the task is in progress or review. Older wrappers can still report
+an exit for their open run until it is closed.
 
-:func:`for_needs_pm` is the rule, one place, and it only reads (it never
-calls ``worker_runtime.refresh``, never closes or changes a run): a ``pm
-worker`` state of the project (``<pm home>/workers/<project>/<slug>.json``)
-whose run is still the task's open run and that either
-
-* says ``running`` while its ``exit.json`` exists (the worker ended and
-  nobody has looked yet: ``status: "ended"``), or
-* says anything else (``exited``: a clean exit 0 that ``pm worker ps``
-  noticed, ``status: "exited"``; a ``failed`` state, whatever its stop
-  reason, whose run is somehow still open: ``"ended"``).
-
-Each item: ``{slug, run, model, runner, status, exit_code, commits,
-transcript}``; ``commits`` is the number of commits on the worker's branch
-not on the project's base (one ``git rev-list --count``, run only for an
-ended worker; None when git can't say). It clears when the run closes:
-``pm worker ps`` closes a failed one (``refresh``), ``pm run finish`` a
-reviewed one. A worker killed with no exit record is not seen here (that
-takes ``ps``; ``pm worker ps`` and ``pm recover`` find it).
-
-Cheap: no worker folder, no work; otherwise one ``listdir``, one small
-JSON read per state, and for ``running`` ones one ``os.stat``. Between full
-checks ``pm request wait`` only stats the exit files of the workers that
-were running (:func:`watch_paths`, :func:`appeared`).
-
-Once per ended worker: ``pm request wait`` returns for an item only when
-the PM was not told of that run before (:func:`gate`, :func:`told`, the
-internal project pref :data:`TOLD_KEY`); ``pm status`` and the other
-commands ``needs_pm`` leads show every item each time. Standard library
-only.
+Request wait wakes once per run (gate/told). It also watches exit files
+so it can report exits from older wrappers that do not write to the DB.
 """
 
 import json
@@ -98,16 +71,14 @@ def appeared(paths_):
     return any(_exists(p) for p in paths_)
 
 
-def _open_run(conn, project, slug):
-    """The number of the task's open run (the latest unfinished one), or
-    None (no such task, no open run)."""
+def _latest_run(conn, project, slug):
+    """The latest run, or None for a missing task or run."""
     from pmtool import runs
     try:
-        open_runs = [r for r in runs.list_runs(conn, project, slug)
-                     if r["finished"] is None]
+        latest = runs.list_runs(conn, project, slug)[-1:]
     except KeyError:
         return None
-    return open_runs[-1]["run"] if open_runs else None
+    return latest[0] if latest else None
 
 
 def _int(v):
@@ -122,21 +93,19 @@ def _ref(v):
 
 
 def commits(conn, project, st, slug):
-    """Commits on the worker's branch that are not on the project's base:
-    one ``git rev-list --count BASE..BRANCH`` in its worktree; None when
-    git can't say (no worktree, no branch, an error, a timeout)."""
+    """Count commits since launch. For older states, count over the base."""
+    if "commits" in st:
+        return _int(st["commits"])
     wt = st.get("worktree")
     branch = _ref(st.get("branch")) or "pm/" + slug
     if not (isinstance(wt, str) and os.path.isdir(wt)):
         return None
     from pmtool import db, gitops
     try:
-        base = _ref((db.get_project(conn, project) or {}).get("base"))
-    except Exception:
-        base = None
-    try:
+        base = _ref(st.get("start_head"))
         if base is None:
-            base = _ref(gitops.default_branch(wt))
+            proj = db.get_project(conn, project) or {}
+            base = _ref(proj.get("base")) or _ref(gitops.default_branch(wt))
         if base is None:
             return None
         return int(gitops.run_git(wt, "rev-list", "--count", "%s..%s" % (
@@ -146,33 +115,49 @@ def commits(conn, project, st, slug):
 
 
 def for_needs_pm(conn, project):
-    """``[{slug, run, model, runner, status, exit_code, commits,
-    transcript}]``: the project's launched workers that ended while their
-    run is still open (module docstring), by slug. Reads only."""
+    """Read ended worker items, by slug."""
+    from pmtool import db
+
     out = []
     for slug, st in _states(project):
         status = st.get("status")
         ex = _exit_file(st)
-        if status == "running":
-            if not ex or not _exists(ex):
-                continue  # still running, or killed (no exit record)
-            shown = "ended"
-            code = _int(state_file.read_json(ex).get("returncode"))
-        else:
-            shown = "exited" if status == "exited" else "ended"
-            code = _int(st.get("exit_code"))
+        if status == "running" and (not ex or not _exists(ex)):
+            continue
         run = _int(st.get("run"))
-        if run is None or _open_run(conn, project, slug) != run:
-            continue  # closed (pm worker ps, pm run finish) or superseded
-        out.append({"slug": slug, "run": run,
-                    "model": st.get("model") if isinstance(
-                        st.get("model"), str) else None,
-                    "runner": st.get("runner") if isinstance(
-                        st.get("runner"), str) else None,
-                    "status": shown, "exit_code": code,
-                    "commits": commits(conn, project, st, slug),
-                    "transcript": st.get("transcript") if isinstance(
-                        st.get("transcript"), str) else None})
+        latest = _latest_run(conn, project, slug) if run is not None else None
+        if not latest or latest["run"] != run:
+            continue
+        task_status = None
+        if latest["finished"] is not None:
+            if ("start_head" not in st or latest["outcome"] == "abandoned"
+                    or not (latest["verdict"] or "").startswith("pm worker: ")):
+                continue
+            task = db.get_task(conn, project, slug)
+            if not task or task["status"] not in ("in_progress", "review"):
+                continue
+            task_status = task["status"]
+        elif "start_head" in st:
+            # This wrapper will write the finish event. Wait for that before
+            # reporting the card's lane to the PM.
+            continue
+
+        code = (_int(state_file.read_json(ex).get("returncode"))
+                if status == "running" else _int(st.get("exit_code")))
+        shown = "exited" if status == "exited" or (
+            task_status and latest["outcome"] == "ok") else "ended"
+        item = {"slug": slug, "run": run,
+                "model": st.get("model") if isinstance(
+                    st.get("model"), str) else None,
+                "runner": st.get("runner") if isinstance(
+                    st.get("runner"), str) else None,
+                "status": shown, "exit_code": code,
+                "commits": commits(conn, project, st, slug),
+                "transcript": st.get("transcript") if isinstance(
+                    st.get("transcript"), str) else None}
+        if task_status:
+            item["task_status"] = task_status
+        out.append(item)
     return out
 
 
@@ -212,16 +197,20 @@ def gate(conn, project, n):
 
 
 def told(conn, project, items):
-    """Record that the PM was told of each of ``items`` (the
-    ``workers_ended`` it was woken with): the record keeps those keys only,
-    so it never grows past the open runs. Never raises: the wait's answer
-    comes first."""
+    """Remember notifications for currently reported and latest launches.
+
+    Keep a completed worker's key if its card temporarily leaves Review
+    or In progress. Limit remembered keys to the latest launch per task.
+    """
     import sqlite3
     from pmtool import db
-    value = json.dumps({"told": sorted({_key(i) for i in items})},
-                       sort_keys=True)
+    keys = {_key(i) for i in items}
+    latest = {_key(dict(st, slug=slug)) for slug, st in _states(project)
+              if "start_head" in st}
     try:
-        with conn:
+        with db.write_tx(conn):
+            keys.update(_told_keys(conn, project) & latest)
+            value = json.dumps({"told": sorted(keys)}, sort_keys=True)
             conn.execute(
                 "INSERT INTO prefs (scope, project, key, value, updated)"
                 " VALUES ('project', ?, ?, ?, ?) ON CONFLICT (scope,"
@@ -238,7 +227,7 @@ def told(conn, project, items):
 
 # ---------------------------------------------------------------- text
 
-TODO = "run pm worker ps --json and review each ended worker"
+TODO = "check each ended worker"
 
 
 def ended_how(item):
@@ -248,17 +237,18 @@ def ended_how(item):
 
 
 def line(item, user=None):
-    """``worker <slug> (<model>, <runner>) ended with <n> commit(s) (exit
-    N): run pm worker ps --json, then review it``. The slug is a checked
-    task slug; the model and runner, read from a state file, go through
-    :func:`pmtool.ref_fence.ident` (quoted unless one plain word)."""
+    """Render the worker's exit and the card's lane when known."""
     from pmtool import ref_fence
     n = item.get("commits")
     count = ("%d commit%s" % (n, "" if n == 1 else "s")) if isinstance(
         n, int) else "an unknown number of commits"
-    return ("worker %s (%s, %s) ended with %s (%s): run pm worker ps --json,"
-            " then review it" % (
-                ref_fence.ident(item.get("slug"), user=user),
-                ref_fence.ident(item.get("model") or "?", user=user),
-                ref_fence.ident(item.get("runner") or "?", user=user),
-                count, ended_how(item)))
+    head = "worker %s (%s, %s) ended with %s (%s)" % (
+        ref_fence.ident(item.get("slug"), user=user),
+        ref_fence.ident(item.get("model") or "?", user=user),
+        ref_fence.ident(item.get("runner") or "?", user=user),
+        count, ended_how(item))
+    if item.get("task_status") == "review":
+        return head + ": task is in review"
+    if item.get("task_status") == "in_progress":
+        return head + ": task is in progress"
+    return head + ": run pm worker ps --json, then review it"

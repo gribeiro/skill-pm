@@ -204,7 +204,7 @@
 
 1020 | `POST /api/route-rules/<project>/<n>` / `DELETE .../<n>` / `POST .../<n>/move` | change rule `n` (a condition sent as `[]` is dropped) / remove it / move it (`{to: N}` or `{by: -1\|1}`); each returns the listing |
 
-1030 | `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}`, plus `model_ids` (the ids the provider listed, sorted, at most 500) |
+1030 | `POST /api/models/<name>/test` | `pm model test`: `{ok, status, error, key_source, model_listed, url, note}`, plus `model_ids` (the ids the provider listed, sorted, at most 500); a codex-runner model: `{ok, codex, version, login, error, note, in_catalog, catalog}` |
 
 1040 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 

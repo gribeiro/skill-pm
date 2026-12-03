@@ -1,10 +1,9 @@
 """README.md's Roadmap image (qa-bug-docs-readme-roadmap-shot-predates-
-move): it is taken from the demo story by ``scripts/board_shots.py
---readme`` and must show what the Roadmap does now, so the story has a
-planned goal whose sprint has not started (the board gives it a grip and
-a Move button, roadmap-move-rows.js's ``movable``) and the image is newer
-than the code that draws them. No Chrome: retake the image with
-``scripts/board_shots.py --readme`` when this fails."""
+move): it is taken from the demo story by ``scripts/board_gifs.py``.
+The story has a planned goal whose sprint has not started (the board gives
+it a grip and a Move button, roadmap-move-rows.js's ``movable``) and the
+image is newer than the code that draws them. No Chrome: retake the image with
+``python3 scripts/board_gifs.py`` when this fails."""
 
 import datetime as dt
 import pathlib
@@ -17,7 +16,7 @@ from pmtool import db, roadmap as rm
 from tests.test_demo_story import story
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SHOT = "docs/design/shots/roadmap/roadmap-desk-light.png"
+SHOT = "docs/design/shots/readme/roadmap.gif"
 # What draws a planned goal's grip and Move (roadmap-reorder-board).
 MOVE_CODE = ("pmtool/static/roadmap-move-rows.js",
              "pmtool/static/roadmap-move-menu.js")
@@ -57,7 +56,7 @@ class ReadmeRoadmapShot(unittest.TestCase):
             added = first.splitlines()[-1]
             rc, _ = _git("merge-base", "--is-ancestor", added, shot)
             self.assertEqual(rc, 0, "%s predates %s (added in %s): retake "
-                             "it with scripts/board_shots.py --readme"
+                             "it with python3 scripts/board_gifs.py"
                              % (SHOT, path, added[:7]))
 
 

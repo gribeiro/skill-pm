@@ -81,11 +81,79 @@ class RunsTest(CLITestCase):
         self.ok(*self.P, "run", "finish", "a", "--outcome", "ok")
         self.pm_fail(*self.P, "run", "finish", "a", "--outcome", "ok")
 
+    def test_finish_ok_hands_an_in_progress_task_to_the_pm(self):
+        self.ok(*self.P, "task", "move", "a", "in_progress", "--owner",
+                "worker", "--note", "existing note")
+        self.ok(*self.P, "run", "start", "a")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "ok",
+                "--verdict", "tests pass")
+        conn = self.conn()
+        task = db.get_task(conn, "demo", "a")
+        self.assertEqual((task["status"], task["owner"], task["notes"]),
+                         ("review", "pm", "existing note"))
+        move, = [e for e in db.list_events(conn, task_id=task["id"])
+                 if e["kind"] == "status" and e["data"]["to"] == "review"]
+        self.assertEqual(move["data"]["run"], 1)
+        self.assertEqual(runs.list_runs(conn, "demo", "a")[0]["verdict"],
+                         "tests pass")
+        self.pm_fail(*self.P, "run", "finish", "a", "--outcome", "ok")
+        self.assertEqual(db.list_events(conn, task_id=task["id"])[0], move)
+
+    def test_finish_respects_status_owner_and_no_move(self):
+        for status, owner, outcome, flags in (
+                ("in_progress", "worker", "ok", ("--no-move",)),
+                ("in_progress", "you", "ok", ()),
+                ("blocked", "worker", "ok", ()),
+                ("in_progress", "worker", "failed", ())):
+            with self.subTest(status=status, owner=owner, outcome=outcome,
+                              flags=flags):
+                self.ok(*self.P, "task", "move", "a", status,
+                        "--owner", owner, "--note", "leave this alone")
+                self.ok(*self.P, "run", "start", "a")
+                self.ok(*self.P, "run", "finish", "a", "--outcome", outcome,
+                        *flags)
+                task = db.get_task(self.conn(), "demo", "a")
+                self.assertEqual((task["status"], task["owner"], task["notes"]),
+                                 (status, owner, "leave this alone"))
+
     def test_bad_outcome_and_unknown_task(self):
         self.pm_fail(*self.P, "run", "finish", "a", "--outcome", "meh")
         self.pm_fail(*self.P, "run", "start", "nope")
         with self.assertRaises(ValueError):
             runs.finish_run(self.conn(), "demo", "a", "meh")
+
+    def test_replace_latest_verdict(self):
+        for outcome in ("ok", "failed"):
+            self.ok(*self.P, "run", "start", "a")
+            self.ok(*self.P, "run", "finish", "a", "--outcome", outcome,
+                    "--verdict", "original")
+        c = self.conn()
+        before = runs.list_runs(c, "demo", "a")
+        latest = db.latest_event_id(c)
+
+        args = (*self.P, "run", "finish", "a", "--replace-verdict", "--verdict")
+        self.assertEqual(self.j(*args, "corrected"),
+                         {"slug": "a", "run": 2, "verdict": "corrected"})
+        [event] = db.list_events(c, "demo", since=latest)
+        self.assertEqual(event["kind"], "run_verdict")
+        self.assertEqual(event["data"], {"run": 2, "verdict": "corrected"})
+        expected = [before[0], dict(before[1], verdict="corrected")]
+        self.assertEqual(runs.list_runs(c, "demo", "a"), expected)
+        self.assertEqual(runs.runs_by_task(c, "demo")[db.task_id("demo", "a")],
+                         expected)
+        self.assertEqual(self.ok(*args, "corrected again").strip(),
+                         "replaced verdict of run #2 on a")
+
+    def test_replace_verdict_requires_a_closed_run_and_no_open_run(self):
+        finish = (*self.P, "run", "finish", "a", "--replace-verdict")
+        self.assertIn("requires --verdict", self.pm_fail(*finish)[1])
+        self.assertIn("has no closed run",
+                      self.pm_fail(*finish, "--verdict", "why")[1])
+        self.ok(*self.P, "run", "start", "a")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "ok")
+        self.ok(*self.P, "run", "start", "a")
+        self.assertIn("has an open run",
+                      self.pm_fail(*finish, "--verdict", "why")[1])
 
     def test_rework_and_summary(self):
         s = runs.summary(self.conn(), "demo", "a")

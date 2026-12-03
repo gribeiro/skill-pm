@@ -2242,7 +2242,7 @@ def _retro(conn, project, sprint, tasks):
         if done_duplicate(t):
             duplicates.append(t["slug"])
             continue
-        # Same rule as pm stats: more than one worker run is rework.
+        # Include failed or abandoned runs, as pm stats does.
         if runs._summary(by_task.get(t["id"], []))["rework"] > 0:
             rework.append(t["slug"])
         evs = events[t["id"]]

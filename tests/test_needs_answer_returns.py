@@ -99,8 +99,8 @@ class AnswerStepsCase(SquadMergeTestCase):
         closed as ok by the PM, the task still in progress."""
         wt = self.task(slug, files or [slug + ".txt"], squad=None)
         self.pm("run", "start", slug)
-        self.pm("run", "finish", slug, "--outcome", "ok", "--verdict",
-                "good")
+        self.pm("run", "finish", slug, "--outcome", "ok", "--no-move",
+                "--verdict", "good")
         return wt
 
     def ask(self, slug, data=CONTRACT):

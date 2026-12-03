@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.clock_jump import ClockJump
+
 ROOT = Path(__file__).resolve().parent.parent
 
 NOISE = "test_x (test_a.X) ... ok\nsome chatter from a test\n"
@@ -31,10 +33,30 @@ FLAKY_LOG = (NOISE + BAR + "\nFLAKY: 1 test(s) failed in the parallel run "
              "FLAKY: test_a.X.test_y :: AssertionError: lost a race\n"
              + BAR + "\n" + "-" * 70 + "\n" + FLAKY_TOTALS + "\n")
 
-RUN_TESTS = """import os, sys
+RUN_TESTS = """import os, sys, time
+from pathlib import Path
+from clock_jump import ClockJump
+if os.environ.get("STUB_JUMP"):
+    ClockJump(os.environ["TMPDIR"]).jump(float(os.environ["STUB_JUMP"]))
+Path(os.environ["CHECK_PID_FILE"]).write_text(str(os.getppid()))
+if os.environ.get("STUB_PAUSE"):
+    time.sleep(20)
 sys.stdout.write(os.environ["STUB_OUT"])
 sys.exit(int(os.environ.get("STUB_RC", "0")))
 """
+PS = """#!/bin/sh
+if [ "$1" != "-Aww" ]; then
+    exec /bin/ps "$@"
+fi
+printf 'snapshot\\n' >> "$PS_CALLS"
+root="$(cat "$CHECK_PID_FILE")"
+printf '%s 1 %s 900.0 01:01 /run/check\\n' "$root" "$root"
+printf '%s %s %s 800.0 02:03 /run/test\\n' 100002 "$root" 100002
+printf '%s 1 %s 700.0 03:04 /run/reparented\\n' 100003 100002
+printf '%s 1 %s 25.5 04:05 /outside/Video Encoder\\n' 100004 100004
+"""
+CPU_LINE = "  Outside CPU: 25.5%, elapsed 04:05, Video Encoder"
+
 PM = """#!/usr/bin/env python3
 import sys
 if "--json" in sys.argv:
@@ -52,6 +74,11 @@ class CheckPrintsTotals(unittest.TestCase):
         (self.tree / "pmtool" / "__init__.py").write_text("")
         shutil.copy(ROOT / "scripts" / "check.sh",
                     self.tree / "scripts" / "check.sh")
+        shutil.copy(ROOT / "scripts" / "check_machine.py", self.tree / "scripts")
+        ps = self.tree / "bin" / "ps"
+        ps.write_text(PS)
+        ps.chmod(0o700)
+        self.ps_calls = self.tree / "ps-calls"
         for name in ("changelog.py", "logo.py", "reference.py"):
             (self.tree / "scripts" / name).write_text("")
         (self.tree / "scripts" / "run_tests.py").write_text(RUN_TESTS)
@@ -59,9 +86,17 @@ class CheckPrintsTotals(unittest.TestCase):
         pm.write_text(PM)
         pm.chmod(pm.stat().st_mode | stat.S_IXUSR)
 
-    def check(self, out, rc=0):
+    def check(self, out, rc=0, **overrides):
         env = dict(os.environ, STUB_OUT=out, STUB_RC=str(rc),
-                   TMPDIR=str(self.tree))
+                   TMPDIR=str(self.tree), PS_CALLS=str(self.ps_calls),
+                   CHECK_PID_FILE=str(self.tree / "check-pid"))
+        env.pop("CHECK_MAX_S", None)
+        env.pop("PM_TEST_ONLY", None)
+        env.update(overrides)
+        env["PATH"] = str(self.tree / "bin") + os.pathsep + env["PATH"]
+        env["PYTHONPATH"] = os.pathsep.join(filter(None, (
+            str(ROOT / "tests"), env.get("PYTHONPATH"))))
+        env = ClockJump(str(self.tree)).env(env)
         env.pop("PM_CHECK_RUNNING", None)
         return subprocess.run(
             ["bash", str(self.tree / "scripts" / "check.sh")], cwd="/",
@@ -92,10 +127,10 @@ class CheckPrintsTotals(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         lines = proc.stdout.splitlines()
         self.assertEqual(
-            lines[:-1],
+            lines[:-3],
             ["ok  compile", "ok  changelog", "ok  logo", "ok  reference",
              "ok  tests", "ok  smoke"])
-        self.assertRegex(lines[-1], r"^check\.sh: all steps passed in \d+ s$")
+        self.assertRegex(lines[-3], r"^check\.sh: all steps passed in \d+ s$")
 
     def test_green_run_prints_the_wall_time_and_slowest_classes(self):
         """Every run shows the suite's wall time and its 5 slowest classes
@@ -108,6 +143,46 @@ class CheckPrintsTotals(unittest.TestCase):
         self.assertEqual(lines[i + 1:i + 7], SLOWEST_CLASSES.splitlines())
         self.assertEqual(lines[i + 7], "ok  smoke")
         self.assertEqual(proc.stdout.count("suite wall time"), 1)
+
+    def test_check_end_reports_the_sleep_and_outside_cpu(self):
+        proc = self.check(TOTALS + "\n", STUB_JUMP="900")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(proc.stdout.splitlines()[-2:],
+                         ["Machine sleep (check-end): 900.0s", CPU_LINE])
+        self.assertEqual(self.ps_calls.read_text().splitlines(), ["snapshot"])
+
+    def test_check_timeout_reports_the_sleep_and_outside_cpu(self):
+        # Trigger Bash's deadline after the stub has jumped the Python
+        # clock. A slow compile or startup cannot race the deadline.
+        hook = self.tree / "bash-env"
+        hook.write_text("""sleep() {
+    command sleep "$@"
+    if [[ "$1" == 0.5 && "$STEP_NAME" == tests && -s "$CHECK_PID_FILE" ]]; then
+        SECONDS=$MAX_S
+    fi
+}
+""")
+        proc = self.check(TOTALS + "\n", CHECK_MAX_S="3600", STUB_JUMP="900",
+                          STUB_PAUSE="1", BASH_ENV=str(hook))
+        self.assertEqual(proc.returncode, 124, proc.stdout + proc.stderr)
+        lines = proc.stdout.splitlines()
+        i = next(i for i, line in enumerate(lines)
+                 if "past CHECK_MAX_S=3600" in line)
+        self.assertEqual(lines[i + 1:i + 3],
+                         ["Machine sleep (timeout): 900.0s", CPU_LINE])
+        self.assertEqual(self.ps_calls.read_text().splitlines(), ["snapshot"])
+
+    def test_success_keeps_a_timeout_report_from_before_the_retry(self):
+        timeout = ("[run_tests] timed out after 30s (test_a.X)\n"
+                   "Machine sleep (timeout): 900.0s\n" + CPU_LINE + "\n")
+        log = FLAKY_LOG.replace("lost a race\n", "lost a race\n"
+                                "Machine sleep (flaky): 900.0s\n"
+                                + CPU_LINE + "\n")
+        proc = self.check(timeout + log)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(timeout, proc.stdout)
+        self.assertIn("lost a race\nMachine sleep (flaky): 900.0s\n"
+                      + CPU_LINE, proc.stdout)
 
     def test_failing_run_still_prints_the_whole_log(self):
         failed = TOTALS.replace("OK (skipped=404)", "FAILED (failures=1)")

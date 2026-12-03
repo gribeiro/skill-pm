@@ -12,7 +12,7 @@ and the task rows, with the rules ``pm stats`` uses (:mod:`pmtool.stats`):
 * archived tasks count like any other (archiving only hides them);
 * cycle time runs from the first move into ``in_progress`` to the last move
   into ``done`` (:func:`pmtool.db.cycle_seconds`);
-* rework is more than one worker run on a task; a task is *first pass* when
+* rework counts failed or abandoned runs on a task; a task is *first pass* when
   it is done after exactly one run.
 
 Sprints in scope: the closed ones by default (an open sprint's numbers are
@@ -187,7 +187,7 @@ def task_rows(conn, project, tasks, per_task, templates):
             "duplicate": db.done_duplicate(t),
             "cycle_seconds": db.cycle_seconds(t, status_evs),
             "phases": phases(t, evs),
-            "runs": len(rs), "rework": max(0, len(rs) - 1),
+            "runs": len(rs), "rework": runs.rework_count(rs),
             "model": rs[0]["model"] if rs else None,
             "run_list": [{"model": r["model"], "outcome": r["outcome"],
                           "finished": r["finished"] is not None}
@@ -428,7 +428,7 @@ def insights(conn, project, sprint=None, last=None, by=GROUPINGS):
             "Duplicates are left out; archived tasks count.",
             "A sprint's tasks are those in it now (unfinished ones were "
             "carried on at close).",
-            "Rework: more than one worker run on a task.",
+            "Rework counts runs closed as failed or abandoned.",
             "Squad cost is recorded when a lead session stops; a running "
             "session's cost shows after it stops.",
         ],

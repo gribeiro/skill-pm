@@ -143,7 +143,8 @@ class SlowestClassesPrinted(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tree, True)
         (tree / "scripts").mkdir()
         (tree / "tests").mkdir()
-        shutil.copy(ROOT / "scripts" / "run_tests.py", tree / "scripts")
+        for name in ("run_tests.py", "check_machine.py"):
+            shutil.copy(ROOT / "scripts" / name, tree / "scripts")
         shutil.copy(ROOT / "tests" / "serve_procs.py", tree / "tests")
         (tree / "tests" / "test_budget_demo.py").write_text(SLOW_SETUP)
         env = dict(os.environ, TMPDIR=str(tree))

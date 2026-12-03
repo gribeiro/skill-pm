@@ -47,7 +47,8 @@ class ModeTest(unittest.TestCase):
     def names_run(self, *argv):
         seen = []
 
-        def fake_run_unit(names, verbosity, base_tmp, label, live=False):
+        def fake_run_unit(names, verbosity, base_tmp, label, live=False,
+                          machine=None):
             seen.extend(names)
             return label, {"run": 1, "failures": [], "errors": [],
                            "unexpected": [], "skipped": 0, "times": {},

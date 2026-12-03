@@ -2332,8 +2332,8 @@ def _merge_into_base(ctx, args, t):
     short = r["merge_sha"][:7]
     db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
                    notes="Merged into %s (%s)" % (base, short))
-    tests = ({"returncode": r["tests"]["returncode"],
-              "seconds": r["tests"]["seconds"]} if r["tests"] else None)
+    from pmtool import check_output
+    tests = check_output.tests_brief(r["tests"])
     db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
         "branch": branch, "base": base, "merge_sha": r["merge_sha"],
         "head_before": r["head_before"], "tests": tests, "repo": root,
