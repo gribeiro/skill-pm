@@ -139,7 +139,7 @@ class Create(Case):
         self.assertIn("- pm plugin list in this repository shows shots-check "
                       "as available, origin", d)
         self.assertIn("tests/test_plugin_shots_check.py", d)
-        self.assertIn("Counted: run requested in 5 briefs over 4 sprints.", d)
+        self.assertIn("Counted: used as a step in 5 briefs over 4 sprints.", d)
         self.assertIn("- Knowledge base: none", d)
         self.assertEqual(task_templates.lint(d), [])
         rc, text, _ = self.pm("task", "lint", "plugin-shots-check")
@@ -325,9 +325,10 @@ class FiledTaskIsNotEvidence(Case):
                       db.get_task(self.conn, "p", slug)["detail"])
         self.plan(slug)
         s = self.counted(SHOTS)
-        self.assertEqual(s["saving"]["text"], "run requested in 5 briefs over 4 "
-                                              "sprints")
-        self.assertIn("In 5 briefs over 4 sprints", s["sentence"])
+        self.assertEqual(s["saving"]["text"],
+                         "used as a step in 5 briefs over 4 sprints")
+        self.assertIn("used as a step in 5 briefs over 4 sprints",
+                      s["sentence"])
         self.assertNotIn(slug, s["evidence"]["tasks"])
         # After an Undo the same suggestion is open again, same id, same
         # count.
