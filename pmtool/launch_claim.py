@@ -599,7 +599,30 @@ def judged(cur, seen):
     return held_info(cur, same=same, ask=False)
 
 
-def claim(conn, project, kind, name, still_free=None):
+def worker_reservations(conn, project, model):
+    """Tasks whose pending launch reserves a slot on ``model``.
+
+    Use the same PID check as a newly seen claim under the write lock in
+    ``judged``, without running ps.
+    """
+    rows = conn.execute(
+        "SELECT value FROM prefs WHERE scope = 'project' AND project = ?"
+        " AND key LIKE 'launch.worker.%' ORDER BY key", (project,))
+    slugs = []
+    for (raw,) in rows:
+        try:
+            holder = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if (isinstance(holder, dict) and holder.get("token")
+                and holder.get("model") == model
+                and isinstance(holder.get("name"), str)
+                and fresh(holder, same=_pid_alive(holder.get("pid")))):
+            slugs.append(holder["name"])
+    return slugs
+
+
+def claim(conn, project, kind, name, still_free=None, *, model=None):
     """Claim the launch of ``kind`` ``name``; returns the claim (pass it to
     :func:`release`). Raises :class:`db.Conflict`, with nothing written,
     when a fresh claim is held or ``still_free(conn)`` (called inside the
@@ -612,6 +635,8 @@ def claim(conn, project, kind, name, still_free=None):
     holder = {"pid": os.getpid(), "host": socket.gethostname(),
               "token": uuid.uuid4().hex, "t": time.time(),
               "started": db.now(), "kind": kind, "name": name}
+    if model is not None:
+        holder["model"] = model
     pstart = _own_start()
     if pstart is not None:
         holder["pstart"] = pstart
@@ -657,10 +682,10 @@ def release(conn, c):
 
 
 @contextlib.contextmanager
-def held(conn, project, kind, name, still_free=None):
+def held(conn, project, kind, name, still_free=None, *, model=None):
     """``with held(...):`` claim, run the block (spawn and record), then
     release, also when the block raises."""
-    c = claim(conn, project, kind, name, still_free)
+    c = claim(conn, project, kind, name, still_free, model=model)
     try:
         yield c
     finally:
