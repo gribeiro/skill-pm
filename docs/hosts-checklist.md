@@ -89,7 +89,14 @@ planned, in the roadmap goal "No part needs Claude").
    worktrees, pm opens only the trial's database and refuses any other
    ("this folder is a SkillPM host trial ... Run <trial>/bin/pm";
    `pmtool/trial_guard.py`). A bare `pm` run from a folder outside the
-   project (say `cd ~`) is not fenced: only the rule covers it. Allow access outside the workspace for the
+   project (say `cd ~`) is not fenced: only the rule covers it. Codex's
+   `workspace-write` sandbox keeps `.git` read-only even in a writable
+   root, so a Codex PM started with `-s workspace-write` (and writable
+   roots) can't create worktrees, and nothing merges (the 2026-12-03
+   trial): start Codex with `.git` writable as
+   [hosts.md](hosts.md), "Codex: a PM needs .git writable", says, and
+   check that the session's `pm orient` has no "pm can't write this
+   repository's git folder" line. Allow access outside the workspace for the
    trial folder when Antigravity asks (the database is in `pmhome/`, and
    workers' worktrees are under `~/projects/.pm-worktrees/`).
 4. Paste the prompt. It starts with `$pm <goal>` (Codex) or `/pm <goal>`;
@@ -435,7 +442,12 @@ by the tests, `tests/test_standalone_e2e.py`), never in a real session:
   on its exit, or falls back to rounds (step 12);
 - whether the `codex` runner's command line (`codex exec --json
   --sandbox workspace-write --skip-git-repo-check -`) matches the
-  installed Codex CLI (step 9);
+  installed Codex CLI (step 9), and whether that worker can commit:
+  Codex documents a worktree's resolved git folder as read-only under
+  `workspace-write`;
+- whether a permission profile with `".git" = "write"` lets a Codex
+  session write `.git` (the probe in [hosts.md](hosts.md), "Codex: a PM
+  needs .git writable");
 - whether Antigravity's terminal sandbox lets `pm serve` bind its port and
   pm reach the trial's database outside the workspace (steps 5 and 7);
 - whether a Codex sub-agent's session file is

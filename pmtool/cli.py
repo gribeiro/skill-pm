@@ -1720,6 +1720,10 @@ def cmd_orient(ctx, args):
     folder = os.path.abspath(ctx.repo)
     plain = gitops.repo_root(ctx.repo) is None
     g = None if plain else gitops.orient(ctx.repo)
+    # A git folder this session can't write (a host sandbox): said before
+    # any worker starts (pmtool/git_writable.py; docs/hosts.md).
+    from pmtool import git_writable
+    locked = None if plain else git_writable.check(g["root"])
     name = ctx.project
     proj = db.get_project(ctx.conn, name)
     open_counts = {s: 0 for s in STATUS_ORDER if s != "done"}
@@ -1734,6 +1738,7 @@ def cmd_orient(ctx, args):
                                "message": no_repo.sentence(folder),
                                "command": no_repo.COMMAND}
                               if plain else None),
+            "git_not_writable": locked,
             "synced": sync,
             "project": {"name": name, "exists": proj is not None,
                         "brief": _project_out(proj),
@@ -1755,6 +1760,8 @@ def cmd_orient(ctx, args):
                  % (g["base"], g["current_branch"],
                     "yes" if g["has_commits"] else "no"),
                  "dirty: %d file(s)" % len(g["dirty"])]
+        if locked:
+            lines.append(locked["message"])
         for b in g["pm_branches"]:
             lines.append("  %s  ahead %s behind %s"
                          % (b["name"], b["ahead"], b["behind"]))
