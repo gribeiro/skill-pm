@@ -937,7 +937,7 @@ def answer(conn, project, run_id, body, writer, hint=None):
         return (fresh, crt, words), None
 
     fresh, crt, words = db.log_event(
-        conn, project, "skill_run_answer", change=change, writer=writer,
+        conn, project, "skill_run_answer", None, change=change, writer=writer,
         text_fields={"text": text})
     _launch(conn, project, run_id, 2, crt["nonce"], snap, crt, env,
             question=q, answer=words, prior_cost=prior_cost)
