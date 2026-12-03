@@ -330,6 +330,32 @@ COMMANDS = {
         ["skill", "schedule", "resume-all", "--revision", "1"]),
     ("skill", "schedule", "limit"): ("user",
         ["skill", "schedule", "limit", "501", "--revision", "1"]),
+    # A saved job draft (agent_text_world._skill_draft). Only the user
+    # starts, answers, saves, cancels, retries or discards one: refused to
+    # every reader here. Only that draft's own assistant records questions
+    # or a draft: refused to the PM.
+    ("skill", "draft", "list"): ["skill", "draft", "list"],
+    ("skill", "draft", "show"): [["skill", "draft", "show", "{draft}"],
+                                 ("user", ["skill", "draft", "show",
+                                           "{draft}"])],
+    ("skill", "draft", "start"): ["skill", "draft", "start",
+                                  H("MKARGDRAFT")],
+    ("skill", "draft", "answer"): ["skill", "draft", "answer", "{draft}",
+                                   "--data", json.dumps({"answers": [
+                                       {"other": H("MKARGDRAFTANS")}]})],
+    ("skill", "draft", "save"): ["skill", "draft", "save", "{draft}"],
+    ("skill", "draft", "cancel"): ["skill", "draft", "cancel", "{draft}"],
+    ("skill", "draft", "retry"): ["skill", "draft", "retry", "{draft}"],
+    ("skill", "draft", "discard"): ["skill", "draft", "discard", "{draft}"],
+    ("skill", "draft", "ask"): ["skill", "draft", "ask", "{draft}", "--data",
+                                json.dumps({"questions": [{
+                                    "header": "Q", "question": H("MKARGDQ"),
+                                    "options": [{"label": "A"},
+                                                {"label": "B"}]}]})],
+    ("skill", "draft", "propose"): ["skill", "draft", "propose", "{draft}",
+                                    "--data", json.dumps({"job": {
+                                        "title": "t", "instructions":
+                                        H("MKARGDJOB")}})],
     ("tui",): ["tui"],
     ("squad", "add"): ["squad", "add", "api", "--goal", H("MKARGSQGOAL")],
     ("squad", "list"): ["squad", "list"],
