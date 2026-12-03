@@ -210,7 +210,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, b618bd84 -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, 87a23a07 -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -225,6 +225,13 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm skill run SLUG --revision N` / `pm skill stop RUN` | start a saved job run in the background on its model (your login, full file and network access; limits, one open run per job, a worker slot) or stop its whole process group. The user only |
 | `pm skill history [SLUG] [--before RUN] [--limit N]` / `pm skill result RUN` | saved job runs newest first, or one run: state, model, limits, usage and cost label, result, question and answer, and links to what its tagged events changed |
 | `pm skill answer RUN --file PATH` | answer a waiting run's one question with `{ask_id,text}` (1 to 1,000 bytes); the same run continues. The user only |
+| `pm skill schedule show SLUG` / `pm skill schedule history SLUG [--before ID] [--limit N]` | read a schedule and its attempts. History keeps attempts from removed rules |
+| `pm skill schedule set SLUG --revision N --job-revision J --file PATH` | save a paused rule from UTF-8 JSON (2 KiB, or - for stdin). Use revision 0 for the first rule. The user only |
+| `pm skill schedule pause SLUG --revision N` / `pm skill schedule resume SLUG --revision N --job-revision J` | pause or approve a rule. Resume requires a spend limit and a model with a known cost. The user only |
+| `pm skill schedule skip-next SLUG --revision N` / `pm skill schedule remove SLUG --revision N` | skip the next automatic opportunity or remove the rule while retaining history. The user only |
+| `pm skill schedule run-now SLUG --revision N --job-revision J` | request a scheduled run on the acknowledged job revision. Launch support follows when the schedule run engine lands. The user only |
+| `pm skill schedule status` / `pm skill schedule limit CENTS --revision N` | show the shared scheduler and UTC allowance, or change the allowance (1–10,000 US cents, the user only) |
+| `pm skill schedule pause-all --revision N` / `pm skill schedule resume-all --revision N` | pause or resume automatic starts across projects. The user only |
 | `pm project init-repo [--dry-run] [--many-files] [--user-said TEXT]` | the user's command: make this plain folder a git repository (branch `main`, `git config pm.project`, a starter `.gitignore` if none) and one first commit, after showing what it will do; your files stay as they are. An agent asks first (docs/plain-folders.md) |
 | `pm comment add SLUG [TEXT] [--author pm\|worker\|you]` | comment on a task (author `pm` by default; TEXT or stdin); `pm task comment SLUG TEXT` does the same |
 | `pm comment list [SLUG] [--author A] [--since EVENT_ID\|TIME]` | a task's comments, or the whole project's (with `--author`/`--since`), oldest first, plus `latest_event_id` |
@@ -450,13 +457,14 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Git: review, test, merge, recover, gc
 
-<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, bbeb3e33 -->
+<!-- generated: git-review-test-merge-recover-gc.commands from reference/ by scripts/reference.py, 5060007d -->
 | command | does |
 |---|---|
 | `pm review SLUG [--no-tests] [--test-branch-only] [--against BRANCH]` | commits, files, diff stat, merge check and tests for a task's branch |
 | `pm test [PATH] [--timeout SECONDS]` | run the project's `test_cmd` in a work tree of its repo; exit 0 on pass, 1 on fail; `--timeout` wins over the project's test time limit for this run |
 | `pm merge SLUG [--no-tests] [--no-push] [--no-serve] [--no-triage] [--force] [--into squad/NAME] [--wait [SECONDS]]` | merge a reviewed branch into the base (or a squad branch) and mark the task done; `--wait`: wait (default 600 s) for another merge into the same branch instead of failing |
 | `pm merge SLUG SLUG... \| --ready [--max-test-runs N]` | merge several reviewed branches as one batch, tested once (bisected on failure) |
+| `pm merge --json` on a test failure | `failed_tests: [{test, kind, error}]` (FAIL or ERROR, first error line, up to 50). `flaky: [{test, error}]` appears when a retry passed. Each test-failed drop and single-branch error includes them. `merge_batch` and `merge_failed` store them. Unknown formats fall back to the output tail. |
 | `pm merge --prepare SLUG... \| --ready [--jobs N]` | merge the base into each task branch and test it, concurrently, before a batch |
 | `pm recover [--apply] [--squad NAME\|-]` | after a lost session: sort the `in_progress` tasks into review, resume or back to backlog |
 | `pm gc [--apply] [--squads] [--root DIR]` | remove worker worktrees whose branches are merged or gone; also image files nothing uses and image drafts over 24 hours old (an `images:` line; `--json`: `images`), never an attached image |
@@ -944,7 +952,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 42b48943 -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, fc3e842a -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects (`hidden` 1: left out of the board's picker and All projects), plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1111,6 +1119,17 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/skills/<project>/runs/<id>` | one run (`{run}`), settled first if its runner ended |
 | `POST /api/skills/<project>/runs/<id>/stop` | stop with `{}`: `{run}`, possibly still stopping. Loopback only |
 | `POST /api/skills/<project>/runs/<id>/answer` | answer with `{ask_id,text}` (202, `{run}`); 409 `{error,stale}` when the question changed. Loopback only |
+| `GET /api/skills/<project>/jobs/<slug>/schedule` | schedule definition and last attempt ({schedule}, nullable) |
+| `PUT /api/skills/<project>/jobs/<slug>/schedule` | save a rule with {revision,job_revision,rule} and return {schedule}. Loopback only |
+| `POST /api/skills/<project>/jobs/<slug>/schedule/pause` | pause with {revision} and return {schedule}. Loopback only |
+| `POST /api/skills/<project>/jobs/<slug>/schedule/resume` | resume with {revision,job_revision} and return {schedule}. Loopback only |
+| `POST /api/skills/<project>/jobs/<slug>/schedule/skip-next` | arm a skip with {revision} and return {schedule}. Loopback only |
+| `POST /api/skills/<project>/jobs/<slug>/schedule/run-now` | request a scheduled run with {revision,job_revision}. Launch support follows with the schedule run engine. Loopback only |
+| `DELETE /api/skills/<project>/jobs/<slug>/schedule` | remove the rule with revision=N and return {schedule:null}. Loopback only |
+| `GET /api/skills/<project>/jobs/<slug>/schedule/history` | newest attempts first with before= and limit=, returning {attempts,next_before} |
+| `GET /api/skill-scheduler` | global status and UTC allowance ({scheduler}) |
+| `POST /api/skill-scheduler/pause` | pause the scheduler with {revision} and return {scheduler}. Loopback only |
+| `POST /api/skill-scheduler/resume` | resume the scheduler with {revision} and return {scheduler}. Loopback only |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, requires the page token on every write (below), caps request bodies at 64 KiB, and never sends CORS headers.
 
@@ -1369,7 +1388,7 @@ Retake the three README demos with `python3 scripts/board_gifs.py`. Recording us
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, bd01d54d -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, 2e98610d -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1385,6 +1404,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/spikes/mixed-model-routing.md`: spike on one sprint with tasks on Opus and on Codex models (decision: keep today's routing; a task runs as the PM host's own sub-agent only when that host can run its routed model, else through `pm worker launch` on the model's runner, else it stays ready with no silent fallback; the `codex` runner runs with no Codex sandbox so its workers can commit), with the build tasks.
 - `docs/spikes/plugin-suggestions.md`: spike on plugin suggestions in Insights (decision: five detectors that count repeated work with no model; nothing below 5 closed sprints and 30 done tasks; savings as counted occurrences; the user's answers as `plugin_suggestion` events; Create files a task whose project plugin arrives disabled), with the build tasks.
 - `docs/spikes/skill-board.md`: decisions and six build contracts for the Skill board, including saved jobs, isolated runs, permissions, needs-you answers and result history.
+- `docs/spikes/skill-schedules.md`: saved-job schedule rules, missed runs, spend reservations, the CLI and HTTP contract, and timer design.
 - `docs/plugin-suggestions.md`: plugin suggestions for users: what they look at, what counts as repetition (occurrences and sprints, never hours), what never happens without your yes, Create, Not now, Never and Undo, how a plugin built from one arrives disabled and how to read and enable it (current); what it found on this project's history is in `docs/qa/plugin-suggestions-here.md`.
 - `docs/spikes/tui-design-mockups.md`: spike on what `pm tui` should look like and let you do (decision: design A, panes: a list and the selected item's detail side by side on every screen, a tab bar and a key bar always on screen, answers and new task actions from the list), with text mockups of three designs at 80x24 and 160x45, the actions and keys per screen, and the build tasks.
 - `docs/spikes/tui-design-mockups-screens.md`: that spike's drawings: what `pm tui` draws today, and every screen of the three designs at 80x24 and 160x45, each Board also without colour, with colour legends.

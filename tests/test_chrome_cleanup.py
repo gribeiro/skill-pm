@@ -67,11 +67,29 @@ DRIVER = textwrap.dedent('''\
         time.sleep(600)
 ''')
 
+SCOPED_PS = textwrap.dedent('''\
+    #!%(python)s
+    import os, sys
+    from pathlib import Path
+
+    args = sys.argv[1:]
+    pids = Path(%(pids)r)
+    if args == ["-axww", "-o", "pid=,uid=,command="] and pids.exists():
+        # Include ps itself so an empty scope still yields a valid listing.
+        selected = pids.read_text().split() + [str(os.getpid())]
+        args = ["-ww", "-p", ",".join(selected), *args[1:]]
+    os.execv(%(ps)r, [%(ps)r, *args])
+''')
+
 
 def users_of(cp, profile):
     """Pids of live (not zombie) processes naming this profile."""
+    return live_pids(cp.profile_pids(profile))
+
+
+def live_pids(pids):
     out = []
-    for pid in cp.profile_pids(profile):
+    for pid in pids:
         st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
                             text=True).stdout.strip()
         if st and not st.startswith("Z"):
@@ -112,14 +130,16 @@ class ChromeCleanupCase(unittest.TestCase):
         return False
 
     def wait_users(self, profile, n, timeout=15.0):
+        """Return the observed pids once at least n are live."""
         end = time.monotonic() + timeout
         while time.monotonic() < end:
-            if len(users_of(self.cp, profile)) >= n:
-                return True
+            pids = users_of(self.cp, profile)
+            if len(pids) >= n:
+                return pids
             time.sleep(0.05)
-        return False
+        return []
 
-    def start_driver(self, mode, watchdog=True):
+    def start_driver(self, mode, watchdog=True, extra_env=None):
         """The driver; without ``watchdog`` its Chrome has none
         (scripts/proc_watch.py), as when the watchdog itself was killed:
         then only the sweep can clean up."""
@@ -129,6 +149,7 @@ class ChromeCleanupCase(unittest.TestCase):
         env.pop("PM_TEST_LEFTOVERS", None)
         if not watchdog:
             env["PM_PROC_WATCH"] = "0"
+        env.update(extra_env or {})
         p = subprocess.Popen([sys.executable, self.driver, mode, self.binary()], cwd=self.tmp,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, env=env)
@@ -192,13 +213,30 @@ class ChromeCleanupCase(unittest.TestCase):
     def test_sigkill_watchdog_stops_it(self):
         # Nothing in the driver runs; its watchdog stops the tree (the
         # helper that left the group too) and removes the profile.
-        p, info = self.start_driver("wait")
+        pids_file = None
+        env = {}
+        if self.binary() == self.stub:
+            # The stub has a fixed process tree. Scope the watchdog's ps
+            # listing to it so an unrelated unreadable Chrome elsewhere on
+            # the host cannot make this profile's cleanup inconclusive.
+            pids_file = Path(self.tmp, "watchdog-pids")
+            ps = Path(self.tmp, "ps")
+            ps.write_text(SCOPED_PS % {"python": sys.executable,
+                                      "pids": str(pids_file), "ps": shutil.which("ps")})
+            ps.chmod(0o755)
+            env["PATH"] = self.tmp + os.pathsep + os.environ.get("PATH", os.defpath)
+        p, info = self.start_driver("wait", extra_env=env)
         self.assertEqual(p.stdout.readline().strip(), "ready")
         prof = info["profile"]
-        self.assertTrue(self.wait_users(prof, self.expected_users()))
+        pids = self.wait_users(prof, self.expected_users())
+        self.assertTrue(pids)
+        if pids_file is not None:
+            pids_file.write_text(" ".join(map(str, pids)))
         p.kill()
         p.wait(60)
-        self.assertTrue(self.wait_gone(prof, timeout=10.0), users_of(self.cp, prof))
+        self.assertTrue(self.wait_gone(prof, timeout=10.0),
+                        {"profile_exists": os.path.exists(prof), "live_pids": live_pids(pids)})
+        self.assertEqual(live_pids(pids), [])
 
     # ------------------------------------------------ the sweep
 

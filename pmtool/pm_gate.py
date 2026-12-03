@@ -25,11 +25,15 @@ FORCE_FLAG = "--force-pm"
 
 SKILL_CLI = "pmtool.skill_cli."
 SKILL_RUN_CMD = "pmtool.skill_run_cmd."
+SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
 USER_ONLY = frozenset(
     [SKILL_CLI + "cmd_" + command
      for command in ("add", "edit", "copy", "delete")] +
-    [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")])
+    [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")] +
+    [SKILL_SCHEDULE_CMD + "cmd_" + command for command in
+     ("set", "pause", "resume", "skip_next", "run_now", "remove",
+      "pause_all", "resume_all", "limit")])
 USER_ONLY_TEXT = "Only you can change saved jobs."
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.
@@ -111,6 +115,8 @@ OWNER_READS = (  # handler names: tests/test_roadmap.py names each command
     "pmtool.kb_cli.cmd_search", "pmtool.kb_cli.cmd_brief",
     SKILL_CLI + "cmd_list", SKILL_CLI + "cmd_show",
     SKILL_RUN_CMD + "cmd_history", SKILL_RUN_CMD + "cmd_result",
+    SKILL_SCHEDULE_CMD + "cmd_show", SKILL_SCHEDULE_CMD + "cmd_history",
+    SKILL_SCHEDULE_CMD + "cmd_status",
     "pmtool.hosts_cli.cmd_pm_status",
 )
 

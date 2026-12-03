@@ -48,7 +48,7 @@ WORDS = dict(ps.WORDS, undo="Undo")
 TAILS = (
     ("A command could file or do it.", "file or do the recurring task"),
     ("A check could ask for its result before a merge.",
-     "ask for its result before a merge"),
+     "require evidence of the brief's command before a merge"),
     ("A check could catch it before a merge.", "catch it before a merge"),
     ("A check could catch them before a merge.",
      "catch them before a merge"),
@@ -154,7 +154,15 @@ def _until(s):
 
 # ---------------------------------------------------------------- the task
 
-def _tail(sentence):
+def _job(s):
+    if s["detector"] == "named_script":
+        path = ref_fence.ident(s["subject"], user=False)
+        return "require evidence from %s before a merge" % path
+    if s["detector"] == "repeated_triage":
+        if s["subject"].partition(":")[2] == "flaky test":
+            return "rerun suspected flaky tests and file the results in triage"
+        return "file recurring triage items"
+    sentence = s["sentence"]
     for end, job in TAILS:
         if (sentence or "").endswith(end):
             return job
@@ -192,7 +200,10 @@ def task_draft(conn, project, s, now, taken=()):
     """The task Create files for suggestion ``s`` (section 8):
     ``{slug, title, detail, priority, labels, plugin}``."""
     name = _name(s, taken)
-    job = _tail(s["sentence"])
+    job = _job(s)
+    title = ("Build the %s plugin to %s" if s["detector"] in
+             ("named_script", "repeated_triage", "brief_step")
+             else "Build the %s plugin: %s") % (name, job)
     ev = s["evidence"]
     sid = ref_fence.ident(s["id"], user=False)
     why = ref_fence.wrap(
@@ -200,8 +211,8 @@ def task_draft(conn, project, s, now, taken=()):
         _safe("%s Counted: %s." % (s["sentence"], s["saving"]["text"])),
         "a sentence pm built from counts that may quote words the "
         "project's people and agents wrote")
-    tri = list(ev.get("triage") or ()) + ["#%s" % r for r in
-                                          ev.get("requests") or ()]
+    tri = ["#%s" % number for key in ("triage", "requests")
+           for number in ev.get(key) or ()]
     detail = "\n".join([
         "Suggested by plugin suggestions on the Insights page (id %s), from "
         "the" % sid,
@@ -252,7 +263,7 @@ def task_draft(conn, project, s, now, taken=()):
         "- The full check passes.",
     ])
     return {"slug": _free_slug(conn, project, "plugin-%s" % name),
-            "title": "Build the %s plugin: %s" % (name, job),
+            "title": title,
             "detail": detail, "priority": PRIORITY, "labels": list(LABELS),
             "plugin": name}
 
@@ -285,6 +296,8 @@ def page_draft(conn, project, s):
     ``{slug, title, summary, body, tags}``. The step is quoted on one
     line (:func:`pmtool.ref_fence.one_line`: no fence, bidi or control
     character)."""
+    if s["detector"] == "problem_returns":
+        return _problem_page(conn, project, s)
     raw = _step_text(conn, project, s) or s["sentence"]
     step = ref_fence.one_line(raw, 1000)
     words = db.slugify(" ".join(step.split()[:6])) or s["subject"]
@@ -300,6 +313,32 @@ def page_draft(conn, project, s):
                               step, count, ", ".join(
                                   s["evidence"]["tasks"][:10]))),
             "tags": list(CONVENTION_TAGS)}
+
+
+def _problem_page(conn, project, s):
+    from pmtool import kb
+
+    entry = kb.get_entry(conn, project, s["evidence"]["kb"][0])
+    title = "Prevention guidance for %s" % ps._quote(entry["title"], 90)
+    changes = ps._uniq(
+        ref_fence.one_line(a["change"], 480)
+        for a in reversed(entry["attempts"])
+        if (a["outcome"] or {}).get("status") == "worked"
+        and (not a["provenance"].get("task")
+             or a["provenance"]["task"] in s["evidence"]["tasks"]))
+    body = [
+        "From knowledge base problem %s (%s)." % (
+            entry["slug"], s["saving"]["text"]),
+        "",
+        "Changes recorded as worked",
+        "",
+        *("- %s" % change for change in changes[:5]),
+    ]
+    return {"slug": _free_entry(conn, project, ("conv-" + entry["slug"])[:48]
+                                .rstrip("-")),
+            "title": title,
+            "summary": ref_fence.one_line(entry["summary"] or entry["title"], 480),
+            "body": _safe("\n".join(body)), "tags": list(CONVENTION_TAGS)}
 
 
 # ---------------------------------------------------------------- answering
@@ -410,6 +449,8 @@ def _answer(conn, project, sid, action, dry_run, repo, now, taken, writer,
             _record(conn, project, s, action, started)
         return {"suggestion": _after(conn, project, s) if not dry_run
                 else s, "made": None, "status": 200, "dry_run": dry_run}
+    if reused := _reuse(conn, project, s, started, dry_run):
+        return reused
     if s["kind"] == "page":
         return _create_page(conn, project, s, started, dry_run, writer, host)
     return _create_task(conn, project, s, started, dry_run, now, repo, taken)
@@ -430,17 +471,30 @@ def _again(conn, project, prev):
             "dry_run": False}
 
 
+def _reuse(conn, project, s, started, dry_run):
+    """Reuse the earlier Create after Undo, even if the offered kind changed."""
+    page = s["kind"] == "page"
+    can_change = s["detector"] == "problem_returns" and s["subject"].startswith("kb:")
+    sid = s["id"]
+    entry = _linked(conn, project, sid, "kb_add") if page or can_change else None
+    if entry:
+        s = dict(s, kind="page", plugin=None)
+        made = {"kind": "kb", "slug": entry, "existing": True}
+        fields = {"entry": entry}
+    elif (not page or can_change) and (t := _linked(conn, project, sid)):
+        plugin = t["slug"][7:] if t["slug"].startswith("plugin-") else None
+        s = dict(s, kind="check" if page else s["kind"], plugin=plugin)
+        made = _made_task(t, True)
+        fields = {"task": t["slug"], "plugin": plugin}
+    else:
+        return None
+    if not dry_run:
+        _record(conn, project, s, "create", started, **fields)
+    return {"suggestion": s if dry_run else _after(conn, project, s),
+            "made": made, "status": 200, "dry_run": dry_run}
+
+
 def _create_task(conn, project, s, started, dry_run, now, repo, taken):
-    t = _linked(conn, project, s["id"])
-    if t is not None:
-        # Filed before (then undone): the same task, not a second one.
-        if not dry_run:
-            _record(conn, project, s, "create", started, task=t["slug"],
-                    plugin=t["slug"][7:] if t["slug"].startswith("plugin-")
-                    else None)
-        return {"suggestion": _after(conn, project, s) if not dry_run
-                else s, "made": _made_task(t, True), "status": 200,
-                "dry_run": dry_run}
     if taken is None:
         taken = ps.installed_names(repo)
     d = task_draft(conn, project, s, now, taken)
@@ -464,15 +518,6 @@ def _create_page(conn, project, s, started, dry_run, writer, host):
     if off:
         raise ValueError("the knowledge base is off (%s): turn it on to add "
                          "this step as a convention" % off)
-    have = _linked(conn, project, s["id"], "kb_add")
-    if have is not None:
-        # Added before (then undone): the same page, not a second one.
-        if not dry_run:
-            _record(conn, project, s, "create", started, entry=have)
-        return {"suggestion": _after(conn, project, s) if not dry_run
-                else s, "made": {"kind": "kb", "slug": have,
-                                 "existing": True},
-                "status": 200, "dry_run": dry_run}
     d = page_draft(conn, project, s)
     if dry_run:
         return {"suggestion": s, "made": None,

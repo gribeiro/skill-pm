@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 
-from pmtool import sprint_text
+from pmtool import skill_schedule_schema, sprint_text
 from datetime import datetime, timezone
 
 # The secret masker (pmtool.text_mask) is imported by the writes that use
@@ -907,6 +907,10 @@ MIGRATIONS = [
       WHERE CASE WHEN json_valid(data)
                THEN json_type(data, '$.skill_run') = 'integer' END;
     """,
+    # v24 belongs to saved-job sources. Replace this placeholder at landing.
+    "",
+    # v25: saved-job schedules and the shared allowance.
+    skill_schedule_schema.SQL,
 ]
 
 

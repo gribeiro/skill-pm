@@ -1,0 +1,5 @@
+/* index.html is shared by all routes. Keep its board-only shell out of
+   the first paint until route.js has selected the Board or a squad board. */
+html:not([data-board-route]) :is(.board-layout, #filter-row, #needs, #activity-toggle, #skip-board) {
+  display: none !important;
+}
