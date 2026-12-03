@@ -2,10 +2,10 @@
 (task hosts-codex-subagents-inherit-model; docs/hosts.md, "Which model a
 sub-agent runs on"; pmtool/run_model.py).
 
-- ``pm route`` says plainly that, in Codex, a task routed to a model with
-  no Codex name runs as a sub-agent on the session's own model
-  (``session_model``), or names ``pm worker launch`` when the model's
-  runner can be launched;
+- ``pm route``'s line for Codex follows the launch plan: ``pm worker
+  launch`` (``--runner claude`` for Opus) when a runner can start the
+  model, else "the task stays ready"; the session's own model
+  (``session_model``) is only what a sub-agent would run on;
 - ``pm run start`` without ``--model`` in Codex records ``inherit`` and a
   note instead of the routed model that never ran; elsewhere it records
   the routed model as before;
@@ -92,15 +92,40 @@ class ModelFromLinesTest(StoreCase):
 
 
 class SessionModelChoiceTest(StoreCase):
+    def setUp(self):
+        super().setUp()
+        # Programs are looked up on PATH only (routing.launch_plan): a
+        # folder with a fake claude and codex that nothing runs.
+        from tests.test_route_launch import fake_bin
+        self.bins = fake_bin(os.path.join(self.tmp, "bin"), "claude",
+                             "codex")
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("PM_CLAUDE_BIN", "PM_CODEX_BIN")}
+        env["PATH"] = self.bins
+        p = mock.patch.dict(os.environ, env, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_host_choice_says_session_model(self):
         ctx = routing.load(self.conn, "p")
         c = routing.host_choice(ctx, "opus", "opus", "codex")
         self.assertEqual((c["available"], c["session_model"],
                           c["fallback_model"], c["worker_launch"]),
                          (False, True, "inherit", False))
-        self.assertEqual(c["text"], "opus is not available in this host: the "
-                         "task runs as a sub-agent on the session's own "
+        self.assertEqual(c["text"], "opus is not available in this host: run "
+                         "it with pm worker launch --runner claude; as a "
+                         "sub-agent the task would run on the session's own "
                          "model (subagent model inherit)")
+        os.environ["PATH"] = os.path.join(self.tmp, "empty")
+        ctx = routing.load(self.conn, "p")
+        c = routing.host_choice(ctx, "opus", "opus", "codex")
+        self.assertTrue(c["session_model"])
+        self.assertEqual(c["text"], "opus is not available in this host and "
+                         "can't start here (the claude program is not on "
+                         "PATH): the task stays ready; a sub-agent would run "
+                         "on the session's own model (subagent model "
+                         "inherit), only if the user says so")
+        os.environ["PATH"] = self.bins
         model_registry.add(self.conn, "zz-cli", provider="openai",
                            model_id="zz-cli-1")
         ctx = routing.load(self.conn, "p")
@@ -129,13 +154,36 @@ class CodexRunRecordTest(CLICase):
         return path
 
     def test_route_text_in_codex(self):
+        # The line follows the launch plan: Opus under a Codex PM is
+        # launched with --runner claude when a claude program is on PATH
+        # (a fake nothing runs), else the task stays ready.
+        from tests.test_route_launch import fake_bin
         self.codex()
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("PM_CLAUDE_BIN", "PM_CODEX_BIN")}
+        env["PATH"] = fake_bin(os.path.join(self.tmp, "bin"), "claude")
+        p = mock.patch.dict(os.environ, env, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
         text = self.pm("route", "tweak")
         self.assertIn("codex (this host): opus is not available in this "
-                      "host: the task runs as a sub-agent on the session's "
-                      "own model (subagent model inherit)", text)
+                      "host: run it with pm worker launch --runner claude; as "
+                      "a sub-agent the task would run on the session's own "
+                      "model (subagent model inherit)", text)
+        self.assertIn("launch: pm worker launch --runner claude: pm worker "
+                      "launch tweak --runner claude --brief <file> --json",
+                      text)
+        self.assertNotIn("the task runs as a sub-agent", text)
         r = self.pj("route", "tweak")
         self.assertTrue(r["hosts"]["codex"]["session_model"])
+        self.assertEqual(r["launch"]["how"], "worker_launch")
+        os.environ["PATH"] = os.path.join(self.tmp, "empty")
+        text = self.pm("route", "tweak")
+        self.assertIn("codex (this host): opus is not available in this "
+                      "host and can't start here (the claude program is not "
+                      "on PATH): the task stays ready", text)
+        self.assertIn("launch: can't start: the claude program is not on "
+                      "PATH", text)
 
     def test_codex_run_records_inherit_then_the_model_that_ran(self):
         self.codex()

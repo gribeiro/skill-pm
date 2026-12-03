@@ -96,8 +96,8 @@ planned, in the roadmap goal "No part needs Claude").
    `workspace-write` sandbox keeps `.git` read-only even in a writable
    root, so a Codex PM started with `-s workspace-write` (and writable
    roots) can't create worktrees, and nothing merges (the 2026-12-03
-   trial): start Codex with `.git` writable as
-   [hosts.md](hosts.md), "Codex: a PM needs .git writable", says, and
+   trial): start Codex with full access (`codex -s danger-full-access`)
+   as [hosts.md](hosts.md), "Codex: a PM needs .git writable", says, and
    check that the session's `pm orient` has no "pm can't write this
    repository's git folder" line. Allow access outside the workspace for the
    trial folder when Antigravity asks (the database is in `pmhome/`, and
@@ -185,18 +185,22 @@ the trial. The host itself uses `<trial>/bin/pm`.
 
 ### 7. Start workers as the host's sub-agents
 
-- **Do:** nothing: the session starts tasks 1 and 2 with its sub-agent tool
+- **Do:** nothing: the session reads `pm route --sprint --json` and starts
+  each task whose `launch.how` is `subagent` with its sub-agent tool
   (Claude Code `Agent`, Codex its subagents, Antigravity `invoke_subagent`)
-  after `pm route <slug> --json` and `pm run start <slug>`.
+  after `pm run start <slug>`. In Codex and Antigravity, tasks 1 and 2 on
+  `opus` have `launch.how` `worker_launch` (`pm worker launch` on the
+  Anthropic runner) when its program is found: then they are step 9's,
+  and `none` (they stay ready, and the session says why) when it isn't.
 - **See:** two workers running; each task `in_progress`, owner `worker`,
   branch `pm/<slug>`.
 - **Check from outside:** `PM run list <slug> --json`: a run with `model`
-  (what it was started on: `inherit` when the host couldn't run the
-  routed model, with a note saying so), `routed_model`, and `model_used`
-  once its transcript is attached, when the transcript names the model
-  (Codex session files do). `PM route <slug> --json`, `hosts.<host>`,
-  says what was expected (`session_model: true`: the session's own
-  model).
+  (the routed model), `routed_model`, and `model_used` once its
+  transcript is attached, when the transcript names the model (Codex
+  session files do). `PM route --sprint --json` says what was expected
+  (`launch` per task). A run with `model` `inherit` means the session ran
+  the task on its own model, which the skill no longer does by itself:
+  record it as a finding.
 
 ### 8. Sub-agents name their PM (PM_PARENT_SESSION)
 
@@ -213,11 +217,16 @@ the trial. The host itself uses `<trial>/bin/pm`.
 
 ### 9. A worker on another model (pm worker launch)
 
-- **Do:** nothing: task 3 routes to task 3's model, whose runner isn't
-  `agent`, so the skill writes a brief and runs `pm worker launch <slug>
-  --brief <file> --json`. With the `codex` runner that is a real `codex
-  exec` run, on your Codex login (or `OPENAI_API_KEY`); it has never been
-  run outside tests before this checklist. It runs only in a trial you
+- **Do:** nothing: task 3 routes to task 3's model, and where `pm route
+  --sprint` says `worker_launch` the skill writes a brief and runs `pm
+  worker launch <slug> --brief <file> --json` (in Codex a discovered model
+  has a Codex name and runs as a sub-agent instead, while the `opus` tasks
+  are the launched ones, step 7). With the `codex`
+  runner that is a real `codex exec --model <model id> --cd <worktree>
+  --sandbox danger-full-access --json --skip-git-repo-check -` run (brief on
+  stdin), on your Codex login (`codex login status` is checked first); the
+  worker commits on `pm/<slug>` in its worktree. The session learns it
+  ended from `pm request wait` (`workers_ended`), then reviews it. It runs only in a trial you
   prepared with `--allow-real-agent` ("Before the trial", 1); otherwise
   pm refuses (`pm did not start the real codex (...): ... it is the host
   trial in <trial>, prepared without the real-agent opt-in: ...`), and the
@@ -225,8 +234,10 @@ the trial. The host itself uses `<trial>/bin/pm`.
   go on, never to allow it itself.
 - **See:** `pm: the host trial in <trial> was prepared with
   --allow-real-agent: starting the real codex outside your real setup` on
-  stderr, then `launched worker <slug> on <task 3's model>`; later `pm worker ps`
-  says `exited` (or `failed` with a `stop_reason`). Without the opt-in the
+  stderr, then `launched worker <slug> on <task 3's model>`; later `pm
+  request wait` returns with "worker <slug> (<model>, codex) ended with N
+  commits", and `pm worker ps` says `exited` (or `failed` with a
+  `stop_reason`, the runner's own error quoted in the run's verdict). Without the opt-in the
   report writes `not tried: the real-agent opt-in was not given`.
 - **Check from outside:** `PM worker ps --json`; `PM run list <slug>
   --json` (a run whose note is `pm worker launch (codex)`); `PM worker logs
@@ -456,11 +467,11 @@ by the tests, `tests/test_standalone_e2e.py`), never in a real session:
   `hosts-subagent-identity`);
 - whether either host can run `pm request wait` in the background and wake
   on its exit, or falls back to rounds (step 12);
-- whether the `codex` runner's command line (`codex exec --json
-  --sandbox workspace-write --skip-git-repo-check -`) matches the
-  installed Codex CLI (step 9), and whether that worker can commit:
-  Codex documents a worktree's resolved git folder as read-only under
-  `workspace-write`;
+- whether the `codex` runner's command line (`codex exec [--model ID] --cd
+  <worktree> --sandbox danger-full-access --json --skip-git-repo-check -`)
+  runs with the installed Codex CLI and its worker commits on its branch
+  (step 9; under `workspace-write`, Codex documents a worktree's resolved
+  git folder as read-only, so pm no longer uses it by default);
 - whether a permission profile with `".git" = "write"` lets a Codex
   session write `.git` (the probe in [hosts.md](hosts.md), "Codex: a PM
   needs .git writable");

@@ -119,9 +119,10 @@ model, and `why` "gpt-6.2-sol can't start (...); falls back to
 gpt-6.2-astra (set by you on gpt-6.2-sol)". One level only: a fallback's
 own fallback is not followed. A model that can start never falls back.
 
-The older `fallback` and `fallback_model` fields of `hosts.<host>` stay
-for compatibility; they name what a sub-agent would run on, which pm no
-longer suggests.
+The older `fallback`, `fallback_model`, `worker_launch` and
+`session_model` fields of `hosts.<host>` stay for compatibility; they
+name what a sub-agent would run on, which pm no longer suggests, and the
+skill no longer reads them.
 
 `pm route --sprint [NAME]` reads the active sprint (or `NAME`; `*` for
 every sprint), for the host pm runs in or `--host`; outside any host it
@@ -184,14 +185,23 @@ and size are task fields, so anyone who may edit the task may set them.
 
 - `pm next --json` and `pm task show --json` carry `routed_model`,
   `routed_by` (`task`, `rule`, `squad`, `project`) and `routed_rule`.
-- `pm run start` defaults `--model` to the routed model. The run records
-  `routed_model` and `routed_by` next to `model` (the model it actually
-  used). When the routed model wasn't available in the host and the PM
-  fell back, the two differ, and Insights' per-model figures can later be
-  read as "did the rule help".
+- `pm run start` (a sub-agent's run) defaults `--model` to the routed
+  model. The run records `routed_model` and `routed_by` next to `model`
+  (the model it actually used). They differ after a fallback the user set
+  (`options.fallback`), or when the user had a task run on the session's
+  own model (`inherit`, hosts.md); Insights' per-model figures can later
+  be read as "did the rule help". `pm run start` does not read the launch
+  plan: the skill is what keeps the PM to it.
 - `pm worker launch` uses the routed model and its runner (unless
   `--model`), and records the same two fields.
 - Squad leads' system prompt lists each open task's routed model.
-- `skills/pm/SKILL.md` has the PM launch each worker on its routed model,
-  map it to the host's choice with `pm route`, and say so in the run note
-  when it falls back.
+- `skills/pm/SKILL.md` has the PM read `pm route --sprint --json` before
+  starting ready tasks and start each one as its `launch.how` says: its
+  own sub-agent on `launch.host_model`, `launch.command` (`pm worker
+  launch`, then `pm request wait` until `workers_ended`), or not at all,
+  telling the user `launch.why`. It never falls back by itself.
+- `pm route SLUG`'s line for each host follows the same plan: "opus is not
+  available in this host: run it with pm worker launch --runner claude;
+  as a sub-agent the task would run on the session's own model (subagent
+  model inherit)" in Codex, or "... can't start here (<why>): the task
+  stays ready; ..." when nothing here can start it.

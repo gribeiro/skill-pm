@@ -1,6 +1,6 @@
 ## model-routing.notes
 
-45 - **On the session's model.** When the routed model has no name in Codex or Antigravity, `pm route` says the task runs as a sub-agent on the session's own model (`session_model: true`), and `pm run start` there records `inherit` with a note. See [docs/hosts.md](docs/hosts.md).
+45 - **On the session's model.** A task's run is on the session's own model only when the user says so: `pm route` names `pm worker launch`, or says the task stays ready. `pm run start` in Codex or Antigravity then records `inherit` with a note (`session_model: true`). See [docs/hosts.md](docs/hosts.md).
 
 ## runs-and-stats.notes
 

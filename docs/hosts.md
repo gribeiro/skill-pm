@@ -158,30 +158,37 @@ the host (`pm route SLUG --json`, `hosts.<host>`):
 
 | Host | Routed model with a name in this host | Without one |
 |---|---|---|
-| Claude Code | the Agent tool's `model`: the seeded `opus`, `sonnet`, `haiku` by their model id, others by `options.host_alias.claude-code` | the default's name if it has one, else the session's own model (the Agent tool's `model` left unset) |
-| Codex | the subagent's model, `options.host_alias.codex` | the default's Codex name if it has one, else the session's own model (`inherit`) |
-| Antigravity | `invoke_subagent`'s `Model`, `options.host_alias.antigravity` | the default's name if it has one, else `inherit` |
+| Claude Code | the Agent tool's `model`: the seeded `opus`, `sonnet`, `haiku` by their model id, others by `options.host_alias.claude-code` | `pm worker launch` on the model's runner (a Codex model: runner `codex`) |
+| Codex | the subagent's model, `options.host_alias.codex` (a model `pm model discover codex --register` added has one) | `pm worker launch` on the model's runner; Opus and the other Anthropic models with `--runner claude` |
+| Antigravity | `invoke_subagent`'s `Model`, `options.host_alias.antigravity` | the same as in Codex |
 
-The seeded models have no Codex or Antigravity name, so a project routed
-to `opus` runs every Codex or Antigravity sub-agent on the session's own
-model. A routed model whose runner isn't `agent` can instead run as its
-own worker with `pm worker launch`, on any host (`worker_launch: true`).
+When neither works (no runner can run the model here, or the runner's
+program is not on PATH), the task does not start: `launch.how` is `none`
+and it stays ready, unless the user set a fallback on the model
+(docs/routing.md, "How a task starts"). The PM no longer runs such a task
+on the session's own model by itself.
 
-What pm says and records when the sub-agent runs on the session's own
-model (`session_model: true`):
+What pm still says and records about the session's own model
+(`session_model: true` in `hosts.<host>`: in Codex and Antigravity, a
+routed model with no name there):
 
-- `pm route SLUG` in Codex: "opus is not available in this host: the
-  task runs as a sub-agent on the session's own model (subagent model
-  inherit)"; with a launchable model: "... run it with pm worker launch
-  (runner codex); as a sub-agent the task would run on the session's own
-  model (subagent model inherit)".
-- `pm run start SLUG` without `--model`, in Codex or Antigravity
-  (`plugin_trust.host_kind`), records `inherit` (not the routed model,
-  which never ran) with the note "routed to opus, not available in codex:
-  runs on the session's own model", next to `routed_model`, and prints
-  "opus is not available in codex: this run is on the session's own model
-  (inherit); pm records the model its transcript names (pm run attach)".
-  `--model` still records what it is given.
+- `pm route SLUG`'s line for the host follows the launch plan. In Codex,
+  for `opus` with a `claude` program on PATH: "opus is not available in
+  this host: run it with pm worker launch --runner claude; as a sub-agent
+  the task would run on the session's own model (subagent model
+  inherit)"; for a model nothing here can start: "... can't start here
+  (the claude program is not on PATH): the task stays ready; a sub-agent
+  would run on the session's own model (subagent model inherit), only if
+  the user says so".
+- `pm run start SLUG` does not read the launch plan. Without `--model`,
+  in Codex or Antigravity (`plugin_trust.host_kind`), it records
+  `inherit` (not the routed model, which never ran) with the note "routed
+  to opus, not available in codex: runs on the session's own model", next
+  to `routed_model`, and prints "opus is not available in codex: this run
+  is on the session's own model (inherit); pm records the model its
+  transcript names (pm run attach)". That is the record of a sub-agent
+  started on the session's model only because the user said so. `--model`
+  still records what it is given.
 - The model that really ran: `inherit` says nothing about it, and a Codex
   PM can't always tell its own model. When the run's transcript names it,
   `pm run attach` and the archive at `pm run finish` record it as the
@@ -607,6 +614,13 @@ offers an escalation by itself when a git write fails. Until the probe
 below passes, the one setting known to work for a Codex PM is
 `danger-full-access`, run on a project you trust.
 
+**So a Codex PM session runs with full access** (`codex -s
+danger-full-access`, or `codex exec -s danger-full-access`; SkillPM's
+decision of 2026-12-03, docs/spikes/mixed-model-routing.md, 3.3): it must
+write `.git` to make worktrees and merge, and every process it starts,
+`pm worker launch` workers included, runs inside whatever sandbox the
+session has. Run it on a project you trust.
+
 The probe (the user runs it, or allows the PM to; it starts a real
 `codex exec` on their login, in a throwaway folder):
 
@@ -650,6 +664,105 @@ host, message}`, null when the folder is writable
 (`pmtool/git_writable.py`, `tests/test_git_writable.py`). The skill tells
 a PM that sees it, or whose worktree creation fails, to stop and report
 instead of working in clones or copies.
+
+## Codex: launched workers
+
+A task routed to a Codex model starts as a Claude Code PM's `pm worker
+launch` worker (and as a Codex PM's own sub-agent when the model has a
+Codex name; `pm route --sprint` says which). `pm worker launch` on the
+`codex` runner runs (`pmtool/worker_runtime.py`, `pmtool/codex_sandbox.py`):
+
+```
+codex exec [--model <model-id>] --cd <worktree> --sandbox danger-full-access --json --skip-git-repo-check -
+```
+
+The brief goes on stdin. `--model` is passed only when the model has a
+model id (else Codex uses its own default). No approval flag: `codex exec`
+is non-interactive. `--max-turns` does not apply (the dry run says so);
+the time limit below does. `--ephemeral` is not passed, so Codex keeps its
+own session file under `~/.codex/sessions`.
+
+**No sandbox by default.** A model's `options.sandbox` unset or `none` (what
+`pm model discover codex --register` and the `codex` preset write) means
+`--sandbox danger-full-access`: the worker can commit on `pm/<slug>` in
+its worktree like every other worker. Under `workspace-write` it can't:
+Codex keeps `.git` read-only, and a worktree's git folder is inside the
+main repository's `.git` ("Codex: a PM needs .git writable"). `pm model
+show` and the dry run say it:
+
+> sandbox: none: a Codex worker on this model runs with your full file and
+> network access
+>
+> A Codex worker runs with your full file and network access: only its
+> brief's rules, pm's role checks and the review stand between it and the
+> rest of your machine, as for a Claude worker.
+
+What confines it, then, is what confines every worker: its brief's rules
+(its worktree only; no push, merge or change to the base branch; the task
+store only through `pm`, never a pm home other than its own); pm's role
+checks (the child gets `PM_AGENT=1` and `PM_WORKER_TASK`, and the host's
+session variables are dropped, so pm-only commands such as `pm merge`, `pm
+run finish` and `pm worker launch` are refused to it); the agent guard
+(docs/agent-guard.md); and the PM's review, since only `pm merge` lands
+its branch.
+
+**A sandbox, if you want one:** `pm model update NAME --option
+sandbox=workspace-write` (or `read-only`). The launch then goes on, saying
+first (stderr, and `warning` in `--json`): "sandbox workspace-write: Codex
+keeps .git read-only there, so this worker can't commit; its work stays
+uncommitted in <worktree> and pm can't review or merge it" (`read-only`
+adds "and can't change files"). Any other value is refused when it is set
+and before a launch creates anything.
+
+**Login.** Before it claims the task, `pm worker launch` runs `codex login
+status` (20 seconds at most; it reads the saved login and starts no
+session). A non-zero exit refuses the launch with nothing claimed or
+created: "codex is not logged in (`codex login status` exited 1): run
+`codex login` at your terminal, or store a key with `pm model set-key
+NAME`". Skipped when a key is stored (the worker gets it as
+`CODEX_API_KEY`) or `options.command` replaces the command line. `pm model
+test NAME` prints the `codex` program and version, `login: logged in` or
+`not logged in` (exit 1), and whether the model id is in Codex's catalog.
+
+**Time limit.** Every launched worker, on any runner, stops at
+`--max-minutes N`, else the model's `options.max_minutes`, else 90 minutes
+(1 to 1440): SIGTERM to its process group, SIGKILL 10 seconds later. Its
+run is closed `failed`, `stop_reason` `time_limit`, verdict "pm worker:
+stopped at the time limit (90 minutes)". The PM reports it and does not
+relaunch the same brief as it was.
+
+**Its end.** A launched worker is a detached process: the PM learns it
+ended from `pm request wait`, which returns with `workers_ended` ("worker
+<slug> (<model>, codex) ended with N commits (exit 0): run pm worker ps
+--json, then review it"; once per worker). Exit 0 leaves the run open for
+review. Any other end closes it `failed`, and the verdict quotes the
+runner's own last error: `pm worker: exited with an error (exit 1): "The
+'gpt-5-codex' model is not supported when using Codex with a ChatGPT
+account."`; when that error names the run's model id, the verdict ends with
+"; run 'pm model discover codex' to see the models your Codex can use".
+
+**Which models: Codex says.** `pm model discover codex` reads the catalog
+the installed Codex CLI chooses from (`codex debug models`, refreshed for
+your login; `--bundled`, the one shipped with the binary, when that fails,
+and it says so). It runs no model and costs nothing. It lists each model
+as `new`, `registered as NAME`, `taken` or `can't register`, and the
+registered `codex` models the catalog lacks. `--register` (the PM's or
+yours, refused to workers and leads) adds each new one: name and model id
+the slug, provider `openai`, runner `codex`, host alias `codex=<slug>`,
+sandbox `none`, no key and no price. It never changes, renames or removes
+a model already there. A discovered model is "unverified: from Codex's
+catalog, no run yet" until a `pm worker launch` run on it exits 0. Nobody
+types a Codex model id; `pm model add NAME --preset codex [--model-id ID]`
+is for a model the catalog doesn't list.
+
+**Tokens and cost** are counted from the transcript as in "Tokens and cost
+of Codex runs" above: `pm worker ps` reads "Used 244,607 input tokens
+(234,368 cached), 1,316 output tokens; cost not known for gpt-6.2-astra"
+until you set the model's `options.price`.
+
+**Slots.** A Codex model can have worker slots of its own beside
+`max_workers` (`pm project slots gpt-6.2-sol 4`); a launch on a model whose
+own slots are all in use is refused before anything is created.
 
 ## Not covered
 
