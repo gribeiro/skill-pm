@@ -132,7 +132,7 @@ class SourceSecretCase(unittest.TestCase):
     def test_removal_during_prompt_cannot_restore_a_secret(self):
         def remove_while_typing(_prompt):
             with contextlib.closing(db.connect(self.database)) as conn:
-                conn.execute("UPDATE skill_sources SET state = 'removed' WHERE name = 'fixture'")
+                conn.execute("UPDATE skill_sources SET state = 'removed', removed = ? WHERE name = 'fixture'", (db.now(),))
                 conn.commit()
             return SECRET
 
@@ -143,7 +143,7 @@ class SourceSecretCase(unittest.TestCase):
     def test_reusing_name_during_prompt_cannot_reuse_the_entered_secret(self):
         def replace_while_typing(_prompt):
             with contextlib.closing(db.connect(self.database)) as conn:
-                conn.execute("UPDATE skill_sources SET state = 'removed' WHERE name = 'fixture'")
+                conn.execute("UPDATE skill_sources SET state = 'removed', removed = ? WHERE name = 'fixture'", (db.now(),))
                 self.add_source(conn)
             return SECRET
 

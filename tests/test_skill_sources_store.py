@@ -9,11 +9,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import types
 from unittest import mock
 
-from pmtool import db, hosts, project_rename, secrets_store, skill_runtime, skill_sources
-from pmtool import skills, source_review, source_versions, text_mask
+from pmtool import db, hosts, project_rename, skill_runtime, skill_sources
+from pmtool import skills, source_review, source_secrets, source_versions, text_mask
 from pmtool.plugins import state as plugin_state
 from tests.test_cli import CLITestCase
 from tests.test_skills_store import add_run
@@ -284,33 +283,23 @@ class SkillSourceStore(CLITestCase):
             self.conn.backup(replica)
             shutil.copytree(source_versions.directory(self.conn), source_versions.directory(replica))
         filename = copy.parent / "source-secrets.json"
-        store = secrets_store.FileBackend(filename)
-        original = secrets_store.FileBackend(Path(self.dbfile).parent / "source-secrets.json")
+        store = source_secrets.get_backend(copy)
+        original = source_secrets.get_backend(self.dbfile)
+        account = source_secrets.account(source["name"], "password")
         for backend in (store, original):
-            backend.set_key(source["name"] + ":password", token)
-            backend.set_key("another-source:password", "fixture-key")
+            backend.set_key(account, token)
+            backend.set_key("another-source/password", "fixture-key")
 
-        def status(db_path, name, keys):
-            self.assertEqual(Path(db_path), copy)
-            return {key: store.has_key(name + ":" + key) for key in keys}
-
-        def remove(db_path, name, keys):
-            self.assertEqual(Path(db_path), copy)
-            for key in keys:
-                store.delete_key(name + ":" + key)
-
-        with mock.patch.dict(sys.modules, {"pmtool.source_secrets": types.SimpleNamespace(
-                status=status, remove=remove)}), mock.patch.dict(
-                    os.environ, {"PM_DB": str(copy), "PM_SECRETS": "keychain"}):
+        with mock.patch.dict(os.environ, {"PM_DB": str(copy), "PM_SECRETS": "keychain"}):
             overview = self.j("source", "status", source["name"])
             self.assertEqual(overview["secrets"], {"password": True})
             self.assertEqual(overview["approval"]["approver"], "pm")
             result = self.j("skill", "result", str(run), "-p", "alpha")
             removed = self.j("source", "remove", source["name"])
             log = self.j("log", "-p", "alpha")
-        self.assertFalse(store.has_key(source["name"] + ":password"))
-        self.assertTrue(store.has_key("another-source:password"))
-        self.assertTrue(original.has_key(source["name"] + ":password"))
+        self.assertFalse(store.has_key(account))
+        self.assertTrue(store.has_key("another-source/password"))
+        self.assertTrue(original.has_key(account))
         self.assertEqual(removed["source"]["state"], "removed")
         self.assertEqual(filename.stat().st_mode & 0o777, 0o600)
         for out in (overview, result, removed, log):
