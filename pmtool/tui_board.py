@@ -141,7 +141,8 @@ def refresh(conn, state):
         if board.picker == "project":
             latest = db.latest_event_id(conn)
             if latest != board.global_event:
-                projects = tuple(p["name"] for p in db.list_projects(conn))
+                projects = tuple(p["name"] for p in db.list_projects(conn)
+                                 if not p["hidden"])
                 board = replace(board, global_event=latest, projects=projects)
         if event != board.event:
             sprints = db.list_sprints(conn, project)
