@@ -50,10 +50,12 @@ def _after_write(req, project):
 
 @route("GET", "needs", query="project=&rows=", doc="""Needs you as questions:
        {project, items: [{key (task:SLUG, squad:NAME, request:ID,
-       skill:RUN, setup:NAME or setup:source:NAME:KEY), kind (review, blocked,
-       escalation, yours, ask, squad, request, skill, setup), project,
-       setup: read_only true, no questions, command to run in a terminal,
-       source setup: this computer only; skill: read_only true on the network,
+       skill:RUN, skill-schedule:JOB_ID, setup:NAME or setup:source:NAME:KEY),
+       kind (review, blocked, escalation, yours, ask, squad, request, skill,
+       skill_schedule, setup), project, setup: read_only true, no questions,
+       command to run in a terminal (source setup is this computer only),
+       skill: read_only true on the network, skill_schedule: read_only true
+       with job, schedule_revision, body, href and command,
        asker: {who, squad, label}, task, header, question, context,
        questions: [{header, question, multi_select, other, options:
        [{label, description, said, text, confirm?, open?, keep?}]}],

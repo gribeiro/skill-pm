@@ -16,8 +16,8 @@ classified here.
 listed too, so a new one is looked at.
 
 The scripts under scripts/ follow the same rule (ps-rule-leftovers):
-scripts/chrome_procs.py is the one that runs ps, and every reader of its
-answers is listed in :data:`SCRIPT_CALLERS`. scripts/qa/ (and tests/qa/,
+every direct ps call is listed in :data:`SCRIPT_PS_RUNS` and every
+reader of its answers in :data:`SCRIPT_CALLERS`. scripts/qa/ (and tests/qa/,
 docs/qa/) belong to the QA squad and are not walked here.
 """
 
@@ -201,19 +201,25 @@ SCRIPT_PS_RUNS = {
     ("chrome_procs.py", "process_list"):
         "this user's processes: ok, or unknown (failed, timed out, or a "
         "Chrome-named process whose arguments it could not read)",
+    ("worker_temp_cleanup.py", "live_commands"):
+        "all live command lines, None for incomplete rows, or refusal on failure",
 }
 
-# chrome_procs' functions that read ps's answer; other scripts load the
-# module as ``cp``, ``mod`` or ``chrome_procs()``.
+# Functions that read ps's answer. Other scripts load chrome_procs
+# as ``cp``, ``mod`` or ``chrome_procs()``.
 SCRIPT_READERS = {"start_check", "start_time", "owner_alive", "process_list",
                   "processes", "profile_pids", "profile_in_use",
                   "stop_profile_procs", "stop_and_remove", "leftovers",
-                  "sweep", "outside_cpu", "snapshot"}
+                  "sweep", "outside_cpu", "snapshot", "live_commands"}
 SCRIPT_ALIASES = {"cp", "mod", "chrome_procs", "check_machine"}
 
 FEWER = "no answer lists fewer: fewer signalled, none judged gone"
 KEPT = "the profile is kept for the next sweep, never removed"
 SCRIPT_CALLERS = {
+    ("worker_temp_cleanup.py", "main", "sweep"):
+        "reports an incomplete sweep and exits zero, or reports a failure and exits nonzero",
+    ("worker_temp_cleanup.py", "sweep", "live_commands"):
+        "requires a complete listing before listing or removing any candidates",
     ("check_machine.py", "snapshot", "outside_cpu"):
         "None: the CPU listing was unavailable",
     ("check_machine.py", "<module>", "snapshot"):
@@ -298,8 +304,8 @@ def script_modules():
 def script_reader(rel, call):
     """The process-listing function ``call`` calls, if it reads ps."""
     f = call.func
-    if rel in ("chrome_procs.py", "check_machine.py") and isinstance(f, ast.Name) \
-            and f.id in SCRIPT_READERS:
+    if (rel in ("chrome_procs.py", "check_machine.py", "worker_temp_cleanup.py")
+            and isinstance(f, ast.Name) and f.id in SCRIPT_READERS):
         return f.id
     if isinstance(f, ast.Attribute) and f.attr in SCRIPT_READERS:
         v = f.value

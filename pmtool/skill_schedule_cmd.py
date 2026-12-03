@@ -15,6 +15,8 @@ TIMER_LABELS = {
     "stopped": "Scheduler stopped",
     "error": "Scheduler could not start",
 }
+FAILED_WHERE = ("It waits in Needs you as \u201cSaved job schedule paused\u201d "
+                "until you resume or remove it.")
 PREFLIGHT_TEXT = {
     "model_unavailable": skills.NO_MODEL,
     "price_unavailable": schedules.NO_SPEND,
@@ -86,6 +88,8 @@ def _schedule_text(schedule, scheduler):
               "review": schedules.REVIEW}.get(schedule["state"])
     if reason:
         lines.append(reason)
+        if schedule["state"] == "failed":
+            lines.append(FAILED_WHERE)
     else:
         if scheduler["paused"]:
             lines.append("All schedules paused")
@@ -232,6 +236,55 @@ def cmd_status(ctx, args):
                 lambda out: _status_text(out["scheduler"]))
 
 
+def cmd_tick(ctx, args):
+    import os
+    from pmtool import skill_schedule_install as timer
+    from pmtool import skill_schedule_tick
+    token = os.environ.pop(timer.TOKEN_ENV, None)
+    if token is not None and not timer.token_matches(ctx.conn, token):
+        # A timer's tick whose install was removed or replaced.
+        return _run(ctx, lambda: {"tick": None}, TOKEN_GONE)
+    return _run(ctx, lambda: {"tick": skill_schedule_tick.tick(ctx.conn)},
+                lambda out: skill_schedule_tick.summary_text(out["tick"]))
+
+
+TOKEN_GONE = ("This scheduler timer is no longer installed, so nothing was "
+              "checked.")
+
+
+def _lifecycle(ctx, name):
+    """install, stop, start and uninstall (pmtool/skill_schedule_install.py):
+    the user at a terminal only."""
+    import os
+    from pmtool import skill_schedule_install as timer
+    env = os.environ
+    try:
+        timer._human(env, name)
+        if name == "install":
+            data, text = timer.install(ctx.conn, env, timer.ask)
+        else:
+            data, text = getattr(timer, name)(ctx.conn, env)
+    except timer.Refused as error:
+        raise cli.PMError(str(error)) from None
+    return data, ("" if ctx.json else text)
+
+
+def cmd_install(ctx, args):
+    return _lifecycle(ctx, "install")
+
+
+def cmd_stop(ctx, args):
+    return _lifecycle(ctx, "stop")
+
+
+def cmd_start(ctx, args):
+    return _lifecycle(ctx, "start")
+
+
+def cmd_uninstall(ctx, args):
+    return _lifecycle(ctx, "uninstall")
+
+
 def cmd_pause_all(ctx, args):
     return _run(ctx, lambda: schedules.pause_all(
         ctx.conn, {"revision": _revision(args)}), "All schedules paused")
@@ -274,6 +327,8 @@ def register(commands):
             sub.add_argument("--before", metavar="ID")
             sub.add_argument("--limit", metavar="N")
     cli.add_command(actions, "status", cmd_status, "Show scheduler status and allowance")
+    cli.add_command(actions, "tick", cmd_tick,
+                    "Check schedules once and start what is due (the timer's step)")
     for name, handler, help_text in (
         ("pause-all", cmd_pause_all, "Pause all scheduled starts"),
         ("resume-all", cmd_resume_all, "Resume all scheduled starts"),
@@ -283,3 +338,11 @@ def register(commands):
         if name == "limit":
             sub.add_argument("cents", metavar="CENTS")
         sub.add_argument("--revision", metavar="N", required=True)
+    for name, handler, help_text in (
+        ("install", cmd_install,
+         "Install the timer that checks schedules once a minute (asks first)"),
+        ("stop", cmd_stop, "Stop the scheduler's timer"),
+        ("start", cmd_start, "Start the scheduler's timer again"),
+        ("uninstall", cmd_uninstall, "Remove the scheduler's timer and its files"),
+    ):
+        cli.add_command(actions, name, handler, help_text)

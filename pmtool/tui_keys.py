@@ -45,6 +45,37 @@ def name(key):
     return key
 
 
+_DRAWN = {"←": ("left",), "→": ("right",), "↑": ("up",), "↓": ("down",),
+          "←→": ("left", "right"), "↑↓": ("up", "down"), "enter": ("enter",),
+          "esc": ("esc",), "tab": ("tab",), "shift+tab": ("shift+tab",),
+          "pgup": ("pgup",), "pgdn": ("pgdn",), "home": ("home",), "end": ("end",)}
+
+
+def names(drawn):
+    """The key names a key bar or keys page entry stands for.
+
+    "←→ ↑↓" is left, right, up and down; "1-4 o" is 1 to 4 and o; "[ ]"
+    is [ and ]; "Ctrl+O" is ctrl+o. A word ending in ":" ("Typing:") is
+    a heading, not a key.
+    """
+    out = []
+    for word in drawn.split():
+        low = word.lower()
+        if len(low) > 1 and low.endswith(":"):
+            continue
+        if low in _DRAWN:
+            out.extend(_DRAWN[low])
+        elif low.startswith("ctrl+"):
+            out.append(low)
+        elif len(word) == 3 and word[1] == "-" and word[0] < word[2]:
+            out.extend(chr(c) for c in range(ord(word[0]), ord(word[2]) + 1))
+        elif len(word) == 1:
+            out.append(word)
+        else:
+            raise ValueError(f"not a key: {word!r} in {drawn!r}")
+    return tuple(out)
+
+
 def is_text(key):
     """True for one typed character a text box may insert."""
     return (isinstance(key, str) and len(key) == 1

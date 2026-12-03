@@ -1,6 +1,7 @@
 """The terminal shell's pure pieces and real CLI under a pseudo-terminal."""
 
 from contextlib import closing, contextmanager
+from dataclasses import replace
 import os
 import signal
 from pathlib import Path
@@ -12,10 +13,11 @@ import unittest
 from unittest import mock
 
 from pmtool import cli, db, plugin_trust, prefs, requests_store, roadmap, text_mask
-from pmtool import tui_cli
-from pmtool.tui_model import Snapshot, State, handle_key, refresh
-from pmtool.tui_render import Cell, render
+from pmtool import tui_board, tui_cli, tui_frame, tui_model, tui_palette
+from pmtool.tui_model import State, handle_key, refresh
+from pmtool.tui_render import render
 from scripts import proc_watch
+from tests.tui_demo import SIZES, DemoStore, board_with_draft
 
 try:
     import curses
@@ -38,79 +40,118 @@ def row_text(row):
     return "".join(cell.text for cell in row)
 
 
-class TuiRenderAndKeysTest(unittest.TestCase):
-    def setUp(self):
-        self.state = State("demo", snapshot=Snapshot(
-            1, (HOSTILE,), (), (HOSTILE,)))
+class TuiFramedShellTest(DemoStore, unittest.TestCase):
+    """Every screen inside the frame: the tab bar on the top row, the key
+    bar on the bottom row, and the whole window filled exactly."""
 
-    def test_each_screen_at_both_sizes_in_colour_and_mono(self):
-        for width, height in ((80, 24), (120, 40)):
+    def states(self):
+        s = self.state
+        a = tui_model.refresh(self.conn, replace(s, screen="a"))
+        r = tui_model.refresh(self.conn, replace(s, screen="r"))
+        return {
+            "Board": s, "Board keys page": handle_key(s, "?")[0],
+            "Board answer box": board_with_draft(s, editing=True),
+            "Ask the PM": a, "Ask the PM typing": handle_key(a, "n")[0],
+            "Roadmap": r, "Roadmap goal sheet": handle_key(r, "enter")[0],
+            "Roadmap dialogue": handle_key(r, "d")[0],
+            "Roadmap keys page scrolled": handle_key(handle_key(r, "?")[0], "down")[0],
+        }
+
+    def test_every_screen_fills_every_size_with_colour_without_and_in_ascii(self):
+        themes = (tui_frame.Theme(), tui_frame.Theme(colour=False),
+                  tui_frame.Theme(colour=False, ascii=True))
+        for name, state in self.states().items():
+            for width, height in SIZES:
+                for theme in themes:
+                    with self.subTest(state=name, size=(width, height), theme=theme):
+                        rows = render(state, width, height, theme)
+                        self.assertEqual([sum(c.width for c in row) for row in rows],
+                                         [width] * (height - 1) + [width - 1])
+                        top, bottom = row_text(rows[0]), row_text(rows[-1])
+                        self.assertTrue(top.startswith(" "), top)
+                        self.assertTrue(top.endswith(" "), top)  # its right margin
+                        self.assertTrue(bottom.startswith(" ") and bottom.strip(), bottom)
+                        styles = {run.style for row in rows for run in row}
+                        if not theme.colour:
+                            self.assertFalse({w for st in styles for w in st.split()}
+                                             & set(tui_frame.COLOURS))
+                        if theme.ascii:
+                            self.assertTrue(all(row_text(row).isascii() for row in rows))
+
+    def test_first_and_last_rows_agree_between_screens(self):
+        tops = {}
+        for name, state in self.states().items():
+            rows = render(state, 80, 24, False)
+            tops[name] = row_text(rows[0]).replace("▌", " ").replace("▐", " ")
+            self.assertRegex(row_text(rows[-1]), r"^ \S")
+        right = {top.rstrip().rsplit(" ", 1)[1] for top in tops.values()}
+        self.assertEqual(right, {"demo", "Keys"})
+        self.assertEqual(len({top.rsplit("  ", 1)[0].rstrip() for top in tops.values()}), 1,
+                         tops)
+
+    def test_window_too_small_and_empty_windows(self):
+        for name, state in self.states().items():
+            modal = tui_model.screen_for(state).modal(state) and not state.help_open
             for colour in (False, True):
-                for key, name in (("b", "Board"), ("a", "Ask the PM"),
-                                  ("r", "Roadmap")):
-                    with self.subTest(width=width, height=height,
-                                      colour=colour, screen=name):
-                        state, actions = handle_key(self.state, key)
-                        self.assertEqual(actions, ())
-                        lines = render(state, width, height, colour)
-                        self.assertEqual(len(lines), height)
-                        self.assertTrue(all(sum(c.width for c in row) < width
-                                            for row in lines))
-                        self.assertEqual(row_text(lines[0]),
-                                         f"SkillPM | {name} | demo")
-                        if key == "a":
-                            self.assertIn("No requests.", map(row_text, lines))
-                        else:
-                            self.assertEqual(row_text(lines[2]), "Visible 界é")
-                            self.assertEqual(lines[2],
-                                             (Cell("Visible 界é", 11, "plain"),))
-                        self.assertEqual(row_text(lines[-1]),
-                                         "Live   ? Help   q Quit")
-                        self.assertEqual(lines[0][0].style,
-                                         "heading" if colour else "plain")
-                        self.assertEqual(lines[-1][0].style,
-                                         "status" if colour else "plain")
+                with self.subTest(state=name, colour=colour):
+                    lines = list(map(row_text, render(state, 38, 10, colour)))
+                    self.assertEqual([line.rstrip() for line in lines],
+                                     ["Window too small"] + [""] * 8 +
+                                     ["Esc Back" if modal else "q Quit"])
+                    self.assertEqual(list(map(row_text, render(state, 80, 9, colour)))[0]
+                                     .rstrip(), "Window too small")
+            self.assertEqual(render(state, 1, 1, False), ((),))
+            self.assertEqual(render(state, 0, 0, False), ())
 
-    def test_truncation_keeps_combining_marks_and_leaves_out_half_a_wide_cell(self):
-        state = State("demo", snapshot=Snapshot(
-            1, ("x" * 78 + "界", "x" * 78 + "éz",
-                "x" * 77 + "界́z"), (), ()))
-        rows = render(state, 80, 24, False)
-        self.assertEqual(row_text(rows[2]), "x" * 78)
-        self.assertEqual(row_text(rows[3]), "x" * 78 + "é")
-        self.assertEqual(row_text(rows[4]), "x" * 77 + "界́")
+    def test_others_text_never_reaches_the_terminal_as_controls(self):
+        db.add_task(self.conn, "demo", "hostile", HOSTILE, sprint="Board polish",
+                    priority="P0", writer=text_mask.USER)
+        db.update_task(self.conn, "demo", "hostile", status="in_progress",
+                       writer=text_mask.USER)
+        # The store refuses control characters in requests and goals; a
+        # task title keeps them, and so may a view read from elsewhere.
+        self.state = tui_model.refresh(self.conn, self.state)
+        a = tui_model.refresh(self.conn, replace(self.state, screen="a"))
+        rows = tuple(replace(r, body=HOSTILE) for r in a.ask.rows)
+        r = tui_model.refresh(self.conn, replace(self.state, screen="r"))
+        view = dict(r.roadmap.view, vision=HOSTILE, items=[
+            dict(goal, title=HOSTILE, goal=HOSTILE) for goal in r.roadmap.view["items"]])
+        for screen, state in (("b", self.state), ("a", replace(a, ask=replace(a.ask, rows=rows))),
+                              ("r", replace(r, roadmap=replace(r.roadmap, view=view)))):
+            text = "\n".join(map(row_text, render(state, 160, 45, True)))
+            with self.subTest(screen=screen):
+                self.assertIn("Visible", text)
+                self.assertNotIn("EVIL TITLE", text)
+                self.assertNotIn("ANOTHER TITLE", text)
+                self.assertFalse(any(ord(ch) < 32 or 0x7f <= ord(ch) < 0xa0 for ch in text
+                                     if ch != "\n"))
 
-    def test_unterminated_control_string_is_removed(self):
-        state = State("demo", snapshot=Snapshot(
-            1, ("hello\x1b]0;discard this", "hello\x9fdiscard this"), (), ()))
-        self.assertEqual([row_text(row) for row in
-                          render(state, 80, 24, False)[2:4]],
-                         ["hello", "hello"])
-
-    def test_help_keys_and_small_windows(self):
-        state, actions = handle_key(self.state, "?")
-        self.assertFalse(actions)
-        for width, height in ((40, 10), (80, 24), (120, 40)):
-            help_text = "\n".join(map(row_text, render(state, width, height, False)))
-            for line in ("Keyboard shortcuts", "b   Board", "a   Ask the PM",
-                         "r   Roadmap", "?   Toggle help", "Esc Close help",
-                         "q   Quit"):
-                self.assertIn(line, help_text)
-            self.assertNotIn("Visible", help_text)
-        self.assertEqual(handle_key(state, "?"), (self.state, ()))
-        self.assertEqual(handle_key(state, "\x1b"), (self.state, ()))
-        switched, _ = handle_key(state, "r")
-        self.assertEqual(switched.screen, "r")
-        self.assertFalse(switched.help_open)
-        self.assertIs(handle_key(switched, 410)[0], switched)  # resize
-        self.assertIs(handle_key(switched, "r")[0], switched)
-        self.assertEqual(handle_key(state, "q"), (state, ("quit",)))
-        for colour in (False, True):
-            lines = render(state, 20, 3, colour)
-            self.assertEqual(list(map(row_text, lines)),
-                             ["Window too small", "", "q Quit"])
-        self.assertEqual(render(state, 1, 1, False), ((),))
-        self.assertEqual(render(state, 0, 0, False), ())
+    def test_a_resize_keeps_the_selection_drafts_and_an_open_sheet(self):
+        self.press("down", "]", "1")  # a card, the next question, a choice
+        self.press("r", "right", "enter", "a", "n", *"half a thought", "esc", "r")
+        before = self.state
+        self.assertIsNotNone(before.sheet)
+        for width, height in (*SIZES, (80, 24)):
+            self.state = handle_key(self.state, "resize", width, height)[0]
+            render(self.state, width, height, True)
+        for screen in "bar":
+            self.press(screen, width=39, height=10)
+            self.press("resize", width=160, height=45)
+        self.press("r")
+        after = self.state
+        self.assertEqual(after.sheet, before.sheet)
+        self.assertEqual(after.ask.kept, before.ask.kept)
+        self.assertEqual(after.ask.selected, before.ask.selected)
+        self.assertEqual(after.roadmap.selected, before.roadmap.selected)
+        self.assertEqual(after.roadmap.lane, before.roadmap.lane)
+        board_before, board_after = before.board, after.board
+        self.assertEqual((board_after.lane, board_after.ask, board_after.drafts),
+                         (board_before.lane, board_before.ask, board_before.drafts))
+        self.assertEqual(tui_board.selected(board_after), tui_board.selected(board_before))
+        # The Ask draft being typed survives a resize too.
+        self.press("a", "n", width=60, height=20)
+        self.press("resize", width=39, height=10)
+        self.assertEqual(self.state.ask.draft.text, "half a thought")
 
 
 class TuiStoreAndCliTest(unittest.TestCase):
@@ -131,9 +172,9 @@ class TuiStoreAndCliTest(unittest.TestCase):
                 updated = refresh(reader, state)
                 self.assertGreater(updated.snapshot.event_id,
                                    state.snapshot.event_id)
-                self.assertEqual(updated.snapshot.tasks, ("backlog  " + HOSTILE,))
+                self.assertEqual(updated.board.cards["backlog"][0].title, HOSTILE)
                 self.assertEqual(updated.snapshot.requests[0]["body"], "A request")
-                self.assertEqual(updated.snapshot.goals, ("A goal  Its detail",))
+                self.assertEqual(tui_model.SCREENS[2].badge(updated), 1)  # the goal
                 self.assertIs(refresh(reader, updated), updated)
                 self.assertFalse(reader.in_transaction)
 
@@ -269,8 +310,7 @@ class TuiPtyTest(unittest.TestCase):
 
     def test_keys_live_refresh_resize_and_restoration(self):
         with self.session(NO_COLOR="") as (child, master, slave):
-            out = self.read_until(master, b"Live")
-            self.assertIn(b"Board", out)
+            out = self.read_until(master, b"Board")
             self.assertIn("Visible 界é".encode(), out)
             self.assertNotIn(b"EVIL TITLE", out)
             self.assertNotIn(b"ANOTHER TITLE", out)
@@ -281,7 +321,7 @@ class TuiPtyTest(unittest.TestCase):
             out = self.read_until(master, b"Goal")
             self.assertIn(b"Roadmap", out)
             os.write(master, b"?")
-            self.read_until(master, b"Keyboard shortcuts")
+            self.read_until(master, b"press a key to try it")
             os.write(master, b"b")
             self.read_until(master, b"Board")
             resize(slave, 20, 4)
@@ -300,7 +340,7 @@ class TuiPtyTest(unittest.TestCase):
 
     def test_ask_pastes_edits_and_sends_a_request(self):
         with self.session(NO_COLOR="") as (child, master, _):
-            self.read_until(master, b"Live")
+            self.read_until(master, b"Board")
             os.write(master, b"an")
             self.read_until(master, b"Enter Send")
             os.write(master, b"\x1b[200~" + "Ask 界\nKeep qra?".encode() + b"\x1b[201~")
@@ -314,8 +354,7 @@ class TuiPtyTest(unittest.TestCase):
             with closing(db.connect(self.path)) as conn:
                 self.assertEqual(requests_store.get_request(conn, "demo", 2)["body"],
                                  "Ask 界\nKeep qra!\n?")
-            os.write(master, b"\r")
-            self.read_until(master, b"You asked")
+            # The thread of the request just sent is on show at once.
             with closing(db.connect(self.path)) as conn:
                 requests_store.add_message(conn, "demo", 2, "A live PM reply",
                                            author="pm", writer=text_mask.USER)
@@ -325,15 +364,42 @@ class TuiPtyTest(unittest.TestCase):
             self.assertEqual(self.wait_for_exit(child, master), 0)
 
     def test_colour_terminal_uses_the_palette(self):
-        with self.session() as (child, master, _):
-            out = self.read_until(master, b"Live")
-            self.assertIn(b"\x1b[46m", out)
+        # 8 colours (TERM=xterm): the terminal's own yellow, as before.
+        with self.session(TERM="xterm", COLORTERM="truecolor") as (child, master, _):
+            out = self.read_until(master, b"Board")
+            self.assertIn(b"\x1b[33m", out)  # the task's P1, yellow
             os.write(master, b"q")
+            self.assertEqual(self.wait_for_exit(child, master), 0)
+
+    def test_256_colours_draw_the_board_palette(self):
+        index = tui_palette.nearest("dark")
+        with self.session(COLORTERM="", PM_TUI_BACKGROUND="dark") as (child, master, _):
+            out = self.read_until(master, b"Board")
+            self.assertIn(b"\x1b[38;5;%dm1" % index["you"], out)  # Ask's badge, purple
+            self.assertIn(b"\x1b[38;5;%dm\xe2\x96\x8cBoard" % index["accent"], out)
+            self.assertNotIn(b"\x1b]4;", out)  # no colour redefined
+            self.assertNotIn(b"\x1b]11;?", out)  # the background was said
+            os.write(master, b"q")
+            self.assertEqual(self.wait_for_exit(child, master), 0)
+
+    def test_true_colour_redefines_and_restores_the_colours(self):
+        warn = tui_palette.nearest("unknown")["warn"]
+        hue = tui_palette.hues("unknown")["warn"]
+        with self.session(COLORTERM="truecolor", COLORFGBG="") as (child, master, _):
+            out = self.read_until(master, b"Board")
+            # The terminal was asked for its background (nothing answers a
+            # test pty, so the colours are the ones for both).
+            self.assertIn(b"\x1b]11;?", out)
+            red = round(int(hue[1:3], 16) * 1000 / 255) * 255 // 1000
+            self.assertIn(b"\x1b]4;%d;rgb:%02X" % (warn, red), out.upper().replace(
+                b"\x1b]4;%d;RGB:" % warn, b"\x1b]4;%d;rgb:" % warn))
+            os.write(master, b"q")
+            out = self.read_until(master, b"\x1b]104;")
             self.assertEqual(self.wait_for_exit(child, master), 0)
 
     def test_monochrome_terminal_and_ctrl_c_restore_modes(self):
         with self.session(TERM="vt100") as (child, master, slave):
-            self.read_until(master, b"Live")
+            self.read_until(master, b"Board")
             flags = termios.tcgetattr(slave)[3]
             self.assertTrue(flags & termios.ISIG)
             self.assertFalse(flags & (termios.ECHO | termios.ICANON))

@@ -14,7 +14,8 @@ import time
 from unittest import mock
 
 from pmtool import db, kb, skill_runtime, skill_schedules, skill_sources, skills
-from pmtool import source_secrets, source_versions, triage
+from pmtool import source_run, source_secrets, source_versions, triage
+from pmtool import skill_schedule_tick as ticks
 from pmtool import skill_source_outputs as outputs
 from pmtool import skill_source_profiles as profiles
 from pmtool import skill_source_run as source_job
@@ -172,9 +173,15 @@ class SourceJobFixture(SkillRunCase):
         _, digest = source_versions.read(self.conn, name, "approved")
         source_secrets.store(db.db_path(), name, "password", SECRET)
         with db.write_tx(self.conn):
-            return self.conn.execute(
+            source_id = self.conn.execute(
                 "INSERT INTO skill_sources (kind,name,content,state,created,approved_digest)"
                 " VALUES ('program',?,'mail','ready',?,?)", (name, db.now(), digest)).lastrowid
+            self.conn.execute(
+                "INSERT INTO skill_source_approvals"
+                " (source_id,digest,python_version,approver,project,acks_json,checks_json,created)"
+                " VALUES (?,?,?,'user','demo','[]','{}',?)",
+                (source_id, digest, source_run.interpreter_version(), db.now()))
+            return source_id
 
     def folder_source(self, name, records):
         temporary = tempfile.TemporaryDirectory()
@@ -280,14 +287,40 @@ class SourceJobExecutionTest(SourceJobFixture):
         self.assertEqual(self.conn.execute("SELECT count(*) FROM skill_runs").fetchone()[0], 0)
         self.assertEqual(self.leftovers(), [])
 
-    def test_schedule_run_now_checks_the_same_profile_before_launch(self):
-        job = self.definition([self.fixture()], budget_cents=10)
-        rule = {"kind": "interval", "hours": 4}
-        saved = skill_schedules.set_rule(self.conn, "demo", job["slug"], {
-            "revision": 0, "job_revision": job["revision"], "rule": rule})
-        request = {"revision": saved["schedule"]["revision"], "job_revision": job["revision"]}
-        with self.assertRaisesRegex(skills.Conflict, skill_sources.PROFILE_UNAVAILABLE):
-            skill_schedules.run_now(self.conn, "demo", job["slug"], request)
+    def test_schedule_checks_the_same_sources_and_profile_as_manual_run(self):
+        for slug, paused, message in (
+            ("paused", True, "paused-mail is paused."),
+            ("uncertified", False, skill_sources.PROFILE_UNAVAILABLE),
+        ):
+            with self.subTest(slug=slug):
+                name = slug + "-mail"
+                job = self.definition([self.fixture(name=name)], slug=slug, budget_cents=10)
+                saved = skill_schedules.set_rule(self.conn, "demo", slug, {
+                    "revision": 0, "job_revision": job["revision"],
+                    "rule": {"kind": "interval", "hours": 1},
+                })["schedule"]
+                active = skill_schedules.resume(self.conn, "demo", slug, {
+                    "revision": saved["revision"], "job_revision": job["revision"],
+                })["schedule"]
+                request = {"revision": active["revision"], "job_revision": job["revision"]}
+                if paused:
+                    skill_sources.pause(self.conn, name)
+                with self.assertRaises(skills.Conflict) as manual:
+                    self.launch(job)
+                with self.assertRaises(skills.Conflict) as now:
+                    skill_schedules.run_now(self.conn, "demo", slug, request)
+                self.assertEqual(str(manual.exception), message)
+                self.assertEqual(str(now.exception), message)
+                self.assertEqual(skill_schedules.history(self.conn, "demo", slug)["attempts"], [])
+                out = ticks.tick(self.conn, when=active["next_due"])
+                self.assertIsNone(out["error"], out)
+                self.assertEqual(out["claimed"], [])
+                (attempt,) = skill_schedules.history(self.conn, "demo", slug)["attempts"]
+                self.assertEqual((attempt["outcome"], attempt["reason"]),
+                                 ("preflight_failed", "prerequisite_missing"))
+                self.assertIn({"attempt": attempt["id"], "error": message}, out["refusals"])
+                self.assertIn(message, ticks.summary_text(out).splitlines())
+                skill_schedules.pause(self.conn, "demo", slug, {"revision": active["revision"]})
         self.assertFalse(self.trace.exists())
         self.assertEqual(self.requests, [])
         self.assertEqual(self.conn.execute("SELECT count(*) FROM skill_runs").fetchone()[0], 0)

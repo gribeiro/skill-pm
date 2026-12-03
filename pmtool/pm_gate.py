@@ -39,7 +39,8 @@ _USER_ONLY_REFUSALS = {
         (SKILL_CLI, ("add", "edit", "copy", "delete"), USER_ONLY_TEXT),
         (SKILL_RUN_CMD, ("run", "stop", "answer", "undo"), USER_ONLY_TEXT),
         (SKILL_SCHEDULE_CMD, ("set", "pause", "resume", "skip_next", "run_now",
-                              "remove", "pause_all", "resume_all", "limit"), USER_ONLY_TEXT),
+                              "remove", "pause_all", "resume_all", "limit", "tick",
+                              "install", "stop", "start", "uninstall"), USER_ONLY_TEXT),
         # A draft from your words: starting its assistant, answering it,
         # saving it as a job, stopping, retrying or discarding it.
         (SKILL_DRAFT_CMD, ("start", "answer", "save", "cancel", "retry",

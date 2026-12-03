@@ -2883,6 +2883,12 @@ def main(argv=None):
         # no way back to the general dispatcher (docs/skill-board.md, 4).
         from pmtool import skill_commands
         return skill_commands.main(argv)
+    if argv == ["skill", "schedule", "tick"] and \
+            os.environ.get("PM_SCHEDULER_TOKEN") is not None:
+        # The scheduler's timer: its tick, before the parser and plugins
+        # (pmtool/skill_schedule_install.py, timer_main).
+        from pmtool import skill_schedule_install
+        return skill_schedule_install.timer_main()
     off = _plugins_off(argv)
     deferred = []  # a read's plugin mount, waiting (_mount_plugins)
     # Git answers that can't change during this command are asked once

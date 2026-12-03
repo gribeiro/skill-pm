@@ -6,30 +6,36 @@ How a screen plugs in
 Each screen lives in its own module (`tui_board`, `tui_ask`,
 `tui_roadmap`) and ends with one `SCREEN = tui_frame.Screen(...)`.
 `tui_model.SCREENS` lists those three objects; nothing else in the shell
-names a screen, so a screen's worker edits only its own module and tests:
+names a screen, so a screen's worker edits only its own module and tests.
+The shell (`tui_render`) draws design B around every screen: the tab bar
+on the top row, the key bar on the bottom row, and the screen's body in
+between at the full width (`height` is the window's height minus 2).
 
-- `render(state, width, height, theme) -> rows`: the screen's body. A
-  screen with `framed=False` (all three today) gets today's title line
-  above and status line below, and draws in `width - 1` columns, as
-  before. With `framed=True` the shell draws design B around it: the tab
-  bar on the top row, the key bar on the bottom row, and the body in
-  between at the full width (`height` is the window's height minus 2).
+- `render(state, width, height, theme) -> rows`: the screen's body.
   Return None when the screen has not loaded yet (the shell then shows
-  the preview from the shared snapshot).
+  "Loading…").
 - `handle_key(state, key, width, height) -> (state, actions) | None`: one
   signature for every screen. `key` is a key name, one typed character
   or a `tui_keys.Paste` (see `tui_keys`); return None to let the shell
-  have it (`q` quits, `?` opens the keys, `b` `a` `r` switch screens).
-  While a text box or a prompt owns every key, return a result for every
-  key and make `modal(state)` true.
+  have it (`q` quits, `?` opens the keys, `b` `a` `r` switch screens,
+  and the keys screens share, below). While a text box or a prompt owns
+  every key, return a result for every key and make `modal(state)` true.
 - `refresh(conn, state) -> state`: the poll, once a second and after
-  each action. `after_snapshot=True` runs it after the shared snapshot.
-- `key_bar(state, width) -> [(key, label[, priority])]`: the bottom row
-  of a framed screen. The shell adds ("?", "Keys") unless the screen
-  lists "?" itself or `modal(state)` is true; see `key_bar` below for
-  how entries drop when the window is narrow.
+  each action, on every screen (so every tab's badge stays current).
+  `after_snapshot=True` runs it after the shared snapshot.
+- `key_bar(state, width) -> [(key, label[, priority])]`: the bottom row.
+  The shell adds ("?", "Keys") unless the screen lists "?" itself or
+  `modal(state)` is true; see `key_bar` below for how entries drop when
+  the window is narrow.
 - `badge(state) -> int`: what waits on you there, shown on its tab.
 - `help`: the screen's section of the keys page, ((keys, words), ...).
+  The key bar and the keys page come from one key table per screen
+  (`Key`, `key_table`, `help_rows`), and tests/test_tui_help.py proves
+  every key either one shows is handled and every key handled is listed.
+- `shared`: keys this screen offers on every screen, ((keys, words, fn),
+  ...): when the screen on show leaves such a key to the shell, the shell
+  calls `fn(state) -> state` (Ask the PM's `n`). They are listed under
+  "Everywhere" on the keys page.
 - `render_sheet(state, width, height, theme) -> rows`: the sheet that
   covers the screen while `state.sheet` is a `Sheet` whose `screen` is
   this screen's key. The shell dims the body below it and places it with
@@ -37,12 +43,11 @@ names a screen, so a screen's worker edits only its own module and tests:
   `state.sheet` first. Setting `state.sheet` back to None closes it.
 
 Who edits what: a screen's worker changes only its own module and its
-tests (`tests/test_tui_board.py`, `test_tui_ask.py`, `test_tui_roadmap.py`),
-and flips its own `framed` when its new layout is ready. The shared
-pieces are finished here and stay put: the frame pieces and styles
-(this file), key names and the text-box rule (`tui_keys`), the decoder,
-palette and drawing (`tui_terminal`), the tab bar, key bar, sheet layer
-and keys page (`tui_render`), and the State fields every screen shares
+tests (`tests/test_tui_board.py`, `test_tui_ask.py`, `test_tui_roadmap.py`).
+The shared pieces stay put: the frame pieces and styles (this file), key
+names and the text-box rule (`tui_keys`), the decoder, palette and drawing
+(`tui_terminal`), the tab bar, key bar, sheet layer and keys page
+(`tui_render`), and the State fields every screen shares
 (`tui_model.State.sheet`, `help_offset`). What only one screen needs
 stays in that screen's own State field (`board`, `ask`, `roadmap`).
 
@@ -56,12 +61,17 @@ in the ASCII stand-ins when the terminal cannot draw Unicode, so pieces
 always draw with the Unicode glyphs and semantic styles.
 
 A style is "plain" or space-separated words: a colour, `you` (needs
-you, review: magenta), `danger` (blocked, P0, failed: red), `warn` (P1,
-reconnecting: yellow), `focus` (in progress: blue), `done` (done, live,
-a run: green), and attributes `bold`, `dim`, `reverse`, `underline`.
-`heading` and `status` are today's title and status bars, kept until the
-shell is framed. Without colour (`NO_COLOR`, or a terminal without
-colours) the colour words go and the attributes stay.
+you, review: purple), `danger` (blocked, P0, failed: red), `warn` (P1,
+reconnecting: amber), `focus` (in progress: blue), `done` (done: green),
+`live` (a run open, running: green), `accent` (the current view and
+quiet headings: the board's accent green), `line` (borders that frame
+without shouting), and attributes `bold`, `dim` (secondary text: the
+board's muted colour where the terminal has 256 colours), `reverse`,
+`underline`; `shade` is what `compose` adds under a sheet with `dim`
+(one quiet grey where the terminal has 256 colours). Each colour is a board token (`tui_palette.WORDS`); at the
+basic 8 colours `accent` and `line` have none and draw as their
+attributes. Without colour (`NO_COLOR`, or a terminal without colours)
+the colour words go and the attributes stay.
 """
 
 from dataclasses import dataclass
@@ -84,7 +94,7 @@ ESCAPE = re.compile(
     re.DOTALL,
 )
 
-COLOURS = ("you", "danger", "warn", "focus", "done", "heading", "status")
+COLOURS = ("shade", "selected", "you", "danger", "warn", "focus", "done", "live", "accent", "line")
 ATTRIBUTES = ("bold", "dim", "reverse", "underline")
 _ORDER = {word: i for i, word in enumerate(COLOURS + ("cursor",) + ATTRIBUTES)}
 
@@ -105,9 +115,19 @@ ASCII = str.maketrans({
 MARKS = {
     "backlog": ("○", "dim"), "in_progress": ("▶", "focus"),
     "review": ("◆", "you"), "blocked": ("✖", "danger"), "done": ("✓", "done"),
-    "needs": ("◉", "you"), "run": ("●", "done"),
+    "needs": ("◉", "you"), "run": ("●", "live"),
 }
 PRIORITY_STYLES = {"P0": "danger", "P1": "warn", "P2": "dim"}
+
+# The looks every screen shares, so the same role reads the same everywhere.
+CURRENT = "reverse bold accent"  # the tab you are on, the lane in focus
+KEY = "accent bold"              # a key on the key bar and the keys page
+# The selected row: reverse video; where the terminal has 256 colours, one
+# even bar in the accent (`selected` outweighs the colours of its runs).
+SELECTED = ("reverse", "selected")
+# A box's border by its style: a plain box frames quietly, a bold one (the
+# pane in focus, a sheet, a menu) in the accent. Other styles stay as given.
+BORDERS = {"plain": "line", "bold": "accent bold"}
 
 _SINGLE = dict(h="─", v="│", tl="┌", tr="┐", bl="└", br="┘")
 _DOUBLE = dict(h="═", v="║", tl="╔", tr="╗", bl="╚", br="╝")
@@ -124,8 +144,14 @@ class Run:
 
 @dataclass(frozen=True)
 class Theme:
+    """How this terminal draws: colour at all, Unicode, the colour depth
+    ("true", "256", "8" or "none") and the background the colours must
+    read on ("dark", "light" or "unknown"; see `decide_background`)."""
+
     colour: bool = True
     ascii: bool = False
+    depth: str = "8"
+    background: str = "unknown"
 
 
 @dataclass(frozen=True)
@@ -174,7 +200,6 @@ class Screen:
 
     key: str
     name: str
-    empty: str
     render: object
     handle_key: object
     refresh: object = None
@@ -184,22 +209,118 @@ class Screen:
     badge: object = _zero
     help: tuple = ()
     render_sheet: object = _none
-    framed: bool = False
+    shared: tuple = ()
+
+
+@dataclass(frozen=True)
+class Key:
+    """One entry of a screen's key table.
+
+    `keys` as drawn ("←→", "1-4 o", "Ctrl+O"; see `tui_keys.names`),
+    `bar` its words on the key bar, `help` its words on the keys page.
+    Entries that share a `group` (keys, words) are one line of the keys
+    page ("p u  Approve, unapprove"). An entry with neither `help` nor a
+    group is a key only a prompt or a box shows; its bar is its help.
+    """
+
+    keys: str
+    bar: str = ""
+    help: str = ""
+    group: tuple = ()
+
+
+def key_table(*keys):
+    """A screen's key table: {drawn keys: Key}, in the keys page's order."""
+    table = {}
+    for key in keys:
+        if key.keys in table:
+            raise ValueError(f"{key.keys!r} is in the table twice")
+        table[key.keys] = key
+    return table
+
+
+def help_rows(table):
+    """The keys page's section for a key table: ((keys, words), ...)."""
+    out = []
+    for key in table.values():
+        line_ = key.group or ((key.keys, key.help) if key.help else ())
+        if line_ and line_ not in out:
+            out.append(line_)
+    return tuple(out)
+
+
+def bar_entry(table, keys, rank=None, label=None):
+    """The key bar entry for `keys` from its table, with its bar words, or
+    `label` where the screen's state words it differently."""
+    key = table[keys]
+    entry = (key.keys, key.bar if label is None else label)
+    return entry if rank is None else (*entry, rank)
 
 
 # Theme ---------------------------------------------------------------
 
-def decide_theme(environ, has_colors, codeset):
+def decide_theme(environ, has_colors, codeset, colors=8, can_change=False,
+                 background="unknown"):
     """The one place that decides colour and Unicode.
 
     Colour needs a terminal with colours and no `NO_COLOR` (set at all,
-    even empty). Unicode needs a UTF-8 locale; `PM_TUI_ASCII=1` forces
-    the ASCII stand-ins.
+    even empty); its depth is `decide_depth`'s. Unicode needs a UTF-8
+    locale; `PM_TUI_ASCII=1` forces the ASCII stand-ins.
     """
-    colour = bool(has_colors) and "NO_COLOR" not in environ
+    depth = decide_depth(environ, has_colors, colors, can_change)
     forced = environ.get("PM_TUI_ASCII", "") not in ("", "0")
     utf8 = "utf8" in (codeset or "").lower().replace("-", "").replace("_", "")
-    return Theme(colour=colour, ascii=forced or not utf8)
+    return Theme(colour=depth != "none", ascii=forced or not utf8, depth=depth,
+                 background=background if depth in ("true", "256") else "unknown")
+
+
+DEPTH_NAMES = {"true": "true", "truecolor": "true", "24bit": "true", "256": "256",
+               "8": "8", "none": "none", "0": "none"}
+
+
+def decide_depth(environ, has_colors, colors=8, can_change=False):
+    """The colour depth: "true", "256", "8" or "none".
+
+    - "none" without colours or with `NO_COLOR`;
+    - "true" (the board's exact hues) when `COLORTERM` is truecolor or
+      24bit and curses can redefine colours (`can_change_color`) of a
+      terminal with 256 or more;
+    - "256" (the nearest of xterm's 256) with 256 colours or more;
+    - else "8", the terminal's own basic colours.
+
+    `PM_TUI_COLOURS` (true, 256, 8 or none) asks for a depth; it never
+    goes above what curses can do.
+    """
+    if not has_colors or "NO_COLOR" in environ:
+        return "none"
+    able = "true" if colors >= 256 and can_change else "256" if colors >= 256 else "8"
+    asked = DEPTH_NAMES.get(environ.get("PM_TUI_COLOURS", "").strip().lower())
+    if asked is None:
+        said = environ.get("COLORTERM", "").strip().lower()
+        asked = "true" if said in ("truecolor", "24bit") else "256"
+    order = ("none", "8", "256", "true")
+    return order[min(order.index(asked), order.index(able))]
+
+
+def decide_background(environ, reply=None):
+    """The terminal's background: "light", "dark" or "unknown".
+
+    `PM_TUI_BACKGROUND` (light or dark) says it; else `COLORFGBG` (set by
+    rxvt, Konsole and others: "15;0" is light text on a dark background);
+    else `reply`, the background colour the terminal gave when asked
+    (OSC 11, "#rrggbb"); else unknown, and the colours are the ones that
+    read on both.
+    """
+    said = environ.get("PM_TUI_BACKGROUND", "").strip().lower()
+    if said in ("light", "dark"):
+        return said
+    last = environ.get("COLORFGBG", "").split(";")[-1].strip()
+    if last.isdigit() and int(last) < 16:
+        return "light" if int(last) in (7, 15) or 9 <= int(last) <= 14 else "dark"
+    if reply:
+        from pmtool.tui_palette import luminance
+        return "light" if luminance(reply) > 0.18 else "dark"
+    return "unknown"
 
 
 def as_theme(value):
@@ -242,6 +363,16 @@ def cells(text):
     space, a combining mark stays with its character, and East Asian
     wide and full-width characters take two columns.
     """
+    return list(_measure(text)[0])
+
+
+@lru_cache(maxsize=4096)
+def _measure(text):
+    """(cells, columns, narrow): `cells` as `cells` gives them, and whether
+    every cell is one column. Frames draw the same texts again and again
+    (borders, padding, labels), so this is cached."""
+    if text.isascii() and text.isprintable():  # nothing to remove or widen
+        return tuple((ch, 1) for ch in text), len(text), True
     out = []
     for ch in _safe(text):
         if unicodedata.category(ch) in ("Mn", "Me"):
@@ -249,19 +380,21 @@ def cells(text):
                 out[-1] = (out[-1][0] + ch, out[-1][1])
             continue
         out.append((ch, 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1))
-    return out
+    columns = sum(w for _, w in out)
+    return tuple(out), columns, columns == len(out)
 
 
 def width_of(value):
     """Display columns of a text or a row."""
     if isinstance(value, str):
-        return sum(w for _, w in cells(value))
+        return _measure(value)[1]
     return sum(run.width for run in value)
 
 
 def run(text, style_name="plain"):
-    found = cells(text)
-    return Run("".join(c for c, _ in found), sum(w for _, w in found), style(style_name))
+    found, columns, _ = _measure(text)
+    shown = text if text.isascii() and text.isprintable() else "".join(c for c, _ in found)
+    return Run(shown, columns, style(style_name))
 
 
 def line(text, width, style_name="plain"):
@@ -384,7 +517,7 @@ def box(width, height, rows=(), title="", note="", double=False,
         return [fit("", max(0, width))] * max(0, height)
     g = _DOUBLE if double else _SINGLE
     inner = width - 2
-    border = style_name
+    border = BORDERS.get(style_name, style_name)
     title_row = _as_row(title, title_style or style_name)
     top = row((g["tl"], border))
     if title_row and inner >= 4:
@@ -412,7 +545,7 @@ def box(width, height, rows=(), title="", note="", double=False,
     return [top, *body, bottom]
 
 
-def rule(width, title="", style_name="dim"):
+def rule(width, title="", style_name="line dim"):
     """A rule across a box, with a heading: "─ Detail ─────"."""
     if not title:
         return row(("─" * width, style_name))
@@ -428,10 +561,10 @@ def tab_bar(width, tabs, current, right="", brand="SkillPM"):
     the brand goes, then `right`, then each tab shows only its key.
     """
     def build(show_brand, show_right, short):
-        out = row((" " + brand, "bold")) if show_brand else ()
+        out = row((" " + brand, "accent bold")) if show_brand else ()
         for i, (key, label, badge) in enumerate(tabs):
             here = key == current
-            look = "reverse bold" if here else "plain"
+            look = CURRENT if here else "plain"
             slot = row(("▌" if here else " ", look), (key if short else label, look))
             if badge:
                 slot += row((" ", look), (str(badge), style("you bold", look)))
@@ -458,8 +591,9 @@ def progress(width, done, total):
 
 def sprint_band(width, title, done, total, facts=(), bar=20, gap=" ", sep=" · "):
     """The sprint line: name, progress bar, then facts (text or
-    (text, style)). Facts drop from the end, then the bar narrows, then
-    the name is cut, until it fits."""
+    (text, style)). Facts drop from the end down to the first one (the
+    Board's "◉ 12" when its strip is folded), then the bar narrows, then
+    the first fact drops and the name is cut, until it fits."""
     facts = list(facts)
     while True:
         out = row(" ", (title, "bold"), "  ") + progress(bar, done, total)
@@ -471,10 +605,12 @@ def sprint_band(width, title, done, total, facts=(), bar=20, gap=" ", sep=" · "
                 out += _as_row(fact)
         if width_of(out) <= width:
             return pad(out, width)
-        if facts:
+        if len(facts) > 1:
             facts.pop()
         elif bar > 5:
             bar = max(5, bar - (width_of(out) - width))
+        elif facts:
+            facts.pop()
         else:
             return fit(out, width)
 
@@ -489,9 +625,9 @@ def lane_tabs(width, lanes, current, lead=" "):
     for i, (label, count) in enumerate(lanes):
         text = f"{label} {count}" if count is not None else label
         if i:
-            out += row(("│", "dim"))
+            out += row(("│", "line dim"))
         if i == current:
-            out += row(("▌" + text + "▐", "reverse bold"))
+            out += row(("▌" + text + "▐", CURRENT))
         else:
             out += row(" " + text + " ")
     if width_of(out) <= width:
@@ -499,7 +635,7 @@ def lane_tabs(width, lanes, current, lead=" "):
     label, count = lanes[current]
     text = f"{label} {count}" if count is not None else label
     return fit(row(lead, ("◂ " if current else "  ", "dim"),
-                   (text, "reverse bold"),
+                   (text, CURRENT),
                    (" ▸" if current < len(lanes) - 1 else "", "dim")), width)
 
 
@@ -531,7 +667,7 @@ def card(width, title, mark, priority="", meta=(), selected=False, wrap=False):
             rest = "".join(c for c, _ in title_cells[space + 1:])
             lines = [head + fit(first, room), fit(row(" " * 8, rest), width)]
     if selected:
-        lines[:] = [restyle(value, "reverse") for value in lines]
+        lines[:] = [restyle(value, *SELECTED) for value in lines]
     if meta:
         out = row(" " * 8)
         for i, item in enumerate(meta):
@@ -545,7 +681,9 @@ def card(width, title, mark, priority="", meta=(), selected=False, wrap=False):
 def key_bar(width, entries):
     """The bottom row: " ←→ Lane  ↑↓ Card  Enter Open  ...".
 
-    `entries` are (key, label) or (key, label, priority). A lower
+    `entries` are (key, label) or (key, label, priority); `key` is drawn
+    bold, unless it is a row, drawn as it is (Ask's "Typing: Enter" puts
+    a plain word before a bold key). A lower
     priority stays longer; without one an entry's priority is its
     position, so the last entries drop first when the row is narrow.
     Give the help key priority 0 to keep it. The row is `width - 1`
@@ -563,7 +701,7 @@ def key_bar(width, entries):
             if n:
                 out += row("  ")
             if key:
-                out += row((key, "bold"))
+                out += key if isinstance(key, tuple) else row((key, KEY))
             if key and label:
                 out += row(" ")
             if label:
@@ -576,28 +714,25 @@ def key_bar(width, entries):
     return fit(build(items), room)
 
 
-def help_page(width, height, sections, notes=(), offset=0):
-    """The keys page: [(heading, [(keys, words)])] and notes.
-
-    Side by side in columns of 40 when the window is wide, else one
-    under another, whole sections only, with a line naming the sections
-    below ("Ask the PM and Roadmap: ↓ scroll for more"). `offset` skips
-    that many sections. Returns (rows, more) with `height` rows.
-    """
-    rows = [row(" ", ("Keys", "bold"), " · press a key to try it, Esc to go back"), ()]
-
+def _help_lines(width, sections, notes):
+    """The keys page below its title: (rows, blocks), a block being
+    (first row, section names) for a section, or for a row of sections
+    side by side in columns of 40 when the window is wide."""
     def entry(keys, words):
-        return row((keys, "bold"), " " * max(1, 8 - width_of(keys)), words)
+        return row((keys, KEY), " " * max(1, 8 - width_of(keys)), words)
 
-    sections = list(sections)[offset:]
     columns = 1 + (width - 3 - 37) // 40 if width >= WIDE else 1
-    more = False
-    if columns > 1:
-        for start in range(0, len(sections), columns):
-            group = sections[start:start + columns]
-            tallest = max(len(items) for _, items in group) + 1
-            for y in range(tallest):
-                out = row("   ")
+    rows, blocks = [], []
+    for start in range(0, len(sections), columns):
+        group = sections[start:start + columns]
+        blocks.append((len(rows), [name for name, _ in group]))
+        if len(group) == 1:
+            heading, items = group[0]
+            rows += [row("   ", (heading, "bold")),
+                     *(row("     ") + entry(*item) for item in items)]
+        else:
+            for y in range(max(len(items) for _, items in group) + 1):
+                value = row("   ")
                 for i, (heading, items) in enumerate(group):
                     if y == 0:
                         cell = row((heading, "bold"))
@@ -605,31 +740,68 @@ def help_page(width, height, sections, notes=(), offset=0):
                         cell = row("  ") + entry(*items[y - 1])
                     else:
                         cell = ()
-                    out += fit(cell, 40, ellipsis=False) if i < len(group) - 1 else cell
-                rows.append(out)
-            rows.append(())
-        rows.extend(row("   ", note) for note in notes)
-    else:
-        room = height - len(rows)
-        for i, (heading, items) in enumerate(sections):
-            need = len(items) + 2 + (i < len(sections) - 1)
-            if len(rows) - 2 + need > room:
-                names = [name for name, _ in sections[i:]]
-                joined = (", ".join(names[:-1]) + " and " + names[-1]
-                          if len(names) > 1 else names[0])
-                rows.append(row("   ", joined + ": ", ("↓", "bold"), " scroll for more"))
-                more = True
-                break
-            rows.append(row("   ", (heading, "bold")))
-            rows.extend(row("     ") + entry(*item) for item in items)
-            rows.append(())
-        else:
-            for note in notes:
-                if len(rows) < height:
-                    rows.append(row("   ", note))
-    rows = [fit(value, width, ellipsis=False) for value in rows[:height]]
-    rows.extend(fit("", width) for _ in range(height - len(rows)))
-    return rows, more
+                    value += fit(cell, 40, ellipsis=False) if i < len(group) - 1 else cell
+                rows.append(value)
+        rows.append(())
+    rows.extend(row("   ", note) for note in notes)
+    return rows, blocks
+
+
+def help_page(width, height, sections, notes=(), offset=0):
+    """The keys page: [(heading, [(keys, words)])] and notes.
+
+    Side by side in columns of 40 when the window is wide, else one under
+    another. When the rest does not fit, the page ends at a section and a
+    line names what is below ("Ask the PM and Roadmap: ↓ scroll for
+    more"); a section is cut when ending before it would leave most of
+    the page empty. `offset` is the row
+    the page is scrolled to (see `help_scroll`). Returns (rows, more)
+    with `height` rows.
+    """
+    rows, blocks = _help_lines(width, list(sections), notes)
+    room = max(1, height - 2)
+    offset = max(0, min(offset, len(rows) - 1))
+    shown, more = rows[offset:], False
+    if len(shown) > room:
+        end = offset + room - 1  # the last row is the "more" line
+        # End at a section when that fills at least half the page; else
+        # cut the section, so the page never opens nearly empty.
+        cut = max((first for first, _ in blocks if offset < first <= end), default=end)
+        if cut - offset < room // 2:
+            cut = end
+        # The sections not wholly shown: from the one the page ends in.
+        last = max((first for first, _ in blocks if first <= cut), default=0)
+        below = [name for first, names in blocks if first >= last for name in names]
+        below = below or ["More"]
+        joined = (", ".join(below[:-1]) + " and " + below[-1]
+                  if len(below) > 1 else below[0])
+        more_line = row("   ", joined + ": ", ("↓", KEY), " scroll for more")
+        if width_of(more_line) > width:
+            more_line = row("   ", ("↓", KEY), " scroll for more")
+        shown = rows[offset:cut] + [more_line]
+        more = True
+    title = row(" ", ("Keys", "bold"), " · press a key to try it, Esc to go back")
+    if width_of(title) > width:
+        title = row(" ", ("Keys", "bold"), " · Esc to go back")
+    page = [title, ()]
+    page = [fit(value, width, ellipsis=False) for value in (page + shown)[:height]]
+    page.extend(fit("", width) for _ in range(height - len(page)))
+    return page, more
+
+
+def help_scroll(width, height, sections, notes, offset, step):
+    """The keys page's offset after ↓ (step 1) or ↑ (step -1): to the next
+    or previous section, or a page at a time inside a tall one."""
+    rows, blocks = _help_lines(width, list(sections), notes)
+    room = max(1, height - 2)
+    starts = [first for first, _ in blocks]
+    if step > 0:
+        if not help_page(width, height, sections, notes, offset)[1]:
+            return offset
+        following = min((s for s in starts if s > offset), default=len(rows))
+        return following if following - offset <= room - 1 else offset + room - 1
+    previous = max((s for s in starts if s < offset), default=0)
+    return previous if offset - previous <= room - 1 else offset - (room - 1)
 
 
 def sheet_geometry(width, height):
@@ -671,7 +843,7 @@ def compose(width, height, layers):
     grid = [[blank] * width for _ in range(height)]
     for layer in layers:
         if layer.dim_below:
-            grid = [[(t, style(s, "dim")) for t, s in line_] for line_ in grid]
+            grid = [[(t, style(s, "dim", "shade")) for t, s in line_] for line_ in grid]
         for dy, value in enumerate(layer.rows):
             y = layer.y + dy
             if not 0 <= y < height:
@@ -679,25 +851,48 @@ def compose(width, height, layers):
             target = grid[y]
             x = layer.x
             for r in value:
-                for ch, columns in cells(r.text):
-                    if x + columns > width:
+                if x >= width:
+                    break
+                found, columns, narrow = _measure(r.text)
+                if narrow and x >= 0:
+                    # One column a cell: paint the run as a slice; only its
+                    # two ends can cut a wide character in half.
+                    end = min(x + columns, width)
+                    if x > 0 and target[x][0] == "":
+                        target[x - 1] = (" ", target[x - 1][1])
+                    if end < width and target[end][0] == "":
+                        target[end] = (" ", target[end][1])
+                    name = r.style
+                    target[x:end] = [(ch, name) for ch, _ in found[:end - x]]
+                    x += columns
+                    continue
+                for ch, wide in found:
+                    if x + wide > width:
                         break
                     if x >= 0:
-                        _put(target, x, ch, columns, r.style)
-                    x += columns
+                        _put(target, x, ch, wide, r.style)
+                    x += wide
     rows = []
     for y, line_ in enumerate(grid):
         if y == height - 1:
             line_ = line_[:width - 1]
             if line_ and line_[-1][0] != "" and width >= 2 and grid[y][width - 1][0] == "":
                 line_[-1] = blank
-        out = []
-        for i, (text, name) in enumerate(line_):
-            if text == "":
+        out, text, used, current = [], [], 0, None
+        last = len(line_) - 1
+        for i, (ch, name) in enumerate(line_):
+            if ch == "":
                 continue
-            columns = 2 if i + 1 < len(line_) and line_[i + 1][0] == "" else 1
-            out.append(Run(text, columns, name))
-        rows.append(merge(out))
+            columns = 2 if i < last and line_[i + 1][0] == "" else 1
+            if name != current and text:
+                out.append(Run("".join(text), used, current))
+                text, used = [], 0
+            current = name
+            text.append(ch)
+            used += columns
+        if text:
+            out.append(Run("".join(text), used, current))
+        rows.append(tuple(out))
     return tuple(rows)
 
 

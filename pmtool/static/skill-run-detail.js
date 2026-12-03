@@ -5,6 +5,7 @@ import { entryUrl, openUrl } from "/kb-events.js";
 import { announce } from "/keys.js";
 import { RUN_LABELS } from "/skills-card.js";
 import { skillButton } from "/skills-editor.js";
+import { triageTriggerAvailable, triggerControl, utcTime } from "/skill-schedule-display.js";
 
 const REASONS = {
   launch_lost: "The runner did not start in time.",
@@ -128,7 +129,27 @@ function facts(run) {
   }
   fact("State", runLabel(run));
   fact("Model", run.model || "—");
-  fact("Started", runTime(run.started));
+  const trigger = run.schedule_trigger;
+  if (trigger) {
+    const node = el("span");
+    node.append(triggerControl(run.project, trigger, false));
+    if (trigger.event?.kind === "triage_add") {
+      triageTriggerAvailable(run.project, trigger).then(available => {
+        if (!available || !node.isConnected) return;
+        const link = triggerControl(run.project, trigger, true, followLink);
+        link.dataset.focus = "schedule-trigger";
+        node.replaceChildren(link);
+        if (node.dataset.restore && document.activeElement === box.closest("section")?.querySelector("h3")) {
+          link.focus({ preventScroll: true });
+        }
+      });
+    }
+    node.dataset.scheduleTrigger = "";
+    fact("Trigger", node);
+    if (trigger.due_utc != null) fact("Due", utcTime(trigger.due_utc));
+  }
+  const start = Date.parse(run.started) / 1000;
+  fact("Started", trigger && Number.isFinite(start) ? utcTime(start) : runTime(run.started));
   fact("Ended", runTime(run.ended));
   fact("Time limit", run.max_minutes + (run.max_minutes === 1 ? " minute" : " minutes"));
   fact("Spend limit", run.budget_cents == null ? "No spend limit" : money(run.budget_cents / 100));
@@ -161,6 +182,10 @@ export function paintRunDetail(box, run, refresh) {
   if (undo) box.append(undo);
   if (focused) {
     const target = [...box.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === focused);
+    if (focused === "schedule-trigger") {
+      const trigger = box.querySelector("[data-schedule-trigger]");
+      if (trigger) trigger.dataset.restore = "true";
+    }
     (target || box.parentElement.querySelector("h3")).focus({ preventScroll: true });
   }
 }

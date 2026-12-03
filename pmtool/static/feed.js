@@ -43,7 +43,7 @@ function n(count, word) { return count + " " + word + (count === 1 ? "" : "s"); 
 function len(v) { return Array.isArray(v) ? v.length : (typeof v === "number" ? v : 0); }
 
 // "priority P1 → P0, notes edited" from {field: {old, new}} (or {field: value}).
-function changeList(changes) {
+export function changeList(changes) {
   if (!changes || typeof changes !== "object") return "";
   return Object.keys(changes).map(function (k) {
     var v = changes[k];
@@ -82,8 +82,9 @@ export function eventParts(ev, taskTitle) {
     ? ev.task_id.slice(ev.project.length + 2) : (ev && ev.task_id) || "";
   var T = { title: clip(taskTitle || d.title || slug || "a task", TITLE_MAX) };
   var x, parts, spec = eventKindSpec(kind);
-  // Kinds a feature registered from its own module (eventKind in state.js).
-  if (spec && spec.sentence) return spec.sentence(d, T, ev);
+  // A registered sentence can leave an event to the default below.
+  parts = spec && spec.sentence ? spec.sentence(d, T, ev) : null;
+  if (parts) return parts;
   switch (kind) {
     case "run_start":
       parts = ["Worker started run " + plain(d.run) + " on ", T];

@@ -1,0 +1,14 @@
+$header
+[Unit]
+Description=SkillPM scheduler: check saved job schedules once a minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00 UTC
+AccuracySec=1s
+OnActiveSec=1s
+Persistent=true
+WakeSystem=false
+Unit=skillpm-scheduler.service
+
+[Install]
+WantedBy=timers.target

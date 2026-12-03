@@ -9,7 +9,7 @@ import unicodedata
 from pathlib import Path
 
 from pmtool import db, model_registry, skills, source_folder, source_run
-from pmtool import source_secrets, source_standup, source_versions
+from pmtool import source_standup, source_versions
 
 from pmtool.source_records import SourceError
 
@@ -124,6 +124,8 @@ def _version(conn, row, proposed):
 
 
 def status(conn, name):
+    from pmtool import source_secrets
+
     row = by_name(conn, name)
     out = public(conn, row)
     keys = set()
@@ -262,7 +264,7 @@ def _open_runs(conn, source_id):
 
 
 def _change_availability(conn, name, *, paused=False, remove=False):
-    from pmtool import skill_runtime
+    from pmtool import skill_runtime, source_secrets
 
     source_id = by_name(conn, name)["id"]
     with _lock(conn, source_id):

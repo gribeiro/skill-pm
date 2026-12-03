@@ -254,6 +254,9 @@ NOT_AGENTS = {
     ("skill_runtime.py", "_run_model"):
         "a saved job's runner, inside the wrapper squad_runtime._spawn "
         "started with the binary agent_guard.which approved; source jobs also recheck its certified profile",
+    ("skill_schedule_install.py", "_run"):
+        "launchctl or systemctl for the scheduler's timer: the real ones only "
+        "as the installed pm for the account's own home, fakes in tests",
     ("update.py", "_run"): "git",
     ("update.py", "_ssh_configured"): "git",
     ("update.py", "_relink"): "install.sh",

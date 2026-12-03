@@ -528,7 +528,7 @@ class ScheduleCliTest(test_cli.CLITestCase):
                     ("run-now", "weekly", "--revision", "1", "--job-revision", "1"),
                     ("remove", "weekly", "--revision", "1"),
                     ("pause-all", "--revision", "1"), ("resume-all", "--revision", "1"),
-                    ("limit", "1", "--revision", "1"),
+                    ("limit", "1", "--revision", "1"), ("tick",),
                 ):
                     _, err = self.pm_fail(*self.args, *suffix)
                     self.assertIn("Only you can change saved jobs.", err)
@@ -551,7 +551,8 @@ class ScheduleCliTest(test_cli.CLITestCase):
                            ("set", "weekly", "--revision", "0", "--job-revision", "1",
                             "--file", str(self.rulefile)),
                            ("resume", "weekly", "--revision", "1", "--job-revision", "1"),
-                           ("run-now", "weekly", "--revision", "1", "--job-revision", "1")):
+                           ("run-now", "weekly", "--revision", "1", "--job-revision", "1"),
+                           ("tick",)):
                 rc, out, _ = self.run_pm("skill", "schedule", *suffix)
                 self.assertEqual(rc, 2, out)
                 self.assertEqual(json.loads(out), {"error": "This saved job does not allow skill schedule."})

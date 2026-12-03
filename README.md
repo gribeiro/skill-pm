@@ -39,7 +39,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
   - **Triage:** problems found outside a task's scope wait in a queue for you or the PM to accept, decline or snooze.
   - **Knowledge base:** a wiki of what agents learned on the project (problems with every attempt to fix them, and pages), to read, correct or add to (`G` then `K`).
   - **Insights:** a few conclusions an AI analyst draws from the project's records, every figure linked to its evidence, and the findings: what keeps going wrong, where work gets stuck, what it cost.
-  - **Skill board:** create, edit, copy and delete a project’s saved jobs, and see the latest outcome on each card.
+  - **Skill board:** create, edit, copy and delete a project’s saved jobs (or describe a new one in your own words and check the assistant's draft), and see the latest outcome on each card.
   - **Milestones:** goals that span several sprints, with progress and a target date.
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
@@ -47,7 +47,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
   - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark) is separate: it picks the theme's light or dark version. It is in Settings > Board and the command menu ("Mode: Dark"), and at the right of the header on a wide screen when there is room. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
   - **From your phone:** `pm lan passcode`, then `pm serve --ensure --lan`, opens the board to your home network behind a passcode login; plain HTTP, so only on a network you trust ([docs/lan.md](docs/lan.md)).
   - **Hide a project:** Settings > Projects on the board takes a project off the board's picker and All projects; its tasks and agents carry on, and you can show it again there.
-  - **Terminal app** (`pm tui`): switch between live previews of the Board, Ask the PM and Roadmap.
+  - **Terminal app** (`pm tui`): the board in your terminal, drawn as lanes: answer what waits on you in the Needs-you strip (`1`-`9`, Enter sends, `y` confirms a merge or a drop), ask the PM from any screen (`n`; Enter sends, Ctrl+O starts a new line, Esc keeps the draft), and approve, move or remove Roadmap goals. `?` shows every key. It draws in the web board's colours where the terminal can (true colour or 256 colours; the 8 basic colours otherwise); `NO_COLOR=1` turns colour off ([docs/tui.md](docs/tui.md)).
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor. A finished squad can be archived from its card on the Squads page (or `pm squad archive`): it leaves the lists with its history kept, Show archived lists it again, and Restore brings it back.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
