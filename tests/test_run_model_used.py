@@ -187,18 +187,17 @@ class CodexRunRecordTest(CLICase):
 
     def test_codex_run_records_inherit_then_the_model_that_ran(self):
         self.codex()
-        out = self.pm("run", "start", "tweak")
+        out = self.pm("run", "start", "tweak", "--as-subagent")
         self.assertIn("started run #1 on tweak (model inherit; routed to "
                       "opus, project default)", out)
-        self.assertIn("opus is not available in codex: this run is on the "
-                      "session's own model (inherit); pm records the model "
-                      "its transcript names (pm run attach)", out)
+        self.assertIn("runs on the session's own model (routed to opus). pm "
+                      "records the model its transcript names (pm run attach)",
+                      out)
         r = self.pj("run", "list", "tweak")["runs"][0]
         self.assertEqual((r["model"], r["routed_model"], r["model_used"],
                           r["note"]),
-                         ("inherit", "opus", None, "routed to opus, not "
-                          "available in codex: runs on the session's own "
-                          "model"))
+                         ("inherit", "opus", None, "runs on the session's "
+                          "own model (routed to opus)"))
         # Attached while only the parent's history is written...
         path = self.write("rollout-sub.jsonl", rollout(tokens=False))
         out = self.pj("run", "attach", "tweak", "--transcript", path)
