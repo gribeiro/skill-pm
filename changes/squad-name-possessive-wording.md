@@ -1,0 +1,2 @@
+section: Changed
+- No sentence puts a possessive on a squad name any more, on the board or in the CLI and agent prompts: "the lead of squad shots" (not "squad shots's lead"), "the thread of squad qa", "answered round 1 of questions from squad web", "type research of squad docs asks for web access", "outside the scope of squad web", "2 of 2 worker slots of squad web free". The asker label and image link names on the Needs-you strip, the Activity feed sentences and the docs that quote these lines say it the same way.

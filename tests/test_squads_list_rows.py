@@ -144,7 +144,7 @@ CASES = {
     "max_turns_cap": (row("max_turns", sprint=dict(READY3["sprint"]),
                           lead_controls=dict(row()["lead_controls"], max_turns=400)), None),
     "unreachable_why": (row("unreachable", wake_failed={"at": "2026-11-30T09:55:00Z", "cause": None,
-                                                        "why": "squad qa's type research asks for web access "
+                                                        "why": "type research of squad qa asks for web access "
                                                                "(WebFetch, WebSearch), which you haven't granted "
                                                                "to this squad"}), None),
     "stopped_finished": (row("stopped", sprint={"name": "Sprint 21", "counts": {"done": 2}, "total": 2, "done": 2,
@@ -263,7 +263,7 @@ class SquadStateWordsTest(unittest.TestCase):
                          "Your messages are waiting, but the lead could not be woken. See why opens the thread at "
                          "the notice that says why.")
         self.assertEqual(self.out["unreachable_why"]["text"],
-                         "Your messages are waiting, but the lead could not be woken: squad qa's type research asks "
+                         "Your messages are waiting, but the lead could not be woken: type research of squad qa asks "
                          "for web access (WebFetch, WebSearch), which you haven't granted to this squad. See why "
                          "opens the thread at the notice that says what to do.")
         self.assertEqual(self.out["stopped_finished"]["text"],

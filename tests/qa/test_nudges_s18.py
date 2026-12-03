@@ -58,7 +58,7 @@ BUG_STARTUP_WORDS = "qa-bug-wake-startup-death-quotes-traceback-heade"
 
 EVIDENCE_DIR = os.path.join(os.path.realpath(tempfile.gettempdir()),
                             "qa-s18-nudges")
-HEAD = "New in squad api's thread"
+HEAD = "New in the thread of squad api"
 INTERVAL = 0.5     # pm request wait --interval for the latency checks
 SLACK = 4.0        # seconds over the interval a wake may take (shared box)
 
@@ -168,7 +168,7 @@ class RunningLeadDelivery(_W):
             _rc, out, _err = w.as_lead(*argv)
             self.assertFalse(out.startswith(HEAD), out[:300])
         _rc, out, _e = w.as_lead("squad", "thread", "api", "--unread")
-        self.assertIn("Nothing new in squad api's thread", out)
+        self.assertIn("Nothing new in the thread of squad api", out)
         # each message in exactly one output
         for i in range(1, len(cmds) + 1):
             msg = "QA18 running msg %d" % i
@@ -687,7 +687,7 @@ class NeedsPmAtTheHead(_W):
         self.assertTrue(out.startswith("Waiting on the PM, handle first:"),
                         out[:200])
         self.assertIn("request #%d" % rid, out.splitlines()[0])
-        self.assertIn("squad api's lead wrote 1 message", out.splitlines()[0])
+        self.assertIn("the lead of squad api wrote 1 message", out.splitlines()[0])
         # a lead's status: no needs_pm (it can't reply to requests)
         _rc, out, _e = w.as_lead("--json", "status")
         self.assertNotIn("needs_pm", json.loads(out))

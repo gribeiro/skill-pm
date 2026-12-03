@@ -63,7 +63,7 @@ class HeldNoteAgentTest(HeldNoteBase):
                                                        "api"))
         rc, out, err = self.pm("squad", "say", "api", "For your next run")
         self.assertEqual(rc, 0, err)
-        self.assertIn("said in squad api's thread (message 1); " + HELD_CLI,
+        self.assertIn("said in the thread of squad api (message 1); " + HELD_CLI,
                       out)
         rc, out, err = self.pm("--json", "squad", "say", "api", "And this")
         self.assertEqual(rc, 0, err)
@@ -80,7 +80,7 @@ class HeldNoteAgentTest(HeldNoteBase):
                                                         "api"))
         rc, out, err = self.pm("squad", "say", "api", "A note", "--no-wake")
         self.assertEqual(rc, 0, err)
-        self.assertIn("said in squad api's thread (message 1); stored "
+        self.assertIn("said in the thread of squad api (message 1); stored "
                       "without waking the lead: it reads it when it is next "
                       "resumed (pm squad resume api)", out)
         d = json.loads(self.user("--json", "squad", "say", "api", "Two",

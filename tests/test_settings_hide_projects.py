@@ -205,7 +205,7 @@ class TestHiddenModules(unittest.TestCase):
     def test_settings_list_markup(self):
         js = read("settings-projects-hidden.js")
         self.assertTrue(js.startswith("// PM local board: "))
-        self.assertIn('settingsSection({ id: SECTION, title: "Projects on '
+        self.assertIn('settingsSection({ id: "projects", title: "Projects on '
                       'the board", order: 12,', js)
         kw = re.search(r'keywords: "([^"]+)"', js).group(1).split()
         for word in ("hide", "hidden", "show", "projects"):

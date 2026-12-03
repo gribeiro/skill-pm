@@ -259,7 +259,7 @@ class LanRulesOverTheNetworkTest(LanCase):
                          ("squad_stop", "web", "network-device"))
         self.assertEqual(d["device"]["addr"], "127.0.0.1")
         self.assertEqual(lan_rules.sentence(d), "A device on your network "
-                         "(127.0.0.1) stopped squad web's lead")
+                         "(127.0.0.1) stopped the lead of squad web")
         raw = json.dumps(evs[0])
         self.assertNotIn(c, raw)
         self.assertNotIn(lan_sessions.token_hash(c), raw)
@@ -493,7 +493,7 @@ class LanRulesWordsTest(unittest.TestCase):
                 db.upsert_project(conn, "demo", goal="g")
                 db.log_event(conn, "demo", lan_rules.KIND, None, {
                     "action": "squad_start", "squad": "api",
-                    "what": "started squad api's lead",
+                    "what": "started the lead of squad api",
                     "device": {"addr": "192.168.1.30"}})
                 conn.close()
                 out = io.StringIO()
@@ -504,7 +504,7 @@ class LanRulesWordsTest(unittest.TestCase):
         text = out.getvalue()
         self.assertIn(lan_rules.DEVICE_CAN, text)
         self.assertIn("demo: A device on your network (192.168.1.30) "
-                      "started squad api's lead", text)
+                      "started the lead of squad api", text)
 
 
 class LanRulesInboxTest(unittest.TestCase):
@@ -515,7 +515,7 @@ class LanRulesInboxTest(unittest.TestCase):
                                               os.path.join(tmp, "pm.db")}):
                 conn = db.connect()
                 db.upsert_project(conn, "demo", goal="g")
-                for what in ("started squad api's lead",
+                for what in ("started the lead of squad api",
                              "started the roadmap's product owner"):
                     db.log_event(conn, "demo", lan_rules.KIND, None, {
                         "action": "x", "what": what,

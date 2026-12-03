@@ -376,14 +376,14 @@ class RefusedWhileArchivedTest(ArchiveCase):
         self.pm("squad", "add", "api2", "--scope", "api/**")
         err = self.pfail("squad", "restore", "api")
         self.assertIn("squad api was not restored: another squad took its "
-                      "paths while it was archived: api/** is also squad "
-                      "api2's", err)
+                      "paths while it was archived: api/** is also owned "
+                      "by squad api2", err)
         self.assertEqual(self.kinds("squad_restore"), [])
         # A tie on a path is a conflict too.
         self.pm("squad", "update", "api2", "--scope", "api/x.py")
         self.pm("squad", "update", "api", "--scope", "api/?.py")
         err = self.pfail("squad", "restore", "api")
-        self.assertIn("api/?.py and squad api2's api/x.py tie on api/x.py",
+        self.assertIn("api/?.py and api/x.py of squad api2 tie on api/x.py",
                       err)
         # Change the archived squad's scope, then it restores, with a
         # warning for a glob that only overlaps.
@@ -394,8 +394,8 @@ class RefusedWhileArchivedTest(ArchiveCase):
                                           "glob": "api/v2/**",
                                           "theirs": "api/**"}])
         self.pm("squad", "archive", "api")
-        self.assertIn("warning: api/v2/** shares paths with squad api2's "
-                      "api/**", self.pm("squad", "restore", "api"))
+        self.assertIn("warning: api/v2/** shares paths with api/** of "
+                      "squad api2", self.pm("squad", "restore", "api"))
         self.assertEqual(self.pj("squad", "which", "api/v2/a.py")["squad"],
                          "api")
 

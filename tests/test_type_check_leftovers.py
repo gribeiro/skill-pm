@@ -94,7 +94,7 @@ class PrepareThroughThePlanTest(ChecksCase):
         self.assertEqual((row["status"], row["check"]["source"],
                           row["check"]["ran"]), ("clean", "none", False))
         text = self.user("merge", "--prepare", "a")
-        self.assertIn("check: nothing was run: squad api's type research",
+        self.assertIn("check: nothing was run: type research of squad api",
                       text)
         self.assertEqual(self.ran(), [])
 
@@ -131,7 +131,7 @@ class PmTestTaskOptionTest(ChecksCase):
         wt = self.task("a", ["src/api/a.py"])
         self.task("u", ["src/ui/u.py"], squad="ui")
         err = self.fails("test", wt, "--task", "u")
-        self.assertIn("has squad api's work checked out, and task u is in "
+        self.assertIn("has the work of squad api checked out, and task u is in "
                       "squad ui", err)
         self.assertEqual(self.ran(), [])
 

@@ -246,7 +246,7 @@ class TestThreadInChrome(SquadThreadChrome):
                 ".getAttribute('aria-expanded') === 'false'"):
             self.click("#needs-more")  # "Show all N": the lead's row is after the tasks
         self.assertFalse(b.js("!!document.getElementById('sq-asks')"))
-        self.assertIn("Squad web's lead asks: Keep the old footer links?",
+        self.assertIn("The lead of squad web asks: Keep the old footer links?",
                       b.js("document.getElementById('needs-strip').innerText"))
         b.shot("board-asks-1440")
         b.js("document.querySelector(%s).focus(), 1" % json.dumps(sel))

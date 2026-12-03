@@ -16,7 +16,7 @@ import unittest
 from pmtool import db, squad_actions, squad_runtime, squad_state, squads
 from tests.test_squads_page_data import P, PageDataCase, result
 
-GRANT_WHY = ("squad far wasn't launched: squad far's type research asks for "
+GRANT_WHY = ("squad far wasn't launched: type research of squad far asks for "
              "web access (WebFetch, WebSearch), which you haven't granted to "
              "this squad: run `pm squad grant far web` yourself in a terminal "
              "to grant it, or give the squad another type")
@@ -26,7 +26,7 @@ class ShortWhyTest(unittest.TestCase):
     def test_the_launch_refusal_without_its_head_and_command(self):
         self.assertEqual(
             squad_state.short_why(GRANT_WHY),
-            "squad far's type research asks for web access (WebFetch, "
+            "type research of squad far asks for web access (WebFetch, "
             "WebSearch), which you haven't granted to this squad")
 
     def test_a_folder_cause_in_a_few_words(self):

@@ -113,7 +113,7 @@ function render() {
     : on + " of " + all.length + " projects are on the board.";
 }
 
-settingsSection({ id: SECTION, title: "Projects on the board", order: 12,
+settingsSection({ id: "projects", title: "Projects on the board", order: 12,
                   keywords: "projects hide hidden show visible board picker all projects",
                   build: build, render: render });
 

@@ -1913,7 +1913,7 @@ def cmd_review(ctx, args):
     if scope is not None and scope.get("note"):
         lines.append("note: " + scope["note"])
     if scope is not None and scope["out_of_scope"]:
-        lines.append("warning: %d file(s) outside squad %s's scope:"
+        lines.append("warning: %d file(s) outside the scope of squad %s:"
                      % (len(scope["out_of_scope"]), scope["squad"]))
         lines += ["  %s (%s)" % (name(x["path"]), x["owner"])
                   for x in scope["out_of_scope"]]
