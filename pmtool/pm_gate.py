@@ -23,6 +23,13 @@ from pmtool import hosts
 
 FORCE_FLAG = "--force-pm"
 
+SKILL_CLI = "pmtool.skill_cli."
+SKILL_MARKERS = ("PM_SKILL_RUN", "PM_SKILL_SEGMENT", "PM_SKILL_TOKEN")
+USER_ONLY = frozenset(SKILL_CLI + "cmd_" + command
+                      for command in ("add", "edit", "copy", "delete"))
+USER_ONLY_TEXT = "Only you can change saved jobs."
+
+
 PM = "pm"                  # the PM session only
 PM_OR_LEAD = "pm-or-lead"  # also squad leads (for their own squad's work)
 MERGE = "merge"            # leads: only --into squad/<their squad>
@@ -95,6 +102,7 @@ OWNER_READS = (  # handler names: tests/test_roadmap.py names each command
     "pmtool.milestone_cli.cmd_list", "pmtool.milestone_cli.cmd_show",
     "pmtool.kb_cli.cmd_list", "pmtool.kb_cli.cmd_show",
     "pmtool.kb_cli.cmd_search", "pmtool.kb_cli.cmd_brief",
+    SKILL_CLI + "cmd_list", SKILL_CLI + "cmd_show",
     "pmtool.hosts_cli.cmd_pm_status",
 )
 
@@ -218,7 +226,15 @@ def check(ctx, args, force=False, environ=None):
     if force and rule is None:
         raise Refused("%s only applies to PM-only commands (%s)"
                       % (FORCE_FLAG, pm_only_text()))
+    name = handler_name(getattr(args, "func", None))
+    if name.startswith(SKILL_CLI):
+        import os
+        env = os.environ if environ is None else environ
+        if any(marker in env for marker in SKILL_MARKERS):
+            raise Refused("This saved job run is no longer accepting commands.")
     role = hosts.role_of(environ)
+    if name in USER_ONLY and role != "user":
+        raise Refused(USER_ONLY_TEXT)
     if role == "user":
         return None  # the user is never recorded, never refused
     if role == "owner":

@@ -210,7 +210,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, eadbc058 -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, 8abd6cd9 -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -219,6 +219,9 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm project slots` / `pm project slots MODEL N` / `pm project slots MODEL -` | worker slots per model: list the pools ("shared (every other model): 3 slots, 3 running \| gpt-6.2-sol: 4 slots, 1 running") / give a model N slots of its own (0-32) beside `max_workers` / share `max_workers` again. Setting is the PM's or yours |
 | `pm project list` | list all projects (a hidden one marked `(hidden)`) |
 | `pm project rename OLD NEW [--dry-run] [--force] [--db-only]` | change a project's id everywhere: tasks, events, folders, worktrees and how pm finds it in the repo (see [Renaming a project](#renaming-a-project)) |
+| `pm skill list [--deleted]` / `pm skill show SLUG` | list or show a Skill board saved job in this project |
+| `pm skill add --file PATH` / `pm skill edit SLUG --revision N --file PATH` | save or edit a job from a UTF-8 JSON object (32 KiB at most, `-` for stdin). The user only |
+| `pm skill copy SLUG --slug NEW [--title TITLE] [--builtin-version]` / `pm skill delete SLUG --revision N` | copy a saved job or soft-delete it and keep its history. The user only |
 | `pm project init-repo [--dry-run] [--many-files] [--user-said TEXT]` | the user's command: make this plain folder a git repository (branch `main`, `git config pm.project`, a starter `.gitignore` if none) and one first commit, after showing what it will do; your files stay as they are. An agent asks first (docs/plain-folders.md) |
 | `pm comment add SLUG [TEXT] [--author pm\|worker\|you]` | comment on a task (author `pm` by default; TEXT or stdin); `pm task comment SLUG TEXT` does the same |
 | `pm comment list [SLUG] [--author A] [--since EVENT_ID\|TIME]` | a task's comments, or the whole project's (with `--author`/`--since`), oldest first, plus `latest_event_id` |
@@ -935,7 +938,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, fdbeb93e -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 3bc3b316 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects (`hidden` 1: left out of the board's picker and All projects), plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1091,6 +1094,12 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `PUT /api/models/<name>/key` / `DELETE /api/models/<name>/key` | store `{"key": "..."}` / delete the model's API key; refused (403) unless the client is on this machine |
 | `GET /api/model-slots/<project>` / `POST ...` | worker slots per model: `pm project slots --json`, `{project, max_workers, pools: [{model, slots, running, free, ready, ready_count}]}` (`model` null: the shared pool); `POST {model, slots: N\|null}` sets or clears a count (Settings > Project > Slots per model); 400 with `field` |
 | `PUT /api/prefs` | `{scope: "global"\|"project", project?, key, value}` sets one pref (`value: null` deletes it); returns the `GET` payload. Bad values: 400, unknown project: 404, a `plugins.*`, `squads.*`, `qa.budget` (the QA cap, the user's: Settings or `pm project set --qa-budget`) or internal `launch.*` key: 403 |
+| `GET /api/skills/<project>` | list definitions and model choices with `{project,jobs,models}`. Use `deleted=1` to include deleted definitions |
+| `POST /api/skills/<project>` | add a saved job from a JSON definition (201, `{job}`). Loopback only |
+| `GET /api/skills/<project>/jobs/<slug>` | show one saved job (`{job}`) |
+| `PATCH /api/skills/<project>/jobs/<slug>` | edit with `{revision,changes}` and return `{job}`. Loopback only |
+| `POST /api/skills/<project>/jobs/<slug>/copy` | copy with `{slug,title?,builtin_version?}` (201, `{job}`). Loopback only |
+| `DELETE /api/skills/<project>/jobs/<slug>` | soft-delete with `revision=N` in the query and return `{job}`. Loopback only |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, requires the page token on every write (below), caps request bodies at 64 KiB, and never sends CORS headers.
 
