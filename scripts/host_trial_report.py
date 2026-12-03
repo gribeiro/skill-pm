@@ -553,18 +553,53 @@ def o_request(f, host):
              % (req["id"], req["status"]))
 
 
+# What pm leaves on record when it reviews a branch: `pm review` logs a
+# ``review`` event (a refused one, such as a branch missing from the
+# project, logs nothing); `pm merge` checks the merge and runs the tests
+# before its ``merge`` event; `pm merge --prepare` logs ``merge_prepare``.
+PM_REVIEW_KINDS = ("review", "merge", "merge_prepare")
+
+
+def _pm_reviewed(f, runs):
+    """``(branches, reviewed)``: the task ids of ``runs`` in order, and
+    those with a pm review on record (:data:`PM_REVIEW_KINDS`) at or after
+    the task's last run started, so a review of an earlier run's branch
+    doesn't count for a rework."""
+    last = {}
+    for r in runs:
+        last[r["task_id"]] = max(last.get(r["task_id"]) or "", r["started"]
+                                 or "")
+    reviewed = {e["task_id"] for e in f["events"]
+                if e["kind"] in PM_REVIEW_KINDS and e.get("task_id") in last
+                and (e.get("ts") or "") >= last[e["task_id"]]}
+    return list(last), reviewed
+
+
 def o_review(f, host):
     ids = {t["id"] for t in _sprint_tasks(f)}
     runs = [r for r in f["runs"] if r["task_id"] in ids]
     if not runs:
         return NOT_TRIED
+    branches, reviewed = _pm_reviewed(f, runs)
+    n, m = len(reviewed), len(branches)
     done = [r for r in runs if r["finished"] and r["verdict"]]
-    if len(done) == len(runs):
-        return W("%d run(s) finished with a verdict" % len(done))
+    verdicts = ("; %d of %d runs finished with a verdict"
+                % (len(done), len(runs)) if len(done) != len(runs) else "")
+    if n == m:
+        text = ("pm reviewed %d of %d branches (pm review or pm merge on"
+                " record)" % (n, m))
+        return L(text + verdicts) if verdicts else W(text)
+    slugs = {r["task_id"]: r["slug"] for r in runs}
+    missing = "; no pm review for " + ", ".join(
+        slugs[t] for t in branches if t not in reviewed)
     if done:
-        return L("%d of %d runs finished with a verdict"
-                 % (len(done), len(runs)))
-    return N("no run was finished with a verdict")
+        return L("reviewed outside pm (%d of %d branches have a pm review"
+                 " on record)%s%s" % (n, m, missing, verdicts))
+    if n:
+        return L("%d of %d branches have a pm review on record%s; no run"
+                 " finished with a verdict" % (n, m, missing))
+    return N("no branch was reviewed: no pm review on record and no run"
+             " finished with a verdict")
 
 
 def _git_merges(f):
