@@ -45,7 +45,10 @@ _USER_ONLY_REFUSALS["pmtool.source_cli.cmd_try"] = SOURCE_TRY_ONLY_TEXT
 _USER_ONLY_REFUSALS["pmtool.source_tools_cmd.cmd_secret"] = SOURCE_SECRET_ONLY_TEXT
 USER_ONLY = frozenset(_USER_ONLY_REFUSALS)
 USER_ONLY_TEXTS = tuple(dict.fromkeys(_USER_ONLY_REFUSALS.values()))
-FIXED_REFUSALS = (*USER_ONLY_TEXTS, SOURCE_PM_ONLY_TEXT, SOURCE_APPROVE_ONLY_TEXT)
+SOURCE_ASSISTANT_TEXT = ("The request assistant files source-writing tasks. "
+                      "The writer proposes, the PM reviews, and you enter secrets in a terminal.")
+FIXED_REFUSALS = (*USER_ONLY_TEXTS, SOURCE_PM_ONLY_TEXT, SOURCE_APPROVE_ONLY_TEXT,
+                  SOURCE_ASSISTANT_TEXT)
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.
 SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
@@ -272,8 +275,7 @@ def check(ctx, args, force=False, environ=None):
         raise Refused(SKILL_INACTIVE)
     if role == "assistant" and getattr(args, "source_cmd", None) in (
             "propose", "approve", "secret", "try"):
-        raise Refused("The request assistant files source-writing tasks. "
-                      "The writer proposes, the PM reviews, and you enter secrets in a terminal.")
+        raise Refused(SOURCE_ASSISTANT_TEXT)
     if name in USER_ONLY and role != "user":
         raise Refused(_USER_ONLY_REFUSALS[name])
     if role == "user":

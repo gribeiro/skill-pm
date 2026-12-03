@@ -63,6 +63,11 @@ FAKE_CLAUDE = "#!/bin/sh\necho 'fake claude: never meant to run' >&2\nexit 9\n"
 # test checks that this covers PM_ONLY exactly, so a new PM-only command
 # needs a line here.
 PM_ONLY_ARGV = {
+    "pmtool.source_cli.cmd_approve": [("source", "approve", "missing", "0" * 64)],
+    "pmtool.source_cli.cmd_add_folder": [("source", "add-folder", "notes", "/nonexistent", "--content", "notes")],
+    "pmtool.source_cli.cmd_pause": [("source", "pause", "missing")],
+    "pmtool.source_cli.cmd_resume": [("source", "resume", "missing")],
+    "pmtool.source_cli.cmd_remove": [("source", "remove", "missing")],
     "pmtool.cli.cmd_merge": [("merge", "t-ui", "--no-tests")],
     "pmtool.squad_merge.cmd_integrate": [("squad", "integrate", "web")],
     "pmtool.cli.cmd_sprint_start": [("sprint", "start", "Sprint 2")],
