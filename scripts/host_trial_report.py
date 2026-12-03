@@ -199,7 +199,8 @@ def facts(trial):
 
 def pair_runs(events):
     """``[{task_id, run, started, finished, outcome, verdict, model,
-    routed_model, note, runner, transcript, archive, host}]`` from the run
+    routed_model, model_used, note, runner, transcript, archive, host}]``
+    (``model_used``: the model the transcript names) from the run
     events (pmtool/runs.py keeps runs as events). ``host``: the host kind
     of the session that started the run (``events.host_session``, None in
     a database from before it existed or for the user)."""
@@ -212,6 +213,7 @@ def pair_runs(events):
                          "outcome": None, "verdict": None,
                          "model": d.get("model"),
                          "routed_model": d.get("routed_model"),
+                         "model_used": None,
                          "note": d.get("note"), "runner": d.get("runner"),
                          "transcript": d.get("transcript"),
                          "archive": None,
@@ -226,6 +228,7 @@ def pair_runs(events):
             if e["kind"] == "run_transcript":
                 r["transcript"] = d.get("transcript") or r["transcript"]
                 r["archive"] = d.get("archive") or r["archive"]
+                r["model_used"] = d.get("model_used") or r["model_used"]
             else:
                 r["finished"], r["outcome"] = e["ts"], d.get("outcome")
                 r["verdict"] = d.get("verdict")
@@ -393,6 +396,10 @@ def o_subagents(f, host):
     fell = [r["slug"] for r in runs
             if r["routed_model"] and r["model"] != r["routed_model"]]
     text = "%d run(s) on %s" % (len(runs), ", ".join(models))
+    used = sorted({r["model_used"] for r in runs
+                   if r.get("model_used") and r["model_used"] != r["model"]})
+    if used:
+        text += " (ran on %s, named by the transcripts)" % ", ".join(used)
     by = sorted({r["host"] for r in runs if r["host"]})
     if by:
         text += ", started by " + " and ".join(LABELS.get(h, h) for h in by)

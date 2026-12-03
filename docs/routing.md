@@ -52,11 +52,14 @@ does with that model:
   object. There is one convention: in Claude Code, a model with the
   `agent` runner is the Agent tool's model named by its model id, so the
   seeded `opus`, `sonnet` and `haiku` need no alias. A model with no
-  mapping is **not available in this host**. `pm route` then says: "use
-  pm worker launch (runner X)" when that can run it, else "use" the
-  fallback. The fallback is the default's mapping when it has one, else
-  the host's own model (Codex and Antigravity: `inherit`; Claude Code:
-  leave the Agent tool's model unset).
+  mapping is **not available in this host**. `pm route` then says: "run
+  it with pm worker launch (runner X)" when that can run it, and what a
+  sub-agent would run on: the fallback. The fallback is the default's
+  mapping when it has one, else the session's own model (Codex and
+  Antigravity: `inherit`; Claude Code: leave the Agent tool's model
+  unset), "the task runs as a sub-agent on the session's own model"
+  (`session_model: true`). What such a run records, and the model it
+  really ran on: [hosts.md](hosts.md), "Which model a sub-agent runs on".
 
 Setting the mapping: Settings > Models' form has a "Name in each host"
 group for every provider (Claude Code, Codex, Antigravity, each optional;

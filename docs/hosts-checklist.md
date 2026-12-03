@@ -188,9 +188,12 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **See:** two workers running; each task `in_progress`, owner `worker`,
   branch `pm/<slug>`.
 - **Check from outside:** `PM run list <slug> --json`: a run with `model`
-  (what the sub-agent ran on), `routed_model` and, when the host couldn't
-  run the routed model, a note saying so. `PM route <slug> --json`,
-  `hosts.<host>`, says what was expected.
+  (what it was started on: `inherit` when the host couldn't run the
+  routed model, with a note saying so), `routed_model`, and `model_used`
+  once its transcript is attached, when the transcript names the model
+  (Codex session files do). `PM route <slug> --json`, `hosts.<host>`,
+  says what was expected (`session_model: true`: the session's own
+  model).
 
 ### 8. Sub-agents name their PM (PM_PARENT_SESSION)
 

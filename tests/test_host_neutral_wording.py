@@ -50,8 +50,6 @@ MASKING = "masking is frozen and outside this task"
 ALLOWED = [
     # skills/pm/SKILL.md
     ("skills/pm/SKILL.md", '`claude -p "/pm squad-lead NAME: <goal>"`', LEADS),
-    ("skills/pm/SKILL.md", "(null in Claude Code: leave the Agent tool's",
-     CC),
     ("skills/pm/SKILL.md", "- **Claude Code:** call the `Agent` tool", CC),
     ("skills/pm/SKILL.md", "because its `claude -p` session ends when its "
      "turn ends", LEADS),
