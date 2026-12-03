@@ -62,9 +62,8 @@ class TuiRenderAndKeysTest(unittest.TestCase):
                             self.assertIn("No requests.", map(row_text, lines))
                         else:
                             self.assertEqual(row_text(lines[2]), "Visible 界é")
-                            self.assertEqual(lines[2][-2:],
-                                             (Cell("界", 2, "plain"),
-                                              Cell("é", 1, "plain")))
+                            self.assertEqual(lines[2],
+                                             (Cell("Visible 界é", 11, "plain"),))
                         self.assertEqual(row_text(lines[-1]),
                                          "Live   ? Help   q Quit")
                         self.assertEqual(lines[0][0].style,
@@ -303,14 +302,14 @@ class TuiPtyTest(unittest.TestCase):
         with self.session(NO_COLOR="") as (child, master, _):
             self.read_until(master, b"Live")
             os.write(master, b"an")
-            self.read_until(master, b"Ctrl+G Send")
+            self.read_until(master, b"Enter Send")
             os.write(master, b"\x1b[200~" + "Ask 界\nKeep qra?".encode() + b"\x1b[201~")
             self.read_until(master, b"Keep qra?")
-            os.write(master, b"\x1bOD!\r")  # xterm Left, then Enter
+            os.write(master, b"\x1bOD!\x0f")  # xterm Left, then Ctrl+O
             self.read_until(master, "│?".encode())
             with closing(db.connect(self.path)) as conn:
                 self.assertEqual(len(requests_store.list_requests(conn, "demo")), 1)
-            os.write(master, b"\x07")
+            os.write(master, b"\r")
             self.read_until(master, b"Request #2 sent.")
             with closing(db.connect(self.path)) as conn:
                 self.assertEqual(requests_store.get_request(conn, "demo", 2)["body"],

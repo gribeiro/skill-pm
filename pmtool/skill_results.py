@@ -259,6 +259,7 @@ def public(conn, row):
     a = _load(row["answer_json"])
     r = _load(row["result_json"])
     usage = clean_usage(_load(row["usage_json"]))
+    trigger = snap.get("schedule_trigger")
     return {
         "id": row["id"], "project": row["project"], "job_id": row["job_id"],
         "slug": snap.get("slug"), "title": snap.get("title"),
@@ -268,6 +269,9 @@ def public(conn, row):
         "updated": row["updated"], "ended": row["ended"],
         "segment": row["segment"], "max_minutes": snap.get("max_minutes"),
         "budget_cents": snap.get("budget_cents"), "sprint": snap.get("sprint"),
+        "schedule_trigger": {k: trigger.get(k) for k in
+                             ("attempt", "source", "due_utc", "event_id", "event")}
+        if isinstance(trigger, dict) else None,
         "question": {k: q.get(k) for k in ("ask_id", "text", "since")}
         if isinstance(q, dict) else None,
         "answer": {k: a.get(k) for k in ("text", "at")}

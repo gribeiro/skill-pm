@@ -6,6 +6,7 @@ import os
 import re
 
 from pmtool import archive, comments, db, needs_ask, ranking, runs, text_mask
+from pmtool import tui_frame, tui_keys
 
 
 LANES = ("backlog", "in_progress", "review", "done")
@@ -248,28 +249,27 @@ def _answer_key(state, key):
     board, form = state.board, state.board.answer
     index = form.question
     question = form.item["questions"][index]
-    enter = key in ("\n", "\r")
+    enter = key == "enter"
     single = form.item["kind"] == "ask" and not question.get("multi_select")
     if form.editing:
-        if enter or key == "\x1b":
+        typed = form.words[index]
+        draft, outcome = tui_keys.box_key(tui_keys.Draft(typed, len(typed)), key,
+                                          multiline=False, limit=1000)
+        if outcome:
             return _update(state, answer=replace(form, editing=False))
-        text = form.words[index]
-        if key == "backspace":
-            text = text[:-1]
-        elif isinstance(key, str) and len(key) == 1 and key.isprintable():
-            text = (text + key)[:1000]
+        text = draft.text
         words = (*form.words[:index], text, *form.words[index + 1:])
         choices = form.choices
         if single and text:
             choices = (*choices[:index], (), *choices[index + 1:])
         return _update(state, answer=replace(form, words=words, choices=choices))
     if form.confirm:
-        if enter:
+        if key == "y":
             return _submit(state)
-        if key == "\x1b":
+        if key == "esc":
             return _update(state, answer=replace(form, confirm=""), offset=0)
         return None
-    if key == "\x1b":
+    if key == "esc":
         return _update(state, answer=None, offset=0, notice="")
     if key == "e":
         return _update(state, answer=replace(form, editing=True))
@@ -304,11 +304,11 @@ def _picker_key(state, key, dy):
     board = state.board
     items = _picker_items(board)
     pick = min(board.pick, max(0, len(items) - 1))
-    if key == "\x1b":
+    if key == "esc":
         return _update(state, picker="")
     if dy:
         return _update(state, pick=max(0, min(pick + dy, len(items) - 1)))
-    if key in ("\n", "\r") and items:
+    if key == "enter" and items:
         option = items[pick]
         if board.picker == "project":
             if option == state.project:
@@ -347,8 +347,6 @@ def handle_key(state, key, width, height):
     board = state.board
     if board is None:
         return None
-    if key in ("\x7f", "\b"):
-        key = "backspace"
     dx = {"left": -1, "h": -1, "right": 1, "l": 1}.get(key, 0)
     dy = {"up": -1, "k": -1, "down": 1, "j": 1}.get(key, 0)
     if board.picker:
@@ -358,7 +356,7 @@ def handle_key(state, key, width, height):
         if result is not None:
             return result
     if board.detail or board.answer:
-        if key == "\x1b":
+        if key == "esc":
             return _update(state, detail="", detail_lines=(), offset=0)
         if dy:
             content = _modal_lines(board, width - 1)
@@ -380,7 +378,7 @@ def handle_key(state, key, width, height):
     if dx or dy:
         return _move(state, dx, dy)
     row = _at(board.rows[board.focus], _index(board, board.focus))
-    if row and key in ("\n", "\r", "v"):
+    if row and key in ("enter", "v"):
         if board.focus == "needs" and key != "v":
             return _start_answer(state, row)
         return _open_detail(state, row.slug)
@@ -389,7 +387,7 @@ def handle_key(state, key, width, height):
 
 @lru_cache(maxsize=12)
 def _wrap(paragraphs, width):
-    from pmtool.tui_render import _ESCAPE, _line
+    from pmtool.tui_frame import ESCAPE as _ESCAPE, line as _line
 
     wrapped = []
     width = max(2, width)
@@ -441,7 +439,7 @@ def _modal(board, width, room, line):
     elif form.editing:
         hint = "Type your answer   Enter Finish   Backspace Delete"
     elif form.confirm:
-        hint = "Enter Confirm   Esc Back   ↑↓ Scroll"
+        hint = "y Confirm   Esc Back   ↑↓ Scroll"
     else:
         hint = "Number Choose  e Your words  ←→ Question  Enter Send  Esc Back"
     end = min(offset + size, len(content))
@@ -547,3 +545,15 @@ def render_rows(state, width, room, line):
     content.extend(_lanes(board, width, lane_room, line))
     content.extend(line(text, width) for text in footer)
     return content[:room]
+
+
+def render(state, width, height, theme=None):
+    """The Board's rows, or None before its first poll."""
+    if state.board is None:
+        return None
+    return render_rows(state, width, height, tui_frame.line)
+
+
+SCREEN = tui_frame.Screen(
+    key="b", name="Board", empty="No tasks.", render=render,
+    handle_key=handle_key, refresh=refresh)

@@ -1,66 +1,11 @@
 """The terminal request list, conversation and editors."""
 
-from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
-import sys
-import unicodedata
 
-from pmtool import assistant, db, request_waiting, text_mask
-from pmtool.storage import MAX_BODY
-
-
-@dataclass(frozen=True)
-class Draft:
-    text: str = ""
-    cursor: int = 0
-
-    def edit(self, key, multiline):
-        before, after = self.text[:self.cursor], self.text[self.cursor:]
-        start = before.rfind("\n") + 1
-        end = self.cursor + len(after.partition("\n")[0])
-        if key == "KEY_LEFT":
-            return replace(self, cursor=max(0, self.cursor - 1))
-        if key == "KEY_RIGHT":
-            return replace(self, cursor=min(len(self.text), self.cursor + 1))
-        if key == "KEY_HOME":
-            return replace(self, cursor=start)
-        if key == "KEY_END":
-            return replace(self, cursor=end)
-        if key == "KEY_UP" and start:
-            previous = self.text.rfind("\n", 0, start - 1) + 1
-            return replace(self, cursor=min(start - 1, previous + self.cursor - start))
-        if key == "KEY_DOWN" and end < len(self.text):
-            next_start = end + 1
-            next_end = self.text.find("\n", next_start)
-            if next_end < 0:
-                next_end = len(self.text)
-            return replace(self, cursor=min(next_end, next_start + self.cursor - start))
-        if key in ("KEY_BACKSPACE", "\b", "\x7f") and before:
-            return Draft(before[:-1] + after, self.cursor - 1)
-        if key == "KEY_DC":
-            return Draft(before + after[1:], self.cursor)
-        if isinstance(key, Paste):
-            value = key.text.replace("\r\n", "\n").replace("\r", "\n")
-            if not multiline:
-                value = value.replace("\n", " ")
-        elif key in ("\n", "\r", "KEY_ENTER", "\t") and multiline:
-            value = "\t" if key == "\t" else "\n"
-        elif isinstance(key, str) and len(key) == 1 and (
-                key.isprintable() or unicodedata.category(key) == "Cf"):
-            value = key
-        else:
-            return self
-        # Keep Unicode formatting in the stored draft. The renderer strips
-        # it for display. Pasted terminal controls never reach the key handler.
-        value = "".join(ch for ch in value if ch in "\t\n"
-                        or unicodedata.category(ch) not in ("Cc", "Cs"))
-        return Draft(before + value + after, self.cursor + len(value))
-
-
-@dataclass(frozen=True)
-class Paste:
-    text: str | None
+from pmtool import assistant, db, request_waiting, text_mask, tui_frame, tui_keys
+from pmtool.tui_frame import ESCAPE as _ESCAPE, Run as Cell, line as _line
+from pmtool.tui_keys import Draft, Paste
 
 
 @dataclass(frozen=True)
@@ -94,6 +39,7 @@ class AskState:
     form: AnswerForm | None = None
     offset: int = 0
     notice: str = ""
+    kept: Draft | None = None  # the request draft, while you are out of its box
 
 
 def _age(minutes):
@@ -162,26 +108,27 @@ def composing(ask):
     return ask.draft is not None or ask.form is not None
 
 
-def handle_key(state, key, viewport):
+def handle_key(state, key, width, height):
     """Return None to let the shell handle a key."""
     ask = state.ask
-    if key in ("\x02", "\x12"):
-        screen = "b" if key == "\x02" else "r"
+    viewport = (width, height)
+    if key in ("ctrl+b", "ctrl+r"):
+        screen = "b" if key == "ctrl+b" else "r"
         return replace(state, screen=screen), ()
     if composing(ask):
         updated, actions = _compose(ask, key, viewport)
     elif isinstance(key, Paste):
         return state, ()
     elif key == "n":
-        updated, actions = replace(ask, draft=Draft(), notice=""), ()
+        updated, actions = replace(ask, draft=ask.kept or Draft(), kept=None, notice=""), ()
     elif ask.opened:
         updated, actions = _detail_key(ask, key, viewport), ()
-    elif key in ("KEY_UP", "KEY_DOWN") and ask.rows:
+    elif key in ("up", "down") and ask.rows:
         ids = [rid for rid, _, _ in ask.rows]
         index = ids.index(ask.selected)
-        index = max(0, min(len(ids) - 1, index + (1 if key == "KEY_DOWN" else -1)))
+        index = max(0, min(len(ids) - 1, index + (1 if key == "down" else -1)))
         updated, actions = replace(ask, selected=ids[index], notice=""), ()
-    elif key in ("\n", "\r", "KEY_ENTER") and ask.selected is not None:
+    elif key == "enter" and ask.selected is not None:
         updated, actions = replace(ask, opened=True, offset=0, notice=""), ()
     else:
         return None
@@ -191,19 +138,19 @@ def handle_key(state, key, viewport):
 
 
 def _detail_key(ask, key, viewport):
-    if key == "\x1b":
+    if key == "esc":
         return replace(ask, opened=False, detail=None, offset=0, notice="")
     if key == "e" and ask.detail and ask.detail["questions"]:
         pending = ask.detail["questions"]
         answers = tuple({"selected": [], "other": ""} for _ in pending["questions"])
         return replace(ask, form=AnswerForm(pending, answers), offset=0, notice="")
-    if key in ("KEY_UP", "KEY_DOWN"):
+    if key in ("up", "down"):
         width, height = viewport
         room = height - 3 - len(_reading_help(ask)) - bool(ask.notice)
         if width < 40 or room < 1:
             return ask
         end = max(0, len(_reading_rows(ask, width - 1)) - room)
-        offset = min(ask.offset, end) + (1 if key == "KEY_DOWN" else -1)
+        offset = min(ask.offset, end) + (1 if key == "down" else -1)
         return replace(ask, offset=max(0, min(end, offset)))
     return None
 
@@ -212,32 +159,32 @@ def _compose(ask, key, viewport):
     if isinstance(key, Paste) and key.text is None:
         return replace(ask, notice="Paste is too long."), ()
     if ask.draft is not None:
-        if key == "\x1b":
-            return replace(ask, draft=None, notice="Request canceled."), ()
-        if key == "\x07":
+        draft, outcome = tui_keys.box_key(ask.draft, key, multiline=True)
+        if outcome == "close":
+            return replace(ask, draft=None, kept=draft,
+                           notice="Draft kept. Press n to go back to it."), ()
+        if outcome == "send":
             return ask, (partial(_apply_action, "ask-send"),)
-        return replace(ask, draft=ask.draft.edit(key, multiline=True)), ()
+        return replace(ask, draft=draft), ()
 
     form = ask.form
     if form.other is not None:
-        if key == "\x1b":
-            form = replace(form, other=None)
-        elif key == "\t":
-            other = form.other.text
+        other, outcome = tui_keys.box_key(form.other, key, multiline=False)
+        if outcome or key == "tab":
             selected = form.answer["selected"] if form.question["multi_select"] else []
-            form = form.set_answer(selected, other)
+            form = form.set_answer(selected, other.text)
         else:
-            form = replace(form, other=form.other.edit(key, multiline=False))
+            form = replace(form, other=other)
         return replace(ask, form=form), ()
-    if key == "\x1b":
+    if key == "esc":
         return replace(ask, form=None, offset=0, notice="Answers canceled."), ()
-    if key == "\x07":
+    if key == "enter":
         return ask, (partial(_apply_action, "ask-answer"),)
-    if key in ("KEY_LEFT", "KEY_RIGHT"):
-        index = form.index + (1 if key == "KEY_RIGHT" else -1)
+    if key in ("left", "right"):
+        index = form.index + (1 if key == "right" else -1)
         index = max(0, min(len(form.answers) - 1, index))
         return replace(ask, form=replace(form, index=index), offset=0, notice=""), ()
-    if key in ("KEY_UP", "KEY_DOWN"):
+    if key in ("up", "down"):
         return _detail_key(ask, key, viewport), ()
     if key == "o":
         text = form.answer["other"]
@@ -283,16 +230,15 @@ def _apply_action(action, conn, state):
 
 def _compose_help(ask):
     if ask.draft is not None:
-        return ("Enter New line   Esc Cancel", "Ctrl+G Send   Ctrl+B/R Switch screen")
+        return ("Enter Send   Ctrl+O New line",
+                "Esc Keep the draft   Ctrl+B/R Switch screen")
     if ask.form.other is not None:
-        return ("Tab Keep answer   Esc Back", "Ctrl+B/R Switch screen")
+        return ("Enter Keep answer   Esc Back", "Ctrl+B/R Switch screen")
     return ("←/→ Question   1–4 Choose   o Other",
-            "Ctrl+G Send answers   Esc Cancel", "↑/↓ Scroll   Ctrl+B/R Switch screen")
+            "Enter Send answers   Esc Cancel", "↑/↓ Scroll   Ctrl+B/R Switch screen")
 
 
 def _draft_rows(draft, width, room):
-    from pmtool.tui_render import Cell, _line
-
     before, after = draft.text[:draft.cursor], draft.text[draft.cursor:]
     # Carry a marker through wrapping without searching the user's words for it.
     paragraphs = before.split("\n")
@@ -321,8 +267,6 @@ def _wrap_cells(cells, width):
 
 
 def _wrap(text, width):
-    from pmtool.tui_render import _ESCAPE, _line
-
     for line in _ESCAPE.sub("", text).split("\n"):
         yield from _wrap_cells(_line(line, 2 * len(line)), width)
 
@@ -386,10 +330,8 @@ def _reading_help(ask):
     return (hint,)
 
 
-def render(state, width, room):
+def render(state, width, room, theme=None):
     """Render the Ask screen's content rows within the shell's frame."""
-    from pmtool.tui_render import _line
-
     ask = state.ask
     notice = [_line(ask.notice, width)] if ask.notice else []
     if ask.draft is not None or (ask.form and ask.form.other is not None):
@@ -421,74 +363,11 @@ def render(state, width, room):
     return lines
 
 
-@contextmanager
-def bracketed_paste():
-    sys.stdout.write("\x1b[?2004h")
-    sys.stdout.flush()
-    try:
-        yield
-    finally:
-        sys.stdout.write("\x1b[?2004l")
-        sys.stdout.flush()
+def _refresh(conn, state):
+    return refresh(conn, state, state.repo_hint)
 
 
-def read_key(window):
-    """Decode terminal paste before any text goes to the shortcut handler."""
-    import curses
-
-    key = window.get_wch()
-    if key != "\x1b":
-        return key
-    lookahead = []
-    window.timeout(35)
-    for expected in "[200~":
-        try:
-            part = window.get_wch()
-        except curses.error:
-            break
-        lookahead.append(part)
-        if part != expected:
-            break
-    else:
-        return _read_paste(window)
-    for part in reversed(lookahead):
-        if isinstance(part, int):
-            curses.ungetch(part)
-        else:
-            curses.unget_wch(part)
-    return key
-
-
-def _read_paste(window):
-    import curses
-
-    end = "\x1b[201~"
-    text, tail = [], ""
-    window.keypad(False)
-    window.timeout(1000)
-    try:
-        while True:
-            try:
-                key = window.get_wch()
-            except curses.error:
-                return Paste("")  # incomplete paste
-            if not isinstance(key, str):
-                continue
-            tail += key
-            if tail == end:
-                return Paste("".join(text) if len(text) <= MAX_BODY else None)
-            while not end.startswith(tail):
-                if len(text) <= MAX_BODY:
-                    text.append(tail[0])
-                tail = tail[1:]
-    finally:
-        window.keypad(True)
-
-
-def screen_key(key):
-    """Normalize curses key codes on the Ask screen only."""
-    if isinstance(key, int):
-        import curses
-
-        return curses.keyname(key).decode("ascii", errors="replace")
-    return key
+SCREEN = tui_frame.Screen(
+    key="a", name="Ask the PM", empty="No requests.", render=render,
+    handle_key=handle_key, refresh=_refresh, after_snapshot=True,
+    modal=lambda state: composing(state.ask))
