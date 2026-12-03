@@ -58,9 +58,13 @@ export function triageTriggerAvailable(project, trigger) {
   if (event?.kind !== "triage_add") return Promise.resolve(false);
   return api("GET", "/api/triage/" + enc(project) + "/" + event.item).then(() => true, () => false);
 }
+export function preflightReason(attempt) {
+  return attempt?.outcome === "preflight_failed" ? PREFLIGHT[attempt.reason] : null;
+}
 export function attemptLabel(attempt) {
   if (attempt.outcome === "preflight_failed") {
-    return "Could not start" + (PREFLIGHT[attempt.reason] ? ". " + PREFLIGHT[attempt.reason] : "");
+    const reason = preflightReason(attempt);
+    return reason ? "Could not start. " + reason : "Could not start";
   }
   return {
     claimed: "Started run #" + attempt.run_id,

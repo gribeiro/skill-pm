@@ -170,7 +170,7 @@ class SkillBoardRunsInChrome(unittest.TestCase):
                         FAKE_PM=json.dumps(["pm", *commands[0]])):
             self.start(False)
             self.wait(CARD + " [data-run-state=failed]")
-            self.wait(CARD + " .skill-card-outcome", "The agent exited with an error.")
+            self.wait(CARD + " .skills-run-attention", "The agent exited with an error.")
             self.wait(CARD + " .skill-card-outcome", "fake runner failed on purpose")
             self.wait(CARD + " .skill-card-outcome", "Cost not known")
             self.wait(CARD + " .skill-card-outcome a", "Triage")

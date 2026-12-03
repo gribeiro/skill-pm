@@ -29,18 +29,12 @@
 .skill-schedule-history button[aria-disabled="true"] { color: var(--muted); background: var(--lane); }
 .skill-scheduler p:empty, .skill-schedule-row :empty, .skill-schedule-history p:empty,
 .skill-schedule-attempt :empty { display: none; }
-.skill-schedule-row {
-  padding-block-start: var(--space-3);
-  margin-block-start: var(--space-3);
-  border-block-start: var(--border-width) solid var(--line);
-  font-size: var(--text-sm);
-}
-.skill-schedule-row[data-timer-status="true"] .skill-schedule-state {
+.skill-schedule-row { font-size: var(--text-sm); }
+.skill-schedule-row > .skills-card-attention { margin-block-end: var(--space-1); }
+.skill-schedule-due { font-weight: var(--weight-medium); }
+.skill-schedule-row :is(.skill-schedule-rule, .skill-schedule-timer, .skill-schedule-skip) {
   color: var(--muted);
-  font-weight: normal;
-}
-.skill-schedule-row :is(.skill-schedule-due, .skill-schedule-skip, [data-outcome]) {
-  font-weight: var(--weight-semibold);
+  font-size: var(--text-xs);
 }
 
 .skill-schedule-dialog-body, .skill-schedule-fields {
@@ -60,7 +54,7 @@
 .skill-schedule-access dd { margin: 0; }
 .skill-schedule-dialog .field-error:empty { display: none; }
 
-.skill-schedule-open > :is(.skills-grid, .skills-empty, .skills-history, .skill-scheduler),
+.skill-schedule-open > :is(.skills-grid, .skills-empty, .skills-history, .skills-board-access, .skill-scheduler),
 .skill-run-open > .skill-scheduler,
 .skill-schedule-open > .page-head .page-head-acts { display: none; }
 .skill-schedule-history h3 { margin: 0; font-size: var(--text-xl); }

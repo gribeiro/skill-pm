@@ -7,9 +7,16 @@ import { openSkillQuestion } from "/needs.js";
 import { syncChildren } from "/reconcile.js";
 import { acceptSkillRun, onSkillList, reconcileSkills } from "/skills.js";
 import { content, OPEN_STATES } from "/skills-card.js";
-import { FULL_ACCESS, skillButton } from "/skills-editor.js";
+import { skillButton } from "/skills-editor.js";
 import { followLink, paintRunDetail, runChanges, runCost, runLabel, runReason, runTime, runUrl } from "/skill-run-detail.js";
 
+const RUN_ATTENTION = {
+  failed: ["Failed", "danger", "The last run failed."],
+  waiting: ["Needs you", "you", "The job is waiting for an answer."],
+  timed_out: ["Time limit reached", "amber", "The last run ran out of time."],
+  answer_expired: ["Question expired", "amber", "The job stopped waiting for an answer."],
+  budget_reached: ["Spend limit reached", "amber", "The last run reached its spend limit."],
+};
 const cardNodes = new WeakMap();
 let view, detail, listing, list, detailKey, detailRead, detailDirty, detailPainted;
 let opener, waitingOpener;
@@ -29,7 +36,9 @@ function updateLink(link, run) {
 
 function buildCardRuns(root) {
   const box = el("div", "skill-card-run");
-  const disclosure = el("p", "skills-access", FULL_ACCESS);
+  const attention = root.querySelector(".skills-run-attention");
+  const badge = el("span", "badge"), hint = el("p");
+  attention.append(badge, hint);
   const actions = el("div", "row skill-run-actions");
   const control = skillButton("Run", "primary");
   const reason = el("p", "skills-help");
@@ -37,10 +46,10 @@ function buildCardRuns(root) {
   const summary = el("div", "skill-card-outcome");
   const needs = skillButton("Needs you");
   const result = resultLink({ project: "", id: 0, title: "" });
-  const card = { root, box, disclosure, control, reason, error, summary, needs, result };
+  const card = { root, control, reason, error, attention, badge, hint, summary, needs, result };
   cardNodes.set(root, card);
   actions.append(result, needs, control);
-  box.append(summary, disclosure, reason, error, actions);
+  box.append(summary, reason, error, actions);
   control.addEventListener("click", () => mutate(card));
   needs.addEventListener("click", async () => {
     const { id } = card.job.latest_run;
@@ -78,8 +87,7 @@ function updateCard(card, job, snapshot) {
     card.read = null;
     if (latest) readCardRun(card);
   } else if (latest && OPEN_STATES.has(status)) readCardRun(card);
-  const badge = card.root.querySelector("[data-run-state]");
-  content(badge, runLabel(card.run || latest));
+  paintRunStatus(card, card.run || latest);
 }
 
 export function lockManualStart(root, locked) {
@@ -89,8 +97,19 @@ export function lockManualStart(root, locked) {
   paintControls(card);
 }
 
+function paintRunStatus(card, run) {
+  content(card.root.querySelector("[data-run-state]"), runLabel(run));
+  const issue = RUN_ATTENTION[run?.reason === "answer_expired" ? run.reason : run?.state];
+  card.attention.hidden = !issue;
+  if (!issue) return;
+  const [label, tone, hint] = issue;
+  card.badge.dataset.tone = tone;
+  content(card.badge, label);
+  content(card.hint, (run.state === "failed" && runReason(run)) || hint);
+}
+
 function paintControls(card) {
-  const { job, control, disclosure, reason, needs, result, project } = card;
+  const { job, control, reason, needs, result, project } = card;
   const status = job.latest_run?.state;
   const open = OPEN_STATES.has(status), stopping = status === "stopping";
   const local = card.writable;
@@ -100,9 +119,8 @@ function paintControls(card) {
   content(control, stopping || card.writing === "stop" ? "Stopping…" : open ? "Stop" : "Run");
   control.setAttribute("aria-disabled", String(!!(card.writing || stopping || unavailable || (!open && card.scheduleStarting))));
   control.setAttribute("aria-describedby", [
-    !open && disclosure.id, unavailable && reason.id,
+    !open && "skills-board-access", unavailable && reason.id,
   ].filter(Boolean).join(" "));
-  disclosure.hidden = !local || open;
   reason.hidden = !local || !unavailable;
   content(reason, unavailable || "");
   needs.hidden = !local || status !== "waiting";
@@ -118,12 +136,12 @@ function paintOutcome(card, run) {
   const focused = card.summary.contains(document.activeElement) && document.activeElement.dataset.focus;
   card.summary.replaceChildren();
   if (run) {
-    const headline = run.result?.summary || runReason(run);
+    const headline = run.result?.summary || (run.state !== "failed" && runReason(run));
     if (headline) card.summary.append(el("p", "skill-run-text", headline));
     if (run.diagnostic) card.summary.append(el("p", "skill-run-text muted", run.diagnostic));
     if (run.links.length) card.summary.append(runChanges(run));
     if (!OPEN_STATES.has(run.state) || run.usage) card.summary.append(el("p", "muted skill-run-cost", runCost(run.usage)));
-    content(card.root.querySelector("[data-run-state]"), runLabel(run));
+    paintRunStatus(card, run);
   }
   if (focused) {
     const target = [...card.summary.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === focused);
@@ -346,7 +364,6 @@ function update(snapshot) {
     const jobs = new Map(snapshot.data.jobs.map(job => [job.slug, job]));
     for (const root of snapshot.grid.children) {
       const card = cardNodes.get(root) || buildCardRuns(root);
-      card.disclosure.id = "skill-run-access-" + root.dataset.slug;
       card.reason.id = "skill-run-unavailable-" + root.dataset.slug;
       updateCard(card, jobs.get(root.dataset.slug), snapshot);
     }

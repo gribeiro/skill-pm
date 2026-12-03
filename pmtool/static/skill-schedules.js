@@ -8,8 +8,9 @@ import { acceptSkillRun, acceptSkillSchedule, onSkillList, reconcileSkills } fro
 import { content } from "/skills-card.js";
 import { lockManualStart } from "/skill-runs.js";
 import { skillButton } from "/skills-editor.js";
+import { metaSep } from "/meta-line.js";
 import {
-  attemptLabel, cadence, dollars, dueText, scheduleEndpoint, scheduleState, scheduleUrl,
+  attemptLabel, cadence, dollars, dueText, preflightReason, REVIEW, scheduleEndpoint, scheduleState, scheduleUrl,
   SKIP_ARMED, timerLabel, utc,
 } from "/skill-schedule-display.js";
 import { closeScheduleDialog, openScheduleDialog } from "/skill-schedule-dialog.js";
@@ -25,12 +26,33 @@ let snapshot, toolbar, scheduler, statusError, statusRead, statusDirty, statusTi
 let local = false;
 const cards = new WeakMap();
 
-function makeCard(root, trigger, addItem) {
+function scheduleAttention(schedule, scheduler, writable) {
+  const state = scheduleState(schedule, scheduler);
+  if (schedule.state === "failed") {
+    return [state, "danger", preflightReason(schedule.last_attempt) || "This schedule stopped after repeated failures."];
+  }
+  if (schedule.state === "review") return ["Needs review", "you", REVIEW];
+  if (schedule.state === "paused") {
+    const hint = !writable ? "Automatic runs are paused." : schedule.approved_job_revision == null ?
+      "Review the saved job and choose Resume schedule." : "Resume the schedule when you’re ready.";
+    return [state, "amber", hint];
+  }
+  if (scheduler?.paused) return [state, "amber", "Automatic runs are paused across all projects."];
+  return ["", "", ""];
+}
+
+function makeCard(root, footer, trigger, addItem) {
   const row = el("div", "skill-schedule-row");
-  const rule = el("strong"), status = el("strong", "skill-schedule-state");
-  const review = el("p", "muted", "Review the saved job and choose Resume schedule.");
-  const due = el("p", "skill-schedule-due"), skip = el("p", "skill-schedule-skip", SKIP_ARMED), attempt = el("p");
-  row.append(rule, status, review, due, skip, attempt);
+  const attention = el("div", "skills-card-attention");
+  const badge = el("span", "badge skill-schedule-state"), hint = el("p");
+  attention.append(badge, hint);
+  const due = el("p", "skill-schedule-due"), rule = el("p", "skill-schedule-rule");
+  const timer = el("p", "skill-schedule-timer"), skip = el("p", "skill-schedule-skip", SKIP_ARMED);
+  const attempt = el("div", "skills-card-fact meta-line skill-schedule-attempt-label");
+  const attemptLabelNode = el("span"), observed = el("time");
+  attempt.append(el("span", "skills-card-meta-label", "Last schedule attempt"), " ", attemptLabelNode, metaSep(), observed);
+  row.append(attention, due, rule, timer, skip);
+  footer.append(attempt);
   root.append(row);
   let entry, busy = false;
   const items = {
@@ -52,17 +74,22 @@ function makeCard(root, trigger, addItem) {
   function paint() {
     const { job, writable } = entry;
     const schedule = job.schedule;
-    row.hidden = !schedule;
-    if (schedule) {
-      content(rule, cadence(schedule.rule));
-      row.dataset.state = schedule.state;
-      row.dataset.timerStatus = String(schedule.state === "active" && !scheduler?.paused);
-      content(status, scheduleState(schedule, scheduler));
-      review.hidden = schedule.state !== "paused" || schedule.approved_job_revision != null;
-      content(due, dueText(schedule, scheduler?.last_tick));
-      skip.hidden = !schedule.skip_next;
-      content(attempt, schedule.last_attempt ? attemptLabel(schedule.last_attempt) : "");
-      attempt.dataset.outcome = schedule.last_attempt?.outcome || "";
+    const [label, tone, guidance] = schedule ? scheduleAttention(schedule, scheduler, writable) : [];
+    content(badge, label || "");
+    badge.dataset.tone = tone || "";
+    content(hint, guidance || "");
+    attention.hidden = !label;
+    content(due, schedule ? dueText(schedule, scheduler?.last_tick) || "No upcoming run" : "Not scheduled");
+    content(rule, schedule ? cadence(schedule.rule) : "");
+    content(timer, schedule && !label ? scheduleState(schedule, scheduler) || "" : "");
+    skip.hidden = !schedule?.skip_next;
+    const last = schedule?.last_attempt;
+    attempt.hidden = !last;
+    if (last) {
+      const concise = schedule.state === "failed" && preflightReason(last);
+      content(attemptLabelNode, concise ? "Could not start" : attemptLabel(last));
+      observed.dateTime = new Date(last.observed * 1000).toISOString();
+      content(observed, utc(last.observed));
     }
     items.edit.hidden = !writable;
     for (const key of ["toggle", "now", "skip"]) items[key].hidden = !writable || !schedule;
@@ -122,7 +149,7 @@ function makeCard(root, trigger, addItem) {
   return (job, writable, project) => { entry = { job, writable, project }; paint(); };
 }
 
-function buildToolbar(grid) {
+function buildToolbar(access) {
   const root = el("section", "skill-scheduler");
   root.setAttribute("aria-labelledby", "skill-scheduler-title");
   const heading = el("h3", null, "Schedule allowance");
@@ -141,7 +168,7 @@ function buildToolbar(grid) {
   const controls = el("div", "skill-scheduler-controls");
   controls.append(absent, timer, last, paused, button);
   root.append(facts, controls, status);
-  grid.before(root);
+  access.before(root);
   return { heading, total, accounting, reset, absent, last, timer, paused, status, button };
 }
 
@@ -219,7 +246,7 @@ function update(next) {
     return;
   }
   if (opened) {
-    toolbar ||= buildToolbar(next.grid);
+    toolbar ||= buildToolbar(next.access);
     loadModels().then(access => { local = access.this_computer; paintStatus(); }).catch(() => {});
     readStatus();
     statusTimer = setInterval(readStatus, 60_000);

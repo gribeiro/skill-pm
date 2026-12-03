@@ -15,6 +15,7 @@ from tests.test_header_pin import Browser, shot
 
 PAGE = "/skills?project=demo"
 ROW = ".skill-schedule-row"
+ATTEMPT = ".skill-schedule-attempt-label"
 GLOBAL = ".skill-scheduler-controls button"
 DIALOG = "dialog.skill-schedule-dialog[open]"
 INTERVAL = {"kind": "interval", "hours": 4}
@@ -162,8 +163,15 @@ class SkillScheduleBoardInChrome(unittest.TestCase):
                     self.wait_text(self.card("changed") + " " + ROW,
                                    "Saved job changed. Review it and resume its schedule.")
                     self.wait_text(self.card("failing") + " " + ROW, "Paused after 3 failures")
-                    self.wait_text(self.card("failing") + " " + ROW, PREFLIGHT)
-                    self.wait_text(self.card("skipped") + " " + ROW, "Skipped")
+                    self.wait_text(self.card("failing") + " " + ROW + " .skills-card-attention", PREFLIGHT.removeprefix("Could not start. "))
+                    self.wait_text(self.card("failing") + " " + ATTEMPT, "Could not start")
+                    self.wait_text(self.card("skipped") + " " + ATTEMPT, "Skipped")
+                    self.wait_text(self.card("editable") + " " + ROW, "Not scheduled")
+                    self.assertTrue(self.b.js("!!document.querySelector(%r)?.dateTime" %
+                                              (self.card("skipped") + " " + ATTEMPT + " time")))
+                    for slug, tone in (("failing", "danger"), ("changed", "you"), ("paused", "amber")):
+                        self.assertTrue(self.b.js("!!document.querySelector(%r)" %
+                                                  (self.card(slug) + " .skill-schedule-state[data-tone=" + tone + "]")))
                     self.confirm_width(width)
                     self.screenshot(f"toolbar-{width}-{scheme}")
                     for suffix, slug in (("next", "clock"), ("review", "changed"), ("paused", "paused"),
@@ -217,7 +225,7 @@ class SkillScheduleBoardInChrome(unittest.TestCase):
             when = min(schedules.now(), clock["next_due"] - 1)
             self.assertEqual(engine.tick(conn, when=when)["claimed"], [])
 
-        self.wait_text(self.card("skipped") + " " + ROW, "Skipped")
+        self.wait_text(self.card("skipped") + " " + ATTEMPT, "Skipped")
         self.assertNotIn("Next run will be skipped", self.b.js("document.querySelector(%r).innerText" %
                                                               (self.card("skipped") + " " + ROW)))
         self.menu("skipped", "Schedule history")
@@ -288,7 +296,7 @@ class SkillScheduleBoardInChrome(unittest.TestCase):
         self.wait_text(DIALOG, "Remove this schedule? Its history will stay.")
         self.assert_focus(DIALOG + " .skills-editor-actions > button:nth-child(2)")
         self.enter_on(DIALOG + " button.primary")
-        self.b.wait("document.querySelector(%r).hidden" % (self.card(slug) + " " + ROW), 25)
+        self.wait_text(self.card(slug) + " " + ROW, "Not scheduled")
         self.menu(slug, "Schedule history")
         self.wait_text(".skill-schedule-history", "No schedule attempts yet.")
         self.tap(".skill-schedule-history .skills-history-head button")
@@ -318,6 +326,7 @@ class SkillScheduleBoardInChrome(unittest.TestCase):
         self.b.cdp.navigate("http://127.0.0.1:%s%s" % (lan.port, PAGE))
         self.wait_text(self.card("clock") + " " + ROW, "Next run ")
         self.assertTrue(self.b.js("document.querySelector(%r).hidden" % GLOBAL))
+        self.assertFalse(self.b.js("!!document.querySelector('#skills-board-access').getClientRects().length"))
         trigger = self.card("clock") + " .skills-card-actions"
         self.focus(trigger)
         self.key("ArrowDown", 40)
