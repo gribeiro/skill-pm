@@ -1883,6 +1883,10 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
                 data["changes"] = others
             data.update(log_extra or {})
             _log(conn, project, "status", tid, data)
+            if data["from"] == "review" and data["to"] == "in_progress":
+                from pmtool import kb_run_records
+                kb_run_records.after_move(conn, project, slug, data,
+                                          fields.get("notes"))
         else:
             data = {"changes": changes}
             data.update(log_extra or {})

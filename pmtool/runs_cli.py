@@ -125,17 +125,22 @@ def _used_line(rec):
 
 def cmd_run_finish(ctx, args):
     t = cli._get_task(ctx, args.slug)
+    from pmtool import kb_run_records, kb_run_report
+    report_path = getattr(args, "report", None)
     if args.replace_verdict:
+        if report_path is not None:
+            raise ValueError("--report requires --outcome")
         out = runs.replace_verdict(ctx.conn, ctx.project, t["slug"],
                                    args.verdict)
         return dict(out, slug=t["slug"]), "replaced verdict of run #%d on %s" % (
             out["run"], t["slug"])
+    report = kb_run_report.read_file(report_path) if report_path is not None else None
     if args.outcome == "ok" and not args.no_move:
         with db.write_tx(ctx.conn):
             task = db.get_task(ctx.conn, ctx.project, t["slug"])
             out = runs.finish_run(ctx.conn, ctx.project, t["slug"],
                                   args.outcome, verdict=args.verdict,
-                                  archive=False)
+                                  archive=False, report=report)
             run_handoff.move(ctx.conn, ctx.project, task, out["run"], "review")
             run = None if args.no_archive else next(
                 r for r in runs.list_runs(ctx.conn, ctx.project, t["slug"])
@@ -146,16 +151,12 @@ def cmd_run_finish(ctx, args):
     else:
         out = runs.finish_run(ctx.conn, ctx.project, t["slug"], args.outcome,
                               verdict=args.verdict,
-                              archive=not args.no_archive)
+                              archive=not args.no_archive, report=report)
     text = ("finished run #%d on %s: %s in %ss"
             % (out["run"], t["slug"], out["outcome"], out["seconds"]))
-    # A reminder, never a refusal (pmtool.kb_brief.reminder): attempts
-    # with no outcome, or a question when the run recorded nothing.
-    from pmtool import kb_brief
-    rem = kb_brief.reminder(ctx.conn, ctx.project, t["slug"], run=out["run"])
+    rem = kb_run_records.reminder(out.get("kb"))
     if rem:
-        text += "\n" + ("" if rem.get("nothing_recorded") else
-                        "warning: ") + rem["text"]
+        text += "\n" + rem["text"]
     return dict(out, slug=t["slug"], kb_reminder=rem), \
         text + _archive_line(out.get("archive"))
 
@@ -324,6 +325,8 @@ def register(subparsers):
     mode.add_argument("--replace-verdict", action="store_true",
                       help="replace the latest closed run's verdict")
     f.add_argument("--verdict", help="review verdict, one line")
+    f.add_argument("--report", metavar="FILE",
+                   help="record knowledge from a worker's final report")
     f.add_argument("--no-move", action="store_true",
                    help="keep the task's status and owner")
     f.add_argument("--no-archive", action="store_true",
