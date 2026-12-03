@@ -1,0 +1,5 @@
+{
+ "about": "Made-up input for the notes-file-headings recipe: the notes file's content. Its fetch gives the protocol's sample items.",
+ "file": "Team notes.md",
+ "content": "# Team notes\n\n## 2026-12-01 Planning\nAgreed: Bo drafts the plan.  \r\nOpen: budget.\n## Ideas\n```\n## 2026-11-30 inside a code block, not a heading\n```\n## 2026-12-02   Stand-up\n\nDone: export.\nNext: Ana ships Friday.\n\n## 2026-12-02 Stand-up (afternoon)\nCafe\u0301 menu fixed.\tTabs stay.\n"
+}

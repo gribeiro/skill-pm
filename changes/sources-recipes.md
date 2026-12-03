@@ -1,0 +1,3 @@
+section: Added
+- Source recipes for saved jobs (`docs/sources/recipes.md`): worked examples an agent starts from when it writes a source with you, each a protocol, a manifest and a deterministic ingest that pass pm's checks: dated entries in one notes file, one IMAP folder read-only, one Apple Notes folder, one calendar, and a CSV or JSON export. pm runs none of them by itself.
+- A guide for writing a source (`docs/sources/how-to-write-a-source.md`): the protocol first, what to ask the user (never the secret), the mistakes that break determinism, and testing against fakes with `pm source check-output`.
