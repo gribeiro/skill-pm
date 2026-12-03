@@ -187,6 +187,8 @@ export function made(w, acts) {
   if (a.entry) {
     p.append("Added as the convention ", link(a.entry, entryUrl(null, a.entry), function (x) { openUrl(x.getAttribute("href")); },
                                                "kb:" + a.entry, "mono"), " on " + day(a.at) + ".");
+  } else if (a.arrived && a.arrived.enabled) {
+    p.append("Enabled on " + day(a.arrived.enabled.at) + ". Built in ", a.task ? taskLink(a.task) : "its task", ".");
   } else if (a.arrived) {
     var name = s.plugin || a.plugin || "NAME";
     p.append(el("strong", null, "Arrived, not enabled: "), "read ", el("code", null, ".pm/plugins/" + name + "/"),
