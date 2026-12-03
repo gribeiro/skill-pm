@@ -1,9 +1,7 @@
 // PM local board: fetching tasks, sprints and projects, and the events poll.
 
 import { api, setLive } from "/api.js";
-import {
-  ALL, SUPERVISOR, enc, eventKindSpec, needsProject, offBoard, squadRow, state, ui
-} from "/state.js";
+import { ALL, SUPERVISOR, enc, eventKindSpec, needsProject, offBoard, squadRow, state, ui } from "/state.js";
 
 var POLL_MS = 2000;
 // A poll whose events all name one of at most PATCH_MAX tasks, with kinds
@@ -23,12 +21,11 @@ var TASK_KINDS = ["task_add", "update", "status", "task_delete", "board_edit", "
                   "merge_prepare"];
 var lastFull = 0;
 var PROJECTS_EVERY = 15; // refetch the project list every N quiet polls
-// The project the board opens on: last-project.js keeps it as a pref, so
-// every browser opens on it (ui.lastProject / ui.rememberProject).
-var pollTimer = null;
-var polling = false;
+var pollTimer = null, polling = false;
 var renamed = {}; // old project name -> current name (GET /api/projects)
 
+// The project the board opens on: last-project.js keeps it as a pref, so
+// every browser opens on it (ui.lastProject / ui.rememberProject).
 function readStore() { return ui.lastProject ? ui.lastProject() : null; }
 function writeStore(v) { if (ui.rememberProject) ui.rememberProject(v); }
 
@@ -37,6 +34,7 @@ function writeStore(v) { if (ui.rememberProject) ui.rememberProject(v); }
 function pickProject(names) {
   var want = state.ready ? state.project : (state.urlProject || readStore());
   if (want === ALL && needsProject()) want = null;
+  if (want && names.indexOf(want) < 0 && ui.projectHidden && ui.projectHidden(want)) want = ALL; // hidden: All projects
   // `pm project rename` moved it: follow it (project-rename.js tells the user).
   var moved = want && want !== ALL && renamed[want];
   if (moved && names.indexOf(want) < 0 && names.indexOf(moved) >= 0) {
@@ -56,12 +54,15 @@ function applyTasks(tasks) {
       if (tasks[i].id === id) Object.assign(tasks[i], state.pending[id]);
     }
   });
-  state.tasks = tasks;
+  // Under All projects, none of a hidden project's (projects-shown.js).
+  state.tasks = state.project === ALL && ui.projectHidden ? tasks.filter(function (t) { return !ui.projectHidden(t.project); }) : tasks;
 }
 
+// state.projects leaves hidden projects out (ui.shownProjects); state.allProjects has all.
 function loadProjects() {
   return api("GET", "/api/projects").then(function (data) {
-    state.projects = (data && data.projects) || [];
+    state.allProjects = (data && data.projects) || [];
+    state.projects = ui.shownProjects ? ui.shownProjects(state.allProjects) : state.allProjects;
     renamed = (data && data.renamed) || {};
     var names = state.projects.map(function (p) { return p.name; });
     var next = pickProject(names);
@@ -116,9 +117,7 @@ export function refresh(events) {
   });
 }
 
-function targets(events, id) {
-  return events.some(function (e) { return e.task_id === id; });
-}
+function targets(events, id) { return events.some(function (e) { return e.task_id === id; }); }
 
 // The tasks to refetch for `events` ([{id, project, slug}]), or null when
 // they need a full refetch. Only on the board view: /squads shows per-squad
@@ -154,6 +153,7 @@ export function patchPlan(events) {
 
 // Whether `t` belongs on a board filtered to state.squad (squads.tasks_in).
 function inScope(t) {
+  if (state.project === ALL && ui.projectHidden && ui.projectHidden(t.project)) return false;
   if (state.squad === ALL) return true;
   if (state.squad !== SUPERVISOR) return t.squad === state.squad;
   var row = t.squad ? squadRow(t.squad) : null; // an archived squad has no row; its tasks stay its own

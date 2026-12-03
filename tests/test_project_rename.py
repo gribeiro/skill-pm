@@ -363,7 +363,7 @@ class RenameTest(RenameTestCase):
         runs.finish_run(conn, "demo", "ui", "ok", archive=False)
         with mock.patch.object(squads, "lead_running", return_value=True):
             _, err = self.pm_fail("project", "rename", "demo", "svc")
-        self.assertIn("squad core's lead is running", err)
+        self.assertIn("the lead of squad core is running", err)
         lock = os.path.join(self.dbdir, "merge-demo.lock")
         with open(lock, "a+") as f:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)

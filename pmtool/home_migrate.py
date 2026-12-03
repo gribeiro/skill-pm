@@ -571,8 +571,8 @@ def running_work(old, old_db):
         for r in rows:
             sq = dict(r)
             if squads.lead_running(sq):
-                out.append("squad %s's lead is running in project %s (pid "
-                           "%s): stop it with `pm squad stop %s -p %s`"
+                out.append("the lead of squad %s is running in project %s "
+                           "(pid %s): stop it with `pm squad stop %s -p %s`"
                            % (sq["name"], sq["project"], sq["lead_pid"],
                               sq["name"], sq["project"]))
     for p in _json_files(os.path.join(old, "workers")):

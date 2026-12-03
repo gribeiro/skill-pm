@@ -31,8 +31,8 @@ Registered from :mod:`pmtool.squad_cli` (``pm squad integrate``);
 
 import os
 
-from pmtool import (cli, db, flaky, gitops, merge_train, squad_checks,
-                    squads)
+from pmtool import (check_output, cli, db, flaky, gitops, merge_train,
+                    squad_checks, squads)
 from pmtool.cli import PMError
 
 BRANCH_PREFIX = "squad/"
@@ -57,11 +57,6 @@ def _require_squad(ctx, name):
 
 def _output(r):
     return r["tests"]["output"] if r["tests"] else ""
-
-
-def _tests_brief(tests):
-    return ({"returncode": tests["returncode"], "seconds": tests["seconds"]}
-            if tests else None)
 
 
 # ---------------------------------------------------------------- merge --into
@@ -103,7 +98,7 @@ def merge_into_squad(ctx, args, t):
     short = r["merge_sha"][:7]
     db.update_task(ctx.conn, ctx.project, t["slug"], status="done",
                    notes="Merged into %s (%s)" % (target, short))
-    tests = _tests_brief(r["tests"])
+    tests = check_output.tests_brief(r["tests"])
     db.log_event(ctx.conn, ctx.project, "merge", t["id"], {
         "branch": branch, "base": base, "into": target, "squad": sq["name"],
         "integration_worktree": wt["path"], "merge_sha": r["merge_sha"],
@@ -206,7 +201,7 @@ def _integrate_locked(ctx, args, sq, sbranch, root, base, proj, chk):
             message="Merge %s into %s" % (sbranch, base),
             test_in_checkout=merge_train.test_in_checkout(ctx),
             regenerate_cmd=merge_train.regenerate_cmd(ctx))
-    tests = _tests_brief(r["tests"])
+    tests = check_output.tests_brief(r["tests"])
     review = {"commits": rv["commits"], "files": len(rv["files"]),
               "log": rv["log"]}
     push = None

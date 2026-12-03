@@ -157,10 +157,10 @@ def nothing_sentence(squad, t, project):
     """Why nothing runs for squad ``squad`` of type ``t``, and what reviews
     its work instead."""
     instead = [INSTEAD[k] for k in t["review"] if k in INSTEAD]
-    return ("nothing was run: squad %s's type %s names no check and project "
+    return ("nothing was run: type %s of squad %s names no check and project "
             "%s has no test command, so nothing checked the work here; it "
             "is reviewed by %s instead" % (
-                squad, t["name"], project,
+                t["name"], squad, project,
                 "; ".join(instead) if instead else "nobody"))
 
 
@@ -176,9 +176,9 @@ def source_line(p, user=None):
         return "check: " + p["nothing"]
     from pmtool import ref_fence
     cmd = ref_fence.quote(p["check"], 300, user=user, plain="`%s`")
-    return ("check: %s, from squad %s's type %s (%s, %s), %s instead of the "
+    return ("check: %s, from type %s (%s, %s) of squad %s, %s instead of the "
             "project's test command" % (
-                cmd, p["squad"], p["type"], _origin(p), p["digest"],
+                cmd, p["type"], _origin(p), p["digest"], p["squad"],
                 "skipped (--no-tests)" if p["skipped"] else "run"))
 
 
@@ -224,7 +224,7 @@ def failing(p):
         if p["source"] != TYPE or not e.info.get("tests"):
             raise
         text = str(e).replace("tests failed after merging",
-                              "squad %s's check (type %s) failed after "
+                              "the check of squad %s (type %s) failed after "
                               "merging" % (p["squad"], p["type"]), 1)
         text = text.replace("Test output tail:", "Check output tail:", 1)
         raise gitops.MergeError(text, **e.info) from None
@@ -246,8 +246,8 @@ def checklist_lines(c, slug, p, user=None):
     agent reader (a type file's words), then how to record the answers."""
     from pmtool import ref_fence
     body = "\n".join("- " + x for x in c["items"])
-    head = ("done when (squad %s's type %s): answer each item yes or no, "
-            "with its evidence" % (p["squad"], p["type"]))
+    head = ("done when (type %s of squad %s): answer each item yes or no, "
+            "with its evidence" % (p["type"], p["squad"]))
     if user is None:
         user = ref_fence.for_user()
     if user:
@@ -297,13 +297,13 @@ def acceptance_problem(conn, project, t, root, p):
         why = ("the user said to merge %s at commit %s, and it is at %s "
                "now" % (branch, usage_mask.own((d.get("head") or "?")[:7]),
                         usage_mask.own((head or "?")[:7])))
-    sentence = ("task %s can't be merged yet: squad %s's type %s is reviewed "
+    sentence = ("task %s can't be merged yet: type %s of squad %s is reviewed "
                 "by the user (review: user), and %s. Move it to review owned "
                 "by you (`pm task move %s review --owner you`): Needs you "
                 "asks the user \"Merge this?\", and their \"Merge it\" for "
                 "the branch as it is then lets the merge go ahead. Only the "
                 "user answers; --force doesn't skip this"
-                % (t["slug"], p["squad"], p["type"],
+                % (t["slug"], p["type"], p["squad"],
                    why or "the user hasn't said to merge this branch",
                    t["slug"]))
     return sentence

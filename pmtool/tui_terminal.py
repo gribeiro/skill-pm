@@ -12,6 +12,9 @@ from pmtool.tui_render import render
 
 
 POLL_SECONDS = 1
+KEY_NAMES = {curses.KEY_DOWN: "down", curses.KEY_UP: "up",
+             curses.KEY_LEFT: "left", curses.KEY_RIGHT: "right",
+             curses.KEY_BACKSPACE: "backspace", curses.KEY_ENTER: "\n"}
 
 
 def _palette():
@@ -37,14 +40,16 @@ def _draw(window, rows, palette):
     curses.doupdate()
 
 
-def _loop(window, conn, state, hint):
+def _loop(window, conn, state, paste):
+    if state.screen == "a":
+        paste.enter_context(tui_ask.bracketed_paste())
     palette = _palette()
     drawn, size = None, None
     next_poll = time.monotonic()
     while True:
         now = time.monotonic()
         if now >= next_poll:
-            state = tui_ask.refresh(conn, refresh(conn, state), hint)
+            state = tui_ask.refresh(conn, refresh(conn, state), state.repo_hint)
             next_poll = time.monotonic() + POLL_SECONDS
         height, width = window.getmaxyx()
         if state is not drawn or (height, width) != size:
@@ -53,22 +58,27 @@ def _loop(window, conn, state, hint):
 
         window.timeout(max(1, math.ceil((next_poll - time.monotonic()) * 1000)))
         try:
-            key = tui_ask.read_key(window)
+            key = tui_ask.read_key(window) if state.screen == "a" else window.get_wch()
         except curses.error:  # input timeout
             continue
-        if state.screen == "a":
-            key = tui_ask.screen_key(key)
         previous = state
-        state, actions = handle_key(state, key, (width, height))
+        named_key = (tui_ask.screen_key(key) if state.screen == "a"
+                     else KEY_NAMES.get(key, key))
+        state, actions = handle_key(state, named_key, width, height, raw=key)
+        if state.screen != previous.screen:
+            paste.close()
+            if state.screen == "a":
+                paste.enter_context(tui_ask.bracketed_paste())
+            next_poll = 0
+        elif state.screen == "a" and (actions or state.ask.opened != previous.ask.opened):
+            next_poll = 0
         if "quit" in actions:
             return
-        state = tui_ask.apply_actions(conn, state, actions, hint)
-        if state.screen == "a" and (actions or previous.screen != "a"
-                                    or previous.ask.opened != state.ask.opened):
-            next_poll = time.monotonic()
+        for action in actions:
+            state = action(conn, state)
 
 
-def run(conn, state, hint=None):
+def run(conn, state):
     window = curses.initscr()
     try:
         curses.noecho()
@@ -76,8 +86,8 @@ def run(conn, state, hint=None):
         window.keypad(True)
         with contextlib.suppress(curses.error):
             curses.curs_set(0)
-        with tui_ask.bracketed_paste():
-            _loop(window, conn, state, hint)
+        with contextlib.ExitStack() as paste:
+            _loop(window, conn, state, paste)
     finally:
         with contextlib.suppress(curses.error):
             window.keypad(False)

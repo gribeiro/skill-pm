@@ -253,7 +253,7 @@ scope, budget, turns or model. Without it, `pm squad launch` and
 `pm squad resume` refuse before anything is claimed or started:
 
 ```text
-squad docs wasn't launched: squad docs's type research asks for web access (WebFetch, WebSearch), which you haven't granted to this squad: run `pm squad grant docs web` yourself in a terminal to grant it, or give the squad another type
+squad docs wasn't launched: type research of squad docs asks for web access (WebFetch, WebSearch), which you haven't granted to this squad: run `pm squad grant docs web` yourself in a terminal to grant it, or give the squad another type
 ```
 
 This holds for the built-in `research` type too: a research squad that
@@ -270,7 +270,7 @@ own tools in `--tools` and at the end of `--allowedTools`, and nothing
 else (`pmtool/worker_runtime.py`, `granted_tools`). Without the grant the
 worker runs as before, with none; it is not refused (the lead is). The
 dry run says which (`tools you granted squad docs add WebFetch,
-WebSearch`, or `squad docs's type asks for web access, not granted: the
+WebSearch`, or `the type of squad docs asks for web access, not granted: the
 worker runs without it (...)`) and its `--json` has `tools_added`. Only
 the `claude` runner's own command line takes them: a `codex` runner or an
 `options.command` line has no tool flags, and the dry run says the grant
@@ -314,12 +314,12 @@ which check ran and where it came from:
 
 ```text
 merged pm/a into squad/docs (1a2b3c4) in ..., check passed (0.4s); a done
-check: `python3 scripts/check_budget.py`, from squad docs's type grant (your own file, sha256:...), run instead of the project's test command
+check: `python3 scripts/check_budget.py`, from type grant (your own file, sha256:...) of squad docs, run instead of the project's test command
 ```
 
 `--json` adds `check: {source, squad, type, origin, digest, cmd, ran,
 nothing}` (the merge and integrate events too). A failing check refuses
-the merge as failing tests do, with its output ("squad docs's check (type
+the merge as failing tests do, with its output ("the check of squad docs (type
 grant) failed after merging pm/a (rc 1); ... Check output tail: ...").
 `--no-tests` skips it ("check skipped"). `pm test` knows whose work it is
 from the branch the folder has checked out: a task's branch (its squad),
@@ -375,7 +375,7 @@ others print "nothing was run" with the reason and what reviews the work
 instead:
 
 ```text
-check: nothing was run: squad docs's type research names no check and project grant has no test command, so nothing checked the work here; it is reviewed by the type's Done-when checklist, answered at review (`pm review` prints it); a review by a worker other than the author instead
+check: nothing was run: type research of squad docs names no check and project grant has no test command, so nothing checked the work here; it is reviewed by the type's Done-when checklist, answered at review (`pm review` prints it); a review by a worker other than the author instead
 ```
 
 That alone doesn't refuse a merge (the spike asks no more): a type that
@@ -404,7 +404,7 @@ owned by you (`pm task move SLUG review --owner you`), Needs you asks
 commit. Until then `pm merge`, with or without `--into`, refuses:
 
 ```text
-task a can't be merged yet: squad docs's type writing is reviewed by the user (review: user), and the user hasn't said to merge this branch. Move it to review owned by you (`pm task move a review --owner you`): Needs you asks the user "Merge this?", and their "Merge it" for the branch as it is then lets the merge go ahead. Only the user answers; --force doesn't skip this
+task a can't be merged yet: type writing of squad docs is reviewed by the user (review: user), and the user hasn't said to merge this branch. Move it to review owned by you (`pm task move a review --owner you`): Needs you asks the user "Merge this?", and their "Merge it" for the branch as it is then lets the merge go ahead. Only the user answers; --force doesn't skip this
 ```
 
 Your answer counts for the commit it was given for, for 24 hours (the

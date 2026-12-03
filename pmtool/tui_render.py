@@ -5,6 +5,8 @@ import re
 import unicodedata
 
 from pmtool import tui_ask
+from pmtool import tui_board
+from pmtool import tui_roadmap
 from pmtool.tui_model import SCREENS
 
 
@@ -59,11 +61,14 @@ def render(state, width, height, colour):
     heading = "heading" if colour else "plain"
     status = "status" if colour else "plain"
     composing = state.screen == "a" and not state.help_open and tui_ask.composing(state.ask)
+    road = state.roadmap if state.screen == "r" and not state.help_open else None
+    modal = composing or (road is not None and tui_roadmap.captures_shell_keys(road))
     if width < 39 or height < 10:
         lines = [_line("Window too small", width)]
         if height > 1:
             lines.extend([()] * (height - 2))
-            lines.append(_line("Esc Back" if composing else "q Quit", width, status))
+            footer = "Esc Back" if composing else "Esc Cancel"
+            lines.append(_line(footer if modal else "q Quit", width, status))
         return tuple(lines)
 
     index = next(i for i, (key, _, _) in enumerate(SCREENS)
@@ -79,6 +84,10 @@ def render(state, width, height, colour):
                      for i, text in enumerate(content[:room]))
     elif state.screen == "a":
         lines.extend(tui_ask.render(state, width, room))
+    elif state.screen == "b" and state.board is not None:
+        lines.extend(tui_board.render_rows(state, width, room, _line))
+    elif road is not None:
+        lines.extend(tui_roadmap.render(road, width, room, _line, _ESCAPE))
     else:
         snapshot = state.snapshot
         previews = (snapshot.tasks, (), snapshot.goals)[index] if snapshot is not None else ()
@@ -87,6 +96,5 @@ def render(state, width, height, colour):
             visible = (*visible[:room - 1], f"… {len(visible) - room + 1} more")
         lines.extend(_line(text, width) for text in visible)
     lines.extend([()] * (height - 1 - len(lines)))
-    footer = "Live" if composing else "Live   ? Help   q Quit"
-    lines.append(_line(footer, width, status))
+    lines.append(_line("Live" if modal else "Live   ? Help   q Quit", width, status))
     return tuple(lines)

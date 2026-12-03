@@ -728,15 +728,27 @@ run is closed `failed`, `stop_reason` `time_limit`, verdict "pm worker:
 stopped at the time limit (90 minutes)". The PM reports it and does not
 relaunch the same brief as it was.
 
-**Its end.** A launched worker is a detached process: the PM learns it
-ended from `pm request wait`, which returns with `workers_ended` ("worker
-<slug> (<model>, codex) ended with N commits (exit 0): run pm worker ps
---json, then review it"; once per worker). Exit 0 leaves the run open for
-review. Any other end closes it `failed`, and the verdict quotes the
-runner's own last error: `pm worker: exited with an error (exit 1): "The
-'gpt-5-codex' model is not supported when using Codex with a ChatGPT
-account."`; when that error names the run's model id, the verdict ends with
-"; run 'pm model discover codex' to see the models your Codex can use".
+**Its end.** The detached wrapper records the exit and closes the run as
+soon as the runner ends. It can do this with both the board and the PM
+session closed. Exit 0 closes the run as `ok`. If the branch gained
+commits since launch, the card moves to Review, owned by the PM, with
+"worker ended (exit 0, N commits): ready for review". Without a new
+commit it stays In progress, owned by the PM, with "worker ended without
+a commit: look at its worktree".
+
+A failed run stays In progress, owned by the PM, with the failure in
+its note and verdict. A non-zero exit quotes the runner's own last error,
+for example `pm worker: exited with an error (exit 1): "The 'gpt-5-codex'
+model is not supported when using Codex with a ChatGPT account."`.
+When the error names the run's model id, the verdict also suggests
+`pm model discover codex`. Automatic handoff respects cards moved since
+launch and cards owned by you.
+
+`pm request wait` reports the end once in `needs_pm.workers_ended`, with
+the card's current status. In Review it says "task is in review". The PM
+can read the closed run with `pm run list <slug>`, inspect its transcript
+with `pm worker logs <slug>`, and land the reviewed branch with
+`pm merge <slug>`.
 
 **Which models: Codex says.** `pm model discover codex` reads the catalog
 the installed Codex CLI chooses from (`codex debug models`, refreshed for

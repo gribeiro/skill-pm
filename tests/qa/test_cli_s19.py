@@ -249,7 +249,7 @@ class NeedsYouAskApi(_W):
                      json.dumps(LAYOUT), words="isn't in squad api")
         self.w.as_("lead", "task", "ask", "wt", "--data", json.dumps(LAYOUT))
         it = self.keys()["task:wt"]
-        self.assertEqual(it["asker"]["label"], "Squad api's lead")
+        self.assertEqual(it["asker"]["label"], "The lead of squad api")
         self.w.plan([[]])           # a wake (if any) runs the fake lead idle
         s, d = self.answer("task:wt", "Cards")
         self.assertEqual(s, 200, d)

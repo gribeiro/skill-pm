@@ -96,7 +96,11 @@ function onKey(e) {
   var next = k === "Home" ? rows[0] : k === "End" ? rows[rows.length - 1] : rows[at + (k === "ArrowDown" ? 1 : -1)];
   if (next) {
     next.focus({ preventScroll: true });
-    next.scrollIntoView({ block: "nearest" });
+    // Scroll the question and its choices into view with the focused title.
+    // An open form can be taller than the viewport, so scroll to its title.
+    var row = next.parentElement;
+    var target = row.classList.contains("is-open") ? next : row;
+    target.scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -175,7 +179,7 @@ export function renderNeedsStrip(strip, tasks, open) {
   var mark = focusMark(strip);
   var on = strip.id !== "needs-strip" || state.view === "board";
   var entries = on ? entriesFor(tasks) : [];
-  var sent = on && data.loaded ? receipts(entries.length) : null;
+  var sent = on && data.loaded ? receipts() : null;
   if (on && tasks.length + entries.length) $("needs-count").textContent = String(entries.length);
   if (!entries.length && !sent) {
     strip.hidden = true;
@@ -246,7 +250,7 @@ function entriesFor(tasks) {
 
 var sentBox = null, sentSig = null;
 function receipts() {
-  var sig = JSON.stringify(data.answered);
+  var sig = JSON.stringify([state.project, data.answered]);
   if (sig === sentSig) return sentBox;
   sentSig = sig;
   sentBox = receiptList(data.answered, ctx);

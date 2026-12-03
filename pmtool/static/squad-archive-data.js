@@ -111,7 +111,7 @@ export function refusedText(name, r) {
 export function conflictText(name, conflicts) {
   var bits = (conflicts || []).map(function (c) {
     return c.glob === c.theirs ? "squad " + c.squad + " now owns " + c.glob
-      : c.glob + " and squad " + c.squad + "'s " + c.theirs + " both claim " + c.path;
+      : c.glob + " and " + c.theirs + " of squad " + c.squad + " both claim " + c.path;
   });
   var who = (conflicts || []).map(function (c) { return c.squad; }).filter(function (s, i, a) { return a.indexOf(s) === i; });
   return "Squad " + name + " can't be restored: " + bits.join("; ") + ". Change one of the scopes first (pm squad update " +

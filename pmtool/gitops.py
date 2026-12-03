@@ -847,8 +847,9 @@ def _run_cmd(cwd, cmd, timeout=DEFAULT_TEST_TIMEOUT, start=None,
     On timeout the output ends with :func:`_timeout_note` (``hint``: how
     to allow longer). ``only``: checked test names for ``pm test --only``,
     in ``$PM_TEST_ONLY`` (:mod:`pmtool.test_only`); without it the
-    variable is never set, even when pm's own environment has it."""
-    from pmtool import test_only
+    variable is never set, even when pm's own environment has it.
+    Machine diagnostics, when present, are read before output is trimmed."""
+    from pmtool import check_output, test_only
     if start is None:
         start = time.monotonic()
     popen_kw = {}
@@ -875,13 +876,14 @@ def _run_cmd(cwd, cmd, timeout=DEFAULT_TEST_TIMEOUT, start=None,
         proc.wait()
         raise
     output = (out or b"").decode("utf-8", errors="replace") + note
-    if len(output) > OUTPUT_LIMIT:
-        output = output[-OUTPUT_LIMIT:]
+    machine = check_output.machine_diagnostics(output)
     return {
         "returncode": returncode,
-        "output": output,
+        "output": output[-OUTPUT_LIMIT:],
         "seconds": round(time.monotonic() - start, 3),
+        **({"machine": machine} if machine else {}),
     }
+
 
 def _worktrees(repo):
     """``git worktree list --porcelain`` as a list of dicts (path, branch)."""

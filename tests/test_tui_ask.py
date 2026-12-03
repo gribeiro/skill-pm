@@ -43,7 +43,8 @@ class TuiAskTest(unittest.TestCase):
     def press(self, *keys):
         for key in keys:
             self.state, actions = handle_key(self.state, key)
-            self.state = tui_ask.apply_actions(self.conn, self.state, actions, None)
+            for action in actions:
+                self.state = action(self.conn, self.state)
 
     def show(self, width=80, height=24):
         rows = render(self.state, width, height, False)

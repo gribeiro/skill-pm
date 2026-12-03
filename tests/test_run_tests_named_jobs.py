@@ -93,7 +93,8 @@ class NamedUnits(unittest.TestCase):
         it printed."""
         calls = []
 
-        def fake_run_unit(names, verbosity, base_tmp, label, live=False):
+        def fake_run_unit(names, verbosity, base_tmp, label, live=False,
+                          machine=None):
             calls.append((list(names), label, live))
             return label, {"run": 1, "failures": [], "errors": [],
                            "unexpected": [], "skipped": 0, "times": {},
@@ -211,7 +212,8 @@ class RealNamedRun(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tree, True)
         for d in ("scripts", "tests", "tmp", "rec"):
             (self.tree / d).mkdir()
-        shutil.copy(ROOT / "scripts" / "run_tests.py", self.tree / "scripts")
+        for name in ("run_tests.py", "check_machine.py"):
+            shutil.copy(ROOT / "scripts" / name, self.tree / "scripts")
         shutil.copy(ROOT / "tests" / "serve_procs.py", self.tree / "tests")
         (self.tree / "tests" / "test_named_demo.py").write_text(DEMO)
         self.times = self.tree / "tmp" / "claude-pm-test-times.json"

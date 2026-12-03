@@ -16,7 +16,8 @@ export var STATUS_LABEL = { idle: "Idle", running: "Running", stopped: "Stopped"
 
 export var state = {
   ready: false,        // projects loaded and a baseline fetched
-  projects: [],
+  projects: [],        // the projects the board shows: hidden ones left out (projects-shown.js)
+  allProjects: [],     // every project, hidden ones too (Settings > Projects on the board)
   project: ALL,        // "" = all projects
   tasks: [],
   sprints: [],

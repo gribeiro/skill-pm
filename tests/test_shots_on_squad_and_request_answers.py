@@ -217,7 +217,7 @@ class SquadAnswerImageFlag(AnswerImagesBase):
         rc, out, err = self.answer(a, b)
         self.assertEqual(rc, 0, err)
         m = sm.view(self.c, P, "web")["messages"][-1]
-        self.assertIn("answered round 1 of squad web's questions (message "
+        self.assertIn("answered round 1 of questions from squad web (message "
                       "%d) (2 images)" % m["id"], out)
         self.assertEqual([(r["type"], r["owner"], r["author"], r["position"],
                            r["squad_message_id"]) for r in self.rows()],

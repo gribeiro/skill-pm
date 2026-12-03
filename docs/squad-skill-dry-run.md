@@ -249,7 +249,7 @@ review pm/web-banner vs main: 1 commit(s), 2 file(s), merge clean, tests passed 
 api/app.py    | 4 ++++
  web/banner.js | 1 +
  2 files changed, 5 insertions(+)
-warning: 1 file(s) outside squad web's scope:
+warning: 1 file(s) outside the scope of squad web:
   api/app.py (squad api)
 
 $ pm review web-banner --no-tests --json | python3 -c 'import json,sys; s=json.load(sys.stdin)["summary"]; print({k: s[k] for k in ("squad", "out_of_scope", "merge_clean")})'

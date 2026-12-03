@@ -358,7 +358,7 @@ SAMPLES = [
                            "device": {"addr": "192.168.1.30"}}),
     ev(52, "squad_board", {"squad": "api", "action": "stop", "ok": True, "pid": 7,
                            "device": {"addr": "192.168.1.30"}}),
-    ev(53, "lan_action", {"action": "squad_start", "what": "started squad api's lead",
+    ev(53, "lan_action", {"action": "squad_start", "what": "started the lead of squad api",
                           "device": {"addr": "192.168.1.30", "browser": "Phone"}}),
 ]
 for _e in SAMPLES:

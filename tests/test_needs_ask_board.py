@@ -160,7 +160,7 @@ class TestNeedsAskInChrome(unittest.TestCase):
         for want in ("The PM asks: Violet or green for the accent?", "The PM asks: Merge this?",
                      "The PM asks: Cards or a list for the inbox?", "The PM asks: This is yours: what next?",
                      "The PM asks: Squad web needs a decision: web-xs-auth: login flow",
-                     "Squad web's lead asks: Keep the old footer links?",
+                     "The lead of squad web asks: Keep the old footer links?",
                      "The assistant, on your request #1 asks: Cards or a list for the inbox?"):
             self.assertIn(want, text)
         n = len(self.keys())

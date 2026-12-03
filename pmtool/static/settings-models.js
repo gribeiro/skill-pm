@@ -13,13 +13,14 @@ import { api, el, enc, errorText, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 import { settingsProject, settingsSection, storeProject } from "/settings.js";
 import { closeModelForm, openModelForm } from "/settings-model-form.js";
+import { codexTestText, isCodex, rowLocalOnly, runsAProgram } from "/settings-model-codex.js";
 
 export var PROVIDER_LABEL = { anthropic: "Anthropic", openai: "OpenAI",
                               "openai-compatible": "OpenAI-compatible / local", command: "Custom command" };
 // [host kind, label]: the hosts whose own sub-agent tool can run a model
 // (options.host_alias, docs/routing.md).
 export var HOSTS = [["claude-code", "Claude Code"], ["codex", "Codex"], ["antigravity", "Antigravity"]];
-var data = { models: [], key_backend: "" }, loaded = false, inflight = null;
+var data = { models: [], key_backend: "", this_computer: true }, loaded = false, inflight = null;
 var tests = {};      // name -> {ok, text} from this page's last Test
 var rowUi = {};      // name -> {busy, confirm, error}
 var listEl = null, drawn = null, emptyEl = null, addBtn = null, formBox = null;
@@ -28,7 +29,8 @@ export function loadModels(force) {
   if (inflight) return inflight;
   if (loaded && !force) return Promise.resolve(data);
   inflight = api("GET", "/api/models").then(function (d) {
-    data = { models: (d && d.models) || [], key_backend: (d && d.key_backend) || "" };
+    data = { models: (d && d.models) || [], key_backend: (d && d.key_backend) || "",
+             this_computer: !d || d.this_computer !== false };
     loaded = true;
     inflight = null;
     return data;
@@ -37,6 +39,8 @@ export function loadModels(force) {
 }
 
 export function modelsData() { return data; }
+// False for a device on the network (GET /api/models' this_computer).
+export function thisComputer() { return data.this_computer !== false; }
 export function enabledModels() { return data.models.filter(function (m) { return m.enabled; }); }
 
 // Where keys go, from GET /api/models' key_backend.
@@ -47,6 +51,7 @@ export function backendText(b) {
 export function keyState(m) {
   if (m.runner === "agent") return "No key needed: runs as the host's sub-agent";
   if (m.provider === "command") return "No key: runs a command";
+  if (isCodex(m) && !m.has_key) return "No key needed: uses the codex program's own login";
   var parts = [];
   if (m.api_key_env) parts.push("Uses $" + m.api_key_env);
   if (m.has_key) parts.push("Key saved" + (m.key_hint ? ", ends in " + m.key_hint : ""));
@@ -76,6 +81,7 @@ export function verifiedText(m) {
 
 // One line for a test result (POST /api/models/<name>/test).
 export function testText(r) {
+  if (r.runner === "codex") return codexTestText(r);
   if (!r.ok) return "Failed: " + (r.error || "unknown error");
   var out = "Works";
   if (r.status) out += ": HTTP " + r.status;
@@ -169,7 +175,7 @@ function modelRow(m, worker) {
   var head = el("div", "model-head");
   var h = el("h4", "model-name", m.name);
   h.id = "model-" + m.name.replace(/[^A-Za-z0-9_-]/g, "_") + "-h";
-  head.append(h, el("span", "model-provider", PROVIDER_LABEL[m.provider] || m.provider));
+  head.append(h, el("span", "model-provider", isCodex(m) ? "Codex" : PROVIDER_LABEL[m.provider] || m.provider));
   if (m.name === worker) head.append(el("span", "model-badge", "Workers use this"));
   li.append(head);
   var facts = el("dl", "model-facts"), seen = verifiedText(m);
@@ -195,10 +201,18 @@ function modelRow(m, worker) {
     acts.append(button("Use for workers", "use:" + m.name, function () { useForWorkers(m); }));
   }
   if (!u.confirm) acts.append(button("Remove", "remove:" + m.name, function () { setRow(m.name, { confirm: true, error: "" }); }, "danger"));
+  // A device on the network can't change a model that runs a program, nor
+  // test a Codex one (it starts the program): the server refuses both.
+  var away = !thisComputer() && runsAProgram(m);
   acts.querySelectorAll("button").forEach(function (b) {
-    b.disabled = !!u.busy;
+    b.disabled = !!u.busy || (away && isCodex(m) && b.dataset.k === "test:" + m.name);
     b.setAttribute("aria-describedby", h.id);
   });
+  if (away) {
+    box.disabled = true;
+    box.title = rowLocalOnly(m);
+    li.append(el("p", "muted small model-local-only", rowLocalOnly(m)));
+  }
   li.append(acts);
   if (u.confirm) {
     var c = el("div", "model-confirm");

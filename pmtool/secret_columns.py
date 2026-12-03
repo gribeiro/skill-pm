@@ -177,7 +177,8 @@ COLUMNS = {
         "auto_merge": (OPAQUE, "flag"), "max_workers": (OPAQUE, "number"),
         "worker_model": (IDENT, "a registered model name"),
         "auto_push": (OPAQUE, "flag"),
-        "archive_after_days": (OPAQUE, "number")},
+        "archive_after_days": (OPAQUE, "number"),
+        "hidden": (OPAQUE, "flag")},
     "request_messages": {
         "id": _ID, "request_id": _ID, "author": (OPAQUE, "enum"),
         "body": (TEXT, "requests_store.add_message (writer, JSON by value)"),

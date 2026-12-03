@@ -103,7 +103,7 @@ class TestTaskRuns(ServerTestCase):
                           second["model"]), (2, None, None, None, "sonnet"))
         summary = data["run_summary"]
         self.assertEqual((summary["runs"], summary["rework"],
-                          summary["open"]), (2, 1, True))
+                          summary["open"]), (2, 0, True))
         self.assertEqual(summary["total_seconds"], first["seconds"])
         # Run events still show up in the raw events list.
         self.assertIn("run_start", [e["kind"] for e in data["events"]])

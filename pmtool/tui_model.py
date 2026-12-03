@@ -1,8 +1,9 @@
-"""Snapshots and key handling for the terminal app."""
+"""Data and key handling for the terminal app."""
 
 from dataclasses import dataclass, replace
 
-from pmtool import archive, db, requests_store, roadmap, tui_ask
+from pmtool import archive, db, requests_store, roadmap, tui_ask, tui_board
+from pmtool import tui_roadmap
 
 
 SCREENS = (
@@ -26,11 +27,18 @@ class State:
     screen: str = "b"
     help_open: bool = False
     snapshot: Snapshot | None = None
+    repo_hint: str | None = None
+    roadmap: tui_roadmap.Screen | None = None
+    board: tui_board.Board | None = None
     ask: tui_ask.AskState = tui_ask.AskState()
 
 
 def refresh(conn, state):
-    """Return the same state if the project has no new events."""
+    """Refresh the live screens and the shared previews, reusing unchanged
+    state."""
+    state = tui_board.refresh(conn, state)
+    if state.screen == "r":
+        state = tui_roadmap.refresh(conn, state)
     with db.read_tx(conn):
         event_id = db.latest_event_id(conn, state.project)
         if state.snapshot is not None and event_id == state.snapshot.event_id:
@@ -51,10 +59,19 @@ def refresh(conn, state):
     return replace(state, snapshot=snapshot)
 
 
-def handle_key(state, key, viewport=(80, 24)):
+def handle_key(state, key, width=80, height=24, raw=None):
     """Return (state, actions) for one key from the terminal."""
+    if state.screen == "b" and not state.help_open:
+        handled = tui_board.handle_key(state, key, width, height)
+        if handled is not None:
+            return handled
+    if state.screen == "r" and not state.help_open:
+        # The Roadmap screen reads the terminal's own key codes.
+        result = tui_roadmap.handle_key(state, key if raw is None else raw)
+        if result is not None:
+            return result
     if state.screen == "a" and not state.help_open:
-        handled = tui_ask.handle_key(state, key, viewport)
+        handled = tui_ask.handle_key(state, key, (width, height))
         if handled is not None:
             return handled
     if key == "q":

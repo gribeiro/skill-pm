@@ -16,7 +16,7 @@ PM mid-step is not woken for it, and a wait started again right after is
 not woken again for the same slots.
 
 A launched worker that ended (``needs_pm.workers_ended``,
-:mod:`pmtool.workers_ended`) wakes it once: no database write tells of
+:mod:`pmtool.workers_ended`) wakes it once. Older wrappers do not record
 that end, so each interval it stats (``os.stat``) the exit file of each
 ``pm worker`` state that said ``running`` at the last full check; one that
 appeared forces a full check; a wait started again is not woken again for
@@ -278,7 +278,7 @@ def fmt(out, project):
         for o in n.get("roadmap_order", []):
             lines.append(roadmap_order_pm.text(o, user=user))
         for q in n.get("squads", []):
-            lines.append("squad %s's lead wrote %d message%s you haven't "
+            lines.append("the lead of squad %s wrote %d message%s you haven't "
                          "read (#%d to #%d)" % (
                              q["squad"], q["unread"],
                              "" if q["unread"] == 1 else "s", q["first"],

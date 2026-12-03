@@ -406,7 +406,7 @@ def _tail(squad_name, report):
             MASKING_RULE,
             "Report: %s (pass/fail table, base sha tested, bugs filed, and "
             "a \"Not run, and why\" section). Regression scripts for what "
-            "you verified go in squad %s's scope." % (report, squad_name),
+            "you verified go in the scope of squad %s." % (report, squad_name),
             "QA never edits product code, the real DB or a live server."]
 
 

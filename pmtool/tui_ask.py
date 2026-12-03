@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 import sys
 import unicodedata
 
@@ -214,7 +215,7 @@ def _compose(ask, key, viewport):
         if key == "\x1b":
             return replace(ask, draft=None, notice="Request canceled."), ()
         if key == "\x07":
-            return ask, ("ask-send",)
+            return ask, (partial(_apply_action, "ask-send"),)
         return replace(ask, draft=ask.draft.edit(key, multiline=True)), ()
 
     form = ask.form
@@ -231,7 +232,7 @@ def _compose(ask, key, viewport):
     if key == "\x1b":
         return replace(ask, form=None, offset=0, notice="Answers canceled."), ()
     if key == "\x07":
-        return ask, ("ask-answer",)
+        return ask, (partial(_apply_action, "ask-answer"),)
     if key in ("KEY_LEFT", "KEY_RIGHT"):
         index = form.index + (1 if key == "KEY_RIGHT" else -1)
         index = max(0, min(len(form.answers) - 1, index))
@@ -255,12 +256,11 @@ def _compose(ask, key, viewport):
     return ask, ()
 
 
-def apply_actions(conn, state, actions, hint):
-    if not actions or actions[0] not in ("ask-send", "ask-answer"):
-        return state
+def _apply_action(action, conn, state):
     ask = state.ask
+    hint = state.repo_hint
     try:
-        if actions[0] == "ask-send":
+        if action == "ask-send":
             if not ask.draft.text.strip():
                 raise ValueError("Write what you'd like the PM to do.")
             view = assistant.submit(conn, state.project, ask.draft.text,
