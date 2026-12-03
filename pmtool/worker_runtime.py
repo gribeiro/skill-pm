@@ -797,7 +797,7 @@ def tools_line(squad, type_info, granted, tools, kind):
                                                     kind))
     cmds = " and ".join("`pm squad grant %s %s`" % (squad, x)
                         for x in g["missing"])
-    return ("squad %s's type asks for %s access, not granted: the worker "
+    return ("the type of squad %s asks for %s access, not granted: the worker "
             "runs without it (%s, run by you in a terminal, grants it)"
             % (squad, ", ".join(g["missing"]), cmds))
 

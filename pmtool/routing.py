@@ -447,7 +447,7 @@ def decide(ctx, task, explain=False):
             checks.append({"step": "squad", "model": m, "outcome": "match",
                            "why": why})
             return out(m, "squad", why)
-        warnings.append("squad %s's worker model %s %s" % (squad, m, bad))
+        warnings.append("squad %s: worker model %s %s" % (squad, m, bad))
     m = ctx["worker_model"]
     bad = _unusable(ctx, m)
     if bad is not None:

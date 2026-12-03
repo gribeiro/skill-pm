@@ -44,11 +44,11 @@ KIND = "lan_action"   # the event an action from a network device logs
 # What a device that logged in with the passcode may start or stop: the
 # action's name -> what the event says it did ({squad}: the route's).
 ACTIONS = {
-    "squad_start": "started squad {squad}'s lead",
-    "squad_resume": "resumed squad {squad}'s lead",
-    "squad_stop": "stopped squad {squad}'s lead",
-    "squad_wake": "woke squad {squad}'s lead with a message",
-    "squad_archive": "stopped squad {squad}'s lead to archive the squad",
+    "squad_start": "started the lead of squad {squad}",
+    "squad_resume": "resumed the lead of squad {squad}",
+    "squad_stop": "stopped the lead of squad {squad}",
+    "squad_wake": "woke the lead of squad {squad} with a message",
+    "squad_archive": "stopped the lead of squad {squad} to archive the squad",
     "roadmap_run": "started the roadmap's product owner",
     "insights_run": "started the Insights analyst",
     "insights_ask": "started the Insights analyst on a question",

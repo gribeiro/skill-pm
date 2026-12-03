@@ -95,9 +95,9 @@ def cmd_type_accept(ctx, args):
         from pmtool import usage_mask  # digests stay readable in an error
         usage_mask.own(t["digest"])
         usage_mask.own(args.digest)
-        raise ValueError("squad type %s's file changed: its digest is %s, "
-                         "not %s; nothing was accepted. Read it again with "
-                         "`pm squad type show %s`" % (
+        raise ValueError("the file of squad type %s changed: its digest is "
+                         "%s, not %s; nothing was accepted. Read it again "
+                         "with `pm squad type show %s`" % (
                              name, t["digest"], args.digest, name))
     again = before is not None and before.get("digest") == t["digest"]
     rec = before if again else squad_grants.accept(ctx.conn, ctx.project,

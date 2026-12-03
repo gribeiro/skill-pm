@@ -59,7 +59,7 @@ class WorkerGrantedToolsTest(WorkerCase):
         self.assertEqual(d["type"]["grants"]["missing"], ["web"])
         text = self.pm("worker", "launch", "t1", "--brief", self.brief,
                        "--runner", "claude", "--model", "opus", "--dry-run")
-        self.assertIn("squad res's type asks for web access, not granted: "
+        self.assertIn("the type of squad res asks for web access, not granted: "
                       "the worker runs without it (`pm squad grant res "
                       "web`, run by you in a terminal, grants it)", text)
 

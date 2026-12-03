@@ -8,7 +8,7 @@ var DID = { start: "started", resume: "resumed", stop: "stopped" };
 var TRIED = { start: "start", resume: "resume", stop: "stop" };
 
 function sentence(d) {
-  var who = "squad " + String(d.squad || "?") + "'s lead";
+  var who = "the lead of squad " + String(d.squad || "?");
   var from = d.device && d.device.addr ? " from a device on your network (" + String(d.device.addr) + ")" : "";
   if (d.ok === false) {
     return ["You tried to " + (TRIED[d.action] || "change") + " " + who + " on the board" + from + ": " +

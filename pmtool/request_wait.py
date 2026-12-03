@@ -278,7 +278,7 @@ def fmt(out, project):
         for o in n.get("roadmap_order", []):
             lines.append(roadmap_order_pm.text(o, user=user))
         for q in n.get("squads", []):
-            lines.append("squad %s's lead wrote %d message%s you haven't "
+            lines.append("the lead of squad %s wrote %d message%s you haven't "
                          "read (#%d to #%d)" % (
                              q["squad"], q["unread"],
                              "" if q["unread"] == 1 else "s", q["first"],

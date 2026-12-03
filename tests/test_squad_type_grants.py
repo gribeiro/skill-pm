@@ -73,7 +73,7 @@ class GrantCase(TypeCase):
 
 
 class SquadGrantTest(GrantCase):
-    REFUSAL = ("squad api wasn't launched: squad api's type research asks "
+    REFUSAL = ("squad api wasn't launched: type research of squad api asks "
                "for web access (WebFetch, WebSearch), which you haven't "
                "granted to this squad: run `pm squad grant api web` "
                "yourself in a terminal to grant it, or give the squad "
@@ -245,7 +245,7 @@ class SquadTypeAcceptTest(GrantCase):
         # --digest of what the user read: refused when the file moved on.
         _, err = self.run_pm_as(USER, "squad", "type", "accept", "grant",
                                 "--digest", d1)
-        self.assertIn("squad type grant's file changed: its digest is %s, "
+        self.assertIn("the file of squad type grant changed: its digest is %s, "
                       "not %s; nothing was accepted" % (d2, d1), err)
         out = self.as_user("squad", "type", "accept", "grant", "--digest",
                            d2)
@@ -275,7 +275,7 @@ class SquadTypeAcceptTest(GrantCase):
         self.as_user("squad", "type", "accept", "survey")
         self.pm("squad", "update", "api", "--type", "survey")
         _, err = self.pfail("squad", "launch", "api", "--dry-run")
-        self.assertIn("squad api's type survey asks for web access", err)
+        self.assertIn("type survey of squad api asks for web access", err)
         self.as_user("squad", "grant", "api", "web")
         self.assertEqual(allowed(self.dry()["argv"])[-2:], WEB)
 

@@ -162,7 +162,7 @@ def held_text(p):
     if not h.get("n") or h.get("by") != COMMAND:
         return ""
     n = h["n"]
-    return ("%d new message%s in squad %s's thread %s being shown by "
+    return ("%d new message%s in the thread of squad %s %s being shown by "
             "another pm command running now (pid %s); not repeated here."
             % (n, "" if n == 1 else "s", p["squad"],
                "is" if n == 1 else "are", h.get("pid")))
@@ -254,8 +254,8 @@ def deliver(p, emit, rc):
         _silence_stdout()
         try:
             sys.stderr.write(
-                "pm: error: the output could not be written (%s); squad "
-                "%s's new messages stay unread for the lead's next "
+                "pm: error: the output could not be written (%s); new "
+                "messages for squad %s stay unread for the lead's next "
                 "command\n" % (getattr(e, "strerror", None) or e, p["squad"]))
             sys.stderr.flush()
         except (OSError, ValueError):

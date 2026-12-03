@@ -28,7 +28,7 @@ LAYOUT = {"questions": [{"header": "Layout", "question": "Cards or a list?",
 def env_for(who, dbfile):
     """The environment of a process run by ``who``: the user at a terminal,
     the PM session (a host session; hosts are off on a temp database, so
-    it counts as the PM), or squad web's lead."""
+    it counts as the PM), or the lead of squad web."""
     env = {k: v for k, v in os.environ.items()
            if k not in plugin_trust.AGENT_ENVS and k != "PM_PARENT_SESSION"
            and not k.startswith("PM_WORKER") and k not in ("PM_SQUAD",
@@ -138,9 +138,9 @@ class TestBuiltInQuestions(Base):
                             "2222-3333-" + "4" * 12)
         it = self.item("task:wt")
         self.assertEqual((it["asker"]["who"], it["asker"]["label"]),
-                         ("lead", "Squad web's lead"))
+                         ("lead", "The lead of squad web"))
         o = it["questions"][0]["options"][0]
-        self.assertEqual(o["said"], "Squad web's lead merges it.")
+        self.assertEqual(o["said"], "The lead of squad web merges it.")
 
 
 class TestAsking(Base):
@@ -182,7 +182,7 @@ class TestAsking(Base):
         self.pm("lead", "task", "ask", "wt", "--data", json.dumps(LAYOUT),
                 rc=0)
         self.assertEqual(self.item("task:wt")["asker"]["label"],
-                         "Squad web's lead")
+                         "The lead of squad web")
         db.update_task(self.c, P, "mine", status="done")
         with self.assertRaises(ValueError):
             na.ask(self.c, P, "mine", LAYOUT)
@@ -217,7 +217,7 @@ class TestAnswering(Base):
                                  "task:wt": "review", "squad:web": "squad"})
         self.assertEqual(d["count"], 7)
         sq = [i for i in d["items"] if i["kind"] == "squad"][0]
-        self.assertEqual(sq["asker"]["label"], "Squad web's lead")
+        self.assertEqual(sq["asker"]["label"], "The lead of squad web")
         # Every project when no project is given.
         self.assertEqual(self.get("/api/needs")["count"], 7)
         self.assertEqual(self.request("GET", "/api/needs?project=nope")[0]
@@ -455,7 +455,7 @@ class TestDeliveryToALead(Base):
         self.assertEqual(na.unread_for_pm(self.c, P), [])  # not the PM's
         r = d["needs"]["answered"][0]
         self.assertEqual((r["reader_label"], r["read"]),
-                         ("Squad web's lead", False))
+                         ("The lead of squad web", False))
         p = self.pm("lead", "next", rc=0)
         self.assertIn("About task wt (Squad work): Cards or a list? You "
                       "answered: Cards", p.stdout)

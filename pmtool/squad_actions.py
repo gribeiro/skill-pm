@@ -148,7 +148,7 @@ def _other_start(conn, project, sq, look=None):
     pend = squad_reach.pending(conn, project, sq["name"])
     if pend and squad_reach._pending_open(
             pend, squad_reach._wake_events(conn, project, sq)):
-        return ("squad %s's lead is being woken by a message (pm squad "
+        return ("the lead of squad %s is being woken by a message (pm squad "
                 "wake, since %s); nothing was started"
                 % (sq["name"], pend.get("started"))), None
     return None, None
@@ -185,8 +185,8 @@ def _write(conn, project, sq, rec, look=None):
         cur = record(conn, project, sq["name"])
         if cur is not None and cur.get("token") != rec["token"] and \
                 live(cur):
-            raise Busy("squad %s's lead is already %s from the board (since "
-                       "%s); nothing new was done"
+            raise Busy("the lead of squad %s is already %s from the board "
+                       "(since %s); nothing new was done"
                        % (sq["name"], DOING.get(cur.get("action"), "busy"),
                           cur.get("started")), in_progress(cur))
         why, held = _other_start(conn, project, sq, look)

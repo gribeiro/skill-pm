@@ -334,7 +334,7 @@ def summary_line(n, user=None):
         from pmtool import roadmap_order_pm
         bits.append(roadmap_order_pm.text(o, user=user))
     for s in n.get("squads", []):
-        bits.append("squad %s's lead wrote %d message%s you haven't read"
+        bits.append("the lead of squad %s wrote %d message%s you haven't read"
                     % (s["squad"], s["unread"],
                        "" if s["unread"] == 1 else "s"))
     for e in idle:
