@@ -216,9 +216,14 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **See:** a cost where the transcript carries one: `claude -p`
   stream-json logs (the `claude` runner, squad leads) end with a result
   line holding `total_cost_usd`; `pm worker ps` and `pm worker logs` show
-  it.
-- **Check from outside:** `PM worker ps --json`, `cost_usd`; the run's
-  transcript in `PM run transcript <slug>` (the final "Result" item).
+  it. Codex records token counts, no cost: its runs show "Used N input
+  tokens (M cached), K output tokens; cost not known for MODEL", with a
+  cost only when the model registry has a price for that model
+  (docs/hosts.md, "Tokens and cost of Codex runs").
+- **Check from outside:** `PM worker ps --json`, `cost_usd` (and
+  `tokens` for the `codex` runner); the run's transcript in `PM run
+  transcript <slug>` (the final "Result" item, or the "Used ... tokens"
+  item of a Codex run).
 
 ### 12. pm request wait wakes the session
 

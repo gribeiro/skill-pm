@@ -1220,7 +1220,7 @@ A host's own sub-agent tool runs only the models that host offers: in Claude Cod
 | command | does |
 |---|---|
 | `pm worker launch SLUG [--model NAME] [--runner claude\|codex\|command] [--brief FILE] [--max-turns N] [--note T] [--force] [--dry-run]` | make or reuse `~/projects/.pm-worktrees/<project>/<slug>` on `pm/<slug>` (from `<base>`), move the task to `in_progress` (owner `worker`), start the runner there, record a run; the brief comes from `--brief` or stdin |
-| `pm worker ps` | each task's latest worker: `status` (`running`, `exited`, `failed`), pid, `exit_code`, `stop_reason`, transcript path (turns and cost for `claude`); `liveness` `unknown` when `ps` gave no answer (a timeout, or only `(Python)`): kept running and checked again, never failed |
+| `pm worker ps` | each task's latest worker: `status` (`running`, `exited`, `failed`), pid, `exit_code`, `stop_reason`, transcript path (turns and cost for `claude`, tokens for `codex`); `liveness` `unknown` when `ps` gave no answer (a timeout, or only `(Python)`): kept running and checked again, never failed |
 | `pm worker logs SLUG [--lines N] [--raw]` | the transcript's tail (a readable summary for `claude`'s stream-json), with the model's key redacted |
 | `pm worker stop SLUG` | SIGINT, then SIGTERM, then SIGKILL to the worker's process group; its run is closed as `abandoned`; refused, nothing signalled, when `ps` gave no answer |
 
