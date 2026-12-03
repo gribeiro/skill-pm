@@ -253,13 +253,15 @@ the trial. The host itself uses `<trial>/bin/pm`.
   --allow-real-agent: starting the real codex outside your real setup` on
   stderr, then `launched worker <slug> on <task 3's model>`; later `pm
   request wait` returns with "worker <slug> (<model>, codex) ended with N
-  commits", and `pm worker ps` says `exited` (or `failed` with a
-  `stop_reason`, the runner's own error quoted in the run's verdict). Without the opt-in the
-  report writes `not tried: the real-agent opt-in was not given`.
+  commits (exit 0): task is in review". `pm worker ps` says `exited`
+  (or `failed` with a `stop_reason` and the runner's own error quoted in
+  the verdict). Without the opt-in the report writes
+  `not tried: the real-agent opt-in was not given`.
 - **Check from outside:** `PM worker ps --json`: `exit_code` 0 and no
   `stop_reason` (`time_limit` means it was stopped at the time limit:
-  "does not work"); `PM run list <slug> --json` (a run whose note is `pm
-  worker launch (codex)`); `git -C <trial>/project log pm/<slug>`:
+  "does not work"); `PM run list <slug> --json` (a closed run whose note
+  is `pm worker launch (codex)`); `PM task show <slug> --json` (`review`,
+  owner `pm`, when the worker committed); `git -C <trial>/project log pm/<slug>`:
   commits made since the run started, by the launched worker. Exit 0
   with no commit is "works with limits: the worker ran and could not
   commit" (a Codex sandbox such as `workspace-write` keeps `.git`

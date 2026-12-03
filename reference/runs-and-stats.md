@@ -34,7 +34,7 @@
 
 170 | `pm run start SLUG [--model M] [--note TEXT] [--force] [--transcript PATH]` | record that a worker started on a task (`--model` defaults to its [routed model](#model-routing)) |
 
-180 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT] [--no-archive]` | record the reviewed outcome of the task's open run |
+180 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT] [--no-archive] [--no-move]` | close the open run. An ok finish moves an In progress card to Review (owner pm), except when you own it or pass --no-move |
 
 190 | `pm run list SLUG` | a task's runs and their summary |
 

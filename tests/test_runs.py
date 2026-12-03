@@ -81,6 +81,41 @@ class RunsTest(CLITestCase):
         self.ok(*self.P, "run", "finish", "a", "--outcome", "ok")
         self.pm_fail(*self.P, "run", "finish", "a", "--outcome", "ok")
 
+    def test_finish_ok_hands_an_in_progress_task_to_the_pm(self):
+        self.ok(*self.P, "task", "move", "a", "in_progress", "--owner",
+                "worker", "--note", "existing note")
+        self.ok(*self.P, "run", "start", "a")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "ok",
+                "--verdict", "tests pass")
+        conn = self.conn()
+        task = db.get_task(conn, "demo", "a")
+        self.assertEqual((task["status"], task["owner"], task["notes"]),
+                         ("review", "pm", "existing note"))
+        move, = [e for e in db.list_events(conn, task_id=task["id"])
+                 if e["kind"] == "status" and e["data"]["to"] == "review"]
+        self.assertEqual(move["data"]["run"], 1)
+        self.assertEqual(runs.list_runs(conn, "demo", "a")[0]["verdict"],
+                         "tests pass")
+        self.pm_fail(*self.P, "run", "finish", "a", "--outcome", "ok")
+        self.assertEqual(db.list_events(conn, task_id=task["id"])[0], move)
+
+    def test_finish_respects_status_owner_and_no_move(self):
+        for status, owner, outcome, flags in (
+                ("in_progress", "worker", "ok", ("--no-move",)),
+                ("in_progress", "you", "ok", ()),
+                ("blocked", "worker", "ok", ()),
+                ("in_progress", "worker", "failed", ())):
+            with self.subTest(status=status, owner=owner, outcome=outcome,
+                              flags=flags):
+                self.ok(*self.P, "task", "move", "a", status,
+                        "--owner", owner, "--note", "leave this alone")
+                self.ok(*self.P, "run", "start", "a")
+                self.ok(*self.P, "run", "finish", "a", "--outcome", outcome,
+                        *flags)
+                task = db.get_task(self.conn(), "demo", "a")
+                self.assertEqual((task["status"], task["owner"], task["notes"]),
+                                 (status, owner, "leave this alone"))
+
     def test_bad_outcome_and_unknown_task(self):
         self.pm_fail(*self.P, "run", "finish", "a", "--outcome", "meh")
         self.pm_fail(*self.P, "run", "start", "nope")
