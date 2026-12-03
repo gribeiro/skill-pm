@@ -1,5 +1,5 @@
 """Plugin suggestions: work a project keeps repeating, found in its own
-history by five detectors that count rows and use no model (``pm insights
+history by six detectors that count rows and use no model (``pm insights
 plugins``, ``GET /api/plugin-suggestions/<project>``). The design, every
 rule and every sentence are in ``docs/spikes/plugin-suggestions.md``
 (sections 3, 5 and 12); this docstring is the short form.
@@ -11,19 +11,21 @@ The detectors:
 * ``brief_step``: one normalized sentence of 8 or more words in the
   details of :data:`MIN_BRIEFS` or more tasks over 3 or more sprints, not
   already in a live convention page;
-* ``named_script``: a ``scripts/...`` or ``tests/...`` path named in 5 or
-  more task details over 3 or more sprints, not the project's test
-  command;
+* ``named_script``: scripts used as a step in 5 or more briefs over 3
+  or more sprints, excluding scripts the test command runs;
 * ``problem_returns``: a knowledge base problem with 5 or more attempts
-  from 3 or more tasks, or a QA bug area (the ``bug_area`` grouping of
-  :mod:`pmtool.findings`) with 5 or more bugs over 3 or more sprints;
+  across at least 3 sprints or from at least 5 tasks, or a QA bug area (the
+  ``bug_area`` grouping of :mod:`pmtool.findings`) with 5 or more bugs
+  over 3 or more sprints;
 * ``same_request``: 3 or more requests whose word sets overlap by 0.6 or
-  more (Jaccard), on 3 or more days.
+  more (Jaccard), on 3 or more days;
+* ``repeated_triage``: 5 or more triage items with the same title prefix
+  and source across 3 or more sprints.
 
 Each needs one occurrence in the last :data:`FRESH_SPRINTS` started
-sprints. Sprints are the clock: a task counts in its own sprint once that
-sprint has started (a task in a planned sprint is not counted yet), and a
-task with no sprint in the sprint that was running when it was added.
+sprints. A task counts in its own sprint once it starts. A done task
+in a planned sprint counts where it last moved to done, and a task with
+no sprint counts in the sprint that was running when it was added.
 
 Left out before counting: everything from the knowledge base brief's
 heading on (``kb_brief.HEADING``), the sentences pm writes itself (the QA
@@ -47,10 +49,13 @@ number of statements whatever the project's size
 only; no network, no model.
 """
 
+import ast
 import hashlib
 import json
 import os
 import re
+import shlex
+from pathlib import Path
 
 from pmtool import db
 from pmtool.sprint_label import sprint_label
@@ -62,8 +67,9 @@ FRESH_SPRINTS = 5       # and is seen in one of the last this many started
 MIN_BRIEFS = 5          # brief_step and named_script: this many tasks
 MIN_WORDS = 8           # a brief step has at least this many words
 MIN_ATTEMPTS = 5        # problem_returns (knowledge base)
-MIN_ATTEMPT_TASKS = 3
+MIN_ATTEMPT_TASKS = 5
 MIN_BUGS = 5            # problem_returns (QA bug area)
+MIN_TRIAGE = 5
 MIN_REQUESTS = 3        # same_request
 MIN_REQUEST_DAYS = 3
 JACCARD = 0.6
@@ -72,7 +78,7 @@ COMEBACK_SPRINTS = 5    # Not now comes back after this many more sprints
 COMEBACK_GROWTH = 3     # or when the evidence grew by half, at least this
 EVENT = "plugin_suggestion"
 DETECTORS = ("repeated_task", "brief_step", "named_script",
-             "problem_returns", "same_request")
+             "problem_returns", "same_request", "repeated_triage")
 KINDS = ("command", "check", "panel", "page")
 ANSWERS = ("create", "later", "never")
 GENERIC_LABELS = ("qa", "bug", "from-user")
@@ -80,11 +86,38 @@ PROJECT_WIDE_TAGS = ("convention", "conventions", "project-wide")
 FROZEN_TAG = "frozen"
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 SHOWN_TASKS = 3
+TEST_SCRIPT_DEPTH = 3
+TEST_SCRIPT_BYTES = 256 * 1024
 
 NOTHING = "Nothing repeats often enough to suggest a plugin."
 
 PATH_RE = re.compile(r"\b((?:scripts|tests)/[A-Za-z0-9_./-]*[A-Za-z0-9_]"
                      r"\.(?:py|sh))\b")
+_INTERPRETER = r"(?:python(?:3(?:\.\d+)?)?|bash|sh|zsh)"
+_DIRECTIVE = r"^(?:(?:first|then|also|always|please)\s+)*"
+_BRIEF_SCRIPT_PATH = r"[`'\"]?(?:\./)?" + PATH_RE.pattern
+_RUN_SCRIPT = re.compile(
+    _DIRECTIVE + r"(?:run|rerun|execute|invoke)\s+(?:the script\s+)?"
+    r"[`'\"]?(?:" + _INTERPRETER + r"\s+)?(?:\./)?" + PATH_RE.pattern,
+    re.I)
+# A path can supply the means of a step without a direct run instruction.
+_SCRIPT_USE = re.compile(
+    r"(?:" + _DIRECTIVE + r"(?:check|verify|test|retake)\b[^`()[\]]*?"
+    r"\b(?:with|using)\s+"
+    r"|\b(?:screenshots?|output|results?|reports?|logs?|evidence)\b"
+    r"[^`()[\]]*?\b(?:from|with|using|of)\s+"
+    r"|\b(?:check|pass)\b[^()[\]]*?[\[(]\s*"
+    r"|(?:^|[\[(]\s*)reuse\s+)"
+    + _BRIEF_SCRIPT_PATH, re.I)
+_REPORTED_FAILURE = re.compile(
+    r"[`'\"]?\s+(?:hangs?|crashes?|fails?|times? out)\b", re.I)
+_EDIT_SCRIPT = re.compile(
+    _DIRECTIVE + r"(?:add|build|change|create|edit|extend|fix|implement|"
+    r"modify|patch|refactor|rename|replace|rewrite|update|write)"
+    r"(?:\s*:\s*|\s+(?:the script\s+)?)" + _BRIEF_SCRIPT_PATH, re.I)
+_SCRIPT_TOKEN = re.compile(r"(?:\./)?([\w./-]+\.(?:sh|py))")
+_SHELL_PREFIX = re.compile(r"(?:exec|command|env|if|then|elif|else|do|!|"
+                           r"[A-Za-z_]\w*=.*)")
 KB_HEAD_RE = re.compile(r"^#+[ \t]*knowledge base \(pm kb brief\)",
                         re.I | re.M)
 _SPLIT = re.compile(r"(?<=[.;!?])\s+")
@@ -129,6 +162,18 @@ def load(conn, project):
         data = {"project": project, "test_cmd": proj.get("test_cmd") or ""}
         data["sprints"] = db.list_sprints(conn, project)
         data["tasks"] = db.list_tasks(conn, project)
+        data["finished"] = {}
+        for row in conn.execute(
+                "SELECT e.task_id, e.ts, e.data FROM events e JOIN tasks t"
+                " ON t.id = e.task_id JOIN sprints s ON s.project = t.project"
+                " AND s.name = t.sprint WHERE e.project = ? AND"
+                " e.kind = 'status' AND t.status = 'done' AND"
+                " s.status = 'planned' ORDER BY e.id", (project,)):
+            if _json(row["data"], {}).get("to") == "done":
+                data["finished"][row["task_id"]] = row["ts"]
+        data["triage"] = [dict(r) for r in conn.execute(
+            "SELECT id, title, source, status, created FROM triage"
+            " WHERE project = ?", (project,))]
         data["kb"] = data["pages"] = None
         if kb.enabled(conn, project):
             data["kb"] = findings._load_kb(conn, project)
@@ -192,11 +237,12 @@ class Clock:
                 hit = s["name"]
         return hit
 
-    def of(self, task):
-        """A task's sprint: its own once that sprint started (None while
-        it is planned), else the one running when it was added."""
-        if task.get("sprint"):
-            return task["sprint"] if task["sprint"] in self.names else None
+    def of(self, task, finished=None):
+        """A task's own started sprint, its finish window if still planned,
+        or its creation window if it was never assigned."""
+        sprint = task.get("sprint")
+        if sprint:
+            return sprint if sprint in self.names else self.at(finished)
         return self.at(task.get("created"))
 
     def newest_first(self, names):
@@ -374,17 +420,22 @@ def plugin_name(subject, taken=()):
     s = re.sub(r"[^a-z0-9-]+", "-", s.replace("#", ""))
     s = re.sub(r"-{2,}", "-", s).strip("-")
     s = re.sub(r"^[^a-z]+", "", s)
-    if len(s) > 32:
-        s = s[:32].rsplit("-", 1)[0] if "-" in s[:32] else s[:32]
-    s = s.strip("-")
+    base = s
+    s = _name_prefix(base, 32)
     if not NAME_RE.match(s):
         return None
-    base, n = s, 2
+    n = 2
     while s in taken:
         tail = "-%d" % n
-        s = base[:32 - len(tail)].rstrip("-") + tail
+        s = _name_prefix(base, 32 - len(tail)) + tail
         n += 1
     return s
+
+
+def _name_prefix(name, limit):
+    if len(name) <= limit or name[limit] == "-":
+        return name[:limit]
+    return name[:limit].rsplit("-", 1)[0] if "-" in name[:limit] else ""
 
 
 def installed_names(repo=None):
@@ -468,7 +519,9 @@ class Ctx:
         self.tasks = [t for t in data["tasks"] if not db.done_duplicate(t)
                       and t["slug"] not in self.filed]
         self.by_slug = {t["slug"]: t for t in data["tasks"]}
-        self.sprint = {t["slug"]: self.clock.of(t) for t in self.tasks}
+        self.sprint = {t["slug"]: self.clock.of(t, data["finished"].get(t["id"]))
+                       for t in self.tasks}
+        self.test_paths = _test_cmd_paths(data["test_cmd"], repo)
         # The tasks whose words count: not QA's (pm's QA template, and
         # QA bugs quoting other tasks' done definitions).
         self.texts = [t for t in self.tasks if "qa" not in t["labels"]]
@@ -560,7 +613,7 @@ def brief_step(ctx):
                                   or "", p.get("body") or "")))
                    for p in ctx.data["pages"] or ()
                    if set(_json(p.get("tags"), [])) & set(PROJECT_WIDE_TAGS)]
-    skip = _test_cmd_paths(ctx.data["test_cmd"])
+    skip = ctx.test_paths
     cmd = " ".join(ctx.data["test_cmd"].split())
     out = []
     for n in sorted(groups):
@@ -592,41 +645,131 @@ def brief_step(ctx):
     return out
 
 
-def _test_cmd_paths(test_cmd):
-    return {m.group(1) for m in PATH_RE.finditer(test_cmd or "")} | {
-        w.lstrip("./") for w in (test_cmd or "").split()
-        if w.endswith((".py", ".sh"))}
+def _invoked_script(words):
+    """Literal repo-relative command or script argument of an interpreter."""
+    words = iter(words)
+    command = next(words, "")
+    while _SHELL_PREFIX.fullmatch(command):
+        command = next(words, "")
+    if re.fullmatch(_INTERPRETER, os.path.basename(command)) or command in (
+            ".", "source"):
+        command = next(words, "")
+    path = _SCRIPT_TOKEN.fullmatch(command)
+    if path and not Path(path[1]).is_absolute() and ".." not in Path(path[1]).parts:
+        return Path(path[1]).as_posix()
+    return None
+
+
+def _shell_scripts(text):
+    for line in text.replace("\\\n", "").splitlines():
+        try:
+            lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+            lexer.whitespace_split = True
+            words = list(lexer)
+        except ValueError:     # e.g. a multi-line quoted shell string
+            continue
+        command = []
+        for word in words + [";"]:
+            if word and all(ch in "();&|" for ch in word):
+                if path := _invoked_script(command):
+                    yield path
+                command = []
+            else:
+                command.append(word)
+
+
+def _python_scripts(text):
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return
+    for node in ast.walk(tree):
+        if (not isinstance(node, ast.Call) or not node.args
+                or not isinstance(node.func, ast.Attribute)
+                or not isinstance(node.func.value, ast.Name)
+                or node.func.value.id != "subprocess"
+                or node.func.attr not in ("run", "call", "check_call",
+                                          "check_output", "Popen")):
+            continue
+        arg = node.args[0]
+        if isinstance(arg, (ast.List, ast.Tuple)):
+            words = [e.value if isinstance(e, ast.Constant)
+                     and isinstance(e.value, str) else "" for e in arg.elts]
+            if path := _invoked_script(words):
+                yield path
+
+
+def _test_cmd_paths(test_cmd, repo):
+    """Follow literal invocations from the test command, up to three hops.
+
+    Inspect root-relative shell commands and Python subprocess argument lists
+    in small, regular repo files. No evaluation of variables or shell code.
+    """
+    paths = {m[1] for m in re.finditer(
+        r"(?<![\w./-])(?:\./)?" + PATH_RE.pattern, test_cmd)}
+    pending = set(_shell_scripts(test_cmd))
+    paths.update(pending)
+    if not repo or not pending:
+        return paths
+    root = Path(repo).resolve()
+    for _ in range(TEST_SCRIPT_DEPTH):
+        reached = set()
+        for path in pending:
+            try:
+                script = (root / path).resolve()
+                if not script.is_relative_to(root) or not script.is_file():
+                    continue
+                with script.open("rb") as f:
+                    content = f.read(TEST_SCRIPT_BYTES + 1)
+                if len(content) <= TEST_SCRIPT_BYTES:
+                    read = _python_scripts if script.suffix == ".py" else _shell_scripts
+                    reached.update(read(content.decode("utf-8")))
+            except (OSError, RuntimeError, UnicodeError):
+                continue
+        pending = reached - paths
+        paths.update(pending)
+        if not pending:
+            break
+    return paths
 
 
 def named_script(ctx):
-    """A ``scripts/`` or ``tests/`` path named in 5 or more task details
-    over 3 or more sprints, one of them recent; never the project's test
-    command (pm runs it at review and merge)."""
+    """Count a script once per brief that uses it as a step."""
     named = {}
-    skip = _test_cmd_paths(ctx.data["test_cmd"])
     for slug, sents in ctx.sentences().items():
+        changed, used = set(), set()
         for raw in sents:
-            if "scripts/" not in raw and "tests/" not in raw:
-                continue
-            paths = {m.group(1) for m in PATH_RE.finditer(raw)}
-            if paths and not ctx.pm_wrote(norm(raw)):
-                for p in paths:
-                    named.setdefault(p, set()).add(slug)
+            line = _BULLET.sub("", raw)
+            edit = _EDIT_SCRIPT.match(line)
+            run = _RUN_SCRIPT.match(line)
+            if edit:
+                if not ctx.pm_wrote(norm(raw)):
+                    changed.add(edit[1])
+            elif run:
+                if not ctx.pm_wrote(norm(raw)):
+                    used.add(run[1])
+            else:
+                for use in _SCRIPT_USE.finditer(line):
+                    if (not _REPORTED_FAILURE.match(line, use.end())
+                            and not ctx.pm_wrote(norm(raw))):
+                        used.add(use[1])
+        for path in used - changed - ctx.test_paths:
+            named.setdefault(path, set()).add(slug)
+
     out = []
     for path in sorted(named):
         slugs = named[path]
-        if path in skip:
-            continue
         sprints = _enough(ctx, slugs)
         if sprints is None:
             continue
+        span = "%s over %s" % (_n(len(slugs), "brief"),
+                               _n(len(sprints), "sprint"))
+        counted = "used as a step in %s" % span
         out.append(suggestion(
             "named_script", path, "check",
-            "Briefs told workers to run `%s` %s over %s. A check could ask "
-            "for its result before a merge." % (
-                path, _n(len(slugs), "time"), _n(len(sprints), "sprint")),
-            "briefs", "named in %s over %s" % (_n(len(slugs), "brief"),
-                                              _n(len(sprints), "sprint")),
+            "`%s` was %s. A check could require evidence from that script "
+            "before a merge." % (path, counted),
+            "briefs", counted,
             len(slugs), sprints, ctx.in_window(slugs),
             tasks=ctx.newest(slugs), plugin=path))
     return out
@@ -662,28 +805,31 @@ def _bug_areas(ctx):
 
 
 def problem_returns(ctx):
-    """A knowledge base problem with 5 or more attempts from 3 or more
-    tasks, one attempt recent; or a QA bug area with 5 or more bugs over 3
-    or more sprints, one bug recent."""
+    """Five or more KB attempts across 3 sprints or from 5 tasks, or
+    five or more QA bugs across 3 sprints. Both need a recent occurrence."""
     out = []
     for e in ctx.data["kb"] or ():
         att = [a for a in e["attempts"] if a["task"] not in ctx.filed]
         tasks = [a["task"] for a in reversed(att) if a["task"]]
-        sprints = ctx.clock.newest_first(ctx.clock.at(a["created"])
-                                         for a in att)
-        recent = sum(1 for a in att
-                     if ctx.clock.at(a["created"]) in ctx.clock.window)
-        if (len(att) < MIN_ATTEMPTS or len(set(tasks)) < MIN_ATTEMPT_TASKS
-                or not recent):
+        windows = [ctx.clock.at(a["created"]) for a in att]
+        sprints = ctx.clock.newest_first(windows)
+        recent = sum(s in ctx.clock.window for s in windows)
+        spread = (len(sprints) >= MIN_SPRINTS
+                  or len(set(tasks)) >= MIN_ATTEMPT_TASKS)
+        if len(att) < MIN_ATTEMPTS or not spread or not recent:
             continue
         bad = sum(1 for a in att if a["status"] in ("failed", "mixed"))
+        # Repeated successful remedies suggest guidance worth sharing.
+        page = all(a["status"] == "worked" for a in att)
+        tail = ("A convention page could carry the prevention guidance "
+                "into briefs." if page else
+                "A check could catch it before a merge.")
         out.append(suggestion(
-            "problem_returns", "kb:" + e["slug"], "check",
-            "The problem %s needed %s from %s%s. A check could catch it "
-            "before a merge." % (
+            "problem_returns", "kb:" + e["slug"], "page" if page else "check",
+            "The problem %s needed %s from %s%s. %s" % (
                 _quote(e["title"], 100), _n(len(att), "attempt"),
                 _n(len(set(tasks)), "task"),
-                ", %d failed or mixed" % bad if bad else ""),
+                ", %d failed or mixed" % bad if bad else "", tail),
             "attempts", "%s from %s" % (_n(len(att), "attempt"),
                                         _n(len(set(tasks)), "task")),
             len(att), sprints, recent,
@@ -709,6 +855,38 @@ def problem_returns(ctx):
             len(bugs), sprints, ctx.in_window(slugs),
             tasks=ctx.newest(slugs), plugin=names[0]))
         out[-1]["_names"] = names
+    return out
+
+
+def repeated_triage(ctx):
+    """Group colon-delimited title prefixes by filing source and sprint."""
+    groups = {}
+    for row in ctx.data["triage"]:
+        prefix, colon, detail = row["title"].partition(":")
+        prefix = " ".join(prefix.casefold().split())
+        sprint = ctx.clock.at(row["created"])
+        if colon and detail.strip() and 0 < len(prefix) <= 80 and sprint:
+            groups.setdefault((row["source"], prefix), []).append((row, sprint))
+    out = []
+    for (source, prefix), items in groups.items():
+        sprints = ctx.clock.newest_first(s for _, s in items)
+        if (len(items) < MIN_TRIAGE or len(sprints) < MIN_SPRINTS
+                or not ctx.clock.fresh(sprints)):
+            continue
+        duplicates = sum(row["status"] == "duplicate" for row, _ in items)
+        counted = "%s over %s%s" % (
+            _n(len(items), "triage item"), _n(len(sprints), "sprint"),
+            " (%d closed as duplicates)" % duplicates if duplicates else "")
+        newest = sorted((row for row, _ in items),
+                        key=lambda row: (row["created"], row["id"]), reverse=True)
+        out.append(suggestion(
+            "repeated_triage", "%s:%s" % (source, prefix), "command",
+            "Triage recorded %s with the title prefix %s from the %s source. "
+            "A command could handle the repeated filing." % (
+                counted, _quote(prefix), source),
+            "triage items", counted, len(items), sprints,
+            sum(s in ctx.clock.window for _, s in items),
+            triage=[row["id"] for row in newest], plugin=prefix))
     return out
 
 
@@ -877,7 +1055,7 @@ def suggest(conn, project, now=None, all=False, repo=None, taken=None):
         return out
     ctx = Ctx(data, repo)
     found = (repeated_task(ctx) + brief_step(ctx) + named_script(ctx)
-             + problem_returns(ctx) + same_request(ctx))
+             + problem_returns(ctx) + same_request(ctx) + repeated_triage(ctx))
     areas = frozen_areas(data["pages"])
     found = [c for c in found if not is_frozen(c, areas, ctx.by_slug)]
     taken = set(installed_names(repo) if taken is None else taken)
@@ -905,6 +1083,13 @@ def suggest(conn, project, now=None, all=False, repo=None, taken=None):
         if a["answer"] != "create" and not all:
             continue
         s = current.get(sid) or _stub(sid, a)
+        # The name the answer recorded: once its folder arrived, a fresh
+        # count sees that name taken and would propose NAME-2.
+        s["plugin"] = a.get("plugin") or s.get("plugin")
+        if a["answer"] == "create":
+            s["kind"] = a.get("kind") or s["kind"]
+            if s["kind"] == "page":
+                s["plugin"] = None
         if a.get("arrived"):
             # Whether the user enabled it since (pmtool.plugin_suggest_arrive).
             from pmtool import plugin_suggest_arrive
@@ -992,6 +1177,8 @@ def _detail(s):
                                       else ""))
     if ev["kb"]:
         shown.append("knowledge base: %s" % ", ".join(ev["kb"]))
+    if ev["triage"]:
+        shown.append("triage: %s" % ", ".join("#%d" % i for i in ev["triage"]))
     if ev["requests"]:
         shown.append("requests: %s" % ", ".join("#%d" % r
                                                 for r in ev["requests"]))

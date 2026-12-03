@@ -7,9 +7,12 @@ _root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 if _root not in sys.path:
     sys.path.insert(0, _root)
 
-if __name__ == "__main__" and sys.argv[1:] == ["--version"]:
+if __name__ == "__main__" and sys.argv[1:] == ["--version"] and not any(
+        name in os.environ for name in
+        ("PM_SKILL_RUN", "PM_SKILL_SEGMENT", "PM_SKILL_TOKEN")):
     # The line argparse prints for it, without loading the CLI, its
-    # parser and the database layer (tests/test_startup_imports.py).
+    # parser and the database layer (tests/test_startup_imports.py). Not
+    # for a saved job run: cli.main sends it to that run's command gate.
     import pmtool
     sys.stdout.write("pm %s\n" % pmtool.__version__)
     sys.exit(0)

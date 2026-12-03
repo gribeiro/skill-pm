@@ -34,7 +34,8 @@ from tests.clock_jump import ClockJump
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PW = serve_procs.proc_watch()
-FAKES = ("fake_assistant.py", "fake_analyst.py", "fake_owner.py")
+FAKES = ("fake_assistant.py", "fake_analyst.py", "fake_owner.py",
+         "fake_skill_drafter.py")
 
 # A helper that ignores SIGTERM and has a child in its group: the
 # watchdog must still stop both.

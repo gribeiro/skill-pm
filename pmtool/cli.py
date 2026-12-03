@@ -2202,7 +2202,7 @@ def _merge_guard(t):
                       "pass --force" % (slug, slug))
 
 
-def _close_run_after_merge(ctx, t, data, lines):
+def _close_run_after_merge(ctx, t, data, lines, *, tested_sha=None):
     """Close the task's open worker run, if any, as ``ok`` after a merge.
 
     Sets ``data["run_closed"]`` (the ``run_finish`` data, or None) and
@@ -2215,18 +2215,18 @@ def _close_run_after_merge(ctx, t, data, lines):
         lines.append("warning: closed open run #%d of %s (closed by pm merge)"
                      % (closed["run"], t["slug"]))
     data["run_closed"] = closed
-    # A reminder, never a refusal: attempts this task's runs recorded in
-    # the knowledge base with no outcome yet (pmtool.kb_brief.reminder),
-    # or the question when the task recorded nothing, unless `pm run
-    # finish` already asked it for the run this merge lands.
-    from pmtool import kb_brief
-    data["kb_reminder"] = kb_brief.reminder(
-        ctx.conn, ctx.project, t["slug"],
-        ask=closed is not None or not runs.list_runs(ctx.conn, ctx.project,
-                                                     t["slug"]))
+    from pmtool import kb_run_records
+    sha = data.get("merge_sha") or data.get("sha")
+    checked_sha = tested_sha or (
+        sha if (data.get("tests") or {}).get("returncode") == 0 else None)
+    summary = kb_run_records.merge_pass(
+        ctx.conn, ctx.project, t["slug"], checked_sha)
+    if summary is not None and closed and closed.get("kb"):
+        summary = dict(closed["kb"],
+                       outcomes=closed["kb"]["outcomes"] + summary["outcomes"])
+    data["kb_reminder"] = kb_run_records.reminder(summary)
     if data["kb_reminder"]:
-        lines.append(("" if data["kb_reminder"].get("nothing_recorded")
-                      else "warning: ") + data["kb_reminder"]["text"])
+        lines.append(data["kb_reminder"]["text"])
     # A finished spike's write-up becomes its knowledge base page, read
     # from the merged tree (pmtool.kb_spike; never refuses the merge).
     from pmtool import kb_spike
@@ -2243,7 +2243,7 @@ def cmd_merge(ctx, args):
     # rewrites the checkout, a module imported here for the first time is
     # the new code over the old modules already loaded (that ended the
     # roadmap-store merge in an AttributeError; pmtool/board_refresh.py).
-    from pmtool import (board_refresh, flaky, kb_brief,  # noqa: F401
+    from pmtool import (board_refresh, flaky, kb_run_records,  # noqa: F401
                         kb_spike, merge_train, plugin_suggest_arrive, runs,
                         squad_checks)
     args.wait_s, leftover = merge_train.parse_wait(getattr(args, "wait",
@@ -2273,11 +2273,19 @@ def cmd_merge(ctx, args):
         targets = [target]
     with merge_train.merge_lock(ctx.project, targets, wait=args.wait_s,
                                 branches=branches):
-        if getattr(args, "into", None):
-            from pmtool import squad_merge
-            data, text = squad_merge.merge_into_squad(ctx, args, t)
-        else:
-            data, text = _merge_into_base(ctx, args, t)
+        try:
+            if getattr(args, "into", None):
+                from pmtool import squad_merge
+                data, text = squad_merge.merge_into_squad(ctx, args, t)
+            else:
+                data, text = _merge_into_base(ctx, args, t)
+        except gitops.MergeError as e:
+            if "tests" in e.info:
+                failure = e.info["tests"].get("_failure", {"failed_tests": []})
+                reminder = kb_run_records.merge_failure(
+                    ctx, t, branches[0], target, failure)
+                e.info["merge_failure"] = dict(failure, kb_reminder=reminder)
+            raise
         lines = [text] if text else []
         _close_run_after_merge(ctx, t, data, lines)
     if not getattr(args, "into", None):
@@ -2769,7 +2777,7 @@ def _emit_json(obj, stream=None):
                             ensure_ascii=False, default=str) + "\n")
 
 
-def _fail(msg, as_json, usage=None):
+def _fail(msg, as_json, usage=None, merge_failure=None):
     # Secret- and generated-looking values never reach the terminal, logs
     # or transcripts, whatever raised the error (pmtool.usage_mask). Names
     # pm made itself (usage_mask.own) stay readable, except in a usage
@@ -2785,8 +2793,19 @@ def _fail(msg, as_json, usage=None):
     sys.stderr.write("pm: error: %s\n" % msg)
     if usage:
         sys.stderr.write(usage + "\n")
+    data = {"error": msg}
+    if merge_failure is not None:
+        from pmtool import merge_test_failures
+        from pmtool import text_mask
+        data.update(text_mask.mask_value(merge_failure))
+        if not as_json:
+            for line in merge_test_failures.text_lines(merge_failure):
+                sys.stderr.write(ref_fence.error_text(usage_mask.elide(line))
+                                 + "\n")
+            if merge_failure.get("kb_reminder"):
+                sys.stderr.write(merge_failure["kb_reminder"]["text"] + "\n")
     if as_json:
-        _emit_json({"error": msg})
+        _emit_json(data)
     return 2
 
 
@@ -2849,6 +2868,13 @@ def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     argv = list(argv)
+    from pmtool import hosts
+    if hosts.is_skill():
+        # A Skill board saved job run: its own gate and typed commands, in
+        # this process, before the parser, plugins and global options, with
+        # no way back to the general dispatcher (docs/skill-board.md, 4).
+        from pmtool import skill_commands
+        return skill_commands.main(argv)
     off = _plugins_off(argv)
     deferred = []  # a read's plugin mount, waiting (_mount_plugins)
     # Git answers that can't change during this command are asked once
@@ -2914,7 +2940,10 @@ def _main(argv, plugins=True, deferred=None):
             OSError) as e:
         # A command's own checks may fail before it opens the database:
         # the home's refusal still comes first.
-        return _fail(_unsettled_home(argv) or _err_text(e), ctx.json)
+        refused = _unsettled_home(argv)
+        failure = (e.info.get("merge_failure")
+                   if isinstance(e, gitops.MergeError) and not refused else None)
+        return _fail(refused or _err_text(e), ctx.json, merge_failure=failure)
     finally:
         ctx.close()
 

@@ -56,6 +56,25 @@ NEVER_STARTS = {
         "runs codex --version and codex debug models only",
     ("POST", "models/<name>/test"):
         "for a codex model, codex --version, login status and debug models",
+    # Skill board saved job runs (pmtool/routes/skill_runs.py) do start an
+    # agent, with the user's full file and network access: so they are not
+    # a device's agent action at all but this computer's only
+    # (lan_rules.LOOPBACK_ONLY), refused to any network client before the
+    # handler runs (docs/skill-board.md).
+    ("POST", "skills/<project>/jobs/<slug>/run"):
+        "loopback only: a device can never start a saved job run",
+    ("POST", "skills/<project>/runs/<id>/answer"):
+        "loopback only: a device can never resume a saved job run",
+    # A saved job drafted from your words (pmtool/routes/skill_drafts.py):
+    # starting, answering and retrying a draft start its assistant, and
+    # stay on this computer (lan_rules.LOOPBACK_ONLY); a device may read
+    # drafts, and a read never starts one.
+    ("POST", "skills/<project>/drafts"):
+        "loopback only: a device can never start a draft's assistant",
+    ("POST", "skills/<project>/drafts/<id>/answers"):
+        "loopback only: a device can never resume a draft's assistant",
+    ("POST", "skills/<project>/drafts/<id>/retry"):
+        "loopback only: a device can never restart a draft's assistant",
 }
 
 

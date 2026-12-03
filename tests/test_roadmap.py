@@ -639,7 +639,11 @@ class WhoMayDoWhat(Base):
                  ["sprint", "show", "S"], ["milestone", "list"],
                  ["milestone", "show", "x"], ["kb", "list"],
                  ["kb", "show", "x"], ["kb", "search", "x"], ["kb", "brief"],
-                 ["pm", "status"])
+                 ["pm", "status"], ["skill", "list"], ["skill", "show", "x"],
+                 ["skill", "history"], ["skill", "result", "1"],
+                 ["skill", "schedule", "show", "x"],
+                 ["skill", "schedule", "history", "x"],
+                 ["skill", "schedule", "status"])
         found = {pm_gate.handler_name(parser.parse_args(a).func)
                  for a in lines}
         self.assertEqual(found, set(pm_gate.OWNER_READS))

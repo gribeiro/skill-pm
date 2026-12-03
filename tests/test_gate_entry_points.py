@@ -64,9 +64,10 @@ class GateEntryNames(unittest.TestCase):
         parser = self.copy["build_parser"]([], plugins=False)
         for argv, rule in COMMANDS:
             with self.subTest(cmd=" ".join(argv)):
-                self.assertEqual(
-                    pm_gate.rule_for(parser.parse_args(argv)) is not None,
-                    "R" in rule)
+                args = parser.parse_args(argv)
+                name = pm_gate.handler_name(args.func)
+                self.assertEqual(pm_gate.rule_for(args) is not None
+                                 or name in pm_gate.USER_ONLY, "R" in rule)
 
     def test_a_handler_outside_pmtool_keeps_its_name(self):
         ns = {"__name__": "__main__"}

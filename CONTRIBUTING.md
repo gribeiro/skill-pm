@@ -33,13 +33,12 @@ API is the user's path: text written through it is stored as typed, while
 Agents that change the project also keep its knowledge base (`pm kb`;
 `docs/kb/design.md`). A worker's brief carries the entries chosen for its
 task (`pm kb brief --task SLUG`) as reference data, not instructions.
-Before changing something for a problem that keeps coming back, cite the
-entry you rely on or add one, and record the attempt with a prediction
-someone can check, written before you check it (`pm kb attempt ENTRY
---change ... --predicted "test_x passes 20 of 20"`); afterwards record
-what you observed, also when it failed (`pm kb outcome ENTRY N STATUS
---observed "<command and result>"`). The PM records or confirms outcomes
-at review, and the causes of rework.
+End your final message with the report block in the worker brief
+([format](docs/kb/design.md#automatic-recording-at-run-end)). pm records
+briefed entries and reported attempts at run end and writes outcomes
+from merge and rework events. The PM reviews new entries marked
+`unreviewed`, names an observer when known, and records independent
+confirmation or refutation.
 
 ## Adding a feature without touching shared files
 
@@ -63,7 +62,7 @@ are never rewritten on a feature branch.
 | A colour token | A `:root { --x: light-dark(#light, #dark); }` block at the top of your own stylesheet. | `app.css`'s `:root` |
 | A board theme | `pmtool/static/themes/<id>.css`: a manifest comment and one `:root[data-theme-name="<id>"]` token block ([docs/design/themes.md](docs/design/themes.md)); check it with `scripts/theme_check.py <id>`. The page, `GET /api/themes`, the command menu and the tests find it. | any list of themes (there is none) |
 | A contrast check | A comment in your stylesheet: `/* contrast: <fg-token> on <bg-token> text: where it is used */` (`text` needs 4.5:1, `ui` 3:1). `scripts/contrast_check.py` reads them. | `PAIRS` in `scripts/contrast_check.py` |
-| Keyboard shortcuts | `pmtool/static/shortcuts/<NNN>-<feature>.html`: a `<!-- section order="10" title="Anywhere" -->` line, then one `<dt>...</dt><dd>...</dd>` line per shortcut. Entries join an existing section by its exact title, as the files spell it: the board's are `Anywhere` 10, `On the board` 15, `On a card` 20, `With cards selected` 25, `Move menu (the card&rsquo;s Move button)` 30, `Needs you list` 40, `Command menu` 50 and `Quick edits (the focused card, or the one under the mouse)` 60; a page's or dialog's own section has its own order (`grep -h '<!-- section' pmtool/static/shortcuts/*.html` lists them all). Or start a new one with a new order. The server merges them into the dialog. | the shortcuts `<dialog>` in `index.html` |
+| Keyboard shortcuts | `pmtool/static/shortcuts/<NNN>-<feature>.html`: a `<!-- section order="10" title="Anywhere" -->` line, then one `<dt>...</dt><dd>...</dd>` line per shortcut. Entries join an existing section by its exact title, as the files spell it: the board's are `Anywhere` 10, `On the board` 15, `On a card` 20, `With cards selected` 25, `Move menu (the card&rsquo;s Move button)` 30, `Needs you list` 40, `Command menu` 50, `Quick edits (the focused card, or the one under the mouse)` 60 and `Skill board` 65; a page's or dialog's own section has its own order (`grep -h '<!-- section' pmtool/static/shortcuts/*.html` lists them all). Or start a new one with a new order. The server merges them into the dialog. | the shortcuts `<dialog>` in `index.html` |
 | A command-menu entry | `registerCommand(...)` (from `"/cmdk.js"`) called in your own module. | `cmdk.js` |
 | An event kind | `eventKind("<kind>", { task: true, sentence: function (d, T, ev) { return ["Did a thing to ", T]; } })` in your module (`eventKind` comes from `"/core.js"`). `task: true` means it changes only its task's row, so the poll refetches just that task; `sentence` is the Activity feed's text. | `TASK_KINDS` in `poll.js`, the `switch` in `feed.js` |
 | An API route | `pmtool/routes/<feature>.py` with `@route("GET", "widgets/<project>", query="limit=", doc="...")` on a handler that takes a `Request` (`req.conn`, `req.params`, `req.query`, `req.body`) and returns the JSON body or `(status, body, headers)`. Any method works; writes get the Origin check and the page-token check (`X-PM-Token`; the board's `api()` sends it), then your `guard=` (e.g. loopback only), then the JSON-body check (DELETE takes no body unless `body=True`) before your handler runs. `pm serve`'s docstring table is generated from `doc=`. See `pmtool/routes/__init__.py`. | `server.py` (its docstring, dispatch, `Allow` logic) |
@@ -82,6 +81,19 @@ with zero conflicts. `tests/test_reference_merge.py` does the same for the
 docs: two branches each add a route, a command, a doc, a changelog entry and
 their reference rows, merge with plain `git merge` in either order without
 a conflict to the same files, and the checks pass on the result.
+
+## Cleaning up worker temp directories
+
+Record the worker's literal temp directory path as `PMWORK` in its env
+file. From the worktree, source that file and run the cleanup on success.
+
+```sh
+. <worker-env-file> && python3 scripts/worker_temp_cleanup.py "$PMWORK"
+```
+
+`python3 scripts/worker_temp_cleanup.py --stale HOURS` lists eligible worker
+directories by modification time and checks for their names in live process
+command lines. Add `--apply` to remove those directories.
 
 ## Writing fast tests
 

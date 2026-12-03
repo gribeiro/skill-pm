@@ -23,6 +23,30 @@ from pmtool import hosts
 
 FORCE_FLAG = "--force-pm"
 
+SKILL_CLI = "pmtool.skill_cli."
+SKILL_RUN_CMD = "pmtool.skill_run_cmd."
+SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
+SKILL_DRAFT_CMD = "pmtool.skill_draft_cmd."
+SKILL_MARKERS = hosts.SKILL_MARKERS
+USER_ONLY = frozenset(
+    [SKILL_CLI + "cmd_" + command
+     for command in ("add", "edit", "copy", "delete")] +
+    [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")] +
+    [SKILL_SCHEDULE_CMD + "cmd_" + command for command in
+     ("set", "pause", "resume", "skip_next", "run_now", "remove",
+      "pause_all", "resume_all", "limit")] +
+    # A draft from your words: starting its assistant, answering it,
+    # saving it as a job, stopping, retrying or discarding it.
+    [SKILL_DRAFT_CMD + "cmd_" + command for command in
+     ("start", "answer", "save", "cancel", "retry", "discard")])
+USER_ONLY_TEXT = "Only you can change saved jobs."
+SKILL_INACTIVE = "This saved job run is no longer accepting commands."
+# Delegated roles a saved job run must not carry along with its markers.
+SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
+                   hosts.INSIGHTS_ENV, hosts.SQUAD_ENV, hosts.PARENT_ENV,
+                   hosts.DRAFT_ENV)
+
+
 PM = "pm"                  # the PM session only
 PM_OR_LEAD = "pm-or-lead"  # also squad leads (for their own squad's work)
 MERGE = "merge"            # leads: only --into squad/<their squad>
@@ -95,6 +119,10 @@ OWNER_READS = (  # handler names: tests/test_roadmap.py names each command
     "pmtool.milestone_cli.cmd_list", "pmtool.milestone_cli.cmd_show",
     "pmtool.kb_cli.cmd_list", "pmtool.kb_cli.cmd_show",
     "pmtool.kb_cli.cmd_search", "pmtool.kb_cli.cmd_brief",
+    SKILL_CLI + "cmd_list", SKILL_CLI + "cmd_show",
+    SKILL_RUN_CMD + "cmd_history", SKILL_RUN_CMD + "cmd_result",
+    SKILL_SCHEDULE_CMD + "cmd_show", SKILL_SCHEDULE_CMD + "cmd_history",
+    SKILL_SCHEDULE_CMD + "cmd_status",
     "pmtool.hosts_cli.cmd_pm_status",
 )
 
@@ -112,6 +140,18 @@ ANALYST_READS = OWNER_READS + (  # tests/test_insights_store.py names them
     # pm insights answer: the session pm started for a question answers it
     # (insights-dialogue; the command checks the question is its own).
     "pmtool.insights_ask_cmd.cmd_answer",
+)
+
+# The assistant that writes a saved job draft (``PM_SKILL_DRAFT``,
+# docs/skill-board.md, "Draft a saved job from words") only proposes: it
+# may read its draft and the saved jobs and record questions or a draft
+# (pmtool.skill_draft checks it is that draft's run), and nothing else, so
+# it never saves, runs or changes a job, files tasks or starts anything.
+# Checked whether or not hosts are on.
+DRAFTER_COMMANDS = (  # tests/test_skill_draft.py names each command
+    SKILL_DRAFT_CMD + "cmd_show", SKILL_DRAFT_CMD + "cmd_ask",
+    SKILL_DRAFT_CMD + "cmd_propose",
+    SKILL_CLI + "cmd_list", SKILL_CLI + "cmd_show",
 )
 
 # Commands that never touch the database for the heartbeat: `pm home`
@@ -218,13 +258,22 @@ def check(ctx, args, force=False, environ=None):
     if force and rule is None:
         raise Refused("%s only applies to PM-only commands (%s)"
                       % (FORCE_FLAG, pm_only_text()))
+    name = handler_name(getattr(args, "func", None))
     role = hosts.role_of(environ)
+    if role == "skill":
+        # cli.main hands a saved job run to its own gate before the parser
+        # (check_skill); one that got here anyway gets nothing.
+        raise Refused(SKILL_INACTIVE)
+    if name in USER_ONLY and role != "user":
+        raise Refused(USER_ONLY_TEXT)
     if role == "user":
         return None  # the user is never recorded, never refused
     if role == "owner":
         return _owner(args, rule)
     if role == "analyst":
         return _analyst(args, rule)
+    if role == "drafter":
+        return _drafter(args, rule)
     if not hosts.active(environ):
         return None
     # Only now the session ids: checking one compiles the masker's
@@ -241,6 +290,30 @@ def check(ctx, args, force=False, environ=None):
         hosts.warn("couldn't check the PM role (%s: %s); running the command"
                    " anyway" % (type(e).__name__, e))
         return None
+
+
+def check_skill(environ=None):
+    """``(run, segment, token)`` from a saved job run's markers, or
+    :class:`Refused` (:data:`SKILL_INACTIVE`): incomplete markers, no
+    ``PM_AGENT=1``, a delegated role beside them, a malformed run id,
+    segment or token. Called by :mod:`pmtool.skill_commands` before it
+    opens the database; the token itself is checked there, against the
+    run's stored digest. These checks catch mistakes in an ordinary pm
+    call (docs/skill-board.md, section 4); they are not a security
+    boundary against the account that runs the model."""
+    import os
+    import re
+    env = os.environ if environ is None else environ
+    values = [env.get(name) for name in SKILL_MARKERS]
+    if any(v is None for v in values) or env.get("PM_AGENT") != "1" or \
+            any(env.get(name) for name in SKILL_CONFLICTS):
+        raise Refused(SKILL_INACTIVE)
+    run, segment, token = values
+    if not re.fullmatch(r"[1-9][0-9]{0,17}", run) or \
+            segment not in ("1", "2") or \
+            not re.fullmatch(r"[0-9a-f]{64}", token):
+        raise Refused(SKILL_INACTIVE)
+    return int(run), int(segment), token
 
 
 def _check(ctx, args, rule, actor, force):
@@ -398,6 +471,18 @@ def _analyst(args, rule):
                   "approves anything")
 
 
+def _drafter(args, rule):
+    """A saved job draft's assistant: :data:`DRAFTER_COMMANDS` only."""
+    name = handler_name(getattr(args, "func", None))
+    if rule is None and name in DRAFTER_COMMANDS:
+        return "drafter"
+    raise Refused("the saved job drafting assistant only writes a draft: it "
+                  "may read its draft and the saved jobs (pm skill draft "
+                  "show, pm skill list|show) and use pm skill draft ask and "
+                  "propose. It never saves, runs or changes a saved job, "
+                  "files tasks or starts anything: the user saves the draft")
+
+
 def _delegate(args, rule, command, actor):
     """A process pm started: a lead may run its squad's share, nobody
     else (no --force-pm: no user is there to allow it)."""
@@ -412,7 +497,8 @@ def _delegate(args, rule, command, actor):
     who = {"lead": "a squad lead", "worker": "a pm worker run",
            "assistant": "the request assistant",
            "owner": "the product owner run",
-           "analyst": "the Insights analyst run"}[actor["role"]]
+           "analyst": "the Insights analyst run",
+           "drafter": "the saved job drafting assistant"}[actor["role"]]
     if actor["role"] == "lead":
         if rule == PM_OR_LEAD:
             return "lead"

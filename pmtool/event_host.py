@@ -46,7 +46,9 @@ def _env_key(env):
         _ENV_KEYS = tuple(sorted(set(
             plugin_trust.AGENT_ENVS) | set(hosts.SESSION_ENVS.values()) |
             {plugin_trust.AGENT_ENV, hosts.PARENT_ENV, "PM_WORKER_TASK",
-             "PM_REQUEST", hosts.ROADMAP_ENV, hosts.INSIGHTS_ENV}))
+             "PM_REQUEST", hosts.ROADMAP_ENV, hosts.INSIGHTS_ENV,
+             hosts.DRAFT_ENV} |
+            set(hosts.SKILL_MARKERS)))
     return tuple(env.get(k) for k in _ENV_KEYS)
 
 

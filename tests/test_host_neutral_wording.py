@@ -132,6 +132,15 @@ ALLOWED = [
     ("docs/agent-guard.md", "launched the real `claude` it found on "
      "`PATH`", BINARY),
     ("docs/agent-guard.md", "`claude` (squad", BINARY),
+    ("docs/agent-guard.md", "`claude` or `codex` through `agent_guard.which` "
+     "before the run is claimed", BINARY),
+    ("docs/skill-board.md", "stock `claude` or `codex` program, exactly as",
+     RUNNER),
+    ("docs/skill-board.md", "- Claude: `claude -p --model ID", RUNNER),
+    ("docs/skill-board.md", "reported (Claude) or estimated from the "
+     "registry price (Codex)", RUNNER),
+    ("docs/skill-board.md", "goes on stdin for Claude too (`claude -p`",
+     RUNNER),
     ("docs/agent-guard.md", "leads, the `claude` worker runner", BINARY),
     ("docs/agent-guard.md", "pm did not start the real claude", BINARY),
     ("docs/agent-guard.md", "`PM_CLAUDE_BIN=/nonexistent/claude`", BINARY),
@@ -248,6 +257,8 @@ ALLOWED = [
     ("docs/spikes/mixed-model-routing.md", None, RECORD),
     ("docs/spikes/skill-board.md", "existing *claude* or *codex* login", RUNNER),
     ("docs/spikes/skill-board.md", "headless Claude profile", RUNNER),
+    ("docs/spikes/skill-schedules.md", "Claude remaining-budget flag, Codex "
+     "captured estimate", RUNNER),
     ("docs/spikes/skill-board.md", "its runner is Claude-only", ASSISTANT),
     ("docs/spikes/skill-board.md", "Reuse the worker Claude stream profile", RUNNER),
     ("docs/spikes/skill-board.md", "Parse the latest cumulative Claude result",
@@ -256,6 +267,8 @@ ALLOWED = [
     ("docs/spikes/skill-board.md", "Priced is true for the Claude runner", RUNNER),
     ("docs/spikes/skill-board.md", "Run one Claude model and one Codex model",
      RUNNER),
+    ("docs/spikes/skill-schedules.md", "Claude remaining-budget flag",
+     "the scheduling design describes each runner's own cost source"),
     ("docs/spikes/tech-stack.md", None, RECORD),
     ("docs/squad-live-dogfood.md", None, RECORD),
     ("docs/squad-skill-dry-run.md", None, RECORD),

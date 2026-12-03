@@ -59,10 +59,35 @@ def _exists(path):
 
 def watch_paths(project):
     """The exit files to stat between full checks: those of the states
-    that say ``running`` and whose exit file does not exist yet."""
+    that say ``running`` and whose exit file does not exist yet, and the
+    per-segment exit stamps of Skill board saved job runs still running
+    (:func:`skill_exit_paths`)."""
     return [p for p in (_exit_file(st) for _, st in _states(project)
                         if st.get("status") == "running")
-            if p and not _exists(p)]
+            if p and not _exists(p)] + skill_exit_paths()
+
+
+def skill_exit_paths():
+    """``<PM_HOME>/skills/runs/<id>/<segment>/exit.json`` for each segment
+    folder whose wrapper started (``wrapper.log``) and has not written its
+    exit stamp yet. Files only: settlement itself is
+    :func:`pmtool.skill_runtime.reconcile`."""
+    base = os.path.join(paths.state_dir(), "skills", "runs")
+    out = []
+    try:
+        runs = os.listdir(base)
+    except OSError:
+        return out
+    for run in runs:
+        if not run.isdigit():
+            continue
+        for seg in ("1", "2"):
+            folder = os.path.join(base, run, seg)
+            stamp = os.path.join(folder, "exit.json")
+            if _exists(os.path.join(folder, "wrapper.log")) and \
+                    not _exists(stamp):
+                out.append(stamp)
+    return out
 
 
 def appeared(paths_):

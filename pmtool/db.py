@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 
-from pmtool import sprint_text
+from pmtool import skill_schedule_schema, sprint_text
 from datetime import datetime, timezone
 
 # The secret masker (pmtool.text_mask) is imported by the writes that use
@@ -849,6 +849,68 @@ MIGRATIONS = [
     """
     ALTER TABLE projects ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
     """,
+    # v23: Skill board saved jobs and their permanent run history.
+    """
+    CREATE TABLE skill_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+      slug TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      instructions TEXT NOT NULL,
+      commands_json TEXT NOT NULL,
+      read_folders_json TEXT NOT NULL,
+      write_folders_json TEXT NOT NULL,
+      model TEXT,
+      max_minutes INTEGER NOT NULL CHECK(max_minutes BETWEEN 1 AND 60),
+      budget_cents INTEGER CHECK(budget_cents BETWEEN 1 AND 10000),
+      revision INTEGER NOT NULL CHECK(revision > 0),
+      builtin_key TEXT,
+      builtin_version INTEGER,
+      builtin_hash TEXT,
+      created TEXT NOT NULL,
+      updated TEXT NOT NULL,
+      deleted TEXT,
+      UNIQUE(project, slug),
+      UNIQUE(project, builtin_key),
+      UNIQUE(project, id)
+    );
+
+    CREATE TABLE skill_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project TEXT NOT NULL,
+      job_id INTEGER NOT NULL,
+      job_revision INTEGER NOT NULL,
+      snapshot_json TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN
+        ('starting','running','waiting','stopping','succeeded','failed',
+         'stopped','timed_out','budget_reached')),
+      reason TEXT,
+      started TEXT NOT NULL,
+      updated TEXT NOT NULL,
+      ended TEXT,
+      segment INTEGER NOT NULL DEFAULT 1 CHECK(segment BETWEEN 1 AND 2),
+      runtime_json TEXT NOT NULL DEFAULT '{}',
+      question_json TEXT,
+      answer_json TEXT,
+      result_json TEXT,
+      usage_json TEXT,
+      FOREIGN KEY (project, job_id)
+        REFERENCES skill_jobs(project, id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX skill_runs_one_open ON skill_runs(job_id)
+      WHERE state IN ('starting','running','waiting','stopping');
+    CREATE INDEX skill_runs_history ON skill_runs(project, job_id, id DESC);
+    CREATE INDEX skill_runs_project_open ON skill_runs(project, state);
+    CREATE INDEX skill_run_events ON events(
+      project, CAST(json_extract(data, '$.skill_run') AS INTEGER), id)
+      WHERE CASE WHEN json_valid(data)
+               THEN json_type(data, '$.skill_run') = 'integer' END;
+    """,
+    # v24 belongs to saved-job sources. Replace this placeholder at landing.
+    "",
+    # v25: saved-job schedules and the shared allowance.
+    skill_schedule_schema.SQL,
 ]
 
 
@@ -1221,12 +1283,48 @@ def _check_enum(field, value):
 _on_log = None
 
 
+# Saved job attribution (docs/skill-board.md, section 4): the event fields
+# only :func:`attributed` sets; a caller's own values for them are dropped.
+# Per thread: the board serves requests on several at once.
+SKILL_FIELDS = ("skill_run", "skill_segment")
+_skill_scope = threading.local()
+
+
+@contextlib.contextmanager
+def attributed(run, segment):
+    """Tag every event this thread logs inside the block with saved job run
+    ``run`` and its ``segment`` (integers). Only pm's own run lifecycle and
+    the saved job command gate use it, after checking the run."""
+    if type(run) is not int or type(segment) is not int:
+        raise TypeError("a saved job run and segment are integers")
+    stack = _skill_scope.__dict__.setdefault("stack", [])
+    stack.append((run, segment))
+    try:
+        yield
+    finally:
+        stack.pop()
+
+
+def _attribute(data):
+    stack = getattr(_skill_scope, "stack", None)
+    if not isinstance(data, (dict, type(None))):
+        return data
+    if not stack and not (isinstance(data, dict) and any(
+            k in data for k in SKILL_FIELDS)):
+        return data
+    data = {k: v for k, v in (data or {}).items() if k not in SKILL_FIELDS}
+    if stack:
+        data["skill_run"], data["skill_segment"] = stack[-1]
+    return data
+
+
 def _log(conn, project, kind, task_id=None, data=None):
     # Secrets are masked in every event's data, whoever wrote it
     # (pmtool/text_mask.py): events are history and reach the Activity feed.
     from pmtool import text_mask
     from pmtool import event_host
-    data = text_mask.event_data(conn, data)
+    # Attribution after masking, from the checked scope only.
+    data = _attribute(text_mask.event_data(conn, data))
     row = (now(), project, task_id, kind, json.dumps(data or {},
                                                      sort_keys=True))
     try:
@@ -1785,6 +1883,10 @@ def update_task(conn, project, slug, on_change=None, log_extra=None,
                 data["changes"] = others
             data.update(log_extra or {})
             _log(conn, project, "status", tid, data)
+            if data["from"] == "review" and data["to"] == "in_progress":
+                from pmtool import kb_run_records
+                kb_run_records.after_move(conn, project, slug, data,
+                                          fields.get("notes"))
         else:
             data = {"changes": changes}
             data.update(log_extra or {})
@@ -2315,9 +2417,26 @@ def close_sprint(conn, project, name, carry_to=None):
 
 # ---------------------------------------------------------------- events
 
-def log_event(conn, project, kind, task_id=None, data=None):
-    with conn:
-        return _log(conn, project, kind, task_id, data)
+def log_event(conn, project, kind, task_id=None, data=None, *,
+              change=None, writer=None, text_fields=None):
+    """Log an event, or apply a text-bearing change with its event.
+
+    A change receives the prepared text fields and returns (result, event
+    data). None event data omits the event for an unchanged row. Both the
+    change and its event commit in the same transaction.
+    """
+    if change is None:
+        with conn:
+            return _log(conn, project, kind, task_id, data)
+
+    from pmtool import text_mask
+    with write_tx(conn):
+        fields = dict(text_fields or {})
+        text_mask.prepare_fields(conn, writer, fields, fields)
+        result, event_data = change(fields)
+        if event_data is not None:
+            _log(conn, project, kind, task_id, event_data)
+        return result
 
 
 def list_events(conn, project=None, task_id=None, limit=50, since=None,

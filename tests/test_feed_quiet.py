@@ -69,6 +69,9 @@ class TestClassification(unittest.TestCase):
         # Drafts of images added to or removed from an answer being written
         # (shots-store-api; docs/spikes/needs-you-images.md, section 5.1).
         noise |= {"image_add", "image_remove"}
+        # Saved-job definition changes (skills-store-cli): the Skill board
+        # shows the job itself; an edit is not activity on a task.
+        noise |= {k for k in quiet if k.startswith("skill_")}
         for k in ("pref_set", "inbox_seen", "view_add", "view_update", "view_delete",
                   "favourite_add", "favourite_move", "favourite_remove"):
             self.assertIn(k, noise)

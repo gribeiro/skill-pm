@@ -115,6 +115,7 @@ export function load() {
     items = [].concat.apply([], lists);
     armWake();
     paint();
+    ui.triageItemsLoaded?.();
   });
 }
 
@@ -239,6 +240,15 @@ export function select(k, focus) {
     var b = list.querySelector('.triage-pick[data-key="' + k.replace(/"/g, '\\"') + '"]');
     if (b) { b.focus({ preventScroll: false }); b.scrollIntoView({ block: "nearest" }); }
   }
+}
+
+export function openTriageItem(project, id) {
+  const item = items.find(it => it.project === project && it.id === id);
+  if (!item || loadedFor !== project || !onPage()) return false;
+  filter = item.status;
+  select(keyOf(item), true);
+  if (window.matchMedia("(max-width: 860px)").matches) pane.scrollIntoView({ block: "start" });
+  return true;
 }
 
 function step(dir) {

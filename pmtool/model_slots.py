@@ -28,6 +28,13 @@ with ``max_workers`` 3 and ``gpt-6.2-sol`` 4, seven workers can run at once.
   recorded or the launch fails. The shared pool is reported, never refused.
   A full pool never lends slots to another.
 
+* **Skill board saved job runs** (docs/skill-board.md, section 3) that are
+  starting, running or stopping count once in the pool of the model they
+  run on, as ``skill run #N`` (:func:`skill_runs`): a worker launch counts
+  them, and :func:`skill_full` refuses a saved job run when its pool is
+  full, the shared pool included (``max_workers``), counting pending
+  worker reservations. A waiting run holds no slot.
+
 The idle-slots line and ``pm request wait``'s wake-up per pool are in
 :mod:`pmtool.idle_slots`. Standard library only.
 """
@@ -133,6 +140,53 @@ def open_runs(conn, project):
     return out
 
 
+SKILL_SLOT_STATES = ("starting", "running", "stopping")
+
+
+def skill_runs(conn, project):
+    """``[{kind: "skill", run, model}]``: the project's saved job runs that
+    hold a worker slot now (one statement)."""
+    import sqlite3
+    try:
+        rows = conn.execute(
+            "SELECT id, json_extract(snapshot_json, '$.model') FROM"
+            " skill_runs WHERE project = ? AND state IN ('starting',"
+            " 'running', 'stopping') ORDER BY id", (project,)).fetchall()
+    except sqlite3.OperationalError:  # a database before saved jobs
+        return []
+    return [{"kind": "skill", "run": r[0],
+             "model": r[1] if isinstance(r[1], str) else None} for r in rows]
+
+
+def skill_label(r):
+    return "skill run #%d" % r["run"]
+
+
+def skill_full(conn, project, model, run=None):
+    """Whether a saved job run on ``model`` would go over its pool: the
+    model's own slots, else the shared pool (``max_workers``), counting
+    open worker runs, pending worker reservations and the other saved job
+    runs (``run`` itself excluded). Call inside the start's write
+    transaction."""
+    from pmtool import db, launch_claim
+    own = load(conn, project)
+    workers = open_runs(conn, project)
+    pending = launch_claim.worker_reservation_models(conn, project)
+    skills_ = [r for r in skill_runs(conn, project) if r["run"] != run]
+    if model in own:
+        n = own[model]
+        busy = {r["slug"] for r in workers if r["model"] == model}
+        busy |= {slug for slug, m in pending if m == model}
+        busy |= {skill_label(r) for r in skills_ if r["model"] == model}
+    else:
+        n = int((db.get_project(conn, project) or {}).get("max_workers") or 0)
+        busy = {r["slug"] for r in workers
+                if r["squad"] is None and pool_of(r["model"], own) is None}
+        busy |= {slug for slug, m in pending if m not in own}
+        busy |= {skill_label(r) for r in skills_ if r["model"] not in own}
+    return len(busy) >= n
+
+
 def pool_of(model, own):
     """The pool a run or task on ``model`` belongs to: the model's name
     when it has a count of its own, else None (the shared pool)."""
@@ -196,6 +250,8 @@ def pools(conn, project, own=None):
     here, planned = idle_slots.ready(conn, project)
     slugs = here + planned
     by_run = split_runs(open_runs(conn, project), own)
+    for r in skill_runs(conn, project):  # saved job runs, one slot each
+        by_run[pool_of(r["model"], own)].append(r)
     by_ready = split_ready(slugs, routed(conn, project, slugs) if own
                            else {}, own)
     out = []
@@ -262,6 +318,9 @@ def refusal(conn, project, model, slug):
     # once during the overlap, and count claims even before a run exists.
     busy.update(dict.fromkeys(launch_claim.worker_reservations(
         conn, project, model)))
+    # Saved job runs on this model hold a slot each (docs/skill-board.md).
+    busy.update(dict.fromkeys(skill_label(r) for r in skill_runs(
+        conn, project) if r["model"] == model))
     if len(busy) < n:
         return None
     return ("pm did not start %s: model %s has %d of %d worker slots in use "

@@ -617,11 +617,7 @@ def cmd_launch(ctx, args):
     argv0 = build(ctx, m, kind, slug, wt, brief_file, brief, max_turns)[0][0]
     exe = shutil.which(argv0)
 
-    # The knowledge base's brief for this task and run, under its own
-    # heading (nothing when the plugin is off, the base is empty, or the
-    # PM already pasted `pm kb brief`). It is built (and its kb_brief event
-    # logged) only once the launch's checks have passed, so a dry run or a
-    # launch refused below logs none.
+    # Write the kb_brief event with the run start after spawning the worker.
     from pmtool import kb_brief, squad_type_use
     # The worker text of the task's squad's type, framed (nothing for no
     # squad or a build squad; refused when pm can't use the type), after
@@ -636,11 +632,17 @@ def cmd_launch(ctx, args):
     tools = granted if tools_applied(m, kind) else []
 
     sizes = {}
+    built_brief = None
+
+    def remember_brief(_conn, _project, data):
+        nonlocal built_brief
+        built_brief = data
 
     def with_knowledge(log):
-        knowledge = kb_brief.for_prompt(
+        knowledge = "" if kb_brief.HEADING in brief else kb_brief.for_prompt(
             ctx.conn, ctx.project, "worker", task=slug, run=n,
-            no_plugins=bool(getattr(ctx.args, "no_plugins", False)), log=log)
+            no_plugins=bool(getattr(ctx.args, "no_plugins", False)), log=log,
+            on_brief=remember_brief)
         known = kb_brief.inject(brief, knowledge)
         full = squad_type_use.inject_worker(known, type_block)
         sizes.update(kb=len(known) - len(brief), type=len(full) - len(known))
@@ -702,6 +704,9 @@ def cmd_launch(ctx, args):
                 lines.append(line)
         return info, "\n".join(lines)
     from pmtool import model_slots  # a model's own slots: refused when full
+    # Saved job runs hold slots too: settle the ones that ended first.
+    from pmtool import skill_runtime
+    skill_runtime.reconcile(ctx.conn, ctx.project)
     model_slots.check(ctx.conn, ctx.project, m["name"], slug)
     # The real launch resolves it again through the agent guard: a
     # default-named claude or codex is not started from a temp home or a
@@ -772,20 +777,22 @@ def cmd_launch(ctx, args):
                "brief_file": brief_file, "worktree": wt, "format": fmt,
                "argv": shown, "env_set": env_set}
         rec.update(route_extra)
-        started = runs.start_run(
-            ctx.conn, ctx.project, slug, model=m["name"],
-            note=args.note or "pm worker launch (%s)" % kind,
-            force=args.force, extra=rec)
-        st = {"slug": slug, "run": started["run"], "model": m["name"],
-              "runner": kind, "pid": pid, "status": "running",
-              "started": db.now(), "transcript": transcript,
-              "brief_file": brief_file, "exit_file": exit_file,
-              "worktree": wt, "branch": branch, "start_head": start_head,
-              "argv": shown,
-              "env_set": env_set, "format": fmt, "max_turns": max_turns,
-              "max_minutes": max_minutes,
-              "model_id": m.get("model_id") or ""}
         with db.write_tx(ctx.conn):
+            started = runs.start_run(
+                ctx.conn, ctx.project, slug, model=m["name"],
+                note=args.note, force=args.force, extra=rec,
+                default_note="pm worker launch (%s)" % kind)
+            if built_brief is not None:
+                kb_brief.log_brief(ctx.conn, ctx.project, built_brief)
+            st = {"slug": slug, "run": started["run"], "model": m["name"],
+                  "runner": kind, "pid": pid, "status": "running",
+                  "started": db.now(), "transcript": transcript,
+                  "brief_file": brief_file, "exit_file": exit_file,
+                  "worktree": wt, "branch": branch, "start_head": start_head,
+                  "argv": shown,
+                  "env_set": env_set, "format": fmt, "max_turns": max_turns,
+                  "max_minutes": max_minutes,
+                  "model_id": m.get("model_id") or ""}
             write_state(ctx.project, slug, st)
         info.update(pid=pid, run=started["run"],
                     created_worktree=made["created_worktree"],

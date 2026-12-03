@@ -39,6 +39,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
   - **Triage:** problems found outside a task's scope wait in a queue for you or the PM to accept, decline or snooze.
   - **Knowledge base:** a wiki of what agents learned on the project (problems with every attempt to fix them, and pages), to read, correct or add to (`G` then `K`).
   - **Insights:** a few conclusions an AI analyst draws from the project's records, every figure linked to its evidence, and the findings: what keeps going wrong, where work gets stuck, what it cost.
+  - **Skill board:** create, edit, copy and delete a project’s saved jobs, and see the latest outcome on each card.
   - **Milestones:** goals that span several sprints, with progress and a target date.
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
@@ -53,7 +54,8 @@ If a step fails, show me the exact error and stop. Do not use sudo.
 - **Codex models, from Codex:** `pm model discover codex --register` registers the models the installed Codex CLI lists; each says unverified until a run on it succeeds.
 - **Model routing:** rules in Settings > Models pick each task's model by label, priority, size or squad, a model set on one task wins, and `pm route` says why.
 - **QA at sprint end:** with `pm project set --qa`, a permanent QA squad tests what each sprint delivered and files the bugs it finds.
-- **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: recurring problems with every attempt, why it was tried, what it should do and what it did (failures too), plus plain wiki pages you can read and edit.
+- **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: pm records attempts from worker reports and outcomes from run and merge events. Read and edit problems and wiki pages on the board.
+- **Skill board saved jobs** (`pm skill`) come with three jobs for each project that sort new triage items, post a sprint update and clarify knowledge base summaries.
 - **Plugins:** local Python packages that add commands, react to events or refuse a merge.
 - **Secret masking:** API keys, tokens and passwords that agents write are masked before they are stored.
 - **Antigravity support:** the same skill and board work in Antigravity as in Claude Code and Codex.
@@ -152,6 +154,7 @@ The full text is in [README_AGENTS.md](README_AGENTS.md#json-api) (the board ser
 - [`docs/kb/design.md`](docs/kb/design.md): the knowledge base's design and the paper behind it.
 - [`docs/kb/guide.md`](docs/kb/guide.md): how to use the knowledge base: writing good entries, how briefs use them, masking, turning it off.
 - [`docs/plugins/`](docs/plugins/): the plugin system: `design.md`, `authoring.md` (how to write one) and `core-wiring.md`.
+- [`docs/plugin-suggestions.md`](docs/plugin-suggestions.md): plugin suggestions on the Insights page: what they count, your answers, and how a plugin built from one arrives disabled.
 - [`docs/design/direction.md`](docs/design/direction.md): the board's visual direction.
 - [Theme credits](README_AGENTS.md#theme-credits): the palettes behind the well-known board themes and their licences.
 - [`docs/qa/checklist.md`](docs/qa/checklist.md): what QA checks at the end of a sprint.
