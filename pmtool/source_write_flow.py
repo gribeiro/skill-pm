@@ -6,20 +6,16 @@ SETUP_PREFIX = "setup:source:"
 
 
 def snapshot(conn, project):
-    """Project existence and its live proposals in one statement.
-
-    The propose command records its project and optional proposer_task in
-    the program source's config_json, alongside the known secret names.
-    """
+    """Project existence and its live proposals in one statement."""
     rows = conn.execute(
         """SELECT source.name, source.proposed_digest AS digest,
-                  json_extract(source.config_json, '$.proposer_task') AS proposer_task
+                  source.proposer_task
            FROM projects AS project
            LEFT JOIN skill_sources AS source
              ON source.kind = 'program' AND source.removed IS NULL
              AND source.proposed_digest IS NOT NULL
              AND source.proposed_digest IS NOT source.approved_digest
-             AND json_extract(source.config_json, '$.project') = project.name
+             AND source.proposal_project = project.name
            WHERE project.name = ?
            ORDER BY source.name""", (project,)).fetchall()
     return bool(rows), [dict(row) for row in rows if row["name"] is not None]

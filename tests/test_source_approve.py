@@ -16,6 +16,7 @@ from unittest import mock
 from pmtool import cli, db, hosts, pm_gate, skill_commands, skill_runtime, skill_schedules
 from pmtool import skills, source_approve, source_secrets, source_versions, text_mask
 from pmtool import source_records as wire
+from pmtool import source_write_flow
 from tests.test_hosts import ACTORS, Base
 from tests.test_skill_sources_store import JOB, guard_keychain
 from tests.test_source_protocol import INGEST, ITEM, MANIFEST, SINCE, UNTIL, write_version
@@ -141,7 +142,8 @@ class SourceApprovalCLI(Base):
         digest = self.propose()["digest"]
         sub = dict(ACTORS["pm"], PM_PARENT_SESSION="cc-pm-0001")
         worker = dict(ACTORS["worker"], PM_WORKER_TASK="other-task")
-        for who in ("worker", worker, "lead", "assistant", "other", sub):
+        self.refused("assistant", pm_gate.SOURCE_ASSISTANT_TEXT, "approve", NAME, digest)
+        for who in ("worker", worker, "lead", "other", sub):
             with self.subTest(who=who):
                 self.refused(who, pm_gate.SOURCE_APPROVE_ONLY_TEXT, "approve", NAME, digest)
         self.refused("user", "unrecognized arguments: --force", "approve", NAME, digest, "--force")
@@ -257,13 +259,25 @@ class SourceApprovalCLI(Base):
 
     def test_missing_secret_then_file_backend_and_detected_secret_output(self):
         digest = self.propose(secrets=["password"])["digest"]
+        rc, status, err = self.run_as("pm", "--json", "status")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(status)["source_proposals"],
+                         [{"name": NAME, "digest": digest, "proposer_task": "t1"}])
+        item, = source_write_flow.needs_items(self.conn, "demo")
+        self.assertEqual(item["question"],
+                         "Source fixture needs its secret password. "
+                         "Run pm source secret fixture password in your terminal.")
         self.refused("pm", "fixture needs its secret password; ask the user to run "
                      "pm source secret fixture password.", "approve", NAME, digest)
         self.assertEqual(self.success("user", "status", NAME)["state"], "needs_secret")
         self.assert_unpinned()
         source_secrets.store(self.dbfile, NAME, "password", SECRET)
+        self.assertEqual(source_write_flow.needs_items(self.conn, "demo"), [])
         out = self.approve(digest)
         self.assertNotIn(SECRET, json.dumps(out))
+        rc, status, err = self.run_as("pm", "--json", "status")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("source_proposals", json.loads(status))
         leaker = self.fixture.replace(repr([LIVE]), '[dict(ITEM, body=request["secrets"]["password"])]')
         new = self.propose(code=leaker, secrets=["password"])["digest"]
         failure = self.refused("pm", "printed_secret", "approve", NAME, new)

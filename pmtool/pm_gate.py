@@ -45,6 +45,7 @@ _USER_ONLY_REFUSALS["pmtool.source_cli.cmd_try"] = SOURCE_TRY_ONLY_TEXT
 _USER_ONLY_REFUSALS["pmtool.source_tools_cmd.cmd_secret"] = SOURCE_SECRET_ONLY_TEXT
 USER_ONLY = frozenset(_USER_ONLY_REFUSALS)
 USER_ONLY_TEXTS = tuple(dict.fromkeys(_USER_ONLY_REFUSALS.values()))
+SOURCE_ASSISTANT_DENIED = frozenset({"propose", "approve", "secret", "try"})
 SOURCE_ASSISTANT_TEXT = ("The request assistant files source-writing tasks. "
                       "The writer proposes, the PM reviews, and you enter secrets in a terminal.")
 FIXED_REFUSALS = (*USER_ONLY_TEXTS, SOURCE_PM_ONLY_TEXT, SOURCE_APPROVE_ONLY_TEXT,
@@ -253,14 +254,25 @@ def _known(ctx, project):
                             (project,)).fetchone() is not None
 
 
+def fixed_pm_refusal(rule, command):
+    """The wording for PM-only rules that use a fixed refusal."""
+    if rule != SOURCE_PM:
+        return None
+    if command == "pm source approve":
+        return SOURCE_APPROVE_ONLY_TEXT
+    return SOURCE_PM_ONLY_TEXT
+
+
 def check(ctx, args, force=False, environ=None):
     """Before a command runs: the heartbeat, a demotion notice, and the
     PM-only gate. Raises :class:`Refused`; anything else that goes wrong
     here lets the command run (it must not stop work)."""
+    role = hosts.role_of(environ)
+    if role == "assistant" and getattr(args, "source_cmd", None) in SOURCE_ASSISTANT_DENIED:
+        raise Refused(SOURCE_ASSISTANT_TEXT)
     rule = rule_for(args)
     if rule and rule[0] == SOURCE_PM:
-        refusal = (SOURCE_APPROVE_ONLY_TEXT if rule[1] == "pm source approve"
-                   else SOURCE_PM_ONLY_TEXT)
+        refusal = fixed_pm_refusal(*rule)
         if force:
             raise Refused(refusal)
         return require_source_pm(ctx.conn, refusal=refusal, environ=environ)
@@ -268,14 +280,10 @@ def check(ctx, args, force=False, environ=None):
         raise Refused("%s only applies to PM-only commands (%s)"
                       % (FORCE_FLAG, pm_only_text()))
     name = handler_name(getattr(args, "func", None))
-    role = hosts.role_of(environ)
     if role == "skill":
         # cli.main hands a saved job run to its own gate before the parser
         # (check_skill); one that got here anyway gets nothing.
         raise Refused(SKILL_INACTIVE)
-    if role == "assistant" and getattr(args, "source_cmd", None) in (
-            "propose", "approve", "secret", "try"):
-        raise Refused(SOURCE_ASSISTANT_TEXT)
     if name in USER_ONLY and role != "user":
         raise Refused(_USER_ONLY_REFUSALS[name])
     if role == "user":

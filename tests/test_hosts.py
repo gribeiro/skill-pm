@@ -535,7 +535,7 @@ COMMANDS = [
     (["source", "check-output", "--from", "missing", "--mode", "fetch",
       "--file", "missing.json"], "AAAAAA"),
     (["source", "secret", "fixture", "password"], "ARRRRR"),
-    (["source", "propose", "fixture", "--from", "missing"], "AAAAAA"),
+    (["source", "propose", "fixture", "--from", "missing"], "AAAAAR"),
     (["source", "approve", "missing", "0123456789ab"], "AARRRR"),
     (["source", "try", "missing"], "ARRRRR"),
     # not PM-only: everyone
@@ -583,10 +583,13 @@ class WhoMayRun(Base):
         for argv, rule in COMMANDS:
             args = parser.parse_args(argv)
             name = pm_gate.handler_name(args.func)
-            restricted = pm_gate.rule_for(args) is not None or name in pm_gate.USER_ONLY
-            if restricted:
+            pm_or_user_only = pm_gate.rule_for(args) is not None or name in pm_gate.USER_ONLY
+            if pm_or_user_only:
                 found.add(name)
-            self.assertEqual(restricted, "R" in rule, argv)
+            assistant_denied = getattr(args, "source_cmd", None) in pm_gate.SOURCE_ASSISTANT_DENIED
+            self.assertEqual(pm_or_user_only or assistant_denied, "R" in rule, argv)
+            if assistant_denied:
+                self.assertEqual(rule[WHO.index("assistant")], "R", argv)
         self.assertEqual(found, set(pm_gate.PM_ONLY) | pm_gate.USER_ONLY)
 
     def test_force_pm_for_a_host_session_is_logged(self):
