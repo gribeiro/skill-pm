@@ -131,7 +131,7 @@ class TestInsightsPluginsInChrome(unittest.TestCase):
                         text = self.text()
                         if project == "alpha":
                             self.assertEqual(b.js("document.querySelectorAll('#ins-plugins .psg-list > li').length"), 4)
-                            self.assertIn("Counted: run requested in 5 briefs over 4 sprints", text)
+                            self.assertIn("Counted: used as a step in 5 briefs over 4 sprints", text)
                             self.assertRegex(text, r"Sprints: Sprint 8, Sprint 7, Sprint 6 and 1 more")
                             self.assertNotRegex(text, r"\bhours?\b")
                             self.assertEqual(b.js("document.querySelectorAll('#ins-plugins .psg-list > li:first-child button')"

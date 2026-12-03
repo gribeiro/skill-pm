@@ -167,21 +167,27 @@ def _open_run(runs):
     return open_runs[-1] if open_runs else None
 
 
-def _finish(conn, project, t, run, outcome, verdict):
+def _finish(conn, project, t, run, outcome, verdict, report=None):
     secs = _seconds(run["started"], db.now())
     data = {"run": run["run"], "outcome": outcome, "verdict": verdict,
             "seconds": secs}
+    from pmtool import kb_run_records
+    recorded = kb_run_records.finish(conn, project, t, run, outcome, verdict,
+                                     report)
+    if recorded is not None:
+        data["kb"] = recorded
     db.log_event(conn, project, FINISH, t["id"], data)
     return data
 
 
 def start_run(conn, project, slug, model=None, note=None, force=False,
-              extra=None, *, check_pool=False):
+              extra=None, *, check_pool=False, default_note=None):
     """Log a ``run_start``; returns ``{run, model, note, abandoned}`` where
     ``abandoned`` is the finish data logged for an open run (``force``).
     ``extra``: more event data (``pm worker launch`` adds ``runner``,
     ``pid``, ``transcript``, ...); it can't replace ``run``, ``model`` or
-    ``note``.
+    ``note``. ``default_note`` is a launch description for the event
+    when the caller gave no note. Rework uses the actual feedback.
 
     The open-run check, the abandon and the start are one write
     transaction (:func:`db.write_tx`): of two concurrent starts on a task,
@@ -192,6 +198,9 @@ def start_run(conn, project, slug, model=None, note=None, force=False,
     from pmtool import text_mask
     t = _task(conn, project, slug)
     note = text_mask.prepare(conn, text_mask.AGENT, note)  # agents only
+    event_note = note
+    if not note and default_note is not None:
+        event_note = text_mask.prepare(conn, text_mask.AGENT, default_note)
     with db.write_tx(conn):
         if check_pool:
             from pmtool import model_slots
@@ -210,9 +219,14 @@ def start_run(conn, project, slug, model=None, note=None, force=False,
         n = 1 + sum(1 for e in _run_events(conn, t["id"])
                     if e["kind"] == START)
         data = dict(extra or {})
-        data.update({"run": n, "model": model, "note": note})
+        data.update({"run": n, "model": model, "note": event_note})
+        if runs and open_run is None:
+            from pmtool import kb_run_records
+            current = _task(conn, project, t["slug"])
+            kb_run_records.before_start(conn, project, t["slug"], runs[-1],
+                                        note or current["notes"])
         db.log_event(conn, project, START, t["id"], data)
-    return {"run": n, "model": model, "note": note, "abandoned": abandoned}
+    return {"run": n, "model": model, "note": event_note, "abandoned": abandoned}
 
 
 def replace_verdict(conn, project, slug, verdict):
@@ -225,13 +239,15 @@ def replace_verdict(conn, project, slug, verdict):
 
 
 def finish_run(conn, project, slug, outcome, verdict=None, archive=True,
-               replace=False):
+               replace=False, report=None):
     """Log a ``run_finish`` for the open run; returns its data. With
     ``archive`` (the default) a run with a transcript also gets a compacted
     copy next to the DB (``transcripts.archive_run``); the result's
     ``archive`` says what happened (None: no transcript). ``replace``:
     instead, replace the verdict of the latest closed run (no run may be
-    open), logged as a ``run_verdict`` event; returns ``{run, verdict}``."""
+    open), logged as a ``run_verdict`` event; returns ``{run, verdict}``.
+    ``report`` is the worker's final report text when the caller supplies it.
+    A launched worker's transcript is used when no report is supplied."""
     from pmtool import text_mask
     if not replace and outcome not in OUTCOMES:
         raise ValueError("invalid outcome %r; expected one of: %s"
@@ -255,7 +271,7 @@ def finish_run(conn, project, slug, outcome, verdict=None, archive=True,
             raise ValueError("task %r has no open run; start one with "
                              "`pm run start` or use --replace-verdict to edit "
                              "the latest closed run" % t["slug"])
-        data = _finish(conn, project, t, open_run, outcome, verdict)
+        data = _finish(conn, project, t, open_run, outcome, verdict, report)
         from pmtool import idle_slots  # its pm run alive mark ends too
         idle_slots.clear_alive(conn, project, t["slug"])
     if archive and open_run.get("transcript"):

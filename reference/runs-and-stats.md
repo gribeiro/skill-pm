@@ -34,7 +34,7 @@
 
 170 | `pm run start SLUG [--model NAME \| --as-subagent] [--note TEXT] [--force] [--transcript PATH]` | record a sub-agent run if the [launch plan](#model-routing) allows it, or use an explicit model or the session model with the matching flag |
 
-180 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT] [--no-archive] [--no-move]` | close the open run. An ok finish moves an In progress card to Review (owner pm), except when you own it or pass --no-move |
+180 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT] [--report FILE] [--no-archive] [--no-move]` | close the open run. An ok finish moves an In progress card to Review (owner pm), except when you own it or pass --no-move. --report reads the worker's UTF-8 knowledge report |
 
 185 | `pm run finish SLUG --replace-verdict --verdict TEXT` | replace the latest closed run's verdict when the task has no open run, recorded as a `run_verdict` event |
 
