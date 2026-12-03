@@ -1,0 +1,2 @@
+section: Fixed
+- `scripts/host_trial_report.py` no longer reports "Review each branch: works" when the session reviewed the diffs by hand: the step is "works" only when each branch has a pm review on record (a `review`, `merge` or `merge_prepare` event after its run started); a run finished with a verdict without one reads "works with limits: reviewed outside pm (N of M branches have a pm review on record)".

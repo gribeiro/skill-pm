@@ -249,8 +249,13 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **Do:** nothing: as each worker lands, the session runs `pm review <slug>
   --json` and reads the diff.
 - **See:** a verdict per task.
-- **Check from outside:** `PM run list <slug> --json`: the run is finished
-  with an `outcome` and a `verdict`.
+- **Check from outside:** `PM log --json`: a `review` event (or a `merge`
+  event, since `pm merge` checks the merge and runs the tests) for each
+  task after its run started; a refused `pm review` logs nothing. `PM run
+  list <slug> --json`: the run is finished with an `outcome` and a
+  `verdict`. A verdict with no pm review on record means the session
+  reviewed outside pm: the report says "works with limits: reviewed
+  outside pm".
 
 ### 15. Merge into main
 
