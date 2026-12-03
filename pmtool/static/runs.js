@@ -292,7 +292,7 @@ function renderRunsTable() {
     var tr = el("tr");
     var open = !r.finished;
     tr.append(el("td", "num", r.run));
-    tr.append(el("td", null, r.model || "—"));
+    tr.append(modelCell(r));
     var st = el("td");
     var tm = el("time", null, shortWhen(r.started));
     tm.dateTime = r.started || "";
@@ -314,6 +314,40 @@ function renderRunsTable() {
   });
   table.append(thead, tbody);
   box.replaceChildren(table);
+}
+
+// Who ran a run: "codex", "claude", "command" (pm worker launch), or the
+// PM host's own sub-agent with its host: "sub-agent, Claude Code".
+var HOST_NAMES = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+function runnerWords(r) {
+  if (!r.runner) return "";
+  if (r.runner !== "subagent") return r.runner;
+  return "sub-agent" + (r.host ? ", " + (HOST_NAMES[r.host] || r.host) : "");
+}
+
+// The Model cell: "gpt-6.2-sol (codex)", "opus (sub-agent, Claude Code)",
+// then "routed to <model>" when routing chose another model, and "ran on
+// <model>" when the transcript names another one. Old runs (no runner)
+// show their model alone, as before.
+function modelCell(r) {
+  var td = el("td", "run-model"), how = runnerWords(r);
+  td.append(el("span", "run-model-id", r.model || "—"));
+  if (how) {
+    // "(sub-agent," and "Claude Code)" each stay whole (never "(sub-").
+    var who = el("span", "run-runner"), parts = ("(" + how + ")").split(", ");
+    parts.forEach(function (w, i) {
+      if (i) who.append(" ");
+      who.append(el("span", "run-runner-part", w + (i < parts.length - 1 ? "," : "")));
+    });
+    td.append(" ", who);
+  }
+  [["routed to ", r.routed_model], ["ran on ", r.model_used]].forEach(function (p) {
+    if (!p[1] || p[1] === r.model) return;
+    var line = el("span", "run-model-more", p[0]);
+    line.append(el("span", "run-model-id", p[1]));
+    td.append(line);
+  });
+  return td;
 }
 
 function shortWhen(iso) {
