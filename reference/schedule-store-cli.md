@@ -8,7 +8,7 @@
 
 53.7 | `pm skill schedule skip-next SLUG --revision N` / `pm skill schedule remove SLUG --revision N` | skip the next automatic opportunity or remove the rule while retaining history. The user only |
 
-53.8 | `pm skill schedule run-now SLUG --revision N --job-revision J` | request a scheduled run on the acknowledged job revision. Launch support follows when the schedule run engine lands. The user only |
+53.8 | `pm skill schedule run-now SLUG --revision N --job-revision J` | start a scheduled run of the acknowledged job revision now, inside the daily allowance and worker slots, keeping the cadence, skip and failure count. The user only |
 
 53.81 | `pm skill schedule status` / `pm skill schedule limit CENTS --revision N` | show the shared scheduler and UTC allowance, or change the allowance (1–10,000 US cents, the user only) |
 
@@ -26,7 +26,7 @@
 
 1825 | `POST /api/skills/<project>/jobs/<slug>/schedule/skip-next` | arm a skip with {revision} and return {schedule}. Loopback only |
 
-1826 | `POST /api/skills/<project>/jobs/<slug>/schedule/run-now` | request a scheduled run with {revision,job_revision}. Launch support follows with the schedule run engine. Loopback only |
+1826 | `POST /api/skills/<project>/jobs/<slug>/schedule/run-now` | start a scheduled run now with {revision,job_revision} and return 202 {run}; busy, slot, allowance and pause refusals change nothing. Loopback only |
 
 1827 | `DELETE /api/skills/<project>/jobs/<slug>/schedule` | remove the rule with revision=N and return {schedule:null}. Loopback only |
 

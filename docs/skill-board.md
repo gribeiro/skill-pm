@@ -221,6 +221,25 @@ Drafts live in pm's home, one file per draft
 (`skill-drafts/<project>/<id>.json`, readable only by you), beside the
 assistant's run logs: no database change.
 
+## Scheduled runs
+
+A saved job's schedule (`docs/spikes/skill-schedules.md`) starts runs
+through `pm skill schedule tick`, the step the scheduler's timer runs
+once a minute; you can run it yourself too. Nobody else may: the PM,
+workers, leads, the assistant and a saved job run are refused. A tick
+starts nothing unless something is due, and then at most one run per job
+however many times were missed (the newest one counts), and only when the
+schedule is active and approved for the job's current revision, all
+schedules are not paused, the job has a spend limit with a known cost,
+the shared daily allowance has room for that limit, the job has no open
+run and its model has a free worker slot. Every refusal but a full
+worker pool is kept in the schedule history (`pm skill schedule history
+SLUG`) with its reason. An event schedule starts one run for the newest
+matching event and never for events a saved job run wrote. After three
+failed attempts in a row the schedule pauses and waits in Needs you as
+"Saved job schedule paused". A scheduled run is the same run as one you
+start, with the same limits and Stop.
+
 ## Deviations from the design, as built
 
 - The manifest filename supplies the built-in key. pm derives the slug

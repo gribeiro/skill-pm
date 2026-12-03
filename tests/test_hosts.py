@@ -531,6 +531,7 @@ COMMANDS = [
     (["skill", "draft", "cancel", "1"], "ARRRRR"),
     (["skill", "draft", "retry", "1"], "ARRRRR"),
     (["skill", "draft", "discard", "1"], "ARRRRR"),
+    (["skill", "schedule", "tick"], "ARRRRR"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["project", "slots"], "AAAAAA"),

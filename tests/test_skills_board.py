@@ -157,6 +157,9 @@ class SkillBoardDefinitionsInChrome(unittest.TestCase):
                                           ".gridTemplateColumns.split(' ').length" % GRID), columns)
                     self.assertTrue(b.js("matchMedia('(prefers-color-scheme: %s)').matches" % scheme))
                     self.assertTrue(b.js("document.querySelector('.skills-card time[datetime]:not([hidden])').dateTime.includes('T')"))
+                    self.assertEqual(b.js("document.querySelector('#skills-board-access').textContent"), DISCLOSURE)
+                    self.assertTrue(b.js("!!document.querySelector('#skills-board-access').getClientRects().length"))
+                    self.assertFalse(b.js("!!document.querySelector('.skills-card .skills-access')"))
                     self.save_shot("cards-%s-%s" % (width, scheme))
                     self.enter_on(NEW)
                     self.assert_focus(TITLE)
@@ -209,6 +212,7 @@ class SkillBoardDefinitionsInChrome(unittest.TestCase):
                     self.tap(SUBMIT)
                     b.wait("!document.querySelector(%r)" % clone)
                     self.tap("#skills-history-button")
+                    self.assertFalse(b.js("!!document.querySelector('#skills-board-access').getClientRects().length"))
                     select = ".skills-history select"
                     self.assertFalse(b.js("!!document.querySelector(%r)" % (select + " option[value='%s']" % slug)))
                     self.tap(".skills-history .skills-check")

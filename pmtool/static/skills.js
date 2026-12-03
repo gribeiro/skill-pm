@@ -5,11 +5,11 @@ import { registerCommand } from "/cmdk.js";
 import { bindCardMenus, buildCard, closeCardMenu, closeMenu, content, OPEN_STATES, paintCard } from "/skills-card.js";
 import { loadModels } from "/settings-models.js";
 import { announce } from "/keys.js";
-import { closeSkillEditor, openSkillEditor, skillButton } from "/skills-editor.js";
+import { closeSkillEditor, FULL_ACCESS, openSkillEditor, skillButton } from "/skills-editor.js";
 
 pageRoute("skills", "/skills");
 
-let view, title, sub, status, empty, grid, add, historyButton, desktop, phone;
+let view, title, sub, status, empty, grid, access, add, historyButton, desktop, phone;
 let historyPanel, historyTitle, historyJob, showDeleted, copyBuiltin, historyBody;
 let project, data, pending, dirty, failed, wasOn = false, timer;
 const cards = new Map(), subscribers = new Set();
@@ -18,7 +18,7 @@ const cards = new Map(), subscribers = new Set();
 // and read the active history filter and mount point from the same snapshot.
 export function skillList() {
   return {
-    project, data, visible: visible(), grid, historyBody,
+    project, data, visible: visible(), grid, access, historyBody,
     historyOpen: !!historyPanel && !historyPanel.hidden,
     historySlug: historyJob?.value || null, showDeleted: !!showDeleted?.checked,
   };
@@ -51,6 +51,18 @@ export function acceptSkillRun(run, previous) {
   data = { ...data, jobs: data.jobs.map(item => item === job ? updated : item) };
   if (visible()) paint();
   return true;
+}
+
+export function acceptSkillSchedule(scope, slug, schedule, revision) {
+  const job = scope === project && data?.jobs.find(item => item.slug === slug);
+  if (!job || job.schedule_revision >= revision) return;
+  pending = null; // Discard a list read that could predate the mutation.
+  const updated = { ...job, schedule, schedule_revision: revision };
+  if (updated.schedule?.state === "active" && updated.schedule.approved_job_revision !== job.revision) {
+    updated.schedule = { ...schedule, state: "review", next_due: null };
+  }
+  data = { ...data, jobs: data.jobs.map(item => item === job ? updated : item) };
+  if (visible()) paint();
 }
 
 export function reconcileSkills() {
@@ -109,8 +121,12 @@ function build() {
     el("p", "muted", "Create a saved job to reuse its instructions, model, and limits."));
   grid = el("section", "skills-grid");
   grid.setAttribute("aria-label", "Saved jobs");
+  access = el("div", "skills-board-access");
+  const disclosure = el("p", null, FULL_ACCESS);
+  disclosure.id = "skills-board-access";
+  access.append(el("strong", null, "Run access"), disclosure);
   buildHistory();
-  view.append(head, status, empty, grid, historyPanel);
+  view.append(head, status, empty, access, grid, historyPanel);
   document.querySelector("main .wrap").append(view);
 
   desktop = navLink("nav-skills");
@@ -224,7 +240,7 @@ function paintCards(jobs) {
   jobs.forEach((job, index) => {
     const card = cards.get(job.slug) || buildCard(job, edit, openHistory);
     cards.set(job.slug, card);
-    paintCard(card, job, data.this_computer);
+    paintCard(card, job, data.this_computer, project);
     const before = grid.children[index];
     if (before !== card.root) grid.insertBefore(card.root, before || null);
   });
@@ -268,6 +284,7 @@ function paint() {
   paintCards(jobs);
   empty.hidden = !data || !!jobs.length || !historyPanel.hidden;
   grid.hidden = !jobs.length || !historyPanel.hidden;
+  access.hidden = grid.hidden || !data?.this_computer;
   if (!historyPanel.hidden) paintHistory();
   clearTimeout(timer);
   if (visible() && jobs.some(job => OPEN_STATES.has(job.latest_run?.state))) {
