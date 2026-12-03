@@ -526,6 +526,10 @@ COMMANDS = [
     (["skill", "schedule", "resume-all", "--revision", "1"], "ARRRRR"),
     (["skill", "schedule", "limit", "501", "--revision", "1"], "ARRRRR"),
     (["skill", "schedule", "tick"], "ARRRRR"),
+    (["skill", "schedule", "install"], "ARRRRR"),
+    (["skill", "schedule", "stop"], "ARRRRR"),
+    (["skill", "schedule", "start"], "ARRRRR"),
+    (["skill", "schedule", "uninstall"], "ARRRRR"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["project", "slots"], "AAAAAA"),

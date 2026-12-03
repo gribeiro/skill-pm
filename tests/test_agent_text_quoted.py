@@ -330,6 +330,12 @@ COMMANDS = {
     ("skill", "schedule", "limit"): ("user",
         ["skill", "schedule", "limit", "501", "--revision", "1"]),
     ("skill", "schedule", "tick"): ("user", ["skill", "schedule", "tick"]),
+    # The scheduler's timer: the user at a terminal only, so refused here
+    # (tests/test_skill_schedule_install.py runs it with fake programs).
+    ("skill", "schedule", "install"): ("user", ["skill", "schedule", "install"]),
+    ("skill", "schedule", "stop"): ("user", ["skill", "schedule", "stop"]),
+    ("skill", "schedule", "start"): ("user", ["skill", "schedule", "start"]),
+    ("skill", "schedule", "uninstall"): ("user", ["skill", "schedule", "uninstall"]),
     ("tui",): ["tui"],
     ("squad", "add"): ["squad", "add", "api", "--goal", H("MKARGSQGOAL")],
     ("squad", "list"): ["squad", "list"],
