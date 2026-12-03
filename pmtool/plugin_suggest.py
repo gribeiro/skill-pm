@@ -905,6 +905,9 @@ def suggest(conn, project, now=None, all=False, repo=None, taken=None):
         if a["answer"] != "create" and not all:
             continue
         s = current.get(sid) or _stub(sid, a)
+        # The name the answer recorded: once its folder arrived, a fresh
+        # count sees that name taken and would propose NAME-2.
+        s["plugin"] = a.get("plugin") or s.get("plugin")
         if a.get("arrived"):
             # Whether the user enabled it since (pmtool.plugin_suggest_arrive).
             from pmtool import plugin_suggest_arrive
