@@ -10,17 +10,21 @@ file of one thread id (``pm run attach SLUG --codex-thread ID``).
 
 The shape: each line is ``{"timestamp", "type", "payload"}`` with ``type``
 one of ``session_meta``, ``response_item``, ``event_msg``,
-``turn_context`` or ``compacted``. ``response_item`` payloads are the
+``turn_context``, ``compacted`` or ``token_usage_record``.
+``response_item`` payloads are the
 model's items: ``message`` (``role``, ``content`` blocks of
 ``input_text``/``output_text``), ``reasoning`` (``summary`` blocks),
 ``function_call`` (``name``, ``arguments`` as a JSON string, ``call_id``),
 ``function_call_output`` (``call_id``, ``output``), ``custom_tool_call`` /
 ``custom_tool_call_output`` and ``local_shell_call``. ``event_msg`` lines
-mostly repeat those for the UI, so only their ``error`` is shown.
+mostly repeat those for the UI, so only their ``error`` is shown, and
+their ``token_count`` (the thread's running token total) and
+``task_complete`` give one item with the counts (:func:`usage_item`,
+:mod:`pmtool.run_usage`); ``turn_context`` names the turn's ``model``.
 
-Not verified against a real Codex session: this follows Codex's open
-source rollout format as of late 2025 and was tested with fixture files
-only. A line of another shape is shown as plain output (as for any
+The line shapes follow Codex's open source rollout format; the token
+lines were checked against the shape (not the content) of a real Codex
+trial's files, and everything is tested with fixture files only. A line of another shape is shown as plain output (as for any
 unknown JSON), never dropped, so a format change degrades to raw lines.
 Whether a Codex sub-agent's thread id (what Codex's spawn tool returns as
 its agent id) names its rollout file is also unconfirmed: if
@@ -32,9 +36,11 @@ import glob
 import json
 import os
 
+from pmtool import run_usage
+
 ENV_HOME = "CODEX_HOME"
 TYPES = frozenset(("session_meta", "response_item", "event_msg",
-                   "turn_context", "compacted"))
+                   "turn_context", "compacted", "token_usage_record"))
 # User messages Codex writes for the model, not typed by anyone.
 _CONTEXT_TAGS = ("<environment_context>", "<user_instructions>",
                  "<permissions instructions>", "# AGENTS.md instructions")
@@ -126,6 +132,18 @@ def _output(raw):
     return json.dumps(val, ensure_ascii=False) if val is not None else ""
 
 
+def usage_item(norm, usage, ts):
+    """A ``system`` item saying what the run used so far: its token counts
+    (``usage``, kept on the item for :func:`pmtool.transcripts.get` to add
+    the cost from the model registry) and, here, "cost not known"."""
+    from pmtool import transcripts as tr
+    it = norm._item("system", "result",
+                    run_usage.describe(None, usage)["text"], tr.SYSTEM_CAP,
+                    ts)
+    it["usage"] = usage
+    return it
+
+
 def items(norm, obj):
     """The items of Codex rollout line ``obj`` for normaliser ``norm``
     (:class:`pmtool.transcripts.Normaliser`); maybe none."""
@@ -147,9 +165,19 @@ def items(norm, obj):
         if pt == "error" and isinstance(p.get("message"), str):
             return [norm._item("error", "system", p["message"], tr.TEXT_CAP,
                                ts)]
+        if pt == "token_count":
+            norm.codex_tokens = run_usage.thread_total(p) or \
+                norm.codex_tokens
+        if pt == "task_complete" and norm.codex_tokens:
+            return [usage_item(norm, dict(norm.codex_tokens,
+                                          model=norm.codex_model), ts)]
+        return []
+    if t == "turn_context":
+        if isinstance(p.get("model"), str) and p["model"].strip():
+            norm.codex_model = p["model"].strip()
         return []
     if t != "response_item":
-        return []   # turn_context: settings of the turn
+        return []   # token_usage_record: the counts token_count totals
     if pt == "message":
         role = p.get("role")
         text = _text(p.get("content"))

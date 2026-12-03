@@ -538,7 +538,10 @@ def host_choice(ctx, routed, default, host):
     model ``routed`` as a sub-agent in ``host``: its host name when it has
     one; else not available, and the fallback is ``pm worker launch`` (a
     model it can run), the default's host name, or the host's own
-    default."""
+    default; ``session_model`` is then true when a sub-agent runs on the
+    session's own model (``inherit`` in Codex and Antigravity: the run
+    records ``inherit``, and the model its transcript names, see
+    :mod:`pmtool.run_model`)."""
     tool = HOST_TOOL[host]
     alias = host_alias(ctx["models"].get(routed), host)
     if alias is not None and _unusable(ctx, routed) is None:
@@ -555,15 +558,19 @@ def host_choice(ctx, routed, default, host):
         fb_text = "the default %s (%s %s)" % (default, tool, d_alias)
     else:
         fb, fb_model = None, HOST_DEFAULT[host]
-        fb_text = ("the host's own model (%s %s)" % (tool, fb_model)
+        fb_text = ("the session's own model (%s %s)" % (tool, fb_model)
                    if fb_model else "the session's own model (leave the "
                    "Agent tool's model unset)")
-    text = "%s is not available in this host: %s%s" % (
-        routed, "use pm worker launch (runner %s), or " % runner_of(m)
-        if launch else "use ", fb_text)
+    if launch:
+        text = ("%s is not available in this host: run it with pm worker "
+                "launch (runner %s); as a sub-agent the task would run on "
+                "%s" % (routed, runner_of(m), fb_text))
+    else:
+        text = ("%s is not available in this host: the task runs as a "
+                "sub-agent on %s" % (routed, fb_text))
     return {"available": False, "model": None, "fallback": fb,
             "fallback_model": fb_model, "worker_launch": launch,
-            "text": text}
+            "session_model": fb is None, "text": text}
 
 
 # ---------------------------------------------------------------- size

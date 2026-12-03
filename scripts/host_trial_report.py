@@ -199,7 +199,8 @@ def facts(trial):
 
 def pair_runs(events):
     """``[{task_id, run, started, finished, outcome, verdict, model,
-    routed_model, note, runner, transcript, archive, host}]`` from the run
+    routed_model, model_used, note, runner, transcript, archive, host}]``
+    (``model_used``: the model the transcript names) from the run
     events (pmtool/runs.py keeps runs as events). ``host``: the host kind
     of the session that started the run (``events.host_session``, None in
     a database from before it existed or for the user)."""
@@ -212,6 +213,7 @@ def pair_runs(events):
                          "outcome": None, "verdict": None,
                          "model": d.get("model"),
                          "routed_model": d.get("routed_model"),
+                         "model_used": None,
                          "note": d.get("note"), "runner": d.get("runner"),
                          "transcript": d.get("transcript"),
                          "archive": None,
@@ -226,6 +228,7 @@ def pair_runs(events):
             if e["kind"] == "run_transcript":
                 r["transcript"] = d.get("transcript") or r["transcript"]
                 r["archive"] = d.get("archive") or r["archive"]
+                r["model_used"] = d.get("model_used") or r["model_used"]
             else:
                 r["finished"], r["outcome"] = e["ts"], d.get("outcome")
                 r["verdict"] = d.get("verdict")
@@ -393,6 +396,10 @@ def o_subagents(f, host):
     fell = [r["slug"] for r in runs
             if r["routed_model"] and r["model"] != r["routed_model"]]
     text = "%d run(s) on %s" % (len(runs), ", ".join(models))
+    used = sorted({r["model_used"] for r in runs
+                   if r.get("model_used") and r["model_used"] != r["model"]})
+    if used:
+        text += " (ran on %s, named by the transcripts)" % ", ".join(used)
     by = sorted({r["host"] for r in runs if r["host"]})
     if by:
         text += ", started by " + " and ".join(LABELS.get(h, h) for h in by)
@@ -486,20 +493,101 @@ def _has_cost(path):
     return b'"total_cost_usd"' in chunk or b'"cost_usd"' in chunk
 
 
+def _tokens(path):
+    """``(True, model or None)`` when ``path`` records token counts (a
+    Codex session file's token_count, a codex exec --json turn.completed,
+    pm's archived copy of either; pmtool/run_usage.py), else None."""
+    try:
+        with open(path, "rb") as fh:
+            chunk = fh.read(COST_SCAN_BYTES)
+    except OSError:
+        return None
+    found, model = False, None
+    for raw in chunk.splitlines():
+        if not (b'"token_count"' in raw or b'"turn.completed"' in raw or
+                b'"turn_context"' in raw or b'"usage"' in raw):
+            continue
+        try:
+            o = json.loads(raw.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        if not isinstance(o, dict):
+            continue
+        p = o.get("payload") if isinstance(o.get("payload"), dict) else {}
+        item = o.get("item") if isinstance(o.get("item"), dict) else {}
+        usage = (((p.get("info") or {}).get("total_token_usage")
+                  if isinstance(p.get("info"), dict) else None)
+                 if p.get("type") == "token_count" else
+                 o.get("usage") if o.get("type") == "turn.completed" else
+                 item.get("usage"))
+        if isinstance(usage, dict) and ("input_tokens" in usage or
+                                        "output_tokens" in usage):
+            found = True
+            model = usage.get("model") or model
+        if o.get("type") == "turn_context" and p.get("model"):
+            model = p["model"]
+    return (True, model if isinstance(model, str) else None) \
+        if found else None
+
+
+def _priced(f, model):
+    """Has the trial's model registry a price (options.price) for
+    ``model`` (a registered name, model id or Codex name)?"""
+    conn = connect_ro(f["trial"]["pm_db"]) if model else None
+    if conn is None:
+        return False
+    rows = _rows(conn, "SELECT name, model_id, options FROM models")
+    conn.close()
+    for m in rows:
+        opts = _data({"data": m["options"]})
+        alias = opts.get("host_alias") if isinstance(
+            opts.get("host_alias"), dict) else {}
+        price = opts.get("price") if isinstance(opts.get("price"),
+                                                dict) else {}
+        if model in (m["name"], m["model_id"], alias.get("codex")) and \
+                all(isinstance(price.get(k), (int, float))
+                    for k in ("input", "output")):
+            return True
+    return False
+
+
 def o_cost(f, host):
     runs = [r for r in f["runs"] if r["transcript"] or r["archive"]]
     if not f["runs"]:
         return NOT_TRIED
     if not runs:
         return N("no run has a transcript, so no cost")
-    cost = [r for r in runs if any(p and _has_cost(p) for p in
-                                   (r["archive"], r["transcript"]))]
-    if len(cost) == len(runs):
-        return W("a cost in all %d transcripts" % len(runs))
-    if cost:
+    cost, tokens, unknown = [], [], []
+    for r in runs:
+        paths = [p for p in (r["archive"], r["transcript"]) if p]
+        if any(_has_cost(p) for p in paths):
+            cost.append(r)
+            continue
+        tok = next((t for t in map(_tokens, paths) if t), None)
+        if tok:
+            tokens.append(r)
+            model = tok[1] or r["model"]
+            if not _priced(f, model):
+                unknown.append(model or "an unrecorded model")
+    seen = len(cost) + len(tokens)
+    if unknown:
+        text = "tokens recorded, cost not known for %s" % ", ".join(
+            sorted(set(unknown)))
+        if seen < len(runs):
+            text += "; %d of %d transcripts carry neither a cost nor" \
+                    " tokens" % (len(runs) - seen, len(runs))
+        return L(text)
+    if seen == len(runs):
+        return W("a cost in all %d transcripts" % len(runs) if not tokens
+                 else "a cost for all %d runs (%d from tokens and the"
+                 " model registry's price)" % (len(runs), len(tokens)))
+    if cost and not tokens:
         return L("a cost in %d of %d transcripts (only claude -p"
                  " stream-json logs carry one)" % (len(cost), len(runs)))
-    return N("none of the %d transcripts carries a cost" % len(runs))
+    if seen:
+        return L("a cost for %d of %d runs" % (seen, len(runs)))
+    return N("none of the %d transcripts carries a cost or token counts"
+             % len(runs))
 
 
 def _first_request(f):
@@ -553,18 +641,53 @@ def o_request(f, host):
              % (req["id"], req["status"]))
 
 
+# What pm leaves on record when it reviews a branch: `pm review` logs a
+# ``review`` event (a refused one, such as a branch missing from the
+# project, logs nothing); `pm merge` checks the merge and runs the tests
+# before its ``merge`` event; `pm merge --prepare` logs ``merge_prepare``.
+PM_REVIEW_KINDS = ("review", "merge", "merge_prepare")
+
+
+def _pm_reviewed(f, runs):
+    """``(branches, reviewed)``: the task ids of ``runs`` in order, and
+    those with a pm review on record (:data:`PM_REVIEW_KINDS`) at or after
+    the task's last run started, so a review of an earlier run's branch
+    doesn't count for a rework."""
+    last = {}
+    for r in runs:
+        last[r["task_id"]] = max(last.get(r["task_id"]) or "", r["started"]
+                                 or "")
+    reviewed = {e["task_id"] for e in f["events"]
+                if e["kind"] in PM_REVIEW_KINDS and e.get("task_id") in last
+                and (e.get("ts") or "") >= last[e["task_id"]]}
+    return list(last), reviewed
+
+
 def o_review(f, host):
     ids = {t["id"] for t in _sprint_tasks(f)}
     runs = [r for r in f["runs"] if r["task_id"] in ids]
     if not runs:
         return NOT_TRIED
+    branches, reviewed = _pm_reviewed(f, runs)
+    n, m = len(reviewed), len(branches)
     done = [r for r in runs if r["finished"] and r["verdict"]]
-    if len(done) == len(runs):
-        return W("%d run(s) finished with a verdict" % len(done))
+    verdicts = ("; %d of %d runs finished with a verdict"
+                % (len(done), len(runs)) if len(done) != len(runs) else "")
+    if n == m:
+        text = ("pm reviewed %d of %d branches (pm review or pm merge on"
+                " record)" % (n, m))
+        return L(text + verdicts) if verdicts else W(text)
+    slugs = {r["task_id"]: r["slug"] for r in runs}
+    missing = "; no pm review for " + ", ".join(
+        slugs[t] for t in branches if t not in reviewed)
     if done:
-        return L("%d of %d runs finished with a verdict"
-                 % (len(done), len(runs)))
-    return N("no run was finished with a verdict")
+        return L("reviewed outside pm (%d of %d branches have a pm review"
+                 " on record)%s%s" % (n, m, missing, verdicts))
+    if n:
+        return L("%d of %d branches have a pm review on record%s; no run"
+                 " finished with a verdict" % (n, m, missing))
+    return N("no branch was reviewed: no pm review on record and no run"
+             " finished with a verdict")
 
 
 def _git_merges(f):

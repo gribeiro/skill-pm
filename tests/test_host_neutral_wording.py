@@ -46,12 +46,12 @@ SEEDED = ("the seeded opus, sonnet and haiku run as Claude Code's "
 DISPLAY = "the host's display name"
 RECORD = "a dated record of a run or study made with Claude Code"
 MASKING = "masking is frozen and outside this task"
+CODEX_LIKE_CLAUDE = ("compares a Codex worker with a claude-runner or Claude "
+                     "Code worker, which has no file sandbox either")
 
 ALLOWED = [
     # skills/pm/SKILL.md
     ("skills/pm/SKILL.md", '`claude -p "/pm squad-lead NAME: <goal>"`', LEADS),
-    ("skills/pm/SKILL.md", "(null in Claude Code: leave the Agent tool's",
-     CC),
     ("skills/pm/SKILL.md", "- **Claude Code:** call the `Agent` tool", CC),
     ("skills/pm/SKILL.md", "because its `claude -p` session ends when its "
      "turn ends", LEADS),
@@ -87,7 +87,7 @@ ALLOWED = [
      "result schema", LEADS),
     ("README_AGENTS.md", "| `pm worker launch SLUG [--model NAME] "
      "[--runner claude", RUNNER),
-    ("README_AGENTS.md", "(turns and cost for `claude`)", RUNNER),
+    ("README_AGENTS.md", "(turns and cost for `claude`, tokens for `codex`)", RUNNER),
     ("README_AGENTS.md", "(a readable summary for `claude`'s stream-json)",
      RUNNER),
     ("README_AGENTS.md", "- **On exit.** A worker that exits 0", RUNNER),
@@ -227,6 +227,7 @@ ALLOWED = [
     ("docs/paper/notes/review.md", None, RECORD),
     ("docs/paper/notes/verification.md", None, RECORD),
     ("docs/spikes/squad-types.md", None, RECORD),
+    ("docs/spikes/mixed-model-routing.md", None, RECORD),
     ("docs/spikes/tech-stack.md", None, RECORD),
     ("docs/squad-live-dogfood.md", None, RECORD),
     ("docs/squad-skill-dry-run.md", None, RECORD),
@@ -273,6 +274,10 @@ ALLOWED = [
      RUNNER),
     ("pmtool/worker_runtime.py", "pass --runner claude to run it headless "
      "through the claude program", RUNNER),
+    ("pmtool/codex_sandbox.py", "between it and the rest of your machine, "
+     "as for a Claude", CODEX_LIKE_CLAUDE),
+    ("README_AGENTS.md", "- `codex`: `codex exec [--model <model_id>] --cd",
+     CODEX_LIKE_CLAUDE),
 ]
 
 HOW = ("say \"host\" (or name Claude Code, Codex and Antigravity) if it "
