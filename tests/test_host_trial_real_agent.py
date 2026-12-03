@@ -25,6 +25,7 @@ from tests.test_host_trial import TrialCase, report
 
 FAKE = r'''#!/bin/sh
 # Fake `codex exec` found on PATH as `codex`: records that it ran.
+[ "$1 $2" = "login status" ] && exit 0   # the login check: logged in
 cat > /dev/null
 echo ran >> "%s"
 echo '{"type": "turn.completed"}'

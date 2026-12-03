@@ -52,10 +52,15 @@ launch) and ``<state>/workers/<project>/<slug>/run-<n>/`` (``brief.md``,
 ``transcript.log``, ``exit.json``), ``<state>`` as for squads. Exit is
 noticed lazily (``pm worker ps``, ``stop``, ``launch``, ``pm recover``).
 Exit 0 leaves the run open for the PM's review (``pm run finish``); any
-other end (non-zero, a signal, no exit record) is recorded once as a
-``run_finish`` with outcome ``failed`` and a verdict saying how, and
-``pm worker stop`` records one with outcome ``abandoned``. No new event
-kinds.
+other end (non-zero, a signal, no exit record, the time limit) is recorded
+once as a ``run_finish`` with outcome ``failed`` and a verdict saying how
+(a non-zero exit quotes the runner's last error line), and ``pm worker
+stop`` records one with outcome ``abandoned``. No new event kinds.
+
+Before the claim a ``codex`` launch checks the login (``codex login
+status``); every launch has a time limit (``--max-minutes``,
+``options.max_minutes``, default 90) that ``worker_wrap.py --deadline``
+enforces: :mod:`pmtool.codex_preflight`.
 """
 
 import os
@@ -94,7 +99,9 @@ STOP_TEXT = {
     "stopped": "stopped with pm worker stop",
     "max_turns": "stopped at the turn cap (pass a higher --max-turns)",
     "budget": "stopped at the budget cap",
+    "time_limit": "stopped at the time limit",
 }
+FORMATS = ("stream-json", "codex-json", "text")
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,127}$")
 _PLACEHOLDER = re.compile(
     r"\{(worktree|brief_file|brief|model|base_url|max_turns|slug)\}")
@@ -360,6 +367,8 @@ def stop_reason(st, ex, totals=None):
     """Why an ended worker ended, if not a clean exit 0; else None."""
     if st.get("stopped"):
         return "stopped"
+    if ex and ex.get("deadline"):
+        return "time_limit"
     if totals and totals.get("stop_reason") in ("max_turns", "budget"):
         return totals["stop_reason"]
     if not ex:
@@ -401,6 +410,15 @@ def refresh(ctx, slug, st=None):
     st.update({"status": "exited" if reason is None else "failed",
                "exit_code": ex.get("returncode"), "signal": ex.get("signal"),
                "ended": ex.get("ended") or db.now(), "stop_reason": reason})
+    if reason == "error":
+        # The runner's own words (pmtool/codex_preflight.py), masked.
+        from pmtool import codex_preflight, transcript_mask
+        st["error"] = codex_preflight.last_error(
+            st.get("transcript"), st.get("format"),
+            transcript_mask.model_keys(ctx.conn))
+        if st["error"]:
+            st["error"] = _redact(ctx.conn, st.get("model"),
+                                  [st["error"]])[0]
     if reason is not None:
         st["run_closed"] = _close_run(ctx, slug, st, "failed")
     _save(ctx, slug, st)
@@ -426,14 +444,26 @@ def _save(ctx, slug, st):
 
 
 def exit_text(st):
-    """How an ended worker ended, e.g. ``exited 0`` or ``exited with an
-    error (exit 3)``."""
+    """How an ended worker ended, e.g. ``exited 0``, ``exited with an
+    error (exit 3): "<the runner's last error line>"`` or ``stopped at
+    the time limit (90 minutes)``. For a ``codex`` run whose error names
+    its model id it ends with the hint to run model discovery."""
     reason = st.get("stop_reason")
     if not reason:
         return "exited 0"
     text = STOP_TEXT.get(reason, reason)
+    if reason == "time_limit":
+        from pmtool import codex_preflight
+        return text + (" (%s)" % codex_preflight.minutes_text(
+            st["max_minutes"]) if st.get("max_minutes") else "")
     if st.get("exit_code") not in (None, 0):
         text += " (exit %s)" % st["exit_code"]
+    if reason == "error" and st.get("error"):
+        from pmtool import codex_preflight
+        text += ': "%s"' % st["error"]
+        if st.get("runner") == "codex" and codex_preflight.names_model(
+                st["error"], st.get("model_id")):
+            text += "; " + codex_preflight.DISCOVER_HINT
     return text
 
 
@@ -499,6 +529,11 @@ def cmd_launch(ctx, args):
         else DEFAULT_MAX_TURNS
     if max_turns < 1:
         raise ValueError("--max-turns must be at least 1")
+    # Every runner's time limit (pmtool/codex_preflight.py), checked before
+    # anything is made.
+    from pmtool import codex_preflight
+    max_minutes = codex_preflight.max_minutes(
+        m, getattr(args, "max_minutes", None))
     brief = _read_brief(args)
 
     st = refresh(ctx, slug)
@@ -528,11 +563,12 @@ def cmd_launch(ctx, args):
              "PM_WORKER_MODEL": m.get("model_id") or m["name"]}
     env, env_set, dropped, has_key = child_env(ctx.conn, m, kind, extra)
     opts = m.get("options") or {}
-    fmt = opts.get("format") or ("stream-json" if kind == "claude" and
-                                 "command" not in opts else "text")
-    if fmt not in ("stream-json", "text"):
-        raise ValueError("model %r options.format must be \"stream-json\" "
-                         "or \"text\"" % m["name"])
+    fmt = opts.get("format") or (
+        {"claude": "stream-json", "codex": "codex-json"}.get(kind, "text")
+        if "command" not in opts else "text")
+    if fmt not in FORMATS:
+        raise ValueError("model %r options.format must be \"stream-json\", "
+                         "\"codex-json\" or \"text\"" % m["name"])
     # The runner's executable (argv[0] doesn't depend on the brief).
     argv0 = build(ctx, m, kind, slug, wt, brief_file, brief, max_turns)[0][0]
     exe = shutil.which(argv0)
@@ -579,7 +615,8 @@ def cmd_launch(ctx, args):
                 "env_dropped": dropped, "has_key": has_key, "format": fmt,
                 "kb_chars": sizes["kb"],
                 "type": type_info, "type_chars": type_chars,
-                "tools_added": list(tools), "sandbox": sandbox}
+                "tools_added": list(tools), "sandbox": sandbox,
+                "max_minutes": max_minutes}
         if sandbox is not None:
             from pmtool import codex_sandbox
             warn = codex_sandbox.warning(sandbox, wt)
@@ -609,6 +646,8 @@ def cmd_launch(ctx, args):
         if exe is None:
             lines.append("note: runner executable %r not found" % argv0)
         lines.extend(launch_sandbox_lines(m, kind, sandbox, wt))
+        lines.append("time limit: %s (--max-minutes)"
+                     % codex_preflight.minutes_text(max_minutes))
         if type_info:
             lines.append("squad type: %s; %s" % (
                 type_info["name"], "adds %d characters to the brief"
@@ -618,6 +657,8 @@ def cmd_launch(ctx, args):
             if line:
                 lines.append(line)
         return info, "\n".join(lines)
+    from pmtool import model_slots  # a model's own slots: refused when full
+    model_slots.check(ctx.conn, ctx.project, m["name"], slug)
     # The real launch resolves it again through the agent guard: a
     # default-named claude or codex is not started from a temp home or a
     # worktree's code (pmtool/agent_guard.py).
@@ -626,6 +667,9 @@ def cmd_launch(ctx, args):
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
                           "%s, runner %s)" % (argv0, m["name"], kind))
+    if codex_preflight.needs_login_check(m, kind, has_key):
+        # Not logged in: refused before any claim, worktree or run.
+        codex_preflight.check_login(m, exe, env)
     if sandbox is not None:
         # Said first, before anything is made: a sandboxed codex worker
         # can't commit (pmtool/codex_sandbox.py).
@@ -660,7 +704,9 @@ def cmd_launch(ctx, args):
         os.makedirs(rdir, exist_ok=True)
         with open(brief_file, "w", encoding="utf-8") as f:
             f.write(full)
-        wrap = [sys.executable, "-I", WRAP, exit_file,
+        wrap = [sys.executable, "-I", WRAP, "--deadline",
+                str(codex_preflight.deadline_seconds(max_minutes)),
+                exit_file,
                 brief_file if stdin == "brief" else "-", "--",
                 exe] + argv[1:]
         try:
@@ -685,7 +731,9 @@ def cmd_launch(ctx, args):
               "started": db.now(), "transcript": transcript,
               "brief_file": brief_file, "exit_file": exit_file,
               "worktree": wt, "branch": branch, "argv": shown,
-              "env_set": env_set, "format": fmt, "max_turns": max_turns}
+              "env_set": env_set, "format": fmt, "max_turns": max_turns,
+              "max_minutes": max_minutes,
+              "model_id": m.get("model_id") or ""}
         write_state(ctx.project, slug, st)
         info.update(pid=pid, run=started["run"],
                     created_worktree=made["created_worktree"],
@@ -750,7 +798,7 @@ def tools_line(squad, type_info, granted, tools, kind):
 ROW_KEYS = ("slug", "run", "model", "runner", "status", "pid", "alive",
             "exit_code", "signal", "stop_reason", "started", "ended",
             "worktree", "branch", "transcript", "brief_file", "format",
-            "run_closed")
+            "run_closed", "max_minutes", "error")
 
 
 def _row(ctx, slug):
@@ -786,6 +834,12 @@ def fmt_row(r):
     line = "%s  (%s)" % (r["slug"], "; ".join(str(b) for b in bits))
     if r["stop_reason"]:
         line += "\n  %s" % STOP_TEXT.get(r["stop_reason"], r["stop_reason"])
+        if r["stop_reason"] == "time_limit" and r.get("max_minutes"):
+            from pmtool import codex_preflight
+            line += " (%s)" % codex_preflight.minutes_text(r["max_minutes"])
+        if r.get("error"):  # the runner's words: quoted for an agent
+            from pmtool import ref_fence
+            line += ": " + ref_fence.quote(r["error"], 200, plain='"%s"')
     if r["turns"] is not None:
         line += "\n  session: %s turns, $%s" % (r["turns"], r["cost_usd"])
     if r.get("tokens"):
@@ -872,6 +926,9 @@ def cmd_logs(ctx, args):
     lines = raw
     if not args.raw and st.get("format") == "stream-json":
         lines = sr.summarize(raw) or raw
+    elif not args.raw and st.get("format") == "codex-json":
+        from pmtool import codex_preflight
+        lines = codex_preflight.summarize(raw) or raw
     # Masked as one text before the last N are taken (a key block may
     # cross that cut, or the start of the tail read).
     lines = transcript_mask.mask_lines(

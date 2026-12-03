@@ -23,6 +23,8 @@ FAKE = r'''#!%(python)s
 """Fake runner: records argv/cwd/env names, then acts per FAKE_MODE."""
 import json, os, signal, subprocess, sys, time
 
+if sys.argv[1:3] == ["login", "status"]:  # the codex login check
+    sys.exit(int(os.environ.get("FAKE_LOGIN", "0")))
 rec = os.environ.get("FAKE_RECORD")
 key_var = os.environ.get("FAKE_KEY_VAR", "OPENAI_API_KEY")
 planted = os.environ.get("FAKE_EXPECT_KEY")
@@ -255,9 +257,10 @@ class WorkerLaunchTest(WorkerCase):
         self.pj("worker", "ps")
         ev = self.events("run_finish")
         self.assertEqual(len(ev), 1)  # recorded once
+        # The runner's own last line, quoted (codex-runner-preflight).
         self.assertEqual((ev[0]["data"]["outcome"], ev[0]["data"]["verdict"]),
                          ("failed", "pm worker: exited with an error "
-                                    "(exit 3)"))
+                                    "(exit 3): \"something broke\""))
         self.assertEqual(ev[0]["task_id"], "demo--t1")
         self.assertFalse(self.pj("run", "list", "t1")["run_summary"]["open"])
         rc = self.pj("recover")["tasks"][0]

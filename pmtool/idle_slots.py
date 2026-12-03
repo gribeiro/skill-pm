@@ -75,6 +75,20 @@ alive and no slot free the entry is shown with ``counts: false``. When
 the mark lapses, the run wakes the PM once more. Free slots with ready
 work wake it as before (the stale runs are named in that line too).
 
+**Pools** (:mod:`pmtool.model_slots`, ``pm project slots``). A model
+with worker slots of its own in the project is a pool of its own, and
+every other model shares ``max_workers``. :func:`entries` then gives one
+entry per pool with free slots and ready work (each with ``model``: its
+name, None for the shared pool), a ready task counted in the pool of its
+routed model; a full pool tasks wait for is named in the others' lines
+(``full_pools``), since it never lends slots to another. ``pm request
+wait`` keeps the situation per pool (:func:`wake_pools`,
+:func:`told_pools`: the latest run event, the pool's ready slugs and
+the hold). The hold is one for every pool: one entry whose line names
+each (``held_pools``). A project with no per-model slots reads and says
+exactly what it did before, with no extra statement (the counts are read
+with the slots and the hold).
+
 Cheap: three statements for ``pm status`` and ``pm next`` (the slots and
 the hold, ready tasks, open runs; one when no worker ever ran there,
 two when nothing is ready), a few more
@@ -135,21 +149,36 @@ def _slots_and_hold(conn, project, squad=None):
     statement: the project's slots and hold, or a squad's slots (a hold
     is the PM's, for the supervisor's slots only); ``(None, None)`` when
     no worker ever ran in the project."""
+    m, rec, _own, _ran = _read(conn, project, squad)
+    return (m, rec) if _ran and m else (None, None)
+
+
+def _read(conn, project, squad=None):
+    """``(max_workers, hold, own, ran)`` in one statement: the scope's
+    slots, the PM's stored hold, the project's per-model counts
+    (:mod:`pmtool.model_slots`; ``{}`` for a squad) and whether a worker
+    ever ran in the project."""
     ran = ("(SELECT 1 FROM events WHERE project = ? AND kind = 'run_start'"
            " LIMIT 1)")
+    own = None
     if squad is None:
+        from pmtool import model_slots
         row = conn.execute(
             "SELECT (SELECT max_workers FROM projects WHERE name = ?),"
             " (SELECT value FROM prefs WHERE scope = 'project' AND"
-            " project = ? AND key = ?), " + ran,
-            (project, project, HOLD_KEY, project)).fetchone()
+            " project = ? AND key = ?), " + ran + ", (SELECT value FROM"
+            " prefs WHERE scope = 'project' AND project = ? AND key = ?)",
+            (project, project, HOLD_KEY, project, project,
+             model_slots.KEY)).fetchone()
+        own = model_slots.parse(row[3]) if row and row[3] else {}
     else:
         row = conn.execute(
             "SELECT max_workers, NULL, " + ran + " FROM squads WHERE"
             " project = ? AND name = ?", (project, project, squad)).fetchone()
-    if row is None or not row[0] or not row[2]:
-        return None, None  # no slots, or no worker ever ran here
-    return int(row[0]), _load(row[1])
+    if row is None:
+        return None, None, {}, False
+    return (int(row[0]) if row[0] else None, _load(row[1]), own or {},
+            bool(row[2]))
 
 
 def open_runs(conn, project, squad=None):
@@ -244,15 +273,62 @@ def active_hold(rec, now=None):
 
 def entry(conn, project, squad=None, now=None):
     """The idle-slots entry for the supervisor (``squad`` None) or a
-    squad, or None when all is well (module docstring)."""
-    m, rec = _slots_and_hold(conn, project, squad)
-    if not m:
-        return None
+    squad, or None when all is well (module docstring). With per-model
+    slots (:mod:`pmtool.model_slots`), the first of :func:`entries`."""
+    es = entries(conn, project, squad, now)
+    return es[0] if es else None
+
+
+def entries(conn, project, squad=None, now=None):
+    """``[entry]``: one per pool with free slots and ready work (the
+    module docstring's rule, per pool). With no per-model slots, or for a
+    squad, at most one entry, exactly as before; else each pool's carries
+    ``model`` (None: the shared pool)."""
+    m, rec, own, ran = _read(conn, project, squad)
+    if not ran or not (m or own):
+        return []
     here, planned = ready(conn, project, squad)
     if not here and not planned:
-        return None  # the usual quiet case: two statements
-    runs = open_runs(conn, project, squad)
+        return []  # the usual quiet case: two statements
     now = _now() if now is None else now
+    if not own:
+        e = _build(conn, project, squad, m, rec, open_runs(conn, project,
+                                                           squad),
+                   here, planned, now)
+        return [e] if e else []
+    from pmtool import model_slots
+    by_run = model_slots.split_runs(model_slots.open_runs(conn, project),
+                                    own)
+    routes = model_slots.routed(conn, project, here + planned)
+    h = model_slots.split_ready(here, routes, own)
+    p = model_slots.split_ready(planned, routes, own)
+    out, full = [], []
+    for pool in [None] + sorted(own):
+        n = (m or 0) if pool is None else own[pool]
+        runs = by_run[pool]
+        e = _build(conn, project, None, n, rec, runs, h[pool], p[pool], now,
+                   model=pool) if n else None
+        if e:
+            out.append(e)
+        elif pool is not None and (h[pool] or p[pool]) and len(runs) >= n:
+            full.append({"model": pool, "slots": n, "running": len(runs),
+                         "waiting": len(h[pool]) + len(p[pool])})
+    for e in out:
+        e["full_pools"] = full
+    hold = active_hold(rec, now)
+    if hold and len(out) > 1:
+        # One hold for every pool: one entry, whose line names them all.
+        out = [dict(out[0], held_pools=[dict(x, full_pools=[])
+                                          for x in out[1:]])]
+    return out
+
+
+def _build(conn, project, squad, m, rec, runs, here, planned, now,
+           model=False):
+    """One pool's entry (``model`` False: the only pool, as before), or
+    None when it has no free slot (stale runs aside) or nothing ready."""
+    if not here and not planned:
+        return None
     stale, events = [], {}
     from pmtool import hosts
     for r in runs:
@@ -282,6 +358,8 @@ def entry(conn, project, squad=None, now=None):
                       if not s["seen_alive_until"]},
            "_marks": {s["slug"]: _ts((marks.get(s["slug"]) or {})
                                      .get("until")) for s in stale}}
+    if model is not False:
+        out["model"] = model
     if hold or (not out["free"] and not out["_stale"]):
         # A hold; or no slot free and every stale run seen alive: shown,
         # but nothing waits on the PM for it.
@@ -291,14 +369,17 @@ def entry(conn, project, squad=None, now=None):
 
 def public(e):
     """``e`` without the keys only :func:`wake` reads."""
-    return {k: v for k, v in e.items() if not k.startswith("_")} \
-        if isinstance(e, dict) else e
+    if not isinstance(e, dict):
+        return e
+    out = {k: v for k, v in e.items() if not k.startswith("_")}
+    if out.get("held_pools"):
+        out["held_pools"] = [public(x) for x in out["held_pools"]]
+    return out
 
 
 def for_needs_pm(conn, project):
-    """needs_pm's ``idle_slots`` kind: ``[entry]`` or ``[]``."""
-    e = entry(conn, project)
-    return [public(e)] if e else []
+    """needs_pm's ``idle_slots`` kind: one entry per pool, or ``[]``."""
+    return [public(e) for e in entries(conn, project)]
 
 
 # ---------------------------------------------------------------- the wait
@@ -356,6 +437,112 @@ def wake(conn, project, now=None):
     e = dict(e, _hold=_hold_mark(rec), _run_mark=_run_mark(conn, project),
              woke_for="free_slots", why=facts(e))
     return e, 0
+
+
+def wake_pools(conn, project, now=None):
+    """:func:`wake` per pool, for ``pm request wait``: ``([entry], due_in)``
+    with the entries (not yet public) the wait should return for now, and
+    else ``[]`` and the seconds until one might. With no per-model slots it
+    is :func:`wake` itself. A situation is kept per pool (``pools`` in the
+    record :func:`told_pools` writes): the project's latest run start or
+    finish, the pool's ready slugs and the hold."""
+    m, rec, own, ran = _read(conn, project)
+    if not own:
+        e, due = wake(conn, project, now)
+        return ([e] if e else []), due
+    now = _now() if now is None else now
+    es = [e for e in entries(conn, project, now=now)
+          if not e.get("hold") and e.get("counts") is not False]
+    if not es:
+        return [], None
+    start = _last_activity(conn, project)
+    if rec:  # a hold that lapsed by itself starts the grace at its end
+        for k in ("until", "cleared"):
+            t = _ts(rec.get(k))
+            if t is not None and t <= now:
+                start = max(start or 0, t)
+    if start is not None and now - start < GRACE_S:
+        return [], GRACE_S - (now - start)
+    t = _pref(conn, project, TOLD_KEY) or {}
+    told_pools_rec = t.get("pools") if isinstance(t.get("pools"), dict) \
+        else {}
+    out, later, mark = [], [], _run_mark(conn, project)
+    for e in es:
+        if not e["free"]:
+            w, due = _stale_wake(e, t, now)
+        else:
+            w, due = _pool_wake(e, told_pools_rec.get(_pool_key(e)), rec,
+                                mark, now)
+        if w is not None:
+            out.append(w)
+        elif due is not None:
+            later.append(due)
+    if out:
+        return out, None
+    return [], (min(later) if later else None)
+
+
+def _pool_key(e):
+    """The told record's key for a pool: the model's name, ``""`` for the
+    shared one."""
+    return e.get("model") or ""
+
+
+def _pool_wake(e, t, rec, mark, now):
+    """One pool with free slots: ``(e to wake for, None)`` or ``(None,
+    seconds until it may again)``. As for the single pool, a run started
+    or finished anywhere in the project since (``mark``) is news."""
+    if isinstance(t, dict):
+        at = _ts(t.get("at")) or 0
+        same = (t.get("run_mark") == mark and
+                set(e["_ready"]) <= set(t.get("ready") or []) and
+                t.get("hold") == _hold_mark(rec))
+        if same and now - at < REPEAT_S:
+            return None, REPEAT_S - (now - at)
+    return dict(e, _hold=_hold_mark(rec), _run_mark=mark,
+                woke_for="free_slots", why=facts(e)), None
+
+
+def told_pools(conn, project, es, now=None):
+    """Record that the PM was woken for the entries ``es`` (from
+    :func:`wake_pools`). With no per-model slots it is :func:`told`.
+    Never raises."""
+    es = [e for e in es or [] if isinstance(e, dict)]
+    if not es:
+        return
+    if len(es) == 1 and "model" not in es[0]:
+        return told(conn, project, es[0], now)
+    import sqlite3
+    now = _now() if now is None else now
+    prev = _pref(conn, project, TOLD_KEY) or {}
+    open_ev = set()
+    for e in es:
+        open_ev.update(str(x) for x in e.get("_runs") or [])
+    told_stale = dict(prev.get("stale") or {})
+    pools = dict(prev.get("pools") or {}) \
+        if isinstance(prev.get("pools"), dict) else {}
+    for e in es:
+        named = e.get("_stale") or {}
+        if e.get("woke_for") == "stale_runs":
+            named = {k: v for k, v in named.items() if k in e["stale_due"]}
+        for ev in named.values():
+            told_stale[str(ev)] = _iso(now)
+        if e.get("woke_for") != "stale_runs":
+            pools[_pool_key(e)] = {"at": _iso(now),
+                                   "runs": e.get("_runs") or [],
+                                   "run_mark": e.get("_run_mark"),
+                                   "ready": e.get("_ready") or [],
+                                   "hold": e.get("_hold")}
+    rec = dict(prev, stale=told_stale, pools=pools)
+    try:
+        with conn:
+            _put_pref(conn, project, TOLD_KEY, rec)
+    except sqlite3.Error:
+        try:
+            if conn.in_transaction:
+                conn.rollback()
+        except sqlite3.Error:
+            pass
 
 
 def _stale_wake(e, t, now):
@@ -511,7 +698,12 @@ def _slugs(shown, total):
 
 def facts(e):
     """``5 of 6 worker slots free, 14 tasks ready (in the active sprint:
-    a, b; in planned sprints: c and 9 more)``; slugs are checked."""
+    a, b; in planned sprints: c and 9 more)``; slugs are checked. A
+    pool's entry (``model`` in it) says its pool: ``2 of 4 gpt-6.2-sol
+    slots free, 3 tasks ready for it (a, b, c)``, ``1 of 3 shared slots
+    free, 2 tasks ready (...)``, then each full pool tasks wait for."""
+    if "model" in e:
+        return _pool_facts(e)
     bits = []
     if e["ready_here_count"]:
         bits.append("in the active sprint: " + _slugs(
@@ -524,6 +716,11 @@ def facts(e):
         e["free"], e["max_workers"], who,
         "" if e["max_workers"] == 1 else "s", e["ready"],
         "" if e["ready"] == 1 else "s", "; ".join(bits))
+    return s + _stale_facts(e)
+
+
+def _stale_facts(e):
+    s = ""
     for r in e.get("stale_runs") or []:
         if r.get("seen_alive_until"):
             s += ("; run #%s of %s open %d h, seen alive until %s"
@@ -534,6 +731,48 @@ def facts(e):
                   "recover checks it, or pm run alive %s says it is alive"
                   % (r["run"] or "?", r["slug"], r["hours"], r["slug"]))
     return s
+
+
+def _pool_facts(e):
+    m = e["model"]
+    if m is None:
+        bits = []
+        if e["ready_here_count"]:
+            bits.append("in the active sprint: " + _slugs(
+                e["ready_here"], e["ready_here_count"]))
+        if e["ready_in_planned_count"]:
+            bits.append("in planned sprints: " + _slugs(
+                e["ready_in_planned_sprints"], e["ready_in_planned_count"]))
+        s = "%d of %d shared slot%s free, %d task%s ready (%s)" % (
+            e["free"], e["max_workers"], "" if e["max_workers"] == 1
+            else "s", e["ready"], "" if e["ready"] == 1 else "s",
+            "; ".join(bits))
+    else:
+        bits = []
+        if e["ready_here_count"]:
+            bits.append(_slugs(e["ready_here"], e["ready_here_count"]))
+        if e["ready_in_planned_count"]:
+            bits.append("in planned sprints: " + _slugs(
+                e["ready_in_planned_sprints"], e["ready_in_planned_count"]))
+        s = "%d of %d %s slot%s free, %d task%s ready for it (%s)" % (
+            e["free"], e["max_workers"], m, "" if e["max_workers"] == 1
+            else "s", e["ready"], "" if e["ready"] == 1 else "s",
+            "; ".join(bits))
+    s += _stale_facts(e)
+    for f in e.get("held_pools") or []:
+        s += "; " + facts(f)
+    for f in e.get("full_pools") or []:
+        s += "; " + full_text(f)
+    return s
+
+
+def full_text(f):
+    """``gpt-6.2-sol: 4 of 4 slots in use; 3 tasks wait for it``: a full
+    pool never lends a slot to another."""
+    return "%s: %d of %d slot%s in use; %d task%s wait%s for it" % (
+        f["model"], f["running"], f["slots"], "" if f["slots"] == 1 else "s",
+        f["waiting"], "" if f["waiting"] == 1 else "s",
+        "s" if f["waiting"] == 1 else "")
 
 
 def todo(e):

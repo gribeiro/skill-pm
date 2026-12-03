@@ -1305,6 +1305,8 @@ def cmd_next(ctx, args):
         waits = db._integration_waits(ctx.conn, ctx.project, held)
         from pmtool import routing  # routed_model, routed_by: 4 statements
         routing.annotate(ctx.conn, ctx.project, tasks)
+        from pmtool import model_slots  # per-model pools: slots, pool
+        slots = model_slots.for_next(ctx.conn, ctx.project, tasks)
     waiting = {t["slug"]: waits[t["id"]] for t in held if waits[t["id"]]}
     from pmtool import ref_fence
     user = ref_fence.for_user()  # an agent reads titles quoted
@@ -1327,7 +1329,8 @@ def cmd_next(ctx, args):
     return {"project": ctx.project, "sprint": _sprint_brief(sprint),
             "squad": squad, "labels": labels, "tasks": tasks,
             "waiting_on_integration": waiting,
-            "ready_to_close": to_close}, text
+            "ready_to_close": to_close,
+            **({"slots": slots} if slots is not None else {})}, text
 
 
 def _status_data(ctx, args=None):
