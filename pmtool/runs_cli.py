@@ -125,6 +125,11 @@ def _used_line(rec):
 
 def cmd_run_finish(ctx, args):
     t = cli._get_task(ctx, args.slug)
+    if args.replace_verdict:
+        out = runs.replace_verdict(ctx.conn, ctx.project, t["slug"],
+                                   args.verdict)
+        return dict(out, slug=t["slug"]), "replaced verdict of run #%d on %s" % (
+            out["run"], t["slug"])
     if args.outcome == "ok" and not args.no_move:
         with db.write_tx(ctx.conn):
             task = db.get_task(ctx.conn, ctx.project, t["slug"])
@@ -312,9 +317,12 @@ def register(subparsers):
                         "tool's output_file")
 
     f = cli.add_command(rsub, "finish", cmd_run_finish,
-                        "record the reviewed outcome of the open run")
+                        "record a run outcome or replace a verdict")
     f.add_argument("slug")
-    f.add_argument("--outcome", required=True, choices=runs.OUTCOMES)
+    mode = f.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--outcome", choices=runs.OUTCOMES)
+    mode.add_argument("--replace-verdict", action="store_true",
+                      help="replace the latest closed run's verdict")
     f.add_argument("--verdict", help="review verdict, one line")
     f.add_argument("--no-move", action="store_true",
                    help="keep the task's status and owner")
