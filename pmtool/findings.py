@@ -62,7 +62,8 @@ SEEN_RE = re.compile(r"Seen (\d+) times?, last at (\S+)")
 STOP_WORDS = {"ended_early": "ended early", "max_turns": "hit the turn cap",
               "budget": "hit the budget cap",
               "error": "ended with an error"}
-EVENT_KINDS = ("status", "run_start", "run_finish", "squad_exit",
+RUN_KINDS = (runs.START, runs.FINISH, runs.VERDICT)
+EVENT_KINDS = ("status", *RUN_KINDS, "squad_exit",
                "squad_stop", "request_message")
 STATUS_WORDS = {"review": "in review", "blocked": "blocked",
                 "in_progress": "in progress"}
@@ -198,8 +199,7 @@ def load(conn, project):
                   "data": _json(r["data"])}
             if not isinstance(ev["data"], dict):
                 ev["data"] = {}
-            if r["task_id"] and r["kind"] in ("status", "run_start",
-                                              "run_finish"):
+            if r["task_id"] and r["kind"] in ("status", *RUN_KINDS):
                 per_task.setdefault(r["task_id"], []).append(ev)
             else:
                 other.append(ev)
@@ -389,7 +389,7 @@ class Ctx:
         self.status_events = {}
         for tid, evs in data["events"].items():
             self.runs[tid] = runs._pair(
-                [e for e in evs if e["kind"] in (runs.START, runs.FINISH)])
+                [e for e in evs if e["kind"] in RUN_KINDS])
             self.status_events[tid] = [e for e in evs
                                        if e["kind"] == "status"]
         self.sprints = _started(data["sprints"])
@@ -707,9 +707,8 @@ def flaky_tests(ctx):
 
 
 def sent_back(ctx):
-    """Tasks that needed 3 or more worker runs (sent back more than
-    once), one of them started in the window, with the PM's last reason
-    (the verdict of a failed or abandoned run)."""
+    """Tasks with at least three runs and a failed or abandoned closure,
+    with a later start in the window and the latest written failure reason."""
     out = []
     for t in ctx.tasks:
         rs = ctx.runs.get(t["id"]) or []
@@ -717,13 +716,14 @@ def sent_back(ctx):
             continue
         if not any(_in(r["started"], ctx.since) for r in rs[1:]):
             continue
-        bad = [r for r in rs if r["outcome"] in ("failed", "abandoned")]
-        why = [r["verdict"] for r in bad if (r["verdict"] or "").strip()]
-        if not why:
-            why = [r["verdict"] for r in rs[:-1]
-                   if (r["verdict"] or "").strip()]
-        failed = sum(1 for r in bad if r["outcome"] == "failed")
-        abandoned = len(bad) - failed
+        rework = runs.rework_count(rs)
+        if not rework:
+            continue
+        failures = [r for r in rs if r["finished"] is not None
+                    and r["outcome"] == "failed"]
+        why = [r["verdict"] for r in failures if (r["verdict"] or "").strip()]
+        failed = len(failures)
+        abandoned = rework - failed
         parts = [("%d failed" % failed) if failed else None,
                  ("%d abandoned" % abandoned) if abandoned else None]
         parts = [p for p in parts if p]
@@ -758,9 +758,9 @@ def sent_back(ctx):
 
 
 def rework_rate(ctx, notes):
-    """A sprint of the window whose share of tasks needing more than one
-    worker run stands out against the earlier sprints (each with at least
-    MIN_HISTORY tasks that ran)."""
+    """Sprints in the window whose share of tasks with a failed or abandoned
+    run stands out against earlier sprints with enough tasks that ran."""
+    reworked = {tid for tid, rs in ctx.runs.items() if runs.rework_count(rs)}
     rates = []
     for s in ctx.sprints:
         ran = [t for t in ctx.tasks if t.get("sprint") == s["name"]
@@ -768,7 +768,7 @@ def rework_rate(ctx, notes):
         if len(ran) < MIN_HISTORY:
             rates.append((s, None, ran))
             continue
-        again = [t for t in ran if len(ctx.runs[t["id"]]) > 1]
+        again = [t for t in ran if t["id"] in reworked]
         rates.append((s, len(again) / len(ran), ran))
     out = []
     for i, (s, rate, ran) in enumerate(rates):
@@ -778,20 +778,20 @@ def rework_rate(ctx, notes):
         f = stands_out(rate, hist, log=False)
         again = [t["slug"] for t in sorted(
             ran, key=lambda t: -len(ctx.runs[t["id"]]))
-            if len(ctx.runs[t["id"]]) > 1]
+            if t["id"] in reworked]
         # At least two tasks more than a usual sprint's share would be:
         # one task more is what any sprint can have.
         if f is None or len(again) - f["typical"] * len(ran) < 2:
             continue
         typ = round(f["typical"] * 10)
         usual = ("about %d in 10" % typ) if typ else "almost none"
-        text = ("In %s, %d of %d tasks needed more than one worker run, "
+        text = ("In %s, %d of %d tasks had a failed or abandoned run, "
                 "against %s in a usual sprint"
                 % (sprint_label(s["name"]), len(again), len(ran), usual),
                 "they were %s." % _list(again))
         trail = {"kind": "tasks", "items": [
             {"slug": t["slug"], "runs": len(ctx.runs[t["id"]]),
-             "reworked": len(ctx.runs[t["id"]]) > 1}
+             "reworked": t["id"] in reworked}
             for t in sorted(ran, key=lambda t: (t["created"], t["slug"]))]}
         out.append(finding(
             "rework_rate", "wrong", text, "medium",
@@ -800,7 +800,7 @@ def rework_rate(ctx, notes):
             counts={"reworked": len(again), "ran": len(ran),
                     "usual_rate": round(f["typical"], 3),
                     "history": f["n"]},
-            action=ask_pm("%d of %d tasks in %s needed more than one worker "
+            action=ask_pm("%d of %d tasks in %s had a failed or abandoned "
                           "run, more than usual. What sent them back, and "
                           "what would catch it earlier?"
                           % (len(again), len(ran), sprint_label(s["name"])))))

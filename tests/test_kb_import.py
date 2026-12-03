@@ -504,10 +504,12 @@ class TestEndToEnd(WorkerCase):
                           a["provenance"]["model"]),
                          ("worker", "t1", 1, "fake-agent"))
         self.assertIsNone(a["outcome"])
-        # The run finishes: pm reminds that attempt 2 has no outcome.
-        fin = self.pj("run", "finish", "t1", "--outcome", "ok")
+        # The wrapper closed the run. Its attempt still needs an outcome.
+        run, = self.pj("run", "list", "t1")["runs"]
+        self.assertEqual(run["outcome"], "ok")
+        reminder = kb_brief.reminder(conn, "demo", "t1", run=run["run"])
         self.assertEqual([(p["entry"], p["attempt"])
-                          for p in fin["kb_reminder"]["pending"]],
+                          for p in reminder["pending"]],
                          [("merge-lock", 2)])
         # The PM reviews and records the outcome with the run's provenance.
         self.pj("kb", "outcome", "merge-lock", "2", "worked", "--author",

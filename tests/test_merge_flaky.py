@@ -18,6 +18,22 @@ ERROR = "AssertionError: 1 != 2"
 FLAKY_CMD = ('echo "FLAKY: 1 test(s) failed in the parallel run"; '
              'echo "FLAKY: %s :: %s"; echo "  FLAKY %s"; echo ok'
              % (TEST_ID, ERROR, TEST_ID))
+MACHINE_CMD = ("printf '%s\\n' "
+               "'Machine sleep (flaky): 20.0s' "
+               "'  Outside CPU: 25.5%, elapsed 04:05, Video Encoder' "
+               "'[run_tests] timed out after 900s (m.C)' "
+               "'Machine sleep (timeout): 18.0s' "
+               "'  Outside CPU: none reported'; "
+               "printf '%22000s\\n' 'chatter'; "
+               "printf '%s\\n' 'Machine sleep (check-end): 25.0s' "
+               "'  Outside CPU: unavailable'")
+MACHINE = [
+    {"at": "flaky", "test": TEST_ID, "sleep_seconds": 20.0,
+     "outside_processes": [{"command": "Video Encoder", "cpu_percent": 25.5,
+                            "elapsed": "04:05"}]},
+    {"at": "timeout", "sleep_seconds": 18.0, "outside_processes": []},
+    {"at": "check-end", "sleep_seconds": 25.0, "outside_processes": None},
+]
 FAILING_CMD = 'echo "FLAKY: %s :: %s"; echo broken; exit 1' % (TEST_ID, ERROR)
 TITLE = "Flaky test: " + TEST_ID
 
@@ -105,6 +121,16 @@ class FlakyMergeTestCase(CLITestCase):
         return [e["kind"] for e in self.j(*self.G, "log", "--limit", "200")
                 ["events"]]
 
+    def set_machine_check(self):
+        self.ok(*self.G, "project", "set", "--test-cmd",
+                'echo "FLAKY: %s :: %s"; ' % (TEST_ID, ERROR) + MACHINE_CMD)
+
+    def assert_machine_event(self, kind, task=None):
+        args = ("--task", task) if task else ()
+        events = self.j(*self.G, "log", *args)["events"]
+        event = next(e for e in events if e["kind"] == kind)
+        self.assertEqual(event["data"]["tests"]["machine"], MACHINE)
+
     def assert_one_item(self, seen, merge_text):
         items = self.items()
         self.assertEqual(len(items), 1, items)
@@ -140,6 +166,12 @@ class SingleMergeTest(FlakyMergeTestCase):
         self.assert_one_item(2, "pm merge b (pm/b into main, ")
         self.assertIn("triage_seen", self.kinds())
         self.assertEqual(self.kinds().count("triage_add"), 1)
+
+    def test_merge_keeps_diagnostics_even_before_the_output_tail(self):
+        self.set_machine_check()
+        self.task("a")
+        self.j(*self.G, "merge", "a")
+        self.assert_machine_event("merge", "a")
 
     def test_no_triage_shows_but_files_nothing(self):
         self.task("a")
@@ -211,6 +243,16 @@ class BatchMergeTest(FlakyMergeTestCase):
         self.assert_one_item(2, "pm merge c d (batch ")
 
 
+    def test_batch_keeps_diagnostics_in_task_and_batch_events(self):
+        self.set_machine_check()
+        self.task("a")
+        self.task("b")
+        self.j(*self.G, "merge", "a", "b")
+        self.assert_machine_event("merge", "a")
+        self.assert_machine_event("merge", "b")
+        self.assert_machine_event("merge_batch")
+
+
 class SquadFlakyTest(FlakyMergeTestCase):
     def setUp(self):
         super().setUp()
@@ -226,6 +268,14 @@ class SquadFlakyTest(FlakyMergeTestCase):
         self.assertEqual(d["flaky_triage"][0]["action"], "bumped")
         self.assert_one_item(
             2, "pm squad integrate api (squad/api into main, ")
+
+    def test_merge_into_keeps_diagnostics_in_the_event(self):
+        self.set_machine_check()
+        self.task("a", squad="api")
+        self.j(*self.G, "merge", "a", "--into", "squad/api")
+        self.assert_machine_event("merge", "a")
+        self.j(*self.G, "squad", "integrate", "api")
+        self.assert_machine_event("squad_integrate")
 
     def test_integrate_no_triage(self):
         self.task("a", squad="api")

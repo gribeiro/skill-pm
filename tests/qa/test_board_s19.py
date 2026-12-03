@@ -1716,43 +1716,46 @@ class DocsVsBoard(unittest.TestCase):
 
     def readme_images(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
-        return re.findall(r"!\[[^\]]*\]\(([^)]+\.png)\)", text)
+        return re.findall(r"!\[[^\]]*\]\(([^)]+\.(?:png|gif))\)", text)
 
     def test_readme_images_exist_and_small(self):
         out = []
         for img in self.readme_images():
             p = ROOT / img
-            sz = lib.png_size(p) if p.is_file() else None
+            sz = None
+            if p.is_file() and p.suffix == ".png":
+                sz = lib.png_size(p)
+            elif p.is_file():
+                with p.open("rb") as f:
+                    header = f.read(10)
+                if len(header) == 10 and header[:6] in (b"GIF87a", b"GIF89a"):
+                    sz = (int.from_bytes(header[6:8], "little"),
+                          int.from_bytes(header[8:10], "little"))
             ok = sz is not None and p.stat().st_size < 600_000
             out.append(rec("readme-screenshots", "-", "-", "image " + img, ok,
                            "%s px, %d KB" % (sz, p.stat().st_size // 1024) if sz else "missing"))
         self.assertTrue(out and all(out))
 
     def test_bug_readme_roadmap_shot_predates_move(self):
-        """qa-bug-docs-readme-roadmap-shot-predates-move (fixed on main
-        2026-11-30; mark removed by qa-remove-expected-failure-marks): the README's
-        images show the board as it is: each was retaken after the last
-        change to what it shows. The Roadmap image (d394305) predates
-        roadmap-reorder-board (3e7f406), which gave every planned goal that
-        has not started a grip and a Move button: in the image "Front desk
-        calendar" (planned, not started) has neither (RoadmapMove shows
-        both on the board now)."""
-        need = {"docs/design/shots/roadmap/roadmap-desk-light.png": ("3e7f406", "roadmap-reorder-board")}
-        out = []
-        for img, (rev, why) in need.items():
-            if img not in self.readme_images():
-                continue
-            last = lib.last_commit(img)
-            ok = bool(last) and lib.git_ancestor(rev, last)
-            out.append(rec("readme-screenshots", "-", "-", "retaken after " + why, ok,
-                           "%s last changed in %s; %s %s" % (img, last[:7], rev, "is before it" if ok else "is not")))
-        self.assertTrue(all(out), [r["evidence"] for r in OUT["rows"] if not r["ok"] and r["task"] == "readme-screenshots"])
+        """The Roadmap recording shows the move controls on future sprints."""
+        img = "docs/design/shots/readme/roadmap.gif"
+        self.assertIn(img, self.readme_images())
+        last = lib.last_commit(img)
+        move = lib.last_commit("pmtool/static/roadmap-move-rows.js")
+        if not last or not move:
+            self.skipTest("recording or move controls have no git history here")
+        ok = lib.git_ancestor(move, last)
+        evidence = "%s last changed in %s; move controls changed in %s" % (
+            img, last[:7], move[:7])
+        rec("readme-screenshots", "-", "-", "retaken after roadmap-reorder-board",
+            ok, evidence)
+        self.assertTrue(ok, evidence)
 
     def test_readme_agents_says_how_to_retake(self):
         text = (ROOT / "README_AGENTS.md").read_text(encoding="utf-8")
-        n = len(re.findall(r"board_shots\.py --readme", text))
+        n = len(re.findall(r"board_gifs\.py", text))
         rec("readme-screenshots", "-", "-", "README_AGENTS.md says how to retake them", n >= 1,
-            "%d mention(s) of scripts/board_shots.py --readme" % n)
+            "%d mention(s) of scripts/board_gifs.py" % n)
         self.assertGreaterEqual(n, 1)
 
 

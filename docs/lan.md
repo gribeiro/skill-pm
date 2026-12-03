@@ -16,7 +16,11 @@ tasks.
 It cannot set or remove model keys, turn plugins on or off (or use a
 plugin's own writes), change the preferred PM host, turn QA on or off,
 change the QA budget, or check for and install updates: those stay on
-this computer.
+this computer. Nor can it add or change a model that runs the codex
+program or a command (an OpenAI or OpenAI-compatible model with no runner
+set runs the codex program), test a Codex model, or find and register
+Codex's models (`LOOPBACK_ONLY_WHEN` and `LOOPBACK_ONLY`): such a worker
+has your full file and network access.
 
 One rule decides it, in one place: `pmtool/lan_rules.py`.
 `may_start_agents()` is used by every route that starts or stops an agent
