@@ -43,55 +43,47 @@ def fmt_summary(s):
                s["total_seconds"]))
 
 
-def routed_extra(ctx, t):
+def routed_extra(ctx, t, route_ctx=None):
     """``(routed decision, run_start extra)``: what routing chose for task
     ``t`` (pmtool.routing), recorded on the run next to the model used."""
     from pmtool import routing
-    r = routing.decide(routing.load(ctx.conn, ctx.project), t)
+    if route_ctx is None:
+        route_ctx = routing.load(ctx.conn, ctx.project)
+    r = routing.decide(route_ctx, t)
     extra = {"routed_model": r["model"],
              "routed_by": r["by"] if r["rule"] is None
              else "rule %d" % r["rule"]}
     return r, extra
 
 
-def session_model(ctx, t, routed):
-    """``(host, its sub-agent choice)`` when the host pm runs in (Codex,
-    Antigravity) can't run the routed model as a sub-agent and runs it on
-    the session's own model (``inherit``); else ``(host, None)``."""
-    from pmtool import plugin_trust, routing
-    host = plugin_trust.host_kind()
-    if host not in routing.HOSTS:
-        return host, None
-    r = routing.route_task(ctx.conn, ctx.project, t, host=host)
-    c = r["hosts"][host]
-    if c["available"] or not c.get("session_model") or \
-            not c.get("fallback_model"):
-        return host, None
-    return host, c
-
-
-SESSION_NOTE = ("routed to %s, not available in %s: runs on the session's "
-                "own model")
-SESSION_TEXT = ("%s is not available in %s: this run is on the session's own "
-                "model (%s); pm records the model its transcript names "
-                "(pm run attach)")
+SESSION_NOTE = "runs on the session's own model (routed to %s)"
 
 
 def cmd_run_start(ctx, args):
-    from pmtool import plugin_trust
+    from pmtool import plugin_trust, routing
     t = cli._get_task(ctx, args.slug)
-    routed, extra = routed_extra(ctx, t)
-    # The PM host's own sub-agent runs it (pm worker launch records its
-    # own runner); host: the PM's host kind, None outside one.
-    extra.update(runner=SUBAGENT, host=plugin_trust.host_kind())
-    host, own = (None, None) if args.model is not None else \
-        session_model(ctx, t, routed)
-    if own is not None:  # Codex or Antigravity: the session's own model
-        args.model = own["fallback_model"]
+    route_ctx = routing.load(ctx.conn, ctx.project)
+    routed, extra = routed_extra(ctx, t, route_ctx)
+    host = plugin_trust.host_kind()
+    # pm worker launch records its own runner.
+    extra.update(runner=SUBAGENT, host=host)
+    use_session_model = args.as_subagent and host is not None
+    if use_session_model:
+        args.model = routing.HOST_DEFAULT[host]
         if args.note is None:
-            args.note = SESSION_NOTE % (routed["model"], host)
-    elif args.model is None:  # the routed model (pm route SLUG says why)
+            args.note = SESSION_NOTE % routed["model"]
+    elif args.model is None:
         args.model = routed["model"]
+        if host is not None:
+            plan = routing.launch_plan(route_ctx, args.model, host, t["slug"])
+            if plan["how"] == "worker_launch":
+                raise cli.PMError("%s is routed to %s: start it with %s"
+                                  % (t["slug"], args.model, plan["command"]))
+            if plan["how"] == "none":
+                raise cli.PMError("%s is routed to %s, which can't start "
+                                  "here: %s"
+                                  % (t["slug"], args.model, plan["why"]))
+            args.model = plan["model"]
     from pmtool import model_slots  # a model's own slots: refused when full
     model_slots.check(ctx.conn, ctx.project, args.model, t["slug"])
     from pmtool.plugins import boot
@@ -101,15 +93,17 @@ def cmd_run_start(ctx, args):
     out = dict(out, routed_model=extra["routed_model"],
                routed_by=extra["routed_by"], runner=extra["runner"],
                host=extra["host"], route_warnings=routed["warnings"])
-    text = "started run #%d on %s (model %s" % (out["run"], t["slug"],
-                                                args.model)
+    model = ("session's own model" if args.model is None
+             else "model %s" % args.model)
+    text = "started run #%d on %s (%s" % (out["run"], t["slug"], model)
     if args.model != routed["model"]:
         text += "; routed to %s, %s" % (routed["model"], routed["why"])
     else:
         text += ", %s" % routed["why"]
     text += ")"
-    if own is not None:
-        text += "\n" + SESSION_TEXT % (routed["model"], host, args.model)
+    if use_session_model:
+        text += ("\n" + SESSION_NOTE % routed["model"] +
+                 ". pm records the model its transcript names (pm run attach)")
     for w in routed["warnings"]:
         text += "\nwarning: " + w
     if out["abandoned"]:
@@ -288,10 +282,13 @@ def register(subparsers):
     s = cli.add_command(rsub, "start", cmd_run_start,
                         "record that a worker started on a task")
     s.add_argument("slug")
-    s.add_argument("--model", help="the model the worker runs on (default: "
-                   "the task's routed model, see pm route SLUG; in Codex or "
-                   "Antigravity, inherit when the host can't run it as a "
-                   "sub-agent)")
+    model = s.add_mutually_exclusive_group()
+    model.add_argument("--model", metavar="NAME",
+                       help="record this model instead of following the "
+                            "host's launch plan (see pm route SLUG)")
+    model.add_argument("--as-subagent", action="store_true",
+                       help="in an agent host, record a run on the session's "
+                            "own model when the user asks for it")
     s.add_argument("--note", help="free text, e.g. what the run is for")
     s.add_argument("--force", action="store_true",
                    help="abandon an unfinished run first")
