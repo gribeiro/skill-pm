@@ -2,7 +2,7 @@
 import { el } from "/core.js";
 import { skillButton } from "/skills-editor.js";
 
-const RUN_LABELS = {
+export const RUN_LABELS = {
   starting: "Starting…", running: "Running", waiting: "Needs you", stopping: "Stopping…",
   succeeded: "Finished", failed: "Failed", stopped: "Stopped",
   timed_out: "Time limit reached", budget_reached: "Spend limit reached",
@@ -107,7 +107,7 @@ export function buildCard(job, edit, openHistory) {
 }
 
 export function content(node, value) { if (node.textContent !== value) node.textContent = value; }
-export function paintCard(card, job) {
+export function paintCard(card, job, writable) {
   card.job = job;
   content(card.heading, job.title);
   card.trigger.setAttribute("aria-label", "Actions for " + job.title);
@@ -119,6 +119,7 @@ export function paintCard(card, job) {
   content(card.runState, RUN_LABELS[run?.state] || "Never run");
   card.runState.dataset.tone = run?.state === "succeeded" ? "accent" :
     run?.state === "failed" ? "danger" : run?.state === "waiting" ? "you" : "neutral";
+  card.runState.dataset.runState = run?.state || "";
   card.time.hidden = !when || !Number.isFinite(+when);
   if (!card.time.hidden) {
     card.time.dateTime = run.updated;
@@ -131,7 +132,9 @@ export function paintCard(card, job) {
     item.title = locked ? job.run_disabled_reason || "" : "";
   }
   const builtin = card.items.get("Copy built-in version");
-  const hadFocus = document.activeElement === builtin;
-  builtin.hidden = job.builtin?.available_version == null;
-  if (builtin.hidden && hadFocus) card.trigger.focus({ preventScroll: true });
+  for (const [action, item] of card.items) {
+    item.hidden = action !== "History" && (!writable ||
+      (item === builtin && job.builtin?.available_version == null));
+    if (item.hidden && document.activeElement === item) card.items.get("History").focus();
+  }
 }

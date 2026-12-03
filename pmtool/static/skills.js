@@ -3,6 +3,7 @@ import { $, ALL, api, el, enc, feature, go, routeUrl, state } from "/core.js";
 import { pageRoute } from "/route.js";
 import { registerCommand } from "/cmdk.js";
 import { bindCardMenus, buildCard, closeCardMenu, closeMenu, content, OPEN_STATES, paintCard } from "/skills-card.js";
+import { loadModels } from "/settings-models.js";
 import { announce } from "/keys.js";
 import { closeSkillEditor, openSkillEditor, skillButton } from "/skills-editor.js";
 
@@ -35,14 +36,32 @@ function visible() {
 }
 function base() { return "/api/skills/" + enc(project); }
 
+export function acceptSkillRun(run, previous) {
+  if (!data || project !== run.project) return;
+  const job = data.jobs.find(item => item.slug === run.slug);
+  const current = job?.latest_run;
+  if (!job || current?.id > run.id ||
+      (current?.id === run.id && current.state !== previous?.state && current.state !== run.state)) return;
+  pending = null; // Discard a list read that could predate the mutation.
+  const latest = { id: run.id, state: run.state, updated: run.updated };
+  const updated = {
+    ...job, latest_run: latest, revision: Math.max(job.revision, run.job_revision),
+    run_disabled_reason: OPEN_STATES.has(run.state) ? "This saved job already has an open run." : null,
+  };
+  data = { ...data, jobs: data.jobs.map(item => item === job ? updated : item) };
+  if (visible()) paint();
+  return true;
+}
+
 export function reconcileSkills() {
   dirty = true;
   if (!visible() || project == null || pending) return;
   dirty = false;
   const request = pending = {};
-  api("GET", base() + "?deleted=1").then(result => {
+  const access = loadModels().catch(() => ({ this_computer: false }));
+  Promise.all([api("GET", base() + "?deleted=1"), access]).then(([result, access]) => {
     if (pending !== request || result.project !== project) return;
-    data = result;
+    data = { ...result, this_computer: access.this_computer };
     failed = null;
   }, err => {
     if (pending === request) failed = err;
@@ -76,7 +95,7 @@ function build() {
   const titles = el("div", "page-head-titles"), actions = el("div", "page-head-acts");
   add = skillButton("New saved job", "primary");
   add.id = "skills-new";
-  add.addEventListener("click", () => { if (data) edit("New", null, add); });
+  add.addEventListener("click", () => { if (data?.this_computer) edit("New", null, add); });
   historyButton = skillButton("History");
   historyButton.id = "skills-history-button";
   historyButton.addEventListener("click", () => openHistory(null, historyButton));
@@ -183,7 +202,7 @@ function paintHistory(selected = historyJob.value) {
   historyJob.value = choices.some(job => job.slug === selected) ? selected : "";
   const job = choices.find(job => job.slug === historyJob.value);
   const hadFocus = document.activeElement === copyBuiltin;
-  copyBuiltin.hidden = !(job?.deleted && job.builtin?.available_version != null);
+  copyBuiltin.hidden = !(data?.this_computer && job?.deleted && job.builtin?.available_version != null);
   if (copyBuiltin.hidden && hadFocus) historyJob.focus();
 }
 
@@ -205,7 +224,7 @@ function paintCards(jobs) {
   jobs.forEach((job, index) => {
     const card = cards.get(job.slug) || buildCard(job, edit, openHistory);
     cards.set(job.slug, card);
-    paintCard(card, job);
+    paintCard(card, job, data.this_computer);
     const before = grid.children[index];
     if (before !== card.root) grid.insertBefore(card.root, before || null);
   });
@@ -245,6 +264,7 @@ function paint() {
     data ? jobs.length + (jobs.length === 1 ? " saved job" : " saved jobs") : "");
   content(status, project == null ? "" : failed ? failed.message : data ? "" : "Loading…");
   for (const button of [add, historyButton]) button.setAttribute("aria-disabled", String(!data));
+  add.hidden = !!data && !data.this_computer;
   paintCards(jobs);
   empty.hidden = !data || !!jobs.length || !historyPanel.hidden;
   grid.hidden = !jobs.length || !historyPanel.hidden;

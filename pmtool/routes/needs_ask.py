@@ -27,6 +27,10 @@ def _all(req, project):
         for k in ("items", "answered", "kept"):
             out[k] += one[k]
         out["count"] += one["count"]
+    if not lan_rules.this_computer(req):
+        for item in out["items"]:
+            if item["kind"] == "skill":
+                item["read_only"] = True
     return out
 
 
@@ -46,7 +50,7 @@ def _after_write(req, project):
        {project, items: [{key (task:SLUG, squad:NAME, request:ID,
        skill:RUN or setup:NAME), kind (review, blocked, escalation, yours,
        ask, squad, request, skill; setup: read-only, no questions, read_only true, command:
-       what only you run in a terminal), project,
+       what only you run in a terminal; skill: read_only true on the network), project,
        asker: {who, squad, label}, task, header, question, context,
        questions: [{header, question, multi_select, other, options:
        [{label, description, said, text, confirm?, open?, keep?}]}],
