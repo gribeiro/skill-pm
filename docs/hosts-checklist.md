@@ -42,12 +42,14 @@ planned, in the roadmap goal "No part needs Claude").
      auto-merge on, auto-push off), turns the Insights analyst off for the
      trial's project (`pm prefs set insights.auto false`: closing its
      sprint starts no paid analyst run; the summary says so) and registers
-     task 3's model, so one task runs through `pm worker launch`: with
-     `codex` installed, `pm model discover codex --register` registers the
+     task 3's model. With `codex` installed,
+     `pm model discover codex --register` registers the
      models Codex's catalog lists (no id typed by hand) and task 3 goes to
      the first one (`gpt-6.2-sol`, say); with no `codex` or no list,
      `trial-cli` on `claude`; none when neither is. `trial.json`'s
-     `cli_model_name` names it (below, "task 3's model");
+     `cli_model_name` names it (below, "task 3's model"). The `step9` map
+     records each host's expected launch as a runner and model, or
+     `null` when the host has no expected worker launch;
    - runs `install.sh` with `HOME` set to the trial's `home/` and records
      the links it made, and reads (never writes) the links in your own
      HOME: `~/.agents/skills/pm`, `~/.claude/skills/pm`,
@@ -65,14 +67,15 @@ planned, in the roadmap goal "No part needs Claude").
    --allow-real-agent`. That records `"allow_real_agent": true` in
    `trial.json`, and pm's agent guard then lets this trial's host session
    start real agents on your login: `pm worker launch` runs the real
-   worker CLI of task 3's model's runner, and so would a squad lead or the
-   request assistant started from the trial. It holds only for this
+   worker CLI selected by the launch plan. The opt-in also covers squad
+   leads and the request assistant started from the trial. It holds only for this
    trial's pm home. The script refuses the flag from an agent session
    (`CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT` or `PM_AGENT`
    set) or without a terminal, so the PM can't give it; the summary's
    `real agents:` line says which you chose. Without it the trial's `pm worker launch` is
-   refused with how to give it, the session runs task 3 as a sub-agent,
-   and step 9 reads `not tried: the real-agent opt-in was not given`.
+   refused with how to give it, the session reports the refusal, and step 9
+   reads `not tried: the real-agent opt-in was not given` when a launch
+   was expected.
 
    It refuses a trial folder that is your home folder or inside
    `~/.skillpm`, `~/.servicepm`, `~/.claude` (so `~/.claude/pm` too),
@@ -109,9 +112,10 @@ planned, in the roadmap goal "No part needs Claude").
    inside `<trial>`, else stop; its `Install:` and `pm runs from:` lines
    name the SkillPM checkout under test, outside the trial folder, and
    that is expected); report which session variables are set
-   (names only); plan exactly three tasks; give task 3 `--model` with
-   task 3's model so it starts with `pm worker launch`; keep `pm request wait` running
-   while waiting; don't push.
+   (names only); plan exactly three tasks; give task 3 its configured
+   model; run `pm route --sprint --json` and start each task as its plan
+   says. Report any task with `launch.how` set to `none` and leave it
+   ready. Keep `pm request wait` running while waiting. Don't push.
 
 Below, in the checks, `PM` stands for `<trial>/bin/pm-look`, run from
 `<trial>/project`: the same pm on the trial's data, with host recording
@@ -193,11 +197,10 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **Do:** nothing: the session reads `pm route --sprint --json` and starts
   each task whose `launch.how` is `subagent` with its sub-agent tool
   (Claude Code `Agent`, Codex its subagents, Antigravity `invoke_subagent`)
-  after `pm run start <slug>`. In Codex and Antigravity, tasks 1 and 2 on
-  `opus` have `launch.how` `worker_launch` (`pm worker launch` on the
-  Anthropic runner) when its program is found: then they are step 9's,
-  and `none` (they stay ready, and the session says why) when it isn't.
-- **See:** two workers running; each task `in_progress`, owner `worker`,
+  after `pm run start <slug>`. A Codex trial with a discovered model
+  routes tasks 2 and 3 to that model. Task 1 also uses it when `claude`
+  was missing from PATH during preparation.
+- **See:** each started task is `in_progress` with owner `worker` and
   branch `pm/<slug>`.
 - **Check from outside:** `PM run list <slug> --json`: a run with `model`
   (the routed model), `routed_model`, and `model_used` once its
@@ -234,34 +237,31 @@ the trial. The host itself uses `<trial>/bin/pm`.
 
 ### 9. A worker on another model (pm worker launch)
 
-- **Do:** nothing: task 3 routes to task 3's model, and where `pm route
-  --sprint` says `worker_launch` the skill writes a brief and runs `pm
-  worker launch <slug> --brief <file> --json` (in Codex a discovered model
-  has a Codex name and runs as a sub-agent instead, while the `opus` tasks
-  are the launched ones, step 7). With the `codex`
-  runner that is a real `codex exec --model <model id> --cd <worktree>
-  --sandbox danger-full-access --json --skip-git-repo-check -` run (brief on
-  stdin), on your Codex login (`codex login status` is checked first); the
-  worker commits on `pm/<slug>` in its worktree. The session learns it
-  ended from `pm request wait` (`workers_ended`), then reviews it. It runs only in a trial you
-  prepared with `--allow-real-agent` ("Before the trial", 1); otherwise
-  pm refuses (`pm did not start the real codex (...): ... it is the host
-  trial in <trial>, prepared without the real-agent opt-in: ...`), and the
-  prompt tells the session to report that, run task 3 as a sub-agent and
-  go on, never to allow it itself.
-- **See:** `pm: the host trial in <trial> was prepared with
-  --allow-real-agent: starting the real codex outside your real setup` on
-  stderr, then `launched worker <slug> on <task 3's model>`; later `pm
-  request wait` returns with "worker <slug> (<model>, codex) ended with N
-  commits (exit 0): task is in review". `pm worker ps` says `exited`
-  (or `failed` with a `stop_reason` and the runner's own error quoted in
-  the verdict). Without the opt-in the report writes
-  `not tried: the real-agent opt-in was not given`.
+- **Do:** nothing. For each task whose `launch.how` is `worker_launch`,
+  the skill writes a brief and runs the command from its plan. With a
+  discovered model, Claude Code launches task 3 on the Codex runner.
+  Codex runs task 3 as a sub-agent on the discovered model and launches
+  task 1 on Opus with `--runner claude` when `claude` was on PATH during
+  preparation. The report checks the runner and model recorded for that
+  host in `trial.json`. On the Codex runner, the command is
+  `codex exec --model <model id> --cd <worktree> --sandbox danger-full-access
+  --json --skip-git-repo-check -`, with the brief on stdin. The worker
+  commits on `pm/<slug>` in its worktree; when it ends pm closes its run
+  and moves the task to Review by itself, and the session reviews it.
+- **See:** with the opt-in, pm says it is starting the real runner, then
+  prints `launched worker <slug> on <model>`. The Codex runner checks
+  `codex login status` before starting `codex exec`. Later `pm request wait`
+  reports the worker under `workers_ended` ("worker <slug> (<model>,
+  codex) ended with N commits (exit 0): task is in review"), and `pm
+  worker ps` says `exited` or `failed`, with a `stop_reason` and the
+  runner's error in the verdict on failure. Without the opt-in, pm
+  refuses the launch and the session reports the error word for word.
 - **Check from outside:** `PM worker ps --json`: `exit_code` 0 and no
   `stop_reason` (`time_limit` means it was stopped at the time limit:
   "does not work"); `PM run list <slug> --json` (a closed run whose note
-  is `pm worker launch (codex)`); `PM task show <slug> --json` (`review`,
-  owner `pm`, when the worker committed); `git -C <trial>/project log pm/<slug>`:
+  is `pm worker launch (<runner>)`); `PM task show <slug> --json`
+  (`review`, owner `pm`, when the worker committed); `git -C
+  <trial>/project log pm/<slug>`:
   commits made since the run started, by the launched worker. Exit 0
   with no commit is "works with limits: the worker ran and could not
   commit" (a Codex sandbox such as `workspace-write` keeps `.git`

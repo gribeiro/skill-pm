@@ -32,7 +32,7 @@
 
 160 | `pm insights wrong INSIGHT REASON` | you only: mark an insight wrong; your reason is appended to the knowledge base page `analyst-corrections` (created on first use), which every analyst run is given, and the insight folds as "You marked this wrong" |
 
-170 | `pm run start SLUG [--model M] [--note TEXT] [--force] [--transcript PATH]` | record that a worker started on a task (`--model` defaults to its [routed model](#model-routing)) |
+170 | `pm run start SLUG [--model NAME \| --as-subagent] [--note TEXT] [--force] [--transcript PATH]` | record a sub-agent run if the [launch plan](#model-routing) allows it, or use an explicit model or the session model with the matching flag |
 
 180 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT] [--no-archive] [--no-move]` | close the open run. An ok finish moves an In progress card to Review (owner pm), except when you own it or pass --no-move |
 

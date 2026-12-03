@@ -180,15 +180,12 @@ routed model with no name there):
   (the claude program is not on PATH): the task stays ready; a sub-agent
   would run on the session's own model (subagent model inherit), only if
   the user says so".
-- `pm run start SLUG` does not read the launch plan. Without `--model`,
-  in Codex or Antigravity (`plugin_trust.host_kind`), it records
-  `inherit` (not the routed model, which never ran) with the note "routed
-  to opus, not available in codex: runs on the session's own model", next
-  to `routed_model`, and prints "opus is not available in codex: this run
-  is on the session's own model (inherit); pm records the model its
-  transcript names (pm run attach)". That is the record of a sub-agent
-  started on the session's model only because the user said so. `--model`
-  still records what it is given.
+- `pm run start SLUG` follows the current host's launch plan and only
+  records a run when the plan calls for a sub-agent. Use `--as-subagent`
+  when the user asks for the session's model. It records `inherit` in
+  Codex and Antigravity and leaves the model unset in Claude Code, with
+  the default note "runs on the session's own model (routed to MODEL)".
+  `--model NAME` still records the explicit model.
 - The model that really ran: `inherit` says nothing about it, and a Codex
   PM can't always tell its own model. When the run's transcript names it,
   `pm run attach` and the archive at `pm run finish` record it as the

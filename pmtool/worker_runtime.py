@@ -732,9 +732,12 @@ def cmd_launch(ctx, args):
             return ("a worker for %s was launched by another pm process "
                     "meanwhile (run #%d); nothing was started. Check `pm "
                     "worker ps`" % (slug, now[-1]["run"]))
+        # This check and the reservation in the claim share a write
+        # transaction. The claim holds the slot while the runner starts.
+        model_slots.check(conn, ctx.project, m["name"], slug)
         return None
     with launch_claim.held(ctx.conn, ctx.project, "worker", slug,
-                           still_free):
+                           still_free, model=m["name"]):
         # Plugin vetoes (before_run_start hooks), as for `pm run start`.
         from types import SimpleNamespace
         from pmtool.plugins import boot

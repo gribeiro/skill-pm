@@ -42,14 +42,17 @@
 #board[data-hide~="owner"] .card .meta > :is(.proj + span, span:first-child:not(.proj)),
 #board[data-hide~="sprint"] .card .meta > .sprint-tag,
 #board[data-hide~="labels"] .card .meta > .labels,
-#board[data-hide~="runs"] .card .runs > .run-chip:not(.code),
-#board[data-hide~="runs"] .card .runs:not(:has(> .code)),
+#board[data-hide~="runs"] .card .runs:not(:has(> .route-chip)) > .run-chip:not(.code),
+#board[data-hide~="runs"] .card .runs:not(:has(> :is(.code, .route-chip))),
 #board[data-hide~="git"] .card .runs > .run-chip.code,
 #board[data-hide~="git"] .card .runs:not(:has(> :not(.code))),
-#board[data-hide~="runs"][data-hide~="git"] .card .runs,
+#board[data-hide~="runs"][data-hide~="git"] .card .runs:not(:has(> .route-chip)),
 #board[data-hide~="waits"] .card .meta > .waits,
 #board[data-hide~="comments"] .card .meta > .comment-chip,
 #board[data-hide~="time"] .card .meta > [data-ts] { display: none; }
+
+/* Keep the route visible and preserve the card height if its chips wrap. */
+#board[data-hide~="runs"] .card .runs:has(> .route-chip) > .run-chip:not(.code, .route-chip) { visibility: hidden; }
 
 /* ------------------------------------------------------------ density */
 /* Compact: the same card on a tighter rhythm (4 px steps), one type step
