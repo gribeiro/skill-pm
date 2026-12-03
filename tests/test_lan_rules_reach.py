@@ -75,6 +75,8 @@ NEVER_STARTS = {
         "loopback only: a device can never resume a draft's assistant",
     ("POST", "skills/<project>/drafts/<id>/retry"):
         "loopback only: a device can never restart a draft's assistant",
+    ("POST", "skills/<project>/jobs/<slug>/schedule/run-now"):
+        "loopback only: a device can never start a scheduled run",
 }
 
 
