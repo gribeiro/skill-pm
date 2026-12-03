@@ -27,10 +27,16 @@ def _who(ctx):
     return "you" if who == "user" else "pm"
 
 
-def _show(ctx, e, rec):
+def _show(ctx, es, rec):
+    """The hold and every pool's idle slots: ``idle_slots`` the first
+    entry, as before; with per-model slots also ``pools`` (each entry, as
+    ``needs_pm.idle_slots``) and a line per pool."""
+    e = es[0] if es else None
     h = idle_slots.active_hold(rec)
     data = {"project": ctx.project, "hold": h,
             "idle_slots": idle_slots.public(e) if e else None}
+    if e and "model" in e:
+        data["pools"] = [idle_slots.public(x) for x in es]
     if h is None:
         text = "no hold: pm request wait wakes the PM when worker slots " \
                "stay free while tasks are ready"
@@ -39,9 +45,8 @@ def _show(ctx, e, rec):
         text = "holding worker slots since %s, until %s (%d min left): %s" % (
             idle_slots._clock(h["since"]), idle_slots._clock(h["until"]),
             h["minutes_left"], ref_fence.quote(h["reason"]))
-    if e:
-        f = idle_slots.facts(e)
-        text += "\n" + f[0].upper() + f[1:]
+    if es:
+        text += "\n" + "\n".join(idle_slots.pool_lines(es))
     return data, text
 
 
@@ -51,12 +56,12 @@ def cmd_hold(ctx, args):
     if args.clear and (args.reason is not None or args.minutes is not None):
         raise ValueError("--clear takes no --reason or --minutes")
     if args.reason is None and args.minutes is None and not args.clear:
-        return _show(ctx, idle_slots.entry(conn, ctx.project),
+        return _show(ctx, idle_slots.entries(conn, ctx.project),
                      idle_slots.hold_record(conn, ctx.project))
     by = _who(ctx)
     if args.clear:
         ended = idle_slots.clear_hold(conn, ctx.project, by)
-        data, text = _show(ctx, idle_slots.entry(conn, ctx.project), None)
+        data, text = _show(ctx, idle_slots.entries(conn, ctx.project), None)
         data["cleared"] = ended
         return data, ("hold ended" if ended else "no hold to end") + \
             "\n" + text
@@ -77,7 +82,7 @@ def cmd_hold(ctx, args):
     reason = text_mask.prepare(conn, text_mask.USER if by == "you"
                                else text_mask.AGENT, reason)
     rec = idle_slots.set_hold(conn, ctx.project, reason, minutes, by)
-    data, text = _show(ctx, idle_slots.entry(conn, ctx.project), rec)
+    data, text = _show(ctx, idle_slots.entries(conn, ctx.project), rec)
     return data, text
 
 
