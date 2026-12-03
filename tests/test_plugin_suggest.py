@@ -1,5 +1,5 @@
 """Plugin suggestions (``pmtool/plugin_suggest.py``, ``pm insights
-plugins``, ``GET /api/plugin-suggestions/<project>``): the five detectors
+plugins``, ``GET /api/plugin-suggestions/<project>``): the six detectors
 on invented histories, the minimum-history note, what is left out (pm's
 own QA, template and knowledge base brief text, QA tasks, the test
 command, stale and frozen work), stable ids, the answers' fold, the text
@@ -21,6 +21,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 
 from pmtool import cli, db, kb, kb_brief, plugin_suggest as ps, qa, ref_fence
@@ -176,6 +177,17 @@ class History:
                 " updated) VALUES (?, ?, 'answered', ?, ?)",
                 (self.project, body, ts(day), ts(day))).lastrowid
 
+    def triage(self, title, sprint, source="worker", status="new"):
+        from pmtool import triage
+        at = ts(self.day_in(sprint, self.n))
+        with mock.patch.object(db, "now", return_value=at):
+            row = triage.add_item(self.conn, self.project, title, "An invented sighting.",
+                                  source=source)
+        with self.conn:
+            self.conn.execute("UPDATE triage SET status = ? WHERE id = ?",
+                              (status, row["id"]))
+        return row["id"]
+
     def event(self, kind, data, day, task=None):
         with self.conn:
             self.conn.execute(
@@ -285,13 +297,13 @@ class DoneWhen(Case):
                                         "text": "3 tasks over 3 sprints"})
         ns = by["named_script"]
         self.assertEqual(ns["sentence"],
-                         "Briefs told workers to run "
-                         "`scripts/shots_check.py` 5 times over 4 sprints. A "
-                         "check could ask for its result before a merge.")
+                         "In 5 briefs over 4 sprints, workers were asked to "
+                         "run `scripts/shots_check.py`. A check could require "
+                         "evidence from that script before a merge.")
         self.assertEqual(ns["plugin"], "shots-check")
         self.assertEqual(ns["kind"], "check")
         self.assertEqual(ns["saving"]["text"],
-                         "named in 5 briefs over 4 sprints")
+                         "run requested in 5 briefs over 4 sprints")
         self.assertEqual(ns["evidence"]["counts"],
                          {"occurrences": 5, "sprints": 4, "in_window": 5})
         pr = by["problem_returns"]
@@ -418,6 +430,131 @@ class Detectors(Case):
         self.assertEqual([x["kind"] for x in s], ["check"])
         self.assertTrue(s[0]["sentence"].endswith(
             "A check could ask for its result before a merge."))
+
+    def test_named_script_counts_only_briefs_instructing_a_run(self):
+        h = self.base()
+        edits = h.mentions("edit", (3, 4, 5, 6, 7),
+                           "Update `scripts/probe.py` to record a result.")
+        h.mentions("describe", (3, 4, 5, 6, 7),
+                   "Run the fixture after updating `scripts/probe.py`.")
+        self.assertNotIn("named_script:scripts/probe.py",
+                         self.ids(self.suggest()))
+        runs = h.mentions("run", (3, 4, 5, 6, 7),
+                          "Then run `python3 scripts/probe.py` before review.")
+        # A second instruction in the same brief is still one brief.
+        self.conn.execute("UPDATE tasks SET detail = detail || ? WHERE id = ?",
+                          ("\nRun `scripts/probe.py`.", db.task_id("p", runs[0])))
+        got = next(s for s in self.suggest()["suggestions"]
+                   if s["id"] == "named_script:scripts/probe.py")
+        self.assertCountEqual(got["evidence"]["tasks"], runs)
+        self.assertFalse(set(got["evidence"]["tasks"]) & set(edits))
+        self.assertEqual(got["saving"]["text"],
+                         "run requested in 5 briefs over 5 sprints")
+
+    def test_test_cmd_excludes_indirect_runs_and_stays_in_the_repo(self):
+        h = self.base()
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder) / "repo"
+            scripts = repo / "scripts"
+            scripts.mkdir(parents=True)
+            (scripts / "check.sh").write_text(
+                "bash ./scripts/wrapper.sh\n"
+                "echo 'python3 scripts/mentioned.py'\n"
+                "# python3 scripts/commented.py\n"
+                "bash ./scripts/outside.sh\n")
+            (scripts / "wrapper.sh").write_text(
+                "exec python3 scripts/runner.py --all\n"
+                "bash ./scripts/check.sh\n"
+                "touch scripts/executed\n")
+            (scripts / "runner.py").write_text(
+                "import subprocess\n"
+                'subprocess.run(["python3", "scripts/last.py"])\n')
+            (scripts / "last.py").write_text(
+                "import subprocess\n"
+                'subprocess.run(["python3", "scripts/too-deep.py"])\n')
+            outside = Path(folder) / "outside.sh"
+            outside.write_text("python3 scripts/outside-only.py\n")
+            (scripts / "outside.sh").symlink_to(outside)
+            for script in ("runner", "last", "too-deep", "mentioned",
+                           "commented", "outside-only"):
+                line = ("Run `scripts/runner.py` and record the result before "
+                        "you ask for review." if script == "runner" else
+                        "Run `scripts/%s.py`." % script)
+                h.mentions(script, (3, 4, 5, 6, 7), line)
+            data = self.suggest(repo=repo)
+            self.assertEqual([i for i in self.ids(data)
+                              if i.startswith("named_script:")], [
+                                  "named_script:scripts/commented.py",
+                                  "named_script:scripts/mentioned.py",
+                                  "named_script:scripts/outside-only.py",
+                                  "named_script:scripts/too-deep.py"])
+            brief_steps = [s["sentence"] for s in data["suggestions"]
+                           if s["detector"] == "brief_step"]
+            self.assertEqual(brief_steps, [])
+            self.assertFalse((scripts / "executed").exists())
+
+    def test_kb_problems_need_three_sprints_and_can_offer_a_convention(self):
+        h = self.base()
+        tasks = [h.task("fix-" + c, 4) for c in "abc"]
+        h.kb_problem("clock-rule", "Deadlines jump after a clock correction", [
+            (4, tasks[0], "worked"), (4, tasks[1], "worked"),
+            (5, tasks[2], "worked"), (5, tasks[0], "worked"),
+            (5, tasks[1], "worked")])
+        self.assertEqual(self.ids(self.suggest()), [])
+        with self.conn:
+            self.conn.execute("UPDATE kb_attempts SET created = ? WHERE seq = 5",
+                              (ts(h.day_in(6)),))
+        got, = self.suggest()["suggestions"]
+        self.assertEqual(got["id"], "problem_returns:kb:clock-rule")
+        self.assertEqual(got["kind"], "page")
+        self.assertIsNone(got["plugin"])
+        self.assertTrue(got["sentence"].endswith(
+            "A convention page could carry the prevention guidance into briefs."))
+
+    def test_done_tasks_in_a_planned_sprint_use_the_last_finish_event(self):
+        h = self.base()
+        db.add_sprint(self.conn, "p", "Later")
+        h.task("plan-job-4", 4)
+        h.task("plan-job-5", 5)
+        slug = h.task("plan-job-6", 1)
+        with self.conn:
+            self.conn.execute("UPDATE tasks SET sprint = 'Later', updated = ? "
+                              "WHERE id = ?", (ts(h.day_in(7)), db.task_id("p", slug)))
+        h.event("status", {"to": "done"}, h.day_in(5), slug)
+        h.event("status", {"to": "in_progress"}, h.day_in(5, 1), slug)
+        h.event("status", {"to": "done"}, h.day_in(6), slug)
+        got, = self.suggest()["suggestions"]
+        self.assertEqual(got["id"], "repeated_task:plan-job-#")
+        self.assertEqual(got["evidence"]["sprints"],
+                         ["Sprint 6", "Sprint 5", "Sprint 4"])
+
+    def test_triage_counts_normalized_prefix_per_source_and_keeps_duplicates(self):
+        h = self.base(9)
+        ids = [h.triage(word + ": case %d" % i, s, status=status)
+               for i, (word, s, status) in enumerate([
+                   ("Flaky test", 4, "duplicate"), ("FLAKY   TEST ", 4, "new"),
+                   ("flaky test", 6, "new"), ("Flaky test", 8, "duplicate"),
+                   ("Flaky test", 9, "accepted")])]
+        for s in (6, 7, 8, 9):
+            h.triage("Flaky test: other source", s, source="pm")
+        for s in (8, 8, 9, 9, 9):
+            h.triage("Only two: case", s)
+        for s in (1, 2, 3, 4, 5):
+            h.triage("Stale: case", s)
+        got, = self.suggest()["suggestions"]
+        self.assertEqual(got["id"], "repeated_triage:worker:flaky test")
+        self.assertEqual(got["kind"], "command")
+        self.assertEqual(got["plugin"], "flaky-test")
+        self.assertEqual(got["evidence"]["triage"], list(reversed(ids)))
+        self.assertEqual(got["evidence"]["sprints"],
+                         ["Sprint 9", "Sprint 8", "Sprint 6", "Sprint 4"])
+        self.assertEqual(got["evidence"]["counts"],
+                         {"occurrences": 5, "sprints": 4, "in_window": 3})
+        self.assertEqual(got["saving"]["text"],
+                         "5 triage items over 4 sprints (2 closed as duplicates)")
+        text = ps.fmt_text(self.suggest(), user=True)
+        self.assertIn("triage: " + ", ".join("#%d" % i for i in reversed(ids)),
+                      text)
 
     def test_four_briefs_or_two_sprints_are_not_enough(self):
         h = self.base()
@@ -556,7 +693,12 @@ class Detectors(Case):
         self.assertEqual(ps.plugin_name("kb", taken={"kb", "kb-2"}), "kb-3")
         self.assertEqual(ps.plugin_name("12-#"), None)
         long = ps.plugin_name("a-very-long-name-that-goes-on-and-on-and-on")
-        self.assertTrue(ps.NAME_RE.match(long), long)
+        self.assertEqual(long, "a-very-long-name-that-goes-on")
+        base = "measure-with-an-entire-last-word"
+        self.assertEqual(len(base), 32)
+        self.assertEqual(ps.plugin_name(base + "-again"), base)
+        self.assertEqual(ps.plugin_name(base, taken={base}),
+                         "measure-with-an-entire-last-2")
 
 
 class Answers(Case):
@@ -587,6 +729,20 @@ class Answers(Case):
         self.assertTrue(ps.came_back(small, 7, 3))
         never = dict(later, answer="never")
         self.assertFalse(ps.came_back(never, 100, 100))
+
+    def test_existing_answers_match_after_script_evidence_is_narrowed(self):
+        h = done_when_history(self.conn)
+        h.mentions("edit", (4, 5, 6, 7, 8),
+                   "Update `scripts/shots_check.py` with one extra flag.")
+        sid = "named_script:scripts/shots_check.py"
+        h.event(ps.EVENT, {"action": "never", "id": sid, "by": "you",
+                           "counts": {"occurrences": 10, "sprints": 5}}, 25)
+        data = self.suggest(all=True)
+        self.assertNotIn(sid, self.ids(data))
+        row, = data["answered"]
+        self.assertEqual(row["id"], sid)
+        self.assertEqual(row["answer"]["answer"], "never")
+        self.assertEqual(row["evidence"]["counts"]["occurrences"], 5)
 
     def test_answers_hide_and_list(self):
         h = done_when_history(self.conn)
@@ -625,11 +781,11 @@ class Text(Case):
         user = ps.fmt_text(data, user=True)
         self.assertTrue(user.startswith(
             "Plugin suggestions for p (8 closed sprints, "), user)
-        self.assertIn("\n1. Briefs told workers to run "
-                      "`scripts/shots_check.py` 5 times", user)
+        self.assertIn("\n1. In 5 briefs over 4 sprints, workers were asked "
+                      "to run `scripts/shots_check.py`.", user)
         self.assertIn("   id named_script:scripts/shots_check.py; kind check; "
                       "plugin shots-check", user)
-        self.assertIn("   counted: named in 5 briefs over 4 sprints", user)
+        self.assertIn("   counted: run requested in 5 briefs over 4 sprints", user)
         self.assertNotIn(ref_fence.QUOTED, user)
         self.assertNotIn("backticks", user)
         agent = ps.fmt_text(data, user=False)
