@@ -1,0 +1,13 @@
+$header
+[Unit]
+Description=SkillPM scheduler tick (pm skill schedule tick)
+
+[Service]
+Type=oneshot
+ExecStart=$exec_start
+WorkingDirectory=~
+$environment
+TimeoutStartSec=55s
+KillMode=process
+StandardOutput=null
+StandardError=null

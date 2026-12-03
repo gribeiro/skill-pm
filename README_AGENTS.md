@@ -210,7 +210,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, d68430ae -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, 345856c4 -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -233,6 +233,8 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm skill schedule status` / `pm skill schedule limit CENTS --revision N` | show the shared scheduler and UTC allowance, or change the allowance (1–10,000 US cents, the user only) |
 | `pm skill schedule pause-all --revision N` / `pm skill schedule resume-all --revision N` | pause or resume automatic starts across projects. The user only |
 | `pm skill schedule tick` | check active schedules once and start what is due: one run per job however many times were missed, every refusal kept in the schedule history. The timer's step; the user only |
+| `pm skill schedule install` | install this login's timer that runs `pm skill schedule tick` once a minute and once after a sleep (launchd or a systemd user timer). Shows the access disclosure and asks first; the user at a terminal only |
+| `pm skill schedule stop` / `pm skill schedule start` / `pm skill schedule uninstall` | stop or restart the timer, or remove exactly the files install wrote. Schedules, history and the allowance stay. The user at a terminal only |
 | `pm skill draft start TEXT\|--file PATH` / `pm skill draft answer ID [--round N] --data JSON\|--file PATH` | describe a saved job in your words; an assistant asks up to 2 rounds of questions and writes a draft of every field. The user only |
 | `pm skill draft list` / `pm skill draft show ID [--wait S]` | a project's drafts, or one: its state, questions, the drafted job, assumptions or why it failed |
 | `pm skill draft save ID [--file PATH]` / `pm skill draft cancel ID` / `pm skill draft retry ID` / `pm skill draft discard ID` | save a ready draft through the same checks as `pm skill add`, stop its assistant, try again, or throw it away. The user only |

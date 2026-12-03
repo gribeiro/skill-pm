@@ -36,7 +36,8 @@ USER_ONLY = frozenset(
     [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")] +
     [SKILL_SCHEDULE_CMD + "cmd_" + command for command in
      ("set", "pause", "resume", "skip_next", "run_now", "remove",
-      "pause_all", "resume_all", "limit", "tick")] +
+      "pause_all", "resume_all", "limit", "tick",
+      "install", "stop", "start", "uninstall")] +
     # A draft from your words: starting its assistant, answering it,
     # saving it as a job, stopping, retrying or discarding it.
     [SKILL_DRAFT_CMD + "cmd_" + command for command in

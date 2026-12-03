@@ -259,6 +259,110 @@ failed attempts in a row the schedule pauses and waits in Needs you as
 "Saved job schedule paused". A scheduled run is the same run as one you
 start, with the same limits and Stop.
 
+## The scheduler's timer
+
+Schedules start runs only when something runs `pm skill schedule tick`.
+`pm skill schedule install` sets that up for your login, so scheduled
+jobs run with the board and the browser closed, at every minute while
+the computer is awake and once after it wakes or you log in (a sleep
+that skipped ten minutes gives one tick, not ten). Nothing is installed
+by opening the board, editing a job or running `install.sh`, and the
+board has no button for it: it is a command you run yourself.
+
+Run it in a terminal, as yourself, with the installed `pm`
+(`~/.local/bin/pm`, set up by `install.sh`) and pm's default data
+(`~/.skillpm/pm.db`, no `PM_HOME` or `PM_DB` pointing elsewhere). It
+shows what it will install and the access sentence, then asks:
+
+    Install the scheduler for this login? [y/N]
+
+Only `y` or `yes` installs; a blank answer or anything else prints
+"Scheduler installation canceled". There is no flag to skip the
+question. pm refuses install, stop, start and uninstall to the PM,
+workers, leads, the assistant and saved job runs, to any process with an
+agent marker, and to input that is not a terminal. It also refuses a
+checkout that is not the installed app, a missing `~/.local/bin/pm`,
+other data, and on Linux an `XDG_CONFIG_HOME` other than `~/.config`.
+These checks cover pm's own commands; a program running as you could
+still use launchctl or systemctl directly.
+
+What it installs, for your login only (no administrator rights, no wake
+alarm, no Linux lingering):
+
+| | macOS (launchd) | Linux (systemd user manager) |
+| --- | --- | --- |
+| Files | `~/Library/LaunchAgents/com.skillpm.scheduler.plist` | `~/.config/systemd/user/skillpm-scheduler.timer` and `~/.config/systemd/user/skillpm-scheduler.service` |
+| What runs | label `com.skillpm.scheduler`, `~/.local/bin/pm skill schedule tick` at load (login) and at minutes 0 to 59 of every hour, no KeepAlive, output to /dev/null, working folder your home | the timer fires at second 0 of every minute (UTC), 1 s after it starts, and once for a minute missed while it was inactive (`Persistent=true`), never waking the computer; the oneshot service runs `~/.local/bin/pm skill schedule tick`, at most 55 s, output to null |
+| Started with | `launchctl enable gui/UID/com.skillpm.scheduler`, `launchctl bootstrap gui/UID <plist>` | `systemctl --user daemon-reload`, `systemctl --user enable --now skillpm-scheduler.timer` |
+| See it | `launchctl print gui/$(id -u)/com.skillpm.scheduler` | `systemctl --user list-timers skillpm-scheduler.timer` |
+
+The files are readable only by you (mode 0600) and hold `HOME`,
+`PM_HOME`, `PM_DB`, your shell's absolute `PATH` entries at install time
+and `PM_SCHEDULER_TOKEN`, a random token made for this install. pm keeps
+only its SHA-256 digest. A tick started with that variable runs before
+pm's parser and plugins and checks schedules only if the token matches
+the stored digest, the data is the default home's and no agent marker is
+set; otherwise it does nothing, not even a heartbeat. So after an
+uninstall (which clears the digest) or a reinstall, a timer left behind
+does nothing. The token is never passed on to a run the tick starts. Your
+own `pm skill schedule tick` (no token) checks schedules as before.
+
+`pm skill schedule status` shows the timer's state: "Install the
+scheduler with pm skill schedule install", "Scheduler starting",
+"Scheduler active", "Scheduler stopped", "Scheduler could not start" (with
+the fixed reason `manager_unavailable`, `config_conflict`,
+`activation_failed` or `removal_failed`) or "Scheduler has missed a check"
+(no tick for 3 minutes while active). Only an active timer's ticks start
+runs; while it is starting, stopped or failed they do nothing.
+
+- `pm skill schedule stop` records "stopped" first, then disables and
+  unloads the timer (macOS: `launchctl disable`, `launchctl bootout`;
+  Linux: `systemctl --user disable --now` the timer and `stop` the
+  service). The files stay.
+- `pm skill schedule start` checks the files are the ones install wrote,
+  records "starting", starts the timer as install does and then records
+  "active". Times missed while it was stopped are caught up once, events
+  included. Use **Pause all schedules** instead to drop them.
+- `pm skill schedule install` again changes nothing when the same files
+  are installed and active; it repairs a stopped, failed or interrupted
+  install, and rewrites its own files when `PATH` or the paths changed.
+  It never replaces a file it did not write (another program's file at
+  that name, a link, another user's file): it names the file and stops.
+  If starting fails it undoes the start and the files it wrote and
+  leaves the timer disarmed; run the same command again to retry.
+- `pm skill schedule uninstall` records "stopped", stops the timer, on
+  Linux runs `systemctl --user clean --what=state` on the timer, removes
+  exactly the files install wrote (it names each one), reloads the user
+  manager and clears the token's digest. Schedules, their history,
+  cursors and the daily allowance stay.
+
+None of these stops a run that already started (use the job's Stop), and
+none of them overrides **Pause all schedules**. Lifecycle changes take
+the lock `~/.skillpm/scheduler-install.lock`, so two at once are refused.
+
+If pm is gone, remove the timer by hand. On macOS:
+
+    launchctl bootout gui/$(id -u)/com.skillpm.scheduler
+    rm ~/Library/LaunchAgents/com.skillpm.scheduler.plist
+    launchctl enable gui/$(id -u)/com.skillpm.scheduler
+
+(`stop` and `uninstall` leave the label marked disabled in launchd's
+own list; the last line clears that, and is harmless if it was not.) On
+Linux:
+
+    systemctl --user disable --now skillpm-scheduler.timer
+    systemctl --user stop skillpm-scheduler.service
+    rm ~/.config/systemd/user/skillpm-scheduler.timer ~/.config/systemd/user/skillpm-scheduler.service
+    systemctl --user daemon-reload
+    rm -f ~/.local/share/systemd/timers/stamp-skillpm-scheduler.timer
+
+Linux without a running systemd user manager, and other systems, are not
+supported: install says "Automatic schedules need launchd or a systemd
+user manager." On Linux the timer runs only while your user manager runs
+(normally while you are logged in). A tick needs the runner's login: a
+locked or missing login is recorded as a failed attempt, as for a manual
+run.
+
 ## Deviations from the design, as built
 
 - The manifest filename supplies the built-in key. pm derives the slug
@@ -275,3 +379,26 @@ start, with the same limits and Stop.
 - The wrapper's pid is recorded by the launcher right after the spawn as
   well as by the segment entry (which adds its start time and the token
   digest), so a Stop before the entry claims the run can still end it.
+- The scheduler's timer: the plist is written with Python's plistlib;
+  the two systemd units come from `pmtool/templates/scheduler/`. Each
+  unit starts with a comment naming the install's token digest, so pm
+  can tell its own timer unit from another file. The service uses
+  `WorkingDirectory=~`, your home.
+- pm runs the real launchctl or systemctl only when `HOME` is the
+  account's own home (the password database's), so an install with
+  `HOME` set elsewhere is refused.
+- The install question follows "Saved jobs with an active schedule can
+  start with the board closed." and the file list, not the per-job
+  sentence.
+- A refusal before anything changed (unsupported system, checkout,
+  other data, a file pm did not write) records nothing. `timer_error`
+  is set only by a failure after the gate was set; `config_conflict`
+  comes from `start` finding its files missing or not its own, or from
+  a failed write.
+- Install, stop, start and uninstall log the quiet
+  `skill_schedule_change` in each project with schedules, so an open
+  board refreshes the timer state.
+- `start` on Linux also runs `systemctl --user daemon-reload` first.
+  A bootstrap of an already loaded LaunchAgent, a bootout of one that
+  is not loaded, and a failed `clean --what=state` or final reload in
+  uninstall count as harmless.

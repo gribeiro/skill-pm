@@ -237,9 +237,52 @@ def cmd_status(ctx, args):
 
 
 def cmd_tick(ctx, args):
+    import os
+    from pmtool import skill_schedule_install as timer
     from pmtool import skill_schedule_tick
+    token = os.environ.pop(timer.TOKEN_ENV, None)
+    if token is not None and not timer.token_matches(ctx.conn, token):
+        # A timer's tick whose install was removed or replaced.
+        return _run(ctx, lambda: {"tick": None}, TOKEN_GONE)
     return _run(ctx, lambda: {"tick": skill_schedule_tick.tick(ctx.conn)},
                 lambda out: skill_schedule_tick.summary_text(out["tick"]))
+
+
+TOKEN_GONE = ("This scheduler timer is no longer installed, so nothing was "
+              "checked.")
+
+
+def _lifecycle(ctx, name):
+    """install, stop, start and uninstall (pmtool/skill_schedule_install.py):
+    the user at a terminal only."""
+    import os
+    from pmtool import skill_schedule_install as timer
+    env = os.environ
+    try:
+        timer._human(env, name)
+        if name == "install":
+            data, text = timer.install(ctx.conn, env, timer.ask)
+        else:
+            data, text = getattr(timer, name)(ctx.conn, env)
+    except timer.Refused as error:
+        raise cli.PMError(str(error)) from None
+    return data, ("" if ctx.json else text)
+
+
+def cmd_install(ctx, args):
+    return _lifecycle(ctx, "install")
+
+
+def cmd_stop(ctx, args):
+    return _lifecycle(ctx, "stop")
+
+
+def cmd_start(ctx, args):
+    return _lifecycle(ctx, "start")
+
+
+def cmd_uninstall(ctx, args):
+    return _lifecycle(ctx, "uninstall")
 
 
 def cmd_pause_all(ctx, args):
@@ -295,3 +338,11 @@ def register(commands):
         if name == "limit":
             sub.add_argument("cents", metavar="CENTS")
         sub.add_argument("--revision", metavar="N", required=True)
+    for name, handler, help_text in (
+        ("install", cmd_install,
+         "Install the timer that checks schedules once a minute (asks first)"),
+        ("stop", cmd_stop, "Stop the scheduler's timer"),
+        ("start", cmd_start, "Start the scheduler's timer again"),
+        ("uninstall", cmd_uninstall, "Remove the scheduler's timer and its files"),
+    ):
+        cli.add_command(actions, name, handler, help_text)
