@@ -3,10 +3,10 @@
 // the answered row out of the list and Undo takes its receipt away, and
 // both disable the button that had the focus first, so without this the
 // focus ends on the page body and a keyboard user starts again from the
-// top. After Send it goes to that answer's Undo under the list; after Undo
-// to the reopened row, which comes back with the poll that brings the
-// task's new owner: until then the strip's heading holds it. A render that
-// rebuilds the focused row or receipt puts the focus on its new node.
+// top. After Send it goes to that answer's Undo or the collapsed receipt
+// toggle. After Undo it goes to the reopened row when its owner comes
+// back with the poll. Until then the strip's heading holds it. A render
+// that rebuilds a focused row or receipt restores focus on its new node.
 var intent = null; // {kind: "sent"|"undo", id: task id or null, first: true}
 
 // needs.js's ctx: Send or Undo just finished; the next render places focus.
@@ -21,7 +21,8 @@ export function focusMark(strip) {
   if (!a || a === document.body || !a.classList || !strip.contains(a)) return null;
   var sent = a.closest(".needs-sent-row");
   return { row: a.classList.contains("needs-row") ? a.dataset.id : null,
-           more: a.classList.contains("needs-more"), receipt: sent ? sent.dataset.task : null };
+           more: a.classList.contains("needs-more"), receipt: sent ? sent.dataset.task : null,
+           toggle: a.classList.contains("needs-sent-toggle") };
 }
 
 // p: {rows: {id: {li, b}}, more, sent, stop, head} as needs.js drew them.
@@ -31,6 +32,7 @@ export function restoreFocus(strip, mark, p) {
   var now = document.activeElement;
   if (now && now !== document.body && strip.contains(now) && !now.closest("[hidden]")) return;
   var target = shownRow(p, mark.row) || undoOf(p, mark.receipt) ||
+    (mark.toggle && sentToggle(p)) ||
     (mark.more && p.more && p.more.isConnected && p.more) || p.stop || firstButton(p.sent);
   if (target) show(target);
 }
@@ -61,7 +63,7 @@ function afterSend(p) {
   if (!intent.id) return p.stop || firstButton(p.sent) || headOf(p);
   var r = receiptOf(p, intent.id);
   if (!r) return null; // every project's view: the answer comes with the next load
-  return r.querySelector(".needs-undo") || p.stop || firstButton(p.sent) || headOf(p);
+  return undoTarget(p, r) || p.stop || firstButton(p.sent) || headOf(p);
 }
 
 // The reopened row; "Show all" when it is past the shown rows.
@@ -85,10 +87,20 @@ function receiptOf(p, id) {
 
 function undoOf(p, id) {
   var r = receiptOf(p, id);
-  return r ? r.querySelector(".needs-undo") : null;
+  return r ? undoTarget(p, r) : null;
 }
 
-function firstButton(box) { return box ? box.querySelector("button:not([disabled])") : null; }
+function undoTarget(p, receipt) {
+  var undo = receipt.querySelector(".needs-undo:not([disabled])");
+  return undo && (undo.closest("[hidden]") ? sentToggle(p) : undo);
+}
+
+function sentToggle(p) { return p.sent && p.sent.querySelector(".needs-sent-toggle"); }
+
+function firstButton(box) {
+  return box ? box.querySelector(".needs-sent-list:not([hidden]) .needs-undo:not([disabled])") ||
+    box.querySelector(".needs-sent-toggle") : null;
+}
 
 function headOf(p) { return p.head && p.head.isConnected && !p.head.closest("[hidden]") ? p.head : null; }
 
