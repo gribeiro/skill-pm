@@ -97,7 +97,8 @@ def cmd_run_start(ctx, args):
     from pmtool.plugins import boot
     boot.before_run_start(ctx, t, args)  # PMError on a plugin veto
     out = runs.start_run(ctx.conn, ctx.project, t["slug"], model=args.model,
-                         note=args.note, force=args.force, extra=extra)
+                         note=args.note, force=args.force, extra=extra,
+                         check_pool=True)
     out = dict(out, routed_model=extra["routed_model"],
                routed_by=extra["routed_by"], runner=extra["runner"],
                host=extra["host"], route_warnings=routed["warnings"])
