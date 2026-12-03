@@ -14,6 +14,7 @@ const REASONS = {
   no_result: "The agent did not send a result.",
   stream_limit: "The agent output exceeded the limit.",
   source_read: "A source could not be read.",
+  source_partial: "The source could not be read in full.",
   source_nondeterministic: "A source could not be read.",
   source_profile: "This model runner cannot read sources with tools disabled.",
   source_output: "The model returned an invalid set of additions.",

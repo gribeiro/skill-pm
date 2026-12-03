@@ -90,6 +90,7 @@ function paintControls(card) {
   const status = job.latest_run?.state;
   const open = OPEN_STATES.has(status), stopping = status === "stopping";
   const local = card.writable;
+  disclosure.hidden = !local || open || job.builtin?.key === "stand-up";
   sources.hidden = open || !local || !job.source_ids?.length;
   if (!sources.hidden) content(sources, sourceDisclosure(job.model));
   const unavailable = !open && job.run_disabled_reason;
@@ -98,9 +99,8 @@ function paintControls(card) {
   content(control, stopping || card.writing === "stop" ? "Stopping…" : open ? "Stop" : "Run");
   control.setAttribute("aria-disabled", String(!!(card.writing || stopping || unavailable)));
   control.setAttribute("aria-describedby", [
-    !open && disclosure.id, !sources.hidden && sources.id, unavailable && reason.id,
+    !disclosure.hidden && disclosure.id, !sources.hidden && sources.id, unavailable && reason.id,
   ].filter(Boolean).join(" "));
-  disclosure.hidden = !local || open;
   reason.hidden = !local || !unavailable;
   content(reason, unavailable || "");
   needs.hidden = !local || status !== "waiting";

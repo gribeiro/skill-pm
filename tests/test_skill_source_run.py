@@ -101,7 +101,7 @@ raise SystemExit(skill_runtime.main(sys.argv[1:]))
 """
 
 
-class SourceJobExecutionTest(SkillRunCase):
+class SourceJobFixture(SkillRunCase):
     def setUp(self):
         super().setUp()
         self.baseline = kb.list_entries(self.conn, "demo")
@@ -216,6 +216,7 @@ class SourceJobExecutionTest(SkillRunCase):
             self.assertNotIn(needle, store)
             self.assertNotIn(needle, json.dumps(run))
 
+class SourceJobExecutionTest(SourceJobFixture):
     def test_fenced_mail_through_fixture_endpoint_and_pm_write_refusal(self):
         self.fixture(name="ungranted", fetch="raise AssertionError('ungranted fetch')")
         source = self.fixture()

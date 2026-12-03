@@ -203,7 +203,7 @@ def map_items(items, since, until, *, max_records=wire.MAX_RECORDS):
     return wire.validate_records(wire.order_by_time(records)[:max_records], limit=max_records)
 
 
-def run(config, since, until, *, limit=5, deadline=None):
+def run(config, since, until, *, limit=5, budget=wire.PAYLOAD, deadline=None):
     """Run the shipped fetch and deterministic map under the folder protocol."""
     items, counts = fetch(config, since, until, deadline=deadline)
     protocol = source_protocol.parse(protocol_text(config), {"secrets": []})
@@ -213,4 +213,4 @@ def run(config, since, until, *, limit=5, deadline=None):
     if wire.encode(records) != wire.encode(repeated):
         raise wire.SourceError("not_deterministic")
     counts["omitted"] += len(items) - len(records)
-    return wire.pack(records, since, until, limit=limit, **counts)
+    return wire.pack(records, since, until, limit=limit, budget=budget, **counts)

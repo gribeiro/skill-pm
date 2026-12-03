@@ -5,10 +5,10 @@ import json
 import re
 from pathlib import Path
 
-from pmtool import db, models, run_usage, skill_sources, text_mask
+from pmtool import db, models, run_usage, skill_sources, source_standup, text_mask
 
 PRESET_DIR = Path(__file__).resolve().parent / "templates" / "skills"
-BUILTIN_KEYS = ("sort-triage", "sprint-status", "tidy-knowledge")
+BUILTIN_KEYS = ("sort-triage", "sprint-status", "tidy-knowledge", source_standup.KEY)
 COMMANDS = frozenset((
     "task list", "task show", "triage list", "triage show", "triage accept",
     "triage duplicate", "triage add", "sprint show", "sprint update",
@@ -310,7 +310,7 @@ def _disabled_reason(conn, job, model, open_run):
     key = (job["builtin"] or {}).get("key")
     if key == "sprint-status" and not db.active_sprint(conn, job["project"]):
         return "Choose an active sprint."
-    if key == "tidy-knowledge":
+    if key in ("tidy-knowledge", source_standup.KEY):
         from pmtool import kb
         if not kb.enabled(conn, job["project"]):
             return "Enable Knowledge for this project to run this job."

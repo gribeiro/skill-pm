@@ -6,16 +6,17 @@ design and its reasons are in `docs/spikes/skill-board.md` (sections 3 to
 
 ## Ready-made jobs
 
-Each project starts with three saved jobs. Choose a model before running
-one. Each recipe allows ten minutes, has no preset spend limit and uses
-only the listed pm commands. Each can ask one focused question in Needs
-you and saves its result in the run history.
+Each project starts with four saved jobs. Choose a model before running
+one. Each recipe allows ten minutes and has no preset spend limit. A job
+without sources can ask one focused question in Needs you when allowed
+to use `skill ask`. Results appear in run history.
 
-| Job | What it does | Allowed pm commands in addition to `skill ask` and `skill done` |
+| Job | What it does | Allowed commands or additions |
 | --- | --- | --- |
-| **Sort new triage items** (`builtin-sort-triage`) | Reviews the first 25 new items, creates backlog tasks outside any sprint for clear findings and links clear duplicates. Leaves uncertain items new. Up to ten actions across the run. | `triage list`, `triage show`, `task list`, `task show`, `triage accept`, `triage duplicate` |
-| **Write the sprint’s status** (`builtin-sprint-status`) | Reads the active sprint's tasks, counts and recent updates. Posts one update to that sprint with its goal, progress and blockers or next steps. Requires an active sprint. | `sprint show`, `task list`, `task show`, `sprint update` |
-| **Tidy the knowledge base** (`builtin-tidy-knowledge`) | Reviews the first 25 active entries, clarifies up to ten summaries from the entries themselves and names possible overlaps in the result. Requires Knowledge to be enabled. | `kb list`, `kb show`, `kb edit` |
+| **Sort new triage items** (`builtin-sort-triage`) | Reviews the first 25 new items, creates backlog tasks outside any sprint for clear findings and links clear duplicates. Leaves uncertain items new. Up to ten actions across the run. | `skill ask`, `skill done`, `triage list`, `triage show`, `task list`, `task show`, `triage accept`, `triage duplicate` |
+| **Write the sprint’s status** (`builtin-sprint-status`) | Reads the active sprint's tasks, counts and recent updates. Posts one update to that sprint with its goal, progress and blockers or next steps. Requires an active sprint. | `skill ask`, `skill done`, `sprint show`, `task list`, `task show`, `sprint update` |
+| **Tidy the knowledge base** (`builtin-tidy-knowledge`) | Reviews the first 25 active entries, clarifies up to ten summaries from the entries themselves and names possible overlaps in the result. Requires Knowledge to be enabled. | `skill ask`, `skill done`, `kb list`, `kb show`, `kb edit` |
+| **Read the last stand-up** (`builtin-stand-up`) | Recaps the latest stand-up and files agreed actions in Triage. Requires Knowledge, one ready notes or mail source and a certified runner. | `kb add`, `triage add`, `skill done` via validated output |
 
 The triage result links the items it handled and their tasks. The sprint
 result links the posted update. The knowledge result links the entries
@@ -55,6 +56,25 @@ record reference. Use “Undo run additions” on the run or
 `pm skill undo RUN` to remove the whole batch. If any addition changed
 or was used, the entire batch stays. Source run details and additions
 are available on this computer.
+
+### Set up Read the last stand-up
+
+Copy a few Markdown or text notes into a folder and add it under Settings
+→ Sources → Add a folder with content set to Notes. Include “stand-up”,
+“stand up” or “standup” as whole words in each relevant filename. The
+folder source uses file modification times, so preserve them when
+copying files if they record when the stand-up happened. Alternatively,
+use Write a source with the PM to develop a deterministic program and its
+input protocol. The PM or you approve the program after its checks pass.
+
+Grant exactly one ready notes or mail source in the job editor. pm looks at
+the 14 days before launch and chooses up to five distinct records from the
+latest matching UTC day, newest first by the records’ own timestamps.
+Empty input and input with no usable match both return “No matching source
+records.” If pm detects an incomplete read or the selected records do not
+fit the prompt, the run fails before starting the model. The result lists
+the selected titles. Each addition cites its supporting records and Undo
+removes the batch together.
 
 ## What a run is
 

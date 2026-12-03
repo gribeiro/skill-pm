@@ -352,9 +352,11 @@ def check_folders(root, snap):
 
 
 def prerequisites(conn, project, key):
+    from pmtool import source_standup
+
     if key == "sprint-status" and not db.active_sprint(conn, project):
         raise skills.Invalid("sprint", NO_SPRINT)
-    if key == "tidy-knowledge":
+    if key in ("tidy-knowledge", source_standup.KEY):
         from pmtool import kb
         if not kb.enabled(conn, project):
             raise skills.Invalid("kb", KB_OFF)
@@ -714,7 +716,7 @@ def _outcome(row, rt, ex, usage):
     if rt["finish"] == "budget" or usage.get("budget_exit"):
         return "budget_reached", "budget"
     if rt["finish"] in ("stream_limit", "source_read", "source_output",
-                        "source_profile", "source_nondeterministic"):
+                        "source_profile", "source_nondeterministic", "source_partial"):
         return "failed", rt["finish"]
     if ex.get("returncode") == 0:
         staged = rt.get("staged") or {}

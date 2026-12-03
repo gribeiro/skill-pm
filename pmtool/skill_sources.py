@@ -8,8 +8,8 @@ import re
 import unicodedata
 from pathlib import Path
 
-from pmtool import db, model_registry, skills, source_folder, source_secrets, source_versions
-
+from pmtool import db, model_registry, skills
+from pmtool import source_folder, source_secrets, source_standup, source_versions
 from pmtool.source_records import SourceError
 
 KINDS = ("folder", "program")
@@ -355,11 +355,15 @@ def access_message(name):
 
 
 def run_disabled_reason(job, *, check_profile=True, choice=None):
+    selected = job.get("sources", ())
+    if (job.get("builtin") or {}).get("key") == source_standup.KEY:
+        if len(selected) > 1:
+            return source_standup.ONE_SOURCE
+        if not selected or selected[0]["content"] not in ("notes", "mail"):
+            return source_standup.CHOOSE_SOURCE
     if not job.get("source_ids"):
-        if (job.get("builtin") or {}).get("key") == "stand-up":
-            return "Choose a notes or mail source."
         return None
-    for source in job.get("sources", ()):
+    for source in selected:
         if source.get("paused"):
             return "%s is paused." % source["name"]
         if source["state"] == "changed":
