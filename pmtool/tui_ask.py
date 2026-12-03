@@ -3,8 +3,10 @@
 from dataclasses import dataclass, replace
 from functools import partial
 
-from pmtool import assistant, db, request_waiting, text_mask, tui_frame, tui_keys
-from pmtool.tui_frame import ESCAPE as _ESCAPE, Run as Cell, line as _line
+from pmtool import assistant, db, request_goal, request_waiting, text_mask
+from pmtool import tui_frame, tui_keys
+from pmtool.storage import MAX_BODY
+from pmtool.tui_frame import ESCAPE, Run, box, clip, fit, line, restyle, row, width_of
 from pmtool.tui_keys import Draft, Paste
 
 
@@ -30,344 +32,631 @@ class AnswerForm:
 
 
 @dataclass(frozen=True)
+class Request:
+    id: int
+    body: str
+    phase: str
+    status: str
+
+    @property
+    def style(self):
+        return {"waiting": "you", "failed": "danger", "running": "focus",
+                "done": "done"}.get(self.phase, "dim")
+
+    @property
+    def title(self):
+        return f"#{self.id} {self.body}"
+
+
+@dataclass(frozen=True)
 class AskState:
     rows: tuple = ()
     selected: int | None = None
     detail: dict | None = None
-    opened: bool = False
     draft: Draft | None = None
     form: AnswerForm | None = None
-    offset: int = 0
+    offset: int | None = None
     notice: str = ""
-    kept: Draft | None = None  # the request draft, while you are out of its box
+    kept: Draft | None = None
+    event_id: int | None = None
+    ages: tuple = ()
+    focus: str = "requests"
+    query: str = ""
+    search: Draft | None = None
+    confirm: int | None = None
+
+    @property
+    def opened(self):
+        # The shell polls immediately when the open request changes.
+        return self.selected
 
 
 def _age(minutes):
     return f"{minutes} min" if minutes else "<1 min"
 
 
-def refresh(conn, state, hint):
-    if state.screen != "a":
-        return state
+def _visible(ask):
+    query = ask.query.casefold()
+    return tuple(r for r in ask.rows if query in r.title.casefold())
+
+
+def _selected(ask):
+    return next((r for r in ask.rows if r.id == ask.selected), None)
+
+
+def _select(ask, rid):
+    if rid == ask.selected:
+        return ask
+    return replace(ask, selected=rid, detail=None, ages=(), form=None, offset=None,
+                   notice="", confirm=None)
+
+
+def refresh(conn, state):
     ask = state.ask
+    active = state.screen == "a"
+    snapshot = state.snapshot
+    changed = ask.event_id != snapshot.event_id
+    if not active and not changed:
+        return state
+
+    views = {}
+    if active:
+        # A wrapper can finish independently while the terminal is open.
+        for req in snapshot.requests:
+            if req["status"] == "working":
+                try:
+                    views[req["id"]] = assistant.view(conn, state.project, req["id"],
+                                                      hint=state.repo_hint)
+                except KeyError:  # deleted since the snapshot
+                    continue
+    phases = {r.id: r.phase for r in ask.rows}
     now = db.now()
-    # Reconcile working requests even if the DB has no new event. The
-    # wrapper can finish independently while the terminal is open.
-    working = {}
-    for row in state.snapshot.requests:
-        if row["status"] == "working":
-            try:
-                working[row["id"]] = assistant.view(conn, state.project, row["id"],
-                                                     hint=hint)
-            except KeyError:  # deleted since the shell's snapshot
-                continue
     with db.read_tx(conn):
         waiting = request_waiting.waiting_ids(conn, state.project)
         checked = request_waiting.last_pm_check(conn, state.project)
-        rows = tuple((r["id"], r["body"], _status(r, waiting, checked, now,
-                                                  working.get(r["id"])))
-                     for r in state.snapshot.requests)
-        ids = [rid for rid, _, _ in rows]
-        selected = ask.selected if ask.selected in ids else (ids or [None])[0]
-        opened = ask.opened and selected == ask.selected and selected is not None
-        detail = None
-        if opened:
+        rows = []
+        for req in snapshot.requests:
+            rid = req["id"]
+            if changed and rid not in views:
+                try:
+                    views[rid] = assistant.view(conn, state.project, rid,
+                                                reconcile_first=False)
+                except KeyError:
+                    continue
+            phase = views[rid]["phase"] if rid in views else phases.get(rid, "sent")
+            status = _status(req, phase, waiting, checked, now)
+            rows.append(Request(rid, req["body"], phase, status))
+        updated = replace(ask, rows=tuple(rows), event_id=snapshot.event_id)
+        visible = _visible(updated)
+        ids = {r.id for r in visible}
+        if ask.selected not in ids:
+            updated = _select(updated, visible[0].id if visible else None)
+        if active and updated.selected is not None:
             try:
-                detail = working.get(selected) or assistant.view(
-                    conn, state.project, selected, hint=hint, reconcile_first=False)
-            except KeyError:  # deleted since the shell's snapshot
-                opened = False
-    form = ask.form
-    notice = ask.notice
-    if form is not None and (detail is None or detail["questions"] != form.pending):
-        form = None
-        notice = "The pending questions changed."
-    updated = replace(ask, rows=rows, selected=selected, opened=opened,
-                      detail=detail, form=form, notice=notice)
+                detail = views.get(updated.selected) or assistant.view(
+                    conn, state.project, updated.selected, reconcile_first=False)
+            except KeyError:
+                detail = None
+            updated = replace(updated, detail=detail, ages=_ages(detail, now))
+    if updated.form and (not updated.detail or updated.detail["questions"] != updated.form.pending):
+        updated = replace(updated, form=None, notice="The pending questions changed.")
     return state if updated == ask else replace(state, ask=updated)
 
 
-def _status(row, waiting, checked, now, view):
-    since = waiting.get(row["id"])
+def _status(req, phase, waiting, checked, now):
+    if phase == "waiting":
+        return "Waiting on your answer"
+    if phase == "running":
+        return "With the assistant"
+    if phase == "failed":
+        return "✖ Assistant failed"
+    since = waiting.get(req["id"])
     if since:
         age = _age(request_waiting.minutes_since(since, now))
         seen = "PM checked since" if checked and checked > since else "No PM check yet"
         return f"Waiting {age} | {seen}"
-    if view and view["questions"]:
-        return "Waiting on your answer"
-    if row["status"] == "working":
-        return "With the assistant"
-    if row["reply"]:
+    if req["reply"]:
         return "PM replied"
-    if row["status"] == "declined":
+    if req["status"] == "declined":
         return "Closed"
+    if phase == "done":
+        return "Assistant replied"
     return "PM seen"
 
 
-def composing(ask):
-    return ask.draft is not None or ask.form is not None
+def _ages(view, now):
+    if not view:
+        return ()
+    created = {view["request"]["created"], *(m["created"] for m in view["messages"])}
+    return tuple((date, _age(request_waiting.minutes_since(date, now)))
+                 for date in sorted(created))
+
+
+def _modal(ask):
+    return (ask.draft is not None or ask.search is not None
+            or ask.confirm is not None or bool(ask.form and ask.form.other is not None))
+
+
+def _pending(ask):
+    return ask.detail["questions"] if ask.detail else None
+
+
+def _can_retry(view):
+    return bool(view and view["phase"] == "failed" and view["can_retry"])
+
+
+def _can_drop(view):
+    return bool(view and view["can_undo"]
+                and any(task.get("undoable") for task in view["tasks"])
+                and not request_goal.can_withdraw(view["request"], view["goal"],
+                                                  view["plan"], view["messages"]))
 
 
 def handle_key(state, key, width, height):
     """Return None to let the shell handle a key."""
     ask = state.ask
-    viewport = (width, height)
     if key in ("ctrl+b", "ctrl+r"):
         screen = "b" if key == "ctrl+b" else "r"
         return replace(state, screen=screen), ()
-    if composing(ask):
-        updated, actions = _compose(ask, key, viewport)
+    if _modal(ask):
+        updated, actions = _edit(ask, key)
     elif isinstance(key, Paste):
         return state, ()
-    elif key == "n":
-        updated, actions = replace(ask, draft=ask.kept or Draft(), kept=None, notice=""), ()
-    elif ask.opened:
-        updated, actions = _detail_key(ask, key, viewport), ()
-    elif key in ("up", "down") and ask.rows:
-        ids = [rid for rid, _, _ in ask.rows]
-        index = ids.index(ask.selected)
-        index = max(0, min(len(ids) - 1, index + (1 if key == "down" else -1)))
-        updated, actions = replace(ask, selected=ids[index], notice=""), ()
-    elif key == "enter" and ask.selected is not None:
-        updated, actions = replace(ask, opened=True, offset=0, notice=""), ()
     else:
-        return None
+        updated, actions = _browse(ask, key, width, height)
     if updated is None:
         return None
     return (state if updated == ask else replace(state, ask=updated)), actions
 
 
-def _detail_key(ask, key, viewport):
-    if key == "esc":
-        return replace(ask, opened=False, detail=None, offset=0, notice="")
-    if key == "e" and ask.detail and ask.detail["questions"]:
-        pending = ask.detail["questions"]
-        answers = tuple({"selected": [], "other": ""} for _ in pending["questions"])
-        return replace(ask, form=AnswerForm(pending, answers), offset=0, notice="")
-    if key in ("up", "down"):
-        width, height = viewport
-        room = height - 3 - len(_reading_help(ask)) - bool(ask.notice)
-        if width < 40 or room < 1:
-            return ask
-        end = max(0, len(_reading_rows(ask, width - 1)) - room)
-        offset = min(ask.offset, end) + (1 if key == "down" else -1)
-        return replace(ask, offset=max(0, min(end, offset)))
-    return None
-
-
-def _compose(ask, key, viewport):
+def _edit(ask, key):
+    if ask.confirm is not None:
+        if key == "y":
+            return ask, (_action("drop"),)
+        if key in ("n", "esc"):
+            return replace(ask, confirm=None), ()
+        return ask, ()
     if isinstance(key, Paste) and key.text is None:
         return replace(ask, notice="Paste is too long."), ()
+    if ask.search is not None:
+        search, outcome = tui_keys.box_key(ask.search, key, multiline=False)
+        if outcome == "send":
+            updated = replace(ask, query=search.text.strip(), search=None)
+            visible = _visible(updated)
+            if not any(r.id == ask.selected for r in visible):
+                updated = _select(updated, visible[0].id if visible else None)
+            return updated, ()
+        return replace(ask, search=None if outcome else search), ()
     if ask.draft is not None:
-        draft, outcome = tui_keys.box_key(ask.draft, key, multiline=True)
+        draft, outcome = tui_keys.box_key(ask.draft, key)
         if outcome == "close":
-            return replace(ask, draft=None, kept=draft,
+            return replace(ask, draft=None, kept=draft, focus="thread",
                            notice="Draft kept. Press n to go back to it."), ()
         if outcome == "send":
-            return ask, (partial(_apply_action, "ask-send"),)
+            return ask, (_action("send"),)
+        if key == "tab":
+            return replace(ask, draft=None, kept=ask.draft, focus="requests"), ()
         return replace(ask, draft=draft), ()
 
     form = ask.form
-    if form.other is not None:
-        other, outcome = tui_keys.box_key(form.other, key, multiline=False)
-        if outcome or key == "tab":
-            selected = form.answer["selected"] if form.question["multi_select"] else []
-            form = form.set_answer(selected, other.text)
-        else:
-            form = replace(form, other=other)
-        return replace(ask, form=form), ()
+    other, outcome = tui_keys.box_key(form.other, key)
+    if outcome or key == "tab":
+        selected = form.answer["selected"] if form.question["multi_select"] else []
+        form = form.set_answer(selected, other.text)
+    else:
+        form = replace(form, other=other)
+    return replace(ask, form=form, offset=None), ()
+
+
+def _browse(ask, key, width, height):
+    if key == "n" or (key == "tab" and ask.focus == "thread"):
+        return replace(ask, draft=ask.kept or Draft(), kept=None, notice=""), ()
+    if key == "tab":
+        return replace(ask, focus="thread"), ()
+    if key == "/":
+        return replace(ask, search=Draft(ask.query, len(ask.query)), notice=""), ()
+    if key in ("[", "]") or (
+            key in ("up", "down") and width >= tui_frame.WIDE and ask.focus == "requests"):
+        visible = [r.id for r in _visible(ask)]
+        if not visible:
+            return ask, ()
+        index = visible.index(ask.selected) if ask.selected in visible else 0
+        index += 1 if key in ("]", "down") else -1
+        return _select(ask, visible[max(0, min(len(visible) - 1, index))]), ()
+    if key in ("up", "down", "pgup", "pgdn"):
+        layout = _layout(ask, width, max(0, height - 2))
+        window, offset = _thread_window(ask, layout)
+        step = max(1, layout.thread_height) if key in ("pgup", "pgdn") else 1
+        direction = -1 if key in ("up", "pgup") else 1
+        end = max(0, len(window) - layout.thread_height)
+        return replace(ask, offset=max(0, min(end, offset + direction * step))), ()
+    if key == "R" and _can_retry(ask.detail):
+        return ask, (_action("retry"),)
+    if key == "z" and _can_drop(ask.detail):
+        return replace(ask, confirm=ask.selected, notice=""), ()
     if key == "esc":
-        return replace(ask, form=None, offset=0, notice="Answers canceled."), ()
+        return replace(ask, form=None, offset=None, notice=""), ()
+    if _pending(ask) and key in ("1", "2", "3", "4", "o", "enter", "left", "right"):
+        return _answer_key(ask, key)
     if key == "enter":
-        return ask, (partial(_apply_action, "ask-answer"),)
+        return replace(ask, focus="thread"), ()
+    return None, ()
+
+
+def _form(ask):
+    pending = _pending(ask)
+    if ask.form or not pending:
+        return ask.form
+    answers = tuple({"selected": [], "other": ""} for _ in pending["questions"])
+    return AnswerForm(pending, answers)
+
+
+def _answer_key(ask, key):
+    form = _form(ask)
+    if key == "enter":
+        return replace(ask, form=form, notice=""), (_action("answer"),)
     if key in ("left", "right"):
         index = form.index + (1 if key == "right" else -1)
         index = max(0, min(len(form.answers) - 1, index))
-        return replace(ask, form=replace(form, index=index), offset=0, notice=""), ()
-    if key in ("up", "down"):
-        return _detail_key(ask, key, viewport), ()
-    if key == "o":
-        text = form.answer["other"]
-        return replace(ask, form=replace(form, other=Draft(text, len(text))), notice=""), ()
-    if key in ("1", "2", "3", "4") and int(key) <= len(form.question["options"]):
+        form = replace(form, index=index)
+    elif key == "o":
+        value = form.answer["other"]
+        form = replace(form, other=Draft(value, len(value)))
+    elif int(key) <= len(form.question["options"]):
         label = form.question["options"][int(key) - 1]["label"]
         selected, other = form.answer["selected"], form.answer["other"]
         if form.question["multi_select"]:
-            if label in selected:
-                selected = [v for v in selected if v != label]
-            else:
-                selected = [*selected, label]
+            selected = [v for v in selected if v != label] if label in selected else [
+                *selected, label]
         else:
             selected, other = ([label] if label not in selected else []), ""
-        return replace(ask, form=form.set_answer(selected, other), notice=""), ()
-    return ask, ()
+        form = form.set_answer(selected, other)
+    return replace(ask, form=form, offset=None, notice=""), ()
+
+
+def _action(action):
+    return partial(_apply_action, action)
 
 
 def _apply_action(action, conn, state):
     ask = state.ask
-    hint = state.repo_hint
+    project, hint, rid = state.project, state.repo_hint, ask.selected
     try:
-        if action == "ask-send":
+        if action == "send":
             if not ask.draft.text.strip():
                 raise ValueError("Write what you'd like the PM to do.")
-            view = assistant.submit(conn, state.project, ask.draft.text,
+            view = assistant.submit(conn, project, ask.draft.text,
                                     hint=hint, writer=text_mask.USER)
             rid = view["request"]["id"]
-            ask = replace(ask, draft=None, selected=rid, opened=False,
-                          detail=None, notice=f"Request #{rid} sent.")
-        else:
-            view = assistant.view(conn, state.project, ask.selected,
-                                  hint=hint, reconcile_first=False)
+            ask = replace(ask, draft=None, selected=rid, detail=view, query="",
+                          form=None, offset=None, notice=f"Request #{rid} sent.")
+        elif action == "answer":
+            view = assistant.view(conn, project, rid, hint=hint, reconcile_first=False)
             if view["questions"] != ask.form.pending:
                 raise ValueError("The pending questions changed.")
-            assistant.answer(conn, state.project, ask.selected,
-                             list(ask.form.answers), hint=hint)
-            ask = replace(ask, form=None, offset=0, notice="Answers sent.")
+            assistant.answer(conn, project, rid, list(ask.form.answers), hint=hint)
+            ask = replace(ask, form=None, offset=None, notice="Answers sent.")
+        elif action == "retry":
+            view = assistant.view(conn, project, rid, hint=hint, reconcile_first=False)
+            if not _can_retry(view):
+                raise ValueError("only a failed request can be retried")
+            assistant.retry(conn, project, rid, hint=hint)
+            ask = replace(ask, notice=f"Request #{rid} retried.")
+        else:
+            ask = replace(ask, confirm=None)
+            view = assistant.view(conn, project, rid, hint=hint, reconcile_first=False)
+            if not _can_drop(view):
+                raise ValueError("No untouched tasks to drop.")
+            result = assistant.undo(conn, project, rid)
+            removed, kept = len(result["removed"]), len(result["kept"])
+            ask = replace(ask, notice=f"Dropped {removed}. Kept {kept}.")
     except (ValueError, KeyError) as exc:
         ask = replace(ask, notice=str(exc))
     return replace(state, ask=ask)
 
 
-def _compose_help(ask):
-    if ask.draft is not None:
-        return ("Enter Send   Ctrl+O New line",
-                "Esc Keep the draft   Ctrl+B/R Switch screen")
-    if ask.form.other is not None:
-        return ("Enter Keep answer   Esc Back", "Ctrl+B/R Switch screen")
-    return ("←/→ Question   1–4 Choose   o Other",
-            "Enter Send answers   Esc Cancel", "↑/↓ Scroll   Ctrl+B/R Switch screen")
+def _wrap_cells(cells, width):
+    value, used = [], 0
+    for cell in cells:
+        if used + cell.width > width:
+            yield tuple(value)
+            value, used = [], 0
+        value.append(cell)
+        used += cell.width
+    yield tuple(value)
+
+
+def _wrap(text, width, style="plain"):
+    """Wrap at words where possible, including lines from pasted text."""
+    for paragraph in ESCAPE.sub("", text).split("\n"):
+        cells = line(paragraph, 2 * len(paragraph), style)
+        while width_of(cells) > width:
+            first = next(_wrap_cells(cells, width))
+            cut = len(first)
+            if cells[cut].text == " ":
+                yield first
+                cells = cells[cut + 1:]
+                continue
+            space = next((i for i in range(cut - 1, 0, -1) if cells[i].text == " "), 0)
+            if space:
+                yield first[:space]
+                cells = cells[space + 1:]
+            else:
+                yield first
+                cells = cells[cut:]
+        yield cells
 
 
 def _draft_rows(draft, width, room):
     before, after = draft.text[:draft.cursor], draft.text[draft.cursor:]
-    # Carry a marker through wrapping without searching the user's words for it.
     paragraphs = before.split("\n")
-    rows = [row for p in paragraphs[:-1] for row in _wrap(p, width)]
+    rows = [value for p in paragraphs[:-1] for value in _wrap(p, width)]
     prefix, *tail = after.split("\n")
-    left = _line(paragraphs[-1], 2 * len(paragraphs[-1]))
-    right = _line(prefix, 2 * len(prefix))
-    marker = Cell("│", 1, "cursor")
+    left = line(paragraphs[-1], 2 * len(paragraphs[-1]))
+    right = line(prefix, 2 * len(prefix))
+    marker = Run("│", 1, "cursor")
     focus_rows = list(_wrap_cells((*left, marker, *right), width))
-    focus = len(rows) + next(i for i, row in enumerate(focus_rows) if marker in row)
+    focus = len(rows) + next(i for i, value in enumerate(focus_rows) if marker in value)
     rows.extend(focus_rows)
-    rows.extend(row for p in tail for row in _wrap(p, width))
+    rows.extend(value for p in tail for value in _wrap(p, width))
     start = max(0, focus - room + 1)
     return rows[start:start + room]
 
 
-def _wrap_cells(cells, width):
-    row, used = [], 0
-    for cell in cells:
-        if used + cell.width > width:
-            yield tuple(row)
-            row, used = [], 0
-        row.append(cell)
-        used += cell.width
-    yield tuple(row)
+@dataclass(frozen=True)
+class Layout:
+    wide: bool
+    list_width: int
+    thread_width: int
+    thread_height: int
+    compose_height: int
 
 
-def _wrap(text, width):
-    for line in _ESCAPE.sub("", text).split("\n"):
-        yield from _wrap_cells(_line(line, 2 * len(line)), width)
+def _layout(ask, width, height):
+    wide = width >= tui_frame.WIDE
+    list_width = width * 11 // 40 if wide else 0
+    thread_width = width - list_width - (4 if wide else 0)
+    compose_height = min(8 if wide else 5, max(3, height - 5))
+    thread_height = max(0, height - compose_height - (2 if wide else 1)
+                        - bool(ask.notice))
+    return Layout(wide, list_width, thread_width, thread_height, compose_height)
 
 
-def _question_text(form):
-    q = form.question
-    yield f"Question {form.index + 1} of {len(form.answers)} | " + (
-        "Choose any" if q["multi_select"] else "Choose one")
-    yield q["question"]
-    for i, option in enumerate(q["options"], 1):
-        mark = "x" if option["label"] in form.answer["selected"] else " "
-        text = f"{i} [{mark}] {option['label']}"
-        if option["description"]:
-            text += f" — {option['description']}"
-        yield text
-    yield "Other: " + form.answer["other"] if form.answer["other"] else "Other"
+def _question_keys(form):
+    return f"1-{len(form.question['options'])}"
 
 
-def _conversation(ask):
+def _question_card(form, width, wide):
+    question = form.question
+    pending = form.pending
+    title = f"The assistant asks · round {pending['round']} of {assistant.MAX_ROUNDS}"
+    if len(form.answers) > 1:
+        title += f" · question {form.index + 1} of {len(form.answers)}"
+    note = row((_question_keys(form), "bold"), " Choose  ", ("Enter", "bold"), " Send")
+    values = list(_wrap(question["question"], width - 4))
+    labels = [opt["label"] for opt in question["options"]]
+    label_width = min(max(map(width_of, labels)), (width - 10) // 2)
+    for i, opt in enumerate(question["options"], 1):
+        label = opt["label"]
+        mark = "x" if label in form.answer["selected"] else " "
+        choice = row(" ", (str(i), "bold"), f" ({mark}) ")
+        description = opt["description"]
+        if wide and description:
+            choice += fit(label, label_width) + row("  ", (description, "dim"))
+            values.append(fit(choice, width - 4))
+        else:
+            for j, value in enumerate(_wrap(label, width - 4 - width_of(choice))):
+                values.append(row(choice if j == 0 else " " * width_of(choice), value))
+    other = form.answer["other"]
+    if form.other is not None:
+        values.append(row(" ", ("o", "bold"), "     Other"))
+        values.extend(_draft_rows(form.other, width - 4, 2))
+    elif other:
+        values.extend(_wrap(f" o     Other: {other}", width - 4))
+    else:
+        values.append(row(" ", ("o", "bold"), "     Other…"))
+    if not wide:
+        values.append(())
+    return box(width, len(values) + 2, values, title=title, note=note,
+               style_name="you", title_style="you bold")
+
+
+def _message(message):
+    kind, data = message["kind"], message["data"]
+    if kind == "questions":
+        return "The assistant asked", "\n".join(
+            f"{i}. {q['question']}" for i, q in enumerate(data["questions"], 1))
+    if kind == "answers":
+        return "Your answers", "\n".join(
+            f"{i}. " + ", ".join(filter(None, (*a["selected"], a["other"])))
+            for i, a in enumerate(data["answers"], 1))
+    if kind == "result":
+        body = data.get("answer") or data.get("understood") or ""
+        return "Assistant reply", body
+    if kind == "failed":
+        return "✖ Assistant failed", (data.get("text") or assistant.FAILURES.get(
+            data.get("reason"), "It failed."))
+    if request_waiting.is_reply(message):
+        return "PM reply", message["body"]
+    return "", ""
+
+
+def _thread_rows(ask, width, wide):
+    selected = _selected(ask)
+    if not selected:
+        yield row(" ", "No matching requests." if ask.query else "No requests.")
+        return
     view = ask.detail
-    if view is None:
-        yield "Loading request…"
+    status = row(" ", (selected.status, selected.style))
+    if not view:
+        yield status
+        yield row(" ", ("Loading request…", "dim"))
         return
     req = view["request"]
-    yield f"#{req['id']}  {view['label']}"
-    if view["pm_waiting"]:
-        yield next((status for rid, _, status in ask.rows if rid == req["id"]), "")
-    yield "You asked"
-    yield req["body"]
-    for reply in view["pm_replies"]:
-        yield "PM reply"
-        yield reply["body"]
+    ages = dict(ask.ages)
+
+    def message(name, text, stamp):
+        age = ages.get(stamp)
+        yield row(" ", (name, "bold"), (f" · {age} ago", "dim") if age else ())
+        yield from (row("   ", value) for value in _wrap(text, width - 3))
+
+    if wide and req["created"] in ages:
+        status += row((f" · asked {ages[req['created']]} ago", "dim"))
+    yield fit(status, width)
+    if wide:
+        yield ()
+    yield from message("You", req["body"], req["created"])
+    yield ()
+    form = _form(ask)
+    for item in view["messages"]:
+        if form and item["kind"] == "questions" and item["data"]["round"] == form.pending["round"]:
+            continue
+        name, body = _message(item)
+        if name:
+            yield from message(name, body, item["created"])
+            yield ()
     if req["reply"] and not view["pm_replies"]:
-        yield "PM reply"
-        yield req["reply"]
-    for message in view["messages"]:
-        if message["kind"] == "questions":
-            yield "Assistant questions"
-            for i, q in enumerate(message["data"]["questions"], 1):
-                yield f"{i}. {q['question']}"
-        elif message["kind"] == "answers":
-            yield "Your answers"
-            for i, answer in enumerate(message["data"]["answers"], 1):
-                yield f"{i}. " + ", ".join(filter(None, (*answer["selected"], answer["other"])))
-    if view["result"] and view["result"].get("answer"):
-        yield "Assistant reply"
-        yield view["result"]["answer"]
+        yield from message("PM reply", req["reply"], None)
+        yield ()
+    if form:
+        for value in _question_card(form, width - 2, wide):
+            yield row(" ", value)
 
 
-def _reading_rows(ask, width):
-    content = _question_text(ask.form) if ask.form else _conversation(ask)
-    return [row for text in content for row in _wrap(text, width)]
+def _thread_window(ask, layout):
+    if layout.thread_width < 12:
+        return [], 0
+    rows = list(_thread_rows(ask, layout.thread_width, layout.wide))
+    end = max(0, len(rows) - layout.thread_height)
+    offset = (end if _pending(ask) else 0) if ask.offset is None else ask.offset
+    return rows, min(end, offset)
 
 
-def _reading_help(ask):
-    if ask.form:
-        return _compose_help(ask)
-    hint = "↑/↓ Scroll   Esc Requests"
-    if ask.detail and ask.detail["questions"]:
-        hint += "   e Answer"
-    return (hint,)
-
-
-def render(state, width, room, theme=None):
-    """Render the Ask screen's content rows within the shell's frame."""
-    ask = state.ask
-    notice = [_line(ask.notice, width)] if ask.notice else []
-    if ask.draft is not None or (ask.form and ask.form.other is not None):
-        help_rows = [_line(text, width) for text in _compose_help(ask)]
-        title = "New request" if ask.draft is not None else "Other answer"
-        draft = ask.draft if ask.draft is not None else ask.form.other
-        available = room - len(help_rows) - len(notice) - 1
-        return [*help_rows, *notice, _line(title, width),
-                *_draft_rows(draft, width, available)]
-    if ask.form or ask.opened:
-        help_rows = [_line(hint, width) for hint in _reading_help(ask)]
-        rows = _reading_rows(ask, width)
-        available = room - len(help_rows) - len(notice)
-        offset = min(ask.offset, max(0, len(rows) - available))
-        return [*help_rows, *notice, *rows[offset:offset + available]]
-
-    lines = [_line("n New request   Enter Open", width),
-             _line("↑/↓ Select request", width), *notice]
-    if not ask.rows:
-        return [*lines, _line("No requests.", width)]
-    count = (room - len(lines)) // 2
-    ids = [rid for rid, _, _ in ask.rows]
-    index = ids.index(ask.selected) if ask.selected in ids else 0
+def _requests(ask, layout, height):
+    width = layout.list_width
+    visible = _visible(ask)
+    index = next((i for i, r in enumerate(visible) if r.id == ask.selected), 0)
+    room = height - 2
+    count = max(1, (room + 1) // 3)
     start = max(0, index - count + 1)
-    for rid, body, status in ask.rows[start:start + count]:
-        mark = ">" if rid == ask.selected else " "
-        lines.append(_line(f"{mark} #{rid}  {body}", width))
-        lines.append(_line(f"  {status}", width))
-    return lines
+    rows = []
+    for item in visible[start:start + count]:
+        selected = item.id == ask.selected
+        marker = "› " if selected else "  "
+        title = row(item.title)
+        title_room = width - 6
+        if width_of(title) > title_room:
+            title = fit(title, title_room - 1, ellipsis=False) + row("…")
+        title = row(marker, title)
+        title = fit(title, width - 2)
+        rows.extend((restyle(title, "reverse") if selected else title,
+                     row("    ", (item.status, item.style)), ()))
+    if not visible:
+        rows.append(row(" ", "No matching requests." if ask.query else "No requests."))
+    title = f"Requests {len(visible)}"
+    if ask.query:
+        title += f" / {ask.query}"
+    return box(width, height, rows, title=title, note="[ ] Request", pad_x=0,
+               title_style="bold")
 
 
-def _refresh(conn, state):
-    return refresh(conn, state, state.repo_hint)
+def _pager(ask, width):
+    visible = _visible(ask)
+    item = _selected(ask)
+    if not item or item not in visible:
+        return row(" / ", (ask.query, "dim")) if ask.query else ()
+    index = visible.index(item) + 1
+    head = row((" ‹ [  ", "dim"))
+    tail = row(f"   {index} of {len(visible)}", ("  ] ›", "dim"))
+    return head + clip(item.title, width - width_of(head + tail), ellipsis=True) + tail
+
+
+def _compose_box(ask, layout):
+    width, height = layout.thread_width, layout.compose_height
+    draft = ask.draft if ask.draft is not None else ask.kept
+    active = ask.draft is not None
+    note = ""
+    if active and layout.wide:
+        note = f"{len(draft.text)} of {MAX_BODY}"
+    help_text = ("Enter Send   Ctrl+O New line   Esc Keep the draft" if active and layout.wide
+                 else "Enter Send · Ctrl+O New line")
+    room = max(1, height - 3 - (1 if layout.wide and height >= 5 else 0))
+    values = []
+    if active:
+        values = _draft_rows(draft, width - 4, room)
+    elif draft and draft.text:
+        values = list(_wrap(draft.text, width - 4, "dim"))[:room]
+    else:
+        values = [row(("Ask the PM something new…", "dim"))]
+    if height >= 4:
+        values.extend([()] * (room - len(values)))
+        values.append(row((help_text, "dim")))
+    return box(width, height, values, title="Ask the PM", note=note,
+               double=active, style_name="bold" if active else "plain",
+               title_style="bold")
+
+
+def render(state, width, height, theme):
+    """A narrow chat or a request list alongside the chat at wide sizes."""
+    ask = state.ask
+    layout = _layout(ask, width, height)
+    rows, offset = _thread_window(ask, layout)
+    thread = [fit(value, layout.thread_width)
+              for value in rows[offset:offset + layout.thread_height]]
+    thread.extend([()] * (layout.thread_height - len(thread)))
+    if ask.notice:
+        thread.append(row(" ", (ask.notice, "bold")))
+    thread.extend(_compose_box(ask, layout))
+    if not layout.wide:
+        return [_pager(ask, width), *thread]
+    item = _selected(ask)
+    title = f"#{item.id} · {item.body}" if item else "Conversation"
+    conversation = box(width - layout.list_width, height, thread, title=title,
+                       title_style="bold")
+    return [a + b for a, b in zip(_requests(ask, layout, height), conversation)]
+
+
+def key_bar(state, width):
+    ask = state.ask
+    wide = width >= tui_frame.WIDE
+    keys_name = "All keys" if wide else "Keys"
+    form = _form(ask)
+    if ask.confirm is not None:
+        prompt = f"Drop untouched tasks from #{ask.confirm}?"
+        if width < len(prompt) + 22:
+            prompt = f"Drop from #{ask.confirm}?"
+        return (("", prompt), ("y", "Drop"), ("Esc", "Cancel"))
+    if ask.search is not None:
+        value = _draft_rows(ask.search, max(1, width - 32), 1)[0]
+        return (("/", "".join(r.text for r in value)), ("Enter", "Filter"), ("Esc", "Cancel"))
+    if form and form.other is not None:
+        return (("Enter", "Keep answer"), ("Ctrl+O", "New line"), ("Esc", "Back"))
+    choices = ()
+    if form:
+        choices = ((_question_keys(form), "Choose"), ("o", "Other"))
+    retry = (("R", "Retry"),) if _can_retry(ask.detail) else ()
+    if ask.draft is not None:
+        if wide:
+            return (("Typing:", "Enter Send"), ("Ctrl+O", "New line"),
+                    ("Esc", "Leave the box (draft kept)"),
+                    ("", "·"), ("outside:", "[ ] Request"), *choices,
+                    ("n", "Write"), *retry, ("?", keys_name))
+        return (("Enter", "Send"), ("Ctrl+O", "New line"), ("Esc", "Keep the draft"))
+    send = (("Enter", "Send"),) if form else ()
+    more = (("←→", "Question"),) if form and len(form.answers) > 1 else ()
+    drop = (("z", "Drop tasks"),) if _can_drop(ask.detail) else ()
+    arrows = ("↑↓", "Request" if wide and ask.focus == "requests" else "Scroll")
+    return (("[ ]", "Request"), *choices, *send, ("n", "Write"), arrows,
+            *retry, *drop, *more, ("?", keys_name, 0))
 
 
 SCREEN = tui_frame.Screen(
     key="a", name="Ask the PM", empty="No requests.", render=render,
-    handle_key=handle_key, refresh=_refresh, after_snapshot=True,
-    modal=lambda state: composing(state.ask))
+    handle_key=handle_key, refresh=refresh, after_snapshot=True, framed=True,
+    modal=lambda state: _modal(state.ask), key_bar=key_bar,
+    badge=lambda state: sum(r.phase in ("waiting", "failed") for r in state.ask.rows),
+    help=(("n", "New request"), ("1-4 o", "Choose, other"), ("Enter", "Send"),
+          ("Ctrl+O", "New line"), ("R", "Retry failed one"), ("z", "Drop its new tasks"),
+          ("[ ]", "Previous, next request"), ("↑↓", "Scroll or select when wide"),
+          ("←→", "Previous, next question"), ("/", "Filter requests"),
+          ("Tab", "Next pane"), ("Esc", "Keep the draft")))
