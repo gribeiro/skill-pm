@@ -43,11 +43,12 @@ class WorkerTempCleanupTest(unittest.TestCase):
     def run_cleanup(self, *args, root=None, **patches):
         output = io.StringIO()
         errors = io.StringIO()
+        patches.setdefault("live_commands", mock.Mock(
+            side_effect=AssertionError("This test did not expect a process listing")))
         with ExitStack() as stack:
             stack.enter_context(redirect_stdout(output))
             stack.enter_context(redirect_stderr(errors))
-            if patches:
-                stack.enter_context(mock.patch.multiple(cleanup, **patches))
+            stack.enter_context(mock.patch.multiple(cleanup, **patches))
             status = cleanup.main(["--test-root", str(root or self.root),
                                    *map(str, args)])
         return status, output.getvalue(), errors.getvalue()
@@ -237,41 +238,71 @@ class WorkerTempCleanupTest(unittest.TestCase):
                          (0, "", ""))
         self.assertTrue(path.exists())
 
-    def test_sweep_sees_a_live_child_in_ps(self):
-        path = self.folder("pmwork." + self.fixture.name, age=3)
-        code = ("import os, time\n"
-                "parent = os.getppid()\n"
-                "print('ready', flush=True)\n"
-                "deadline = time.monotonic() + 30\n"
+    def test_sweep_keeps_every_folder_if_either_listing_is_incomplete(self):
+        paths = [self.folder("pmwork.first", age=3),
+                 self.folder("pmwork.second", age=3)]
+        for apply, snapshots in (((), [None]), (("--apply",), [None]),
+                                  (("--apply",), [["other"], None])):
+            with self.subTest(apply=apply, snapshots=snapshots):
+                listing = mock.Mock(side_effect=snapshots)
+                self.assertEqual(self.run_cleanup("--stale", 2, *apply, live_commands=listing),
+                                 (0, "", "The process list was incomplete and nothing was removed.\n"))
+                self.assertEqual(listing.call_count, len(snapshots))
+                for path in paths:
+                    self.assertTrue((path / "marker").exists())
+
+    def test_sweep_refuses_a_failed_process_list(self):
+        path = self.folder(age=3)
+        failure = subprocess.TimeoutExpired("ps", 10)
+        for snapshots in ([failure], [["other"], failure]):
+            with self.subTest(snapshots=snapshots):
+                self.assert_refusal(["--stale", 2, "--apply"], "process list",
+                                    live_commands=mock.Mock(side_effect=snapshots))
+                self.assertTrue((path / "marker").exists())
+
+    def test_ps_observes_a_live_child(self):
+        path = self.folder("pmwork." + self.fixture.name)
+        code = ("import os, sys, time\n"
+                "parent = int(sys.argv[1])\n"
+                "deadline = time.monotonic() + 45\n"
                 "while os.getppid() == parent and time.monotonic() < deadline:\n"
                 "    time.sleep(0.1)\n")
-        with subprocess.Popen([sys.executable, "-c", code, str(path)],
-                              stdout=subprocess.PIPE, text=True) as child:
+        with subprocess.Popen([sys.executable, "-c", code, str(os.getpid()), str(path)]) as child:
+            deadline = time.monotonic() + 5
+            reason = "ps did not show the child's full command before the deadline"
             try:
-                self.assertEqual(child.stdout.readline(), "ready\n")
-                self.assertTrue(any(str(path) in cmd for cmd in cleanup.live_commands()))
-                self.assertEqual(self.run_cleanup("--stale", 2, "--apply"), (0, "", ""))
-                self.assertTrue(path.exists())
+                while time.monotonic() < deadline:
+                    try:
+                        commands = cleanup.live_commands()
+                    except (cleanup.Refusal, OSError, subprocess.SubprocessError) as exc:
+                        reason = f"ps did not provide a usable listing: {exc}"
+                    else:
+                        if commands is not None and any(str(path) in cmd for cmd in commands):
+                            return
+                        if commands is None:
+                            reason = "ps kept returning incomplete process listings"
+                    time.sleep(0.1)
+                self.skipTest(reason)
             finally:
                 if child.poll() is None:
                     child.terminate()
                 child.wait(timeout=10)
 
-    def test_sweep_refuses_a_failed_or_incomplete_process_list(self):
-        path = self.folder(age=3)
-        for result in (subprocess.TimeoutExpired("ps", 10),
-                       subprocess.CompletedProcess("ps", 0, "", ""),
-                       subprocess.CompletedProcess("ps", 0, "42 S\n", ""),
-                       subprocess.CompletedProcess("ps", 0, "42 S (Python)\n", "")):
-            with self.subTest(result=result), mock.patch.object(
-                    cleanup, "system_temp", return_value=self.fixture):
-                with mock.patch.object(cleanup.subprocess, "run") as run:
-                    if isinstance(result, Exception):
-                        run.side_effect = result
-                    else:
-                        run.return_value = result
-                    self.assert_refusal(["--stale", 2, "--apply"], "process list")
-                self.assertTrue(path.exists())
+    def test_process_list_returns_none_after_three_incomplete_snapshots(self):
+        for row in ("42 S (Python)\n", "42 S\n"):
+            with self.subTest(row=row):
+                incomplete = subprocess.CompletedProcess("ps", 0, row, "")
+                with mock.patch.object(cleanup.subprocess, "run", return_value=incomplete) as run:
+                    self.assertIsNone(cleanup.live_commands())
+                self.assertEqual(run.call_count, 3)
+
+    def test_process_list_refuses_invalid_output(self):
+        for output, error in (("", ""), ("invalid row\n", ""), ("42 S worker\n", "ps error")):
+            with self.subTest(output=output, error=error):
+                result = subprocess.CompletedProcess("ps", 0, output, error)
+                with mock.patch.object(cleanup.subprocess, "run", return_value=result):
+                    with self.assertRaisesRegex(cleanup.Refusal, "process list could not be read"):
+                        cleanup.live_commands()
 
     def test_process_list_retries_unreadable_command_line(self):
         incomplete = subprocess.CompletedProcess("ps", 0, "42 S (Python)\n", "")

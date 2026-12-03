@@ -3,7 +3,7 @@
 
 import argparse
 from collections import deque
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 import math
 import os
 from pathlib import Path
@@ -172,6 +172,7 @@ def walk(fd, current, folder, aliases, device, *, expected=None):
 
 
 def live_commands():
+    """Return live command lines, or None if a live row lacks its command."""
     # macOS can momentarily show only "(name)" for a live process. Retry
     # the listing, since the missing command could name a worker folder.
     for _ in range(3):
@@ -187,17 +188,15 @@ def live_commands():
                 raise Refusal("the process list could not be read")
             if fields[1].startswith("Z"):
                 continue
-            if len(fields) != 3:
-                raise Refusal("the process list could not be read")
-            command = fields[2]
-            if command.startswith("(") and command.endswith(")"):
+            if len(fields) == 2 or (fields[2].startswith("(") and fields[2].endswith(")")):
                 incomplete = True
-            commands.append(command)
-        if not commands or result.stderr:
+            else:
+                commands.append(fields[2])
+        if result.stderr or not (commands or incomplete):
             raise Refusal("the process list could not be read")
         if not incomplete:
             return commands
-    raise Refusal("the process list could not be read")
+    return None
 
 
 @contextmanager
@@ -228,11 +227,9 @@ def candidate(path, root, root_fd, cutoff=None, commands=()):
         yield fd, info, aliases, entries
 
 
-def remove(folder, root_fd, opened, *, check_processes=False):
+def remove(folder, root_fd, opened):
     fd, info, aliases, entries = opened
     name = folder.name
-    if check_processes and any(name in command for command in live_commands()):
-        return False
     latest = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
     if not same_entry(info, latest) or info.st_ctime_ns != latest.st_ctime_ns:
         raise Refusal("the worker directory changed during cleanup")
@@ -240,24 +237,45 @@ def remove(folder, root_fd, opened, *, check_processes=False):
     if not same_entry(info, os.stat(name, dir_fd=root_fd, follow_symlinks=False)):
         raise Refusal("the worker directory changed during cleanup")
     os.rmdir(name, dir_fd=root_fd)
-    return True
 
 
 def sweep(root, root_fd, hours, apply):
     cutoff = time.time() - hours * 3600
     commands = live_commands()
+    if commands is None:
+        return False
+
+    candidates = []
     for name in sorted(os.listdir(root_fd)):
         # ps may escape control characters and undecodable bytes.
         if not pmwork_name(name) or not name.isprintable():
             continue
         path = root / name
-        with ExitStack() as stack:
-            try:
-                opened = stack.enter_context(candidate(path, root, root_fd, cutoff, commands))
-            except (Refusal, OSError, RecursionError):
+        try:
+            with candidate(path, root, root_fd, cutoff, commands) as opened:
+                if opened and apply:
+                    _, info, aliases, entries = opened
+                    candidates.append((path, info, aliases, entries))
+                elif opened:
+                    print(path)
+        except (Refusal, OSError, RecursionError):
+            continue
+
+    if candidates:
+        # Inspect the candidates first, then check all of them against a
+        # fresh listing before any directory is removed.
+        commands = live_commands()
+        if commands is None:
+            return False
+        for path, info, aliases, entries in candidates:
+            if any(path.name in command for command in commands):
                 continue
-            if opened and (not apply or remove(path, root_fd, opened, check_processes=True)):
-                print(path)
+            with open_dir(path.name, root_fd) as fd:
+                if not same_entry(info, os.fstat(fd)):
+                    raise Refusal("the worker directory changed during cleanup")
+                remove(path, root_fd, (fd, info, aliases, entries))
+            print(path)
+    return True
 
 
 def main(argv=None):
@@ -279,7 +297,9 @@ def main(argv=None):
         root = temp_root(args.test_root)
         with open_root(root) as fd:
             if args.stale is not None:
-                sweep(root, fd, args.stale, args.apply)
+                if not sweep(root, fd, args.stale, args.apply):
+                    print("The process list was incomplete and nothing was removed.",
+                          file=sys.stderr)
                 return 0
             with candidate(args.path, root, fd) as opened:
                 remove(root / args.path.name, fd, opened)

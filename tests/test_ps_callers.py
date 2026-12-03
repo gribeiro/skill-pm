@@ -197,7 +197,7 @@ SCRIPT_PS_RUNS = {
         "this user's processes: ok, or unknown (failed, timed out, or a "
         "Chrome-named process whose arguments it could not read)",
     ("worker_temp_cleanup.py", "live_commands"):
-        "all live command lines, or refusal when the listing is unknown",
+        "all live command lines, None for incomplete rows, or refusal on failure",
 }
 
 # Functions that read ps's answer. Other scripts load chrome_procs
@@ -212,11 +212,9 @@ FEWER = "no answer lists fewer: fewer signalled, none judged gone"
 KEPT = "the profile is kept for the next sweep, never removed"
 SCRIPT_CALLERS = {
     ("worker_temp_cleanup.py", "main", "sweep"):
-        "reports the refusal and exits nonzero",
+        "reports an incomplete sweep and exits zero, or reports a failure and exits nonzero",
     ("worker_temp_cleanup.py", "sweep", "live_commands"):
-        "refuses the sweep before listing or removing candidates",
-    ("worker_temp_cleanup.py", "remove", "live_commands"):
-        "refuses removal before removing any entry in the candidate",
+        "requires a complete listing before listing or removing any candidates",
     ("check_machine.py", "snapshot", "outside_cpu"):
         "None: the CPU listing was unavailable",
     ("check_machine.py", "<module>", "snapshot"):
