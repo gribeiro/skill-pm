@@ -9,6 +9,7 @@
 // "setup", a squad only you can unblock in a terminal (needs-setup.js).
 import { ALL, ago, el, errorText, state, ui, when } from "/core.js";
 import { announce } from "/keys.js";
+import { readLocal, writeLocal } from "/prefs.js";
 import { askForm } from "/needs-ask.js";
 import { undoAnswer } from "/needs-ask-data.js";
 import { fillSetup, isSetup, setupLine } from "/needs-setup.js";
@@ -137,6 +138,9 @@ export function badgeFor(item, fallback) {
 
 // ------------------------------------------------------------ receipts
 
+var SENT_KEY = "pm-needs-sent-collapsed";
+var sentCollapsed = readLocal(SENT_KEY) === true;
+
 function receipt(r, ctx) {
   var li = el("li", "needs-sent-row");
   li.dataset.key = r.key;
@@ -177,9 +181,28 @@ export function receiptList(answered, ctx) {
   if (!mine.length) return null;
   var box = el("section", "needs-sent");
   box.setAttribute("aria-label", "Answers you sent");
+  var header = el("div", "needs-sent-head");
+  var toggle = el("button", "needs-sent-toggle");
+  toggle.type = "button";
   var ul = el("ul", "needs-sent-list");
+  ul.id = "needs-sent-list";
+  toggle.setAttribute("aria-controls", ul.id);
+  var show = "Show " + mine.length + (mine.length === 1 ? " answer" : " answers");
+  function updateVisibility() {
+    ul.hidden = sentCollapsed;
+    toggle.textContent = sentCollapsed ? show : "Hide answers";
+    toggle.setAttribute("aria-expanded", String(!sentCollapsed));
+  }
+  toggle.addEventListener("click", function () {
+    sentCollapsed = !sentCollapsed;
+    writeLocal(SENT_KEY, sentCollapsed);
+    if (sentCollapsed && ul.contains(document.activeElement)) toggle.focus({ preventScroll: true });
+    updateVisibility();
+  });
+  updateVisibility();
+  header.append(el("span", "needs-sent-label", "Answers you sent"), toggle);
   mine.forEach(function (r) { ul.append(receipt(r, ctx)); });
-  box.append(ul);
+  box.append(header, ul);
   return box;
 }
 
