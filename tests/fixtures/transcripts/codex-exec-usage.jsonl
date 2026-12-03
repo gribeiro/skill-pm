@@ -1,0 +1,6 @@
+{"type": "thread.started", "thread_id": "0199b2c3-4d5e-7f60-8a9b-1c2d3e4f5a6b"}
+{"type": "turn.started"}
+{"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "Working on it."}}
+{"type": "turn.completed", "usage": {"input_tokens": 5000, "cached_input_tokens": 4000, "cache_write_input_tokens": 0, "output_tokens": 200, "reasoning_output_tokens": 50}}
+{"type": "turn.started"}
+{"type": "turn.completed", "usage": {"input_tokens": 3000, "cached_input_tokens": 1000, "cache_write_input_tokens": 0, "output_tokens": 100, "reasoning_output_tokens": 0}}

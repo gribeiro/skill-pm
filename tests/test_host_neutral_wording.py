@@ -87,7 +87,7 @@ ALLOWED = [
      "result schema", LEADS),
     ("README_AGENTS.md", "| `pm worker launch SLUG [--model NAME] "
      "[--runner claude", RUNNER),
-    ("README_AGENTS.md", "(turns and cost for `claude`)", RUNNER),
+    ("README_AGENTS.md", "(turns and cost for `claude`, tokens for `codex`)", RUNNER),
     ("README_AGENTS.md", "(a readable summary for `claude`'s stream-json)",
      RUNNER),
     ("README_AGENTS.md", "- **On exit.** A worker that exits 0", RUNNER),

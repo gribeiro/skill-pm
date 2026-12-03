@@ -486,20 +486,101 @@ def _has_cost(path):
     return b'"total_cost_usd"' in chunk or b'"cost_usd"' in chunk
 
 
+def _tokens(path):
+    """``(True, model or None)`` when ``path`` records token counts (a
+    Codex session file's token_count, a codex exec --json turn.completed,
+    pm's archived copy of either; pmtool/run_usage.py), else None."""
+    try:
+        with open(path, "rb") as fh:
+            chunk = fh.read(COST_SCAN_BYTES)
+    except OSError:
+        return None
+    found, model = False, None
+    for raw in chunk.splitlines():
+        if not (b'"token_count"' in raw or b'"turn.completed"' in raw or
+                b'"turn_context"' in raw or b'"usage"' in raw):
+            continue
+        try:
+            o = json.loads(raw.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+        if not isinstance(o, dict):
+            continue
+        p = o.get("payload") if isinstance(o.get("payload"), dict) else {}
+        item = o.get("item") if isinstance(o.get("item"), dict) else {}
+        usage = (((p.get("info") or {}).get("total_token_usage")
+                  if isinstance(p.get("info"), dict) else None)
+                 if p.get("type") == "token_count" else
+                 o.get("usage") if o.get("type") == "turn.completed" else
+                 item.get("usage"))
+        if isinstance(usage, dict) and ("input_tokens" in usage or
+                                        "output_tokens" in usage):
+            found = True
+            model = usage.get("model") or model
+        if o.get("type") == "turn_context" and p.get("model"):
+            model = p["model"]
+    return (True, model if isinstance(model, str) else None) \
+        if found else None
+
+
+def _priced(f, model):
+    """Has the trial's model registry a price (options.price) for
+    ``model`` (a registered name, model id or Codex name)?"""
+    conn = connect_ro(f["trial"]["pm_db"]) if model else None
+    if conn is None:
+        return False
+    rows = _rows(conn, "SELECT name, model_id, options FROM models")
+    conn.close()
+    for m in rows:
+        opts = _data({"data": m["options"]})
+        alias = opts.get("host_alias") if isinstance(
+            opts.get("host_alias"), dict) else {}
+        price = opts.get("price") if isinstance(opts.get("price"),
+                                                dict) else {}
+        if model in (m["name"], m["model_id"], alias.get("codex")) and \
+                all(isinstance(price.get(k), (int, float))
+                    for k in ("input", "output")):
+            return True
+    return False
+
+
 def o_cost(f, host):
     runs = [r for r in f["runs"] if r["transcript"] or r["archive"]]
     if not f["runs"]:
         return NOT_TRIED
     if not runs:
         return N("no run has a transcript, so no cost")
-    cost = [r for r in runs if any(p and _has_cost(p) for p in
-                                   (r["archive"], r["transcript"]))]
-    if len(cost) == len(runs):
-        return W("a cost in all %d transcripts" % len(runs))
-    if cost:
+    cost, tokens, unknown = [], [], []
+    for r in runs:
+        paths = [p for p in (r["archive"], r["transcript"]) if p]
+        if any(_has_cost(p) for p in paths):
+            cost.append(r)
+            continue
+        tok = next((t for t in map(_tokens, paths) if t), None)
+        if tok:
+            tokens.append(r)
+            model = tok[1] or r["model"]
+            if not _priced(f, model):
+                unknown.append(model or "an unrecorded model")
+    seen = len(cost) + len(tokens)
+    if unknown:
+        text = "tokens recorded, cost not known for %s" % ", ".join(
+            sorted(set(unknown)))
+        if seen < len(runs):
+            text += "; %d of %d transcripts carry neither a cost nor" \
+                    " tokens" % (len(runs) - seen, len(runs))
+        return L(text)
+    if seen == len(runs):
+        return W("a cost in all %d transcripts" % len(runs) if not tokens
+                 else "a cost for all %d runs (%d from tokens and the"
+                 " model registry's price)" % (len(runs), len(tokens)))
+    if cost and not tokens:
         return L("a cost in %d of %d transcripts (only claude -p"
                  " stream-json logs carry one)" % (len(cost), len(runs)))
-    return N("none of the %d transcripts carries a cost" % len(runs))
+    if seen:
+        return L("a cost for %d of %d runs" % (seen, len(runs)))
+    return N("none of the %d transcripts carries a cost or token counts"
+             % len(runs))
 
 
 def _first_request(f):

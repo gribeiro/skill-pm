@@ -410,13 +410,44 @@ the temp folders, Claude Code's `~/.claude/projects`, Antigravity's
 (`sessions/YYYY/MM/DD/rollout-<time>-<ID>.jsonl`, the newest when several
 match) and records it. `pmtool/transcript_codex.py` reads its lines
 (`session_meta`, `response_item` messages, reasoning summaries, function
-calls and their output; `event_msg` only for errors). **Not verified on a
-real Codex session:** the reader follows Codex's published rollout format
-and was tested with fixture files only; a line of another shape shows as
-plain output, never dropped. Whether the id Codex's spawn tool returns for
+calls and their output; `event_msg` for errors and token counts). The
+reader follows Codex's published rollout format and is tested with
+fixture files only; a line of another shape shows as plain output, never
+dropped. Whether the id Codex's spawn tool returns for
 a sub-agent names its session file is also unconfirmed, so the skill has
 the worker attach its own transcript too, with `--codex-thread
 "$CODEX_THREAD_ID"` (the hosts checklist, step 10, checks it).
+
+### Tokens and cost of Codex runs
+
+Codex records no cost, only token counts (checked on the session files of
+a real Codex trial, codex-cli 0.172, December 2026: their shape, not their
+content). In a session file each `event_msg` of type `token_count` holds
+`info.total_token_usage`, the thread's running total (`input_tokens`,
+`cached_input_tokens`, `output_tokens`, plus `reasoning_output_tokens`,
+`cache_write_input_tokens` and `total_tokens`); `token_usage_record` lines
+repeat them per model call; `turn_context` names each turn's `model`. A
+sub-agent's file starts with its parent's history (a second
+`session_meta`), but its counts are its own, from zero. `codex exec
+--json` (the `codex` runner) ends each turn with `turn.completed` and that
+turn's `usage`, and names no model. `input_tokens` includes the cached
+ones.
+
+pm shows the counts where it shows a run's cost
+(`pmtool/run_usage.py`): in the transcript (`pm run transcript`, the
+board's task sheet), a system item when the thread's turn completes, and
+in `pm worker ps` for the `codex` runner (`tokens`, and `cost_usd`):
+"Used 20,000 input tokens (15,000 cached), 1,000 output tokens; cost not
+known for gpt-x". There is a cost only when the model registry has a price
+for the model the run used, found by its registered name, model id or
+Codex name (`options.host_alias.codex`): `options.price`, in US dollars
+per million tokens, `{"input": ..., "cached_input": ..., "output": ...}`
+(`cached_input` defaults to `input`; `pm model update NAME --option
+'price={"input": 1.0, "cached_input": 0.1, "output": 8.0}'`). pm ships no
+price; it never shows zero for an unknown cost. The cost is worked out
+when the transcript is read, so a price set later applies to earlier
+runs. The hosts checklist's step 11 then reads "works with limits: tokens
+recorded, cost not known for MODEL".
 
 ## A running system on upgrade
 
