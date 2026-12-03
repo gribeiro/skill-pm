@@ -74,7 +74,32 @@ LOOPBACK_ONLY = (
     ("POST", "auto-update/check", "checking for and installing updates"),
     ("POST", "plugin-suggestions/<project>/answer",
      "answering plugin suggestions (Create files plugin work)"),
+    ("POST", "model-discover/codex",
+     "finding Codex's models (it starts the codex program)"),
+    ("POST", "model-discover/codex/register", "registering Codex's models"),
 )
+
+# Routes a device may use, except on a model that runs a program with your
+# full file and network access (the codex program or a command:
+# :func:`runs_a_program`): adding one, changing one or making a model one,
+# changing ``options.sandbox`` or ``options.command``, and testing one (the
+# test starts the codex program). The handler calls :func:`program_model`.
+LOOPBACK_ONLY_WHEN = (
+    ("POST", "models", "adding a model that runs the codex program or a "
+     "command"),
+    ("POST", "models/<name>", "changing a model that runs the codex program "
+     "or a command, or making a model run one"),
+    ("POST", "models/<name>/test", "testing a model that runs the codex "
+     "program (it starts it)"),
+)
+PROGRAM_TEXT = ("a model that runs the codex program or a command can only "
+                "be added, changed or tested from this computer")
+DISCOVER_TEXT = "Codex's models can only be found and registered from this "\
+    "computer"
+# The runner a model with none set gets (pmtool/worker_runtime.py
+# DEFAULT_KIND, not imported: pm status reaches this module's importers).
+_DEFAULT_KIND = {"anthropic": "claude", "openai": "codex",
+                 "openai-compatible": "codex", "command": "command"}
 
 # One line, for the docs, pm serve --lan, pm lan status and the login page.
 DEVICE_CAN = ("A device that logs in acts as you: it can start, resume and "
@@ -147,6 +172,43 @@ def loopback_only(req, text):
     from pmtool import model_api
     if on_network(req) or not model_api._loopback_client(req):
         raise HTTPError(403, text)
+
+
+def this_computer(req):
+    """Whether ``req`` would pass :func:`loopback_only` (for a page that
+    hides what the server would refuse)."""
+    from pmtool import model_api
+    return not on_network(req) and model_api._loopback_client(req)
+
+
+def runs_a_program(m):
+    """Does model row (or fields) ``m`` start the codex program or a
+    command when pm worker launch runs it: its runner, else its
+    provider's default, is ``codex`` or ``command``, or it has
+    ``options.command``?"""
+    opts = m.get("options")
+    if isinstance(opts, dict) and opts.get("command") is not None:
+        return True
+    kind = m.get("runner") or _DEFAULT_KIND.get(m.get("provider"))
+    return kind in ("codex", "command")
+
+
+def program_model(req, before, after=None):
+    """For the :data:`LOOPBACK_ONLY_WHEN` routes: refuse (403
+    :data:`PROGRAM_TEXT`) a client that isn't this computer when model
+    ``before`` (None when adding) or the model it becomes, ``after``, runs
+    a program, or the change touches ``options.sandbox`` or
+    ``options.command``."""
+    rows = [m for m in (before, after) if m is not None]
+    hit = any(runs_a_program(m) for m in rows)
+    if before is not None and after is not None:
+        old = before.get("options") or {}
+        new = after.get("options") or {}
+        if isinstance(old, dict) and isinstance(new, dict):
+            hit = hit or any(old.get(k) != new.get(k)
+                             for k in ("sandbox", "command"))
+    if hit:
+        loopback_only(req, PROGRAM_TEXT)
 
 
 def refuse_network(req, text):

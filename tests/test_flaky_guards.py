@@ -144,9 +144,10 @@ class TestRetryFailed(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout)
         out = proc.stdout
         self.assertIn("retry 1/1 test_flaky_guards.FlipFlop (on its own)", out)
-        self.assertIn("FLAKY: 1 test(s) failed in the parallel run and passed "
+        self.assertIn("1 test(s) failed in the parallel run and passed "
                       "when rerun on their own.", out)
-        self.assertIn("  FLAKY test_flaky_guards.FlipFlop.test_flip", out)
+        self.assertIn("FLAKY: test_flaky_guards.FlipFlop.test_flip :: "
+                      "AssertionError: lost a race\nMachine sleep (flaky): ", out)
         self.assertIn("AssertionError: lost a race", out)
         self.assertIn("pm triage add 'Flaky test: test_flaky_guards.FlipFlop."
                       "test_flip' --detail ", out)

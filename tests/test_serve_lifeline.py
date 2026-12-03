@@ -308,7 +308,7 @@ class RunnerLeakCheckTest(unittest.TestCase):
     def test_a_left_server_fails_the_unit_and_is_stopped(self):
         started = []
 
-        def unit(cmd, work, env, live, timeout):
+        def unit(cmd, work, env, live, timeout, on_timeout):
             started.append(fake_serve(os.path.join(str(work), "tmp", "co")))
             return "", 0
         self.addCleanup(lambda: [p.kill() or p.wait() for p in started

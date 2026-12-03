@@ -1,0 +1,34 @@
+/* Settings > Models: the form's Codex parts (settings-model-codex.js):
+   the full-access note above the buttons, "Find Codex's models" beside the
+   model id, and the list of what Codex offers with its confirm. Structural
+   only: tokens from app.css and 002-chips.css. */
+/* contrast: fg on amber-soft text: the full-access note */
+/* contrast: warn on lane ui: the note's left rule */
+/* contrast: muted on card text: a Codex model's display name and state */
+/* contrast: accent on card text: a new model's state */
+
+.settings-field[data-field="model_id"] > button[hidden] { display: none; }
+.mf-codex-note { margin: 0; max-width: 680px; padding: var(--space-2) var(--space-3); background: var(--amber-soft); color: var(--fg); border-left: 3px solid var(--warn); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.mf-codex-note[hidden], .mf-codex-find[hidden], .mf-local-only[hidden] { display: none; }
+.mf-local-only { flex: 1 1 100%; margin: 0; max-width: 680px; }
+.model-local-only { margin: 0; }
+.mf-codex-find { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); max-width: 680px; padding: var(--space-3); background: var(--card); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); min-width: 0; }
+.mf-codex-status { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.model-form .model-result { overflow-wrap: anywhere; }
+.mf-codex-status:empty { display: none; }
+.mf-codex-status:focus { outline: none; }
+.mf-codex-find .field-error { margin: 0; overflow-wrap: anywhere; }
+.mf-codex-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); column-gap: var(--space-3); width: 100%; font-size: var(--text-sm); }
+.mf-codex-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: var(--space-0); align-items: baseline; padding: var(--space-1-5) 0; border-top: var(--border-width) solid var(--line); }
+.mf-codex-row:first-child { border-top: 0; }
+.mf-codex-slug { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.mf-codex-name { color: var(--muted); overflow-wrap: anywhere; }
+.mf-codex-state { color: var(--muted); overflow-wrap: anywhere; }
+.mf-codex-row[data-state="new"] .mf-codex-state { color: var(--accent); font-weight: var(--weight-semibold); }
+.mf-codex-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.mf-codex-confirm[hidden] { display: none; }
+.mf-codex-confirm p { flex: 1 1 100%; margin: 0; font-size: var(--text-sm); }
+
+@media (max-width: 640px) {
+  .mf-codex-list { grid-template-columns: minmax(0, 1fr); }
+}

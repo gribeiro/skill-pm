@@ -5,7 +5,7 @@ See :mod:`pmtool.runs` for how runs are stored and :mod:`pmtool.transcripts`
 for transcripts.
 """
 
-from pmtool import cli, runs, transcripts
+from pmtool import cli, db, run_handoff, runs, transcripts
 
 
 def fmt_run(r):
@@ -125,9 +125,28 @@ def _used_line(rec):
 
 def cmd_run_finish(ctx, args):
     t = cli._get_task(ctx, args.slug)
-    out = runs.finish_run(ctx.conn, ctx.project, t["slug"], args.outcome,
-                          verdict=args.verdict,
-                          archive=not args.no_archive)
+    if args.replace_verdict:
+        out = runs.replace_verdict(ctx.conn, ctx.project, t["slug"],
+                                   args.verdict)
+        return dict(out, slug=t["slug"]), "replaced verdict of run #%d on %s" % (
+            out["run"], t["slug"])
+    if args.outcome == "ok" and not args.no_move:
+        with db.write_tx(ctx.conn):
+            task = db.get_task(ctx.conn, ctx.project, t["slug"])
+            out = runs.finish_run(ctx.conn, ctx.project, t["slug"],
+                                  args.outcome, verdict=args.verdict,
+                                  archive=False)
+            run_handoff.move(ctx.conn, ctx.project, task, out["run"], "review")
+            run = None if args.no_archive else next(
+                r for r in runs.list_runs(ctx.conn, ctx.project, t["slug"])
+                if r["run"] == out["run"])
+        if run and run.get("transcript"):
+            out["archive"] = transcripts.archive_run(
+                ctx.conn, ctx.project, task, run)
+    else:
+        out = runs.finish_run(ctx.conn, ctx.project, t["slug"], args.outcome,
+                              verdict=args.verdict,
+                              archive=not args.no_archive)
     text = ("finished run #%d on %s: %s in %ss"
             % (out["run"], t["slug"], out["outcome"], out["seconds"]))
     # A reminder, never a refusal (pmtool.kb_brief.reminder): attempts
@@ -298,10 +317,15 @@ def register(subparsers):
                         "tool's output_file")
 
     f = cli.add_command(rsub, "finish", cmd_run_finish,
-                        "record the reviewed outcome of the open run")
+                        "record a run outcome or replace a verdict")
     f.add_argument("slug")
-    f.add_argument("--outcome", required=True, choices=runs.OUTCOMES)
+    mode = f.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--outcome", choices=runs.OUTCOMES)
+    mode.add_argument("--replace-verdict", action="store_true",
+                      help="replace the latest closed run's verdict")
     f.add_argument("--verdict", help="review verdict, one line")
+    f.add_argument("--no-move", action="store_true",
+                   help="keep the task's status and owner")
     f.add_argument("--no-archive", action="store_true",
                    help="don't keep a compacted copy of the transcript")
 

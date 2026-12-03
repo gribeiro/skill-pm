@@ -3,7 +3,8 @@
 Usage (run by path, ``python3 -I worker_wrap.py``, never imported by the
 runner's cwd)::
 
-    worker_wrap.py [--then JSON_ARGV] [--deadline SECONDS] EXIT_FILE STDIN_FILE|- -- ARGV...
+    worker_wrap.py [--then JSON_ARGV] [--finish JSON_ARGV]
+                   [--deadline SECONDS] EXIT_FILE STDIN_FILE|- -- ARGV...
 
 Runs ``ARGV`` (no shell) with stdin from ``STDIN_FILE`` (``-``: /dev/null)
 and the wrapper's own stdout/stderr (the transcript), waits for it, and
@@ -21,6 +22,10 @@ wrapper's environment and process group) and wait for it, at most
 :data:`THEN_TIMEOUT` seconds. Squad leads use it to run ``pm squad wake
 NAME --after-run EXIT_FILE``: a message that came in while the lead was
 ending its turn wakes it again (docs/squad-messages.md, section 12.4).
+
+``--finish JSON_ARGV`` runs pm's worker completion callback for every
+recorded exit, including a deadline. The watchdog runs it after killing
+the process group at a deadline. It has a bounded wait like ``--then``.
 
 ``--deadline SECONDS``: the runner's time limit (``pm worker launch
 --max-minutes``), counted on the monotonic clock, which does not run while
@@ -77,7 +82,7 @@ def _write(path, data):
     _state_file().write_json(path, data, indent=None)
 
 
-def _watchdog(rfd, pgid):
+def _watchdog(rfd, pgid, finish):
     """Child side of :func:`_start_watchdog`: never returns."""
     try:
         os.setpgid(0, 0)  # out of the group it will signal
@@ -101,7 +106,11 @@ def _watchdog(rfd, pgid):
         if data == b"kill":
             # The wrapper's deadline: it has written the exit file; end
             # what is left of the group (the wrapper too) at once.
-            os.killpg(pgid, signal.SIGKILL)
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            _callback(finish)
         elif data != b"done":
             os.killpg(pgid, signal.SIGTERM)
             deadline = time.monotonic() + GRACE
@@ -114,7 +123,7 @@ def _watchdog(rfd, pgid):
     os._exit(0)
 
 
-def _start_watchdog():
+def _start_watchdog(finish):
     """Fork the watchdog; the pipe's write end (write ``done`` to it, then
     exit, when the runner has ended), or None when it can't be started.
 
@@ -131,15 +140,14 @@ def _start_watchdog():
         return None
     if pid == 0:
         os.close(wfd)
-        _watchdog(rfd, os.getppid())
+        _watchdog(rfd, os.getppid(), finish)
     os.close(rfd)
     return wfd
 
 
-def _then(argv, received):
-    """Run ``argv`` (``--then``) unless a signal was received; never
-    raises."""
-    if not argv or any(received):
+def _callback(argv):
+    """Run a supervisor callback with a time limit."""
+    if not argv:
         return
     try:
         with open(os.devnull, "r+b") as null:
@@ -150,19 +158,22 @@ def _then(argv, received):
 
 
 def _options(argv):
-    """``(then, deadline, rest)`` from the leading ``--then`` and
-    ``--deadline`` options; ValueError with the message to print."""
-    then = deadline = None
-    while len(argv) >= 2 and argv[0] in ("--then", "--deadline"):
-        if argv[0] == "--then":
+    """``(then, finish, deadline, rest)`` from the leading options."""
+    then = finish = deadline = None
+    while len(argv) >= 2 and argv[0] in ("--then", "--finish", "--deadline"):
+        if argv[0] != "--deadline":
             import json
             try:
-                then = json.loads(argv[1])
+                command = json.loads(argv[1])
             except ValueError:
-                then = None
-            if not (isinstance(then, list) and then
-                    and all(isinstance(a, str) for a in then)):
-                raise ValueError("--then takes a JSON list of strings")
+                command = None
+            if not (isinstance(command, list) and command
+                    and all(isinstance(a, str) for a in command)):
+                raise ValueError("%s takes a JSON list of strings" % argv[0])
+            if argv[0] == "--then":
+                then = command
+            else:
+                finish = command
         else:
             try:
                 deadline = float(argv[1])
@@ -172,19 +183,19 @@ def _options(argv):
                 raise ValueError("--deadline takes a number of seconds "
                                  "above 0")
         argv = argv[2:]
-    return then, deadline, argv
+    return then, finish, deadline, argv
 
 
 def main(argv):
     try:
-        then, deadline, argv = _options(argv)
+        then, finish, deadline, argv = _options(argv)
     except ValueError as e:
         sys.stderr.write("worker_wrap.py: %s\n" % e)
         return 2
     if len(argv) < 4 or argv[2] != "--":
         sys.stderr.write("usage: worker_wrap.py [--then JSON_ARGV] "
-                         "[--deadline SECONDS] EXIT_FILE STDIN_FILE|- -- "
-                         "ARGV...\n")
+                         "[--finish JSON_ARGV] [--deadline SECONDS] "
+                         "EXIT_FILE STDIN_FILE|- -- ARGV...\n")
         return 2
     exit_file, stdin_file, cmd = argv[0], argv[1], argv[3:]
     received = []
@@ -202,8 +213,9 @@ def main(argv):
         out.update(returncode=126, ended=_now(),
                    error="can't open stdin file: %s" % e.strerror)
         _write(exit_file, out)
+        _callback(finish)
         return 126
-    watch = _start_watchdog()
+    watch = _start_watchdog(finish)
     try:
         with stdin:
             proc = subprocess.Popen(cmd, stdin=stdin,
@@ -212,8 +224,10 @@ def main(argv):
         out.update(returncode=127, ended=_now(),
                    error="can't start %s: %s" % (cmd[0], e.strerror))
         _write(exit_file, out)
+        _callback(finish)
         _done(watch)
-        _then(then, received)
+        if not received:
+            _callback(then)
         return 127
     rc = _wait(proc, deadline)
     if rc is None:  # the time limit
@@ -229,9 +243,12 @@ def main(argv):
     _write(exit_file, out)
     if out.get("deadline"):
         _end_group(watch)
+        _callback(finish)
         return rc if rc >= 0 else 128 - rc
+    _callback(finish)
     _done(watch)
-    _then(then, received)
+    if not received:
+        _callback(then)
     return rc if rc >= 0 else 128 - rc
 
 

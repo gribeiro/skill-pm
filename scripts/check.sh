@@ -27,13 +27,20 @@ if [[ -n "$MAX_S" && ! "$MAX_S" =~ ^[0-9]+$ ]]; then
   exit 2
 fi
 
+MACHINE_START="$(python3 scripts/check_machine.py start)"
 TMPDIR_CHECK="$(mktemp -d "${TMPDIR:-/tmp}/pm-check.XXXXXX")"
 LOG="$TMPDIR_CHECK/out.log"
 KEEP_LOG=""
 STEP_PID=""
 STEP_NAME=""
+MACHINE_REPORTED=""
+
+report_machine() {
+  python3 scripts/check_machine.py "$1" "$$" "$MACHINE_START" || true
+}
 
 on_exit() {
+  [[ -n "$MACHINE_REPORTED" ]] || report_machine check-end
   if [[ -n "$KEEP_LOG" ]]; then
     echo "check.sh: the log is kept: $LOG"
   else
@@ -67,10 +74,12 @@ stop_step() {
 # Stop the run, keep the log and say why (the last lines of the log are
 # the runner's own account: what was still running).
 stop_run() {
-  local rc="$1" why="$2"
+  local rc="$1" why="$2" at="$3"
   trap '' TERM INT HUP   # one stop at a time
   KEEP_LOG=1
   echo "check.sh: stopped during the ${STEP_NAME:-setup} step: $why."
+  report_machine "$at"
+  MACHINE_REPORTED=1
   stop_step
   if [[ -s "$LOG" ]]; then
     echo "check.sh: the last lines of the log:"
@@ -78,9 +87,9 @@ stop_run() {
   fi
   exit "$rc"
 }
-trap 'stop_run 143 "it received SIGTERM"' TERM
-trap 'stop_run 130 "it received SIGINT"' INT
-trap 'stop_run 129 "it received SIGHUP"' HUP
+trap 'stop_run 143 "it received SIGTERM" check-stopped' TERM
+trap 'stop_run 130 "it received SIGINT" check-stopped' INT
+trap 'stop_run 129 "it received SIGHUP" check-stopped' HUP
 
 # Never touch the real DB, even in steps that shouldn't use it.
 export PM_DB="$TMPDIR_CHECK/default.db"
@@ -120,7 +129,7 @@ run_step() {
   if [[ -n "$MAX_S" ]]; then
     while kill -0 "$STEP_PID" 2>/dev/null; do
       if [[ $SECONDS -ge $MAX_S ]]; then
-        stop_run 124 "it ran for ${SECONDS} s, past CHECK_MAX_S=$MAX_S"
+        stop_run 124 "it ran for ${SECONDS} s, past CHECK_MAX_S=$MAX_S" timeout
       fi
       sleep 0.5
     done
@@ -132,6 +141,12 @@ run_step() {
   STEP_PID=""
   if [[ $rc -eq 0 ]]; then
     echo "ok  $name"
+    # A unit can time out and pass on retry. Print its original snapshot.
+    if [[ "$name" == tests ]]; then
+      awk '/^\[run_tests\] timed out after / { print; timeout = 1; next }
+           timeout && /^(Machine sleep \(timeout\):|  Outside CPU:)/ { print; next }
+           { timeout = 0 }' "$LOG"
+    fi
     # Tests that only passed on a retry: the banner, so it can't be missed.
     if grep -q '^FLAKY: ' "$LOG"; then
       sed -n '/^!!!!!!!!/,/^!!!!!!!!/p' "$LOG"
@@ -181,6 +196,7 @@ step_tests() {
   args+=(--retry-failed "${CHECK_RETRY:-1}")
   if [[ $ONLY_N -gt 0 ]]; then args+=(-- "${ONLY[@]}"); fi
   # exec: the runner's parent is check.sh itself, so it sees check.sh go.
+  export PM_CHECK_MACHINE_START="$MACHINE_START" PM_CHECK_MACHINE_PID="$$"
   exec python3 scripts/run_tests.py ${args[@]+"${args[@]}"}
 }
 
