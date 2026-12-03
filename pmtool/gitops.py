@@ -544,6 +544,7 @@ def run_tests_on_merge(repo, base, branch, cmd,
             _git(wt, ["clean", "-fdq"], check=False)
             target = "branch"
         res = _run_cmd(wt, cmd, timeout, start=start)
+        res.pop("_failure", None)
         res["target"] = target
         if note:
             res["note"] = note
@@ -848,7 +849,7 @@ def _run_cmd(cwd, cmd, timeout=DEFAULT_TEST_TIMEOUT, start=None,
     to allow longer). ``only``: checked test names for ``pm test --only``,
     in ``$PM_TEST_ONLY`` (:mod:`pmtool.test_only`); without it the
     variable is never set, even when pm's own environment has it.
-    Machine diagnostics, when present, are read before output is trimmed."""
+    Machine diagnostics and failure summaries are read before trimming."""
     from pmtool import check_output, test_only
     if start is None:
         start = time.monotonic()
@@ -877,8 +878,13 @@ def _run_cmd(cwd, cmd, timeout=DEFAULT_TEST_TIMEOUT, start=None,
         raise
     output = (out or b"").decode("utf-8", errors="replace") + note
     machine = check_output.machine_diagnostics(output)
+    failure = {}
+    if returncode:
+        from pmtool import merge_test_failures
+        failure = {"_failure": merge_test_failures.parse(output)}
     return {
         "returncode": returncode,
+        **failure,
         "output": output[-OUTPUT_LIMIT:],
         "seconds": round(time.monotonic() - start, 3),
         **({"machine": machine} if machine else {}),

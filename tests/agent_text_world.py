@@ -268,6 +268,39 @@ def _repo(w):
     return "%s %s" % (sys.executable, script)
 
 
+def _skill_draft(w):
+    """A saved job draft (pmtool/skill_draft.py, a state file, no run):
+    the user's description and answer, the drafting assistant's
+    questions, draft and assumptions, all hostile."""
+    from pmtool import skill_draft as sd
+    with mock.patch.dict(os.environ, {"PM_HOME": w.pmhome,
+                                      "PM_DB": w.dbfile}):
+        did = sd.new_id(PROJECT)
+        q = {"header": "Q", "question": hostile("MKDRAFTQ"), "multi_select":
+             False, "options": [{"label": hostile("MKDRAFTOPT", one=True)[:60],
+                                 "description": hostile("MKDRAFTOPTD", True)},
+                                {"label": "B", "description": ""}]}
+        job = {"slug": "drafted-job", "title": hostile("MKDRAFTTITLE", True),
+               "description": hostile("MKDRAFTJOBDESC", True),
+               "instructions": hostile("MKDRAFTBODY"), "model": None,
+               "commands": ["skill done"], "read_folders": [],
+               "write_folders": [], "max_minutes": 10, "budget_cents": None}
+        st = {"id": did, "project": PROJECT, "created": db.now(),
+              "updated": db.now(), "status": "drafted",
+              "description": hostile("MKDRAFTDESC"), "writer": "user",
+              "messages": [], "runs": [], "session": None,
+              "token_digest": None, "saved": None}
+        sd.add_message(st, "assistant", "questions", round=1, questions=[q])
+        sd.add_message(st, "you", "answers", round=1, answers=[{
+            "header": "Q", "question": hostile("MKDRAFTQ"), "selected": [],
+            "other": hostile("MKDRAFTANS")}])
+        sd.add_message(st, "assistant", "draft", job=job,
+                       understood=hostile("MKDRAFTUND"),
+                       assumptions=[hostile("MKDRAFTASSUME", True)])
+        sd.write(PROJECT, st)
+    w.ids["draft"] = str(did)
+
+
 def _insights(w):
     """A finished analyst run with one insight whose text is hostile,
     a reaction, and a question asked about it."""
@@ -327,6 +360,11 @@ def build(root):
     with open(os.path.join(w.live, "skill-edit.json"), "w", encoding="utf-8") as f:
         json.dump({"description": soft(hostile("MKJOBDESC", True))}, f)
     w.must("user", "skill", "add", "--file", skill_add)
+    schedule_file = os.path.join(w.live, "skill-schedule.json")
+    with open(schedule_file, "w", encoding="utf-8") as f:
+        json.dump({"kind": "event", "event": "sprint_close"}, f)
+    w.must("user", "skill", "schedule", "set", "fixture-job", "--revision",
+           "0", "--job-revision", "1", "--file", schedule_file)
     # A finished run of it, with an agent's hostile result and question
     # and the user's answer (pm skill result and history print them).
     conn = db.connect(w.dbfile)
@@ -334,6 +372,12 @@ def build(root):
         job_id, job_title = conn.execute(
             "SELECT id, title FROM skill_jobs WHERE slug = 'fixture-job'"
         ).fetchone()
+        conn.execute(
+            "INSERT INTO skill_schedule_attempts (job_id, schedule_revision,"
+            " schedule_generation, source, trigger_json, observed, outcome, reason)"
+            " VALUES (?, 1, 1, 'event', ?, 1800000000, 'skipped', 'user_skip')",
+            (job_id, json.dumps({"kind": "sprint_close",
+                                 "sprint": hostile("MKSCHEDULESPRINT")})))
         snap = {"slug": "fixture-job", "title": job_title, "model": "opus",
                 "runner": "claude", "max_minutes": 10, "budget_cents": None,
                 "sprint": None, "commands": ["skill done"]}
@@ -440,6 +484,7 @@ def build(root):
                "owner": ["you"], "q": hostile("MKVIEWQ", one=True)[:80]}))
     w.must("user", "prefs", "set", "note.x", hostile("MKPREF", one=True))
     _insights(w)
+    _skill_draft(w)
     w.must(pm, "kb", "export", "--format", "import", "--out",
            os.path.join(w.live, "kb-export.json"))
     with open(os.path.join(w.live, "transcript.jsonl"), "w") as f:

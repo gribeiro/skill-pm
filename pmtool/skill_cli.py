@@ -120,3 +120,7 @@ def register(subparsers):
     delete.add_argument("--revision", metavar="N", required=True)
     from pmtool import skill_run_cmd  # run, stop, history, result, answer
     skill_run_cmd.register(commands)
+    from pmtool import skill_schedule_cmd
+    skill_schedule_cmd.register(commands)
+    from pmtool import skill_draft_cmd  # start, answer, save, cancel, ...
+    skill_draft_cmd.register(commands)

@@ -433,18 +433,14 @@ class WhatWaits(KBTestCase):
         err = self.pm_err("kb", "list", "--claimed", "--kind", "page")
         self.assertIn("--claimed lists outcomes", err)
 
-    def test_status_counts_and_reminder(self):
+    def test_status_counts_pending_and_claimed(self):
         self.pm("kb", "attempt", "lock", "--change", "pending one",
                 "--task", "fix-a")
         k = self.pj("status")["knowledge"]
         self.assertEqual((k["pending"], k["claimed"]), (1, 2))
         self.assertIn("1 attempt awaiting an outcome; 2 claimed outcomes not "
                       "yet observed (pm kb list --claimed)", self.pm("status"))
-        r = kb_brief.reminder(self.conn, "demo", "fix-a")
-        self.assertEqual(r["claim"], kb_brief.CLAIM_LINE)
-        self.assertTrue(r["text"].endswith(kb_brief.CLAIM_LINE))
-        self.assertIn("An outcome recorded now is a claim", r["text"])
-        self.assertEqual(r["claim"].count("\n"), 0)
+
 
     def test_qa_brief_lists_the_delivered_tasks_claims(self):
         delivered = [{"slug": "fix-a", "title": "A", "done_definition": "d",

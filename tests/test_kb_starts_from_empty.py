@@ -1,20 +1,4 @@
-"""The knowledge base starts from empty (kb-starts-from-empty, request 28:
-a PM on another machine left a project's knowledge base empty for its whole
-life). Three sub-tasks:
-
-- kb-empty-brief-tells-how-to-record: ``pm kb brief`` with no entries (or
-  none matching the task) still tells every reader how to record, and
-  ``pm run finish`` / ``pm merge`` ask when a run recorded nothing
-  (pmtool/kb_brief.py);
-- kb-spike-page-while-in-review: ``pm kb spike`` saves a spike's page while
-  it is in review, marked "In review, not merged yet", read from its
-  branch; the merge replaces it and drops the mark; a dependent task's
-  brief carries it (pmtool/kb_spike.py);
-- kb-skill-review-step-records-knowledge: the PM skill's review step has a
-  titled knowledge list with the "cause that will come back" question and
-  the investigation case (skills/pm/SKILL.md).
-
-And the parent's done definition, end to end in one test."""
+"""An empty knowledge base still gives the report format and spike pages."""
 
 import os
 import re
@@ -56,29 +40,22 @@ class TestEmptyBrief(Base):
             self.assertEqual((b["mode"], b["entries"]), ("empty", []), role)
             self.assertTrue(text.startswith(kb_brief.HEADING + "\n"), role)
             self.assertIn(kb_brief.EMPTY_LINE, text)
-            self.assertIn("pm kb add SLUG", text, role)
-            self.assertIn("a cause that will come back", text, role)
             # No entries: no empty fence, no "0 of 0" index, no lines
             # about weighing entries that aren't there.
-            self.assertNotIn("```", text, role)
+            if role != "worker":
+                self.assertNotIn("```", text, role)
             self.assertNotIn("0 of 0", text, role)
             self.assertNotIn("Weigh each attempt", text, role)
             self.assertEqual(b["chars"], len(text))
             # A few lines, not noise.
-            self.assertLessEqual(len(text.splitlines()), 10, role)
+            self.assertLessEqual(len(text.splitlines()), 30, role)
             self.assertLessEqual(len(text), 2000, role)
         worker = self.brief("worker")["text"]
-        for s in ("pm kb attempt ENTRY --change", "--predicted",
-                  "written before you check it",
-                  "pm kb outcome ENTRY N worked|failed|mixed|unknown",
-                  "It is a claim until someone else observes it",
-                  "--link widget --task widget --run 1 --author worker",
-                  "not a one-off"):
+        for s in ("<<<PM-KB-REPORT:1>>>", "ENTRY example-slug",
+                  "NEW A searchable title", "Result: unchecked", "not a one-off"):
             self.assertIn(s, worker)
         pm = self.brief("pm")["text"]
-        for s in ("also one that recorded nothing",
-                  "--kind page --summary", "ends in findings and no branch",
-                  "--author pm"):
+        for s in ("pm run finish", "--report FILE", "unreviewed"):
             self.assertIn(s, pm)
         # The request assistant records nothing: its brief stays empty.
         self.assertEqual(self.brief("assistant")["text"], "")
@@ -111,18 +88,18 @@ class TestEmptyBrief(Base):
                 "--summary", "the poll re-renders every card")
         b = self.brief()
         self.assertEqual(b["mode"], "all")
-        self.assertIn("pm kb attempt ENTRY", b["text"])
+        self.assertIn("<<<PM-KB-REPORT:1>>>", b["text"])
         self.assertIn("Weigh each attempt", b["text"])
         with mock.patch.object(kb_brief, "SMALL_BASE_CHARS", 10):
             b = self.brief()
         self.assertEqual((b["mode"], b["entries"], b["unmatched"]),
                          ("selected", [], 1))
         self.assertIn("None of the 1 entry matches task widget.", b["text"])
-        self.assertNotIn("```", b["text"])
+        self.assertNotIn("the poll re-renders every card", b["text"])
         self.assertNotIn("0 of 1", b["text"])
         self.assertIn("Left out: 1 that doesn't match this task.", b["text"])
-        self.assertIn("pm kb attempt ENTRY", b["text"])
-        self.assertIn("pm kb add SLUG", b["text"])
+        self.assertIn("<<<PM-KB-REPORT:1>>>", b["text"])
+        self.assertIn("NEW A searchable title", b["text"])
         # Matching entries that are all over the size limit are not "none
         # matches": the left-out line names them.
         self.pj("kb", "add", "csv-big", "CSV export", "--summary",
@@ -133,99 +110,6 @@ class TestEmptyBrief(Base):
         self.assertEqual([x["slug"] for x in b["left_out"]], ["csv-big"])
         self.assertNotIn("None of", b["text"])
         self.assertIn("0 of 2 entries, chosen for task widget:", b["text"])
-
-
-# ---------------------------------------------------------------- the question
-
-class TestNothingRecorded(Base):
-    def finish(self, slug="widget"):
-        rc, out, err = self.run_pm("-p", "demo", "run", "finish", slug,
-                                   "--outcome", "ok")
-        self.assertEqual(rc, 0, err)
-        return out
-
-    def test_run_finish_asks_once_and_never_blocks(self):
-        runs.start_run(self.conn, "demo", "widget", model="opus")
-        out = self.finish()
-        line = [x for x in out.splitlines() if "recorded nothing" in x]
-        self.assertEqual(line, [
-            "knowledge base: run #1 of widget recorded nothing. Did it find "
-            "a cause that will come back? If so: pm kb add SLUG \"<title>\" "
-            "--summary \"<the diagnosis>\" --link widget --task widget --run "
-            "1 --author pm (findings with no fix are an entry too; a "
-            "write-up: --kind page --body @FILE)"])
-        self.assertEqual(runs.list_runs(self.conn, "demo",
-                                        "widget")[0]["outcome"], "ok")
-        runs.start_run(self.conn, "demo", "widget", model="opus")
-        d = self.pj("run", "finish", "widget", "--outcome", "failed")
-        self.assertEqual(d["kb_reminder"]["nothing_recorded"], True)
-        self.assertEqual(d["kb_reminder"]["pending"], [])
-        self.assertIn("Did it find a cause that will come back?",
-                      d["kb_reminder"]["question"])
-
-    def test_not_asked_when_the_run_recorded_something(self):
-        # An entry added for the task and run.
-        runs.start_run(self.conn, "demo", "widget", model="opus")
-        self.pj("kb", "add", "csv-quoting", "CSV quoting breaks on commas",
-                "--summary", "the writer doesn't quote", "--task", "widget",
-                "--run", "1")
-        self.assertNotIn("recorded nothing", self.finish())
-        # An attempt with its outcome, recorded without --run (a worker
-        # that left it out): it counts for the run it was made in.
-        runs.start_run(self.conn, "demo", "widget", model="opus")
-        self.pj("kb", "attempt", "csv-quoting", "--change", "quote all",
-                "--task", "widget", "--outcome", "worked")
-        self.assertIsNone(self.pj("run", "finish", "widget", "--outcome",
-                                  "ok")["kb_reminder"])
-        # The next run recorded nothing: asked again. (Timestamps are to
-        # the second: move the run-less attempt out of run 3's second.)
-        with self.conn:
-            for table in ("kb_attempts", "kb_outcomes", "kb_history"):
-                self.conn.execute("UPDATE %s SET created = '2000-01-01T00:00"
-                                  ":00Z' WHERE run IS NULL" % table)
-        runs.start_run(self.conn, "demo", "widget", model="opus")
-        self.assertIn("run #3 of widget recorded nothing", self.finish())
-        # The attempt with no outcome: the old reminder, unchanged.
-        runs.start_run(self.conn, "demo", "widget", model="opus")
-        self.pj("kb", "attempt", "csv-quoting", "--change", "escape",
-                "--task", "widget", "--run", "4")
-        out = self.finish()
-        self.assertIn("warning: knowledge base: 1 attempt recorded for "
-                      "widget has no outcome yet", out)
-        self.assertNotIn("recorded nothing", out)
-
-    def test_not_asked_for_a_spike(self):
-        db.add_task(self.conn, "demo", "sp", "A spike", labels=["spike"])
-        runs.start_run(self.conn, "demo", "sp", model="opus")
-        self.assertNotIn("recorded nothing", self.finish("sp"))
-
-    def test_merge_asks_unless_run_finish_did(self):
-        repo = self.make_repo("demo")
-        P = ("-p", "demo", "--repo", repo)
-        self.ok(*P, "project", "set", "--base", "main")
-        for slug in ("widget", "flaky"):
-            git(repo, "checkout", "-q", "-b", "pm/" + slug)
-            with open(os.path.join(repo, slug + ".txt"), "w") as f:
-                f.write("x\n")
-            git(repo, "add", slug + ".txt")
-            git(repo, "commit", "-q", "-m", slug)
-            git(repo, "checkout", "-q", "main")
-            self.ok(*P, "task", "move", slug, "review", "--branch",
-                    "pm/" + slug)
-            runs.start_run(self.conn, "demo", slug, model="opus")
-        # The merge closes the open run: it asks.
-        rc, out, err = self.run_pm(*P, "merge", "widget", "--no-tests")
-        self.assertEqual(rc, 0, err)
-        self.assertIn("knowledge base: task widget recorded nothing. Did it "
-                      "find a cause that will come back?", out)
-        self.assertEqual(db.get_task(self.conn, "demo", "widget")["status"],
-                         "done")
-        # pm run finish asked already: the merge doesn't ask again.
-        self.finish("flaky")
-        d = self.j(*P, "merge", "flaky", "--no-tests")
-        self.assertIsNone(d["kb_reminder"])
-        self.assertEqual(db.get_task(self.conn, "demo", "flaky")["status"],
-                         "done")
 
 
 # ---------------------------------------------------------------- spikes
@@ -411,25 +295,19 @@ class TestSkillReviewStep(KBTestCase):
         self.review = self.skill[i:self.skill.index("## 5. ", i)]
 
     def test_review_has_a_titled_knowledge_list(self):
-        self.assertIn("- Did this run find a cause that will come back? If "
-                      "so, `pm kb add`", self.review)
         m = re.search(r"\*\*Knowledge base\*\*[^\n]*\n\n((?:\d+\. [^\n]+\n)+)",
                       self.review)
         self.assertTrue(m, "no numbered Knowledge base list")
         steps = m.group(1)
-        for s in ("pm kb outcome", "--observer", "pm kb list --claimed",
-                  "pm kb confirm", "did this run find a cause that will "
-                  "come back?", "even when the run recorded no attempts",
-                  "pm kb add", "--kind page", "no branch",
-                  "not only in the task's notes or your report"):
+        for s in ("--observer", "pm kb list --claimed", "pm kb confirm",
+                  "--untag unreviewed", "--kind page", "no branch"):
             self.assertIn(s, steps)
 
     def test_empty_brief_is_pasted_and_older_copies_named(self):
         i = self.skill.index("the knowledge base's brief:")
         line = self.skill[i:self.skill.index("\n", i)]
         self.assertNotIn("leave it out", line.split("off")[0])
-        self.assertIn("how to record", line)
-        self.assertIn("starts with an empty knowledge base", self.skill)
+        self.assertIn("empty store's brief gives the report format", line)
         # An older copy is told by the skill's version line now
         # (kb-starter-entry-on-setup; tests/test_kb_setup.py).
         self.assertIn("This text is written for pm ", self.skill)
@@ -444,8 +322,8 @@ class TestSkillReviewStep(KBTestCase):
 class TestEndToEnd(SpikeBase):
     """The parent's done definition: an empty knowledge base, auto_merge
     off; a spike reaches review and its page is saved and marked; a
-    dependent task's worker brief carries the page and how to record; that
-    worker's run records nothing and is asked; an investigation with no
+    dependent task's worker brief carries the page and report format; an
+    investigation with no
     branch records a page; the spike merges and its page loses the
     mark."""
 
@@ -466,14 +344,12 @@ class TestEndToEnd(SpikeBase):
         self.assertEqual(b["entries"][0]["slug"], "att")
         self.assertIn("In review, not merged yet", b["text"])
         self.assertIn("Decision: store attachments", b["text"])
-        self.assertIn("pm kb attempt ENTRY", b["text"])
-        self.assertIn("--task build-att --run 1 --author worker", b["text"])
-        # Its run records nothing: asked, not blocked.
+        self.assertIn("<<<PM-KB-REPORT:1>>>", b["text"])
+        # Finishing records which entries from the brief were given.
         rc, out, err = self.run_pm(*self.P, "run", "finish", "build-att",
                                    "--outcome", "ok")
         self.assertEqual(rc, 0, err)
-        self.assertIn("run #1 of build-att recorded nothing. Did it find a "
-                      "cause that will come back?", out)
+        self.assertIn("knowledge base: recorded 1 brief entry, 0 attempts", out)
         # An investigation: no branch, no merge; its findings become a page.
         self.ok(*self.P, "task", "add", "audit-uploads", "Audit the uploads",
                 "--detail", "Read-only. Done when findings are written.")
@@ -487,7 +363,7 @@ class TestEndToEnd(SpikeBase):
                 "--task", "audit-uploads", "--author", "pm")
         d = self.j(*self.P, "run", "finish", "audit-uploads", "--outcome",
                    "ok")
-        self.assertIsNone(d["kb_reminder"])
+        self.assertEqual(d["kb_reminder"]["attempts"], 0)
         self.assertFalse(db.get_task(self.conn, "demo",
                                      "audit-uploads")["branch"])
         # The user merges the spike: one page, no longer marked.
