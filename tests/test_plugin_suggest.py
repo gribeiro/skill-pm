@@ -395,10 +395,13 @@ class Detectors(Case):
         self.assertEqual(s["kind"], "page")
         self.assertIsNone(s["plugin"])
         self.assertRegex(s["id"], r"^brief_step:[0-9a-f]{12}$")
+        # The step ends with a full stop: the sentence has one, inside the
+        # quotes.
         self.assertEqual(s["sentence"],
                          "This step was written into 5 briefs over 4 "
-                         "sprints: “%s”. A convention page would put it in "
+                         "sprints: “%s” A convention page would put it in "
                          "every brief." % line)
+        self.assertNotIn(".”.", s["sentence"])
         # Once a live convention page says it, it is not suggested.
         h.page("conv-registry", "Registry", "We agreed: " + line,
                ["convention"])
@@ -494,6 +497,55 @@ class Detectors(Case):
         h.sprints(6).filler(32, 6)
         h.mentions("chk", (3, 4, 5, 6, 6), TEST_CMD_LINE)
         self.assertEqual(self.ids(self.suggest()), [])
+
+    def test_one_full_stop_after_a_quoted_step(self):
+        h = self.base()
+        bare = ("Keep the invented widget registry sorted by its label "
+                "before saving")
+        h.mentions("bare", (3, 4, 5, 5, 6), bare)
+        h.mentions("ask", (3, 4, 5, 5, 6), "Did anyone check the invented "
+                   "lantern export against the old fixtures?")
+        h.mentions("semi", (3, 4, 5, 5, 6), "Seal the invented quarry "
+                   "archive with the wharf key; then go on")
+        got = sorted(s["sentence"] for s in self.suggest()["suggestions"]
+                     if s["detector"] == "brief_step")
+        self.assertEqual(got, [
+            "This step was written into 5 briefs over 4 sprints: “Did anyone "
+            "check the invented lantern export against the old fixtures?” A "
+            "convention page would put it in every brief.",
+            "This step was written into 5 briefs over 4 sprints: “Keep the "
+            "invented widget registry sorted by its label before saving.” A "
+            "convention page would put it in every brief.",
+            "This step was written into 5 briefs over 4 sprints: “Seal the "
+            "invented quarry archive with the wharf key.” A convention page "
+            "would put it in every brief."])
+        self.assertEqual(ps._quote_end("x" * 200), "“%s…”" % ("x" * 159))
+
+    def test_tasks_filed_for_suggestions_count_for_nothing(self):
+        # Five tasks Create filed (their task_add names a suggestion) over
+        # four recent sprints share the fixed brief: its steps, a script it
+        # names and a slug shape would each pass the rules if they counted.
+        h = self.base()
+        for i, s in enumerate((3, 4, 5, 6, 6)):
+            slug = "plugin-probe-%d" % (i + 1)
+            brief = h.detail([
+                "Read the invented authoring guide first and start from the "
+                "hello example plugin.",
+                "Run `scripts/plugin_probe.py` against the temp project "
+                "first."])
+            db.add_task(self.conn, "p", slug, "Build it", detail=brief,
+                        labels=["from-user", "plugin"],
+                        log_extra={"suggestion": "named_script:x%d" % i})
+            with self.conn:
+                self.conn.execute("UPDATE tasks SET sprint = ? WHERE id = ?",
+                                  ("Sprint %d" % s, db.task_id("p", slug)))
+        self.assertEqual(self.ids(self.suggest()), [])
+        # The same tasks, not filed for a suggestion, would be suggested.
+        with self.conn:
+            self.conn.execute("UPDATE events SET data = '{}' WHERE kind ="
+                              " 'task_add' AND data LIKE '%suggestion%'")
+        self.assertEqual([i.split(":")[0] for i in self.ids(self.suggest())],
+                         ["brief_step", "named_script", "repeated_task"])
 
     def test_plugin_names(self):
         self.assertEqual(ps.plugin_name("scripts/board_shots.py"),

@@ -39,6 +39,7 @@ If a step fails, show me the exact error and stop. Do not use sudo.
   - **Triage:** problems found outside a task's scope wait in a queue for you or the PM to accept, decline or snooze.
   - **Knowledge base:** a wiki of what agents learned on the project (problems with every attempt to fix them, and pages), to read, correct or add to (`G` then `K`).
   - **Insights:** a few conclusions an AI analyst draws from the project's records, every figure linked to its evidence, and the findings: what keeps going wrong, where work gets stuck, what it cost.
+  - **Skill board:** create, edit, copy and delete a project’s saved jobs, and see the latest outcome on each card.
   - **Milestones:** goals that span several sprints, with progress and a target date.
   - **Saved views:** name a set of filters and display options, and star tasks and views as favourites.
   - **Command menu:** `Ctrl+K` (`⌘K`) finds any task or board action.
@@ -129,7 +130,7 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has ten sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has eleven sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data, Plugins and Plugins from suggestions. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 
