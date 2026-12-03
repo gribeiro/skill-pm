@@ -247,6 +247,7 @@ def N(text):
 
 
 NOT_TRIED = "not tried"
+NO_OPT_IN = "not tried: the real-agent opt-in was not given"
 
 
 def _own_sessions(f, host):
@@ -440,6 +441,11 @@ def o_launch(f, host):
         if f["trial"].get("cli_runner") == "none":
             return ("not tried: no worker CLI (codex, claude) was on PATH"
                     " when the trial was made")
+        if not f["trial"].get("allow_real_agent"):
+            # pm refuses a real agent from the trial's temp home unless
+            # the user prepared it with --allow-real-agent: no run, no
+            # event, so this is all that can be seen.
+            return NO_OPT_IN
         return NOT_TRIED
     r = runs[-1]
     code = _exit_code(r)
