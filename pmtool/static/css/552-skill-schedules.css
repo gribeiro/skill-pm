@@ -1,0 +1,87 @@
+/* contrast: muted on card text: schedule metadata and access facts */
+/* contrast: fg on card text: schedules, history and the global scheduler */
+/* contrast: muted on lane text: unavailable scheduler action */
+
+.skill-scheduler, .skill-schedule-history {
+  padding: var(--space-4);
+  margin-block-end: var(--space-4);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.skill-scheduler {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: var(--space-3) var(--space-6);
+}
+.skill-scheduler :is(h3, p), .skill-schedule-row p { margin: 0; }
+.skill-scheduler h3 { font-size: var(--text-xl); }
+.skill-scheduler-facts, .skill-scheduler-controls, .skill-schedule-row {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+.skill-scheduler-controls button { margin-block-start: var(--space-1); }
+.skill-scheduler-controls button[aria-disabled="true"],
+.skill-schedule-history button[aria-disabled="true"] { color: var(--muted); background: var(--lane); }
+.skill-scheduler p:empty, .skill-schedule-row :empty, .skill-schedule-history p:empty,
+.skill-schedule-attempt :empty { display: none; }
+.skill-schedule-row { font-size: var(--text-sm); }
+.skill-schedule-row > .skills-card-attention { margin-block-end: var(--space-1); }
+.skill-schedule-due { font-weight: var(--weight-medium); }
+.skill-schedule-row :is(.skill-schedule-rule, .skill-schedule-timer, .skill-schedule-skip) {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.skill-schedule-dialog-body, .skill-schedule-fields {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.skill-schedule-fields .field { min-width: 0; }
+.skill-schedule-access {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+.skill-schedule-access dt { color: var(--muted); font-size: var(--text-sm); }
+.skill-schedule-access dd { margin: 0; }
+.skill-schedule-dialog .field-error:empty { display: none; }
+
+.skill-schedule-open > :is(.skills-grid, .skills-empty, .skills-history, .skills-board-access, .skill-scheduler),
+.skill-run-open > .skill-scheduler,
+.skill-schedule-open > .page-head .page-head-acts { display: none; }
+.skill-schedule-history h3 { margin: 0; font-size: var(--text-xl); }
+.skill-schedule-attempts { list-style: none; margin: 0 0 var(--space-3); padding: 0; }
+.skill-schedule-attempt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.25fr) minmax(0, 1.5fr) minmax(4rem, .45fr);
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+  border-block-start: var(--border-width) solid var(--line);
+  padding-block: var(--space-3);
+  font-size: var(--text-sm);
+}
+.skill-attempt-outcome { display: grid; gap: var(--space-1); }
+.skill-schedule-link { display: inline-flex; align-items: center; min-block-size: 24px; }
+.skill-schedule-attempt .skill-schedule-link { justify-self: start; }
+
+@media (min-width: 768px) {
+  .skill-attempt-trigger { grid-column: 1; }
+  .skill-attempt-occurred { grid-column: 2; }
+  .skill-attempt-observed { grid-column: 3; }
+  .skill-attempt-outcome { grid-column: 4; }
+  .skill-schedule-attempt > .skill-schedule-link { grid-column: 5; }
+}
+@media (max-width: 767px) {
+  .skill-schedule-attempt { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .skill-schedule-link { min-block-size: 44px; min-inline-size: 44px; }
+}

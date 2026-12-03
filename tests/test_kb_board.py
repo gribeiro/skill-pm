@@ -300,6 +300,38 @@ def kb_db(b):
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
+class UnreviewedKnowledgeInChrome(unittest.TestCase):
+    def test_board_shows_the_tag_from_a_finished_run(self):
+        from pmtool import kb_run_report
+
+        def prepare(conn):
+            db.add_task(conn, "demo", "reported", "Report a cause")
+            runs.start_run(conn, "demo", "reported")
+            runs.finish_run(conn, "demo", "reported", "ok", report="\n".join((
+                kb_run_report.START, "NEW Reported recurring problem",
+                "Diagnosis: A child can outlive its test.",
+                "Change: Add a deadline.", "Result: held", kb_run_report.END)))
+
+        b = Browser(self, n_tasks=10, prepare=prepare)
+        for width, height in ((390, 844), (1024, 768), (1440, 900)):
+            for mode in ("light", "dark"):
+                with self.subTest(width=width, mode=mode):
+                    b.size(width, height)
+                    scheme(b, mode)
+                    open_kb(b)
+                    self.assertTrue(b.js(
+                        "[...document.querySelectorAll('.kb-row .tag')]"
+                        ".some(tag => tag.innerText === 'unreviewed')"))
+                    self.assertLessEqual(b.js(
+                        "document.documentElement.scrollWidth - innerWidth"), 0)
+        b.shot("kb-unreviewed-list")
+        open_kb(b, "entry=kb-reported-1-1")
+        self.assertIn("unreviewed", b.js(
+            "document.querySelector('.kb-entry .kb-tags').innerText"))
+        b.shot("kb-unreviewed-entry")
+
+
+@unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
 class TestKBPageInChrome(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

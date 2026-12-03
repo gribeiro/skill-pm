@@ -1,7 +1,9 @@
 /* Skill board page, saved-job cards and definition dialogs. */
 /* contrast: fg on card text: card titles and empty state */
 /* contrast: muted on card text: card descriptions, timestamps and editor help */
-/* contrast: muted on bg text: page status */
+/* contrast: muted on bg text: page status and board access notice */
+/* contrast: error on card ui: failed card edge */
+/* contrast: you on card ui: review and question card edge */
 /* contrast: muted on accent-soft text: focused unavailable menu actions */
 /* contrast: muted on lane text: access disclosure and unavailable actions */
 /* contrast: accent on card ui: empty state accent */
@@ -14,6 +16,17 @@ html.view-skills :is(#filter-row, #needs, #sprint-wrap, #squad-wrap, #closed-wra
 main .wrap:has(> #skills-view:not([hidden])) { padding-inline: var(--space-6); }
 #skills-view { min-width: 0; }
 .skills-status:empty { display: none; }
+.skills-board-access {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin-block-end: var(--space-4);
+  padding-block: var(--space-2);
+  border-block: var(--border-width) solid var(--line);
+  font-size: var(--text-sm);
+}
+.skills-board-access p { flex: 1 1 32rem; margin: 0; color: var(--muted); }
 
 .skills-grid {
   display: grid;
@@ -30,10 +43,20 @@ main .wrap:has(> #skills-view:not([hidden])) { padding-inline: var(--space-6); }
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 10rem;
+  gap: var(--space-2);
   overflow-wrap: anywhere;
 }
-.skills-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.skills-card:has(.skills-card-attention:not([hidden]) > [data-tone="you"]) {
+  --skill-card-edge: var(--needs-you);
+}
+.skills-card:has(.skills-card-attention:not([hidden]) > [data-tone="danger"]) {
+  --skill-card-edge: var(--danger);
+}
+.skills-card:has(.skills-card-attention:not([hidden]) > :is([data-tone="you"], [data-tone="danger"])) {
+  border-inline-start: var(--space-1) solid var(--skill-card-edge);
+  padding-inline-start: calc(var(--space-4) + var(--border-width) - var(--space-1));
+}
+.skills-card-head { display: flex; align-items: start; justify-content: space-between; gap: var(--space-2); }
 .skills-card-head h3, .skills-empty h3, .skills-history h3 {
   margin: 0;
   font-size: var(--text-xl);
@@ -41,6 +64,7 @@ main .wrap:has(> #skills-view:not([hidden])) { padding-inline: var(--space-6); }
   letter-spacing: var(--tracking-tight);
   line-height: var(--leading-tight);
 }
+.skills-card-head h3 { align-self: center; min-width: 0; }
 .skills-card-menu { position: relative; flex: none; }
 .skills-card-actions { min-width: var(--control-h); min-height: var(--control-h); font-size: var(--text-xl); }
 .skills-card-popup {
@@ -51,17 +75,22 @@ main .wrap:has(> #skills-view:not([hidden])) { padding-inline: var(--space-6); }
   width: max-content;
   max-width: min(15rem, 70vw);
 }
-.skills-card-description { color: var(--muted); margin: var(--space-1) 0 var(--space-3); white-space: pre-wrap; }
-.skills-card-model { color: var(--muted); margin: auto 0 0; padding-block: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+.skills-card-description { color: var(--muted); margin: 0; white-space: pre-wrap; }
+.skills-card-model { color: var(--muted); margin: 0; font-size: var(--text-xs); }
+.skills-card-attention { display: grid; justify-items: start; gap: var(--space-1); }
+.skills-card-attention p { margin: 0; font-size: var(--text-sm); }
 .skills-card-footer {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  padding-block-start: var(--space-3);
-  border-block-start: var(--border-width) solid var(--line);
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  margin-block-start: auto;
 }
-.skills-card-time { color: var(--muted); font-size: var(--text-sm); }
+.skills-card-meta-label { color: var(--muted); }
+.skills-card-fact { color: var(--fg); gap: 0 var(--space-2); }
+.skills-card-fact time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .skills-empty {
   max-width: 35rem;
   margin: var(--space-6) auto;

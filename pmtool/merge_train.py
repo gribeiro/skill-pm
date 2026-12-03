@@ -21,7 +21,7 @@ This module adds:
     fails, the train is bisected by halves (test the first half of the
     merges, then a half of the failing half, ...) to find the first merge
     that breaks the tests; that branch is dropped (``reason:
-    "tests_failed"`` with the tail of its failing output), the merges
+    "tests_failed"`` with a failure summary and output tail), the merges
     before it are kept, the ones after it are re-merged on top of them and
     the rest is tested again. The number of test runs is bounded
     (``--max-test-runs``, default :func:`default_max_runs`); when the budget
@@ -472,7 +472,8 @@ def _drop(it, reason):
 
 def _failed(it, res):
     return dict(_drop(it, "tests_failed"), returncode=res["returncode"],
-                output_tail=_tail(res["output"]))
+                output_tail=_tail(res["output"]),
+                **res.get("_failure", {"failed_tests": []}))
 
 
 def run_train(repo, base, items, test_cmd=None,
@@ -913,6 +914,7 @@ def _batch(ctx, args, root, base, tasks):
                    if key in tests}
     import uuid
     batch_id = uuid.uuid4().hex[:12]
+    from pmtool import kb_run_records
     warnings, merged, lines = [], [], []
     for m in r["merged"]:
         t = by_slug[m["key"]]
@@ -930,7 +932,9 @@ def _batch(ctx, args, root, base, tasks):
         entry = {"slug": t["slug"], "branch": m["branch"], "sha": m["sha"],
                  "worktree_removed": removed, "branch_deleted": deleted}
         close_lines = []
-        cli._close_run_after_merge(ctx, t, entry, close_lines)
+        tested_sha = r["head_after"] if test_cmd and tests["runs"] else None
+        cli._close_run_after_merge(ctx, t, entry, close_lines,
+                                   tested_sha=tested_sha)
         warnings += [l[len("warning: "):] for l in close_lines
                      if l.startswith("warning: ")]
         merged.append(entry)
@@ -944,13 +948,19 @@ def _batch(ctx, args, root, base, tasks):
         d = dict(d, slug=d.pop("key"))
         dropped.append(d)
         lines.append("  dropped " + _drop_line(d))
+        if d["reason"] == "tests_failed":
+            d["kb_reminder"] = kb_run_records.merge_failure(
+                ctx, by_slug[d["slug"]], d["branch"], base, d)
+            if d["kb_reminder"]:
+                lines.append("    " + d["kb_reminder"]["text"])
     if merged or dropped:
         db.log_event(ctx.conn, ctx.project, "merge_batch", None, {
             "batch": batch_id, "base": base, "mode": mode,
             "head_before": r["head_before"], "head_after": r["head_after"],
             "merged": [m["slug"] for m in merged],
-            "dropped": [{"slug": d["slug"], "reason": d["reason"]}
-                        for d in dropped],
+            "dropped": [{key: d[key] for key in
+                         ("slug", "reason", "failed_tests", "flaky")
+                         if key in d} for d in dropped],
             "tests": event_tests})
     push = None
     if merged and proj.get("auto_push") and not args.no_push:
@@ -994,8 +1004,14 @@ def _drop_line(d):
     if why == "conflict":
         return "%s: conflicts in %s" % (s, _files(d["files"]))
     if why == "tests_failed":
-        return "%s: tests failed (rc %s) with it on the batch:\n%s" % (
-            s, d["returncode"], _indent(d["output_tail"]))
+        from pmtool import merge_test_failures
+        lines = ["%s: tests failed (rc %s) with it on the batch:"
+                 % (s, d["returncode"])]
+        if not d["failed_tests"]:
+            lines.append(_indent(d["output_tail"]))
+        lines.extend("      " + line for line in
+                     merge_test_failures.text_lines(d))
+        return "\n".join(lines)
     if why == "untested":
         return "%s: not tested (test-run budget used up); merge it again" % s
     if why == "no_branch":

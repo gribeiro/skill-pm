@@ -6,11 +6,13 @@ import curses
 import locale
 import math
 import os
+import re
+import select
 import sys
 import termios
 import time
 
-from pmtool import tui_frame, tui_keys
+from pmtool import tui_frame, tui_keys, tui_palette
 from pmtool.storage import MAX_BODY
 from pmtool.tui_model import handle_key, refresh
 from pmtool.tui_render import render
@@ -28,9 +30,6 @@ KEYS = {
     curses.KEY_RESIZE: "resize",
     **{getattr(curses, f"KEY_F{n}"): f"f{n}" for n in range(1, 13)},
 }
-_COLOURS = {"you": curses.COLOR_MAGENTA, "danger": curses.COLOR_RED,
-            "warn": curses.COLOR_YELLOW, "focus": curses.COLOR_BLUE,
-            "done": curses.COLOR_GREEN}
 _ATTRIBUTES = {"bold": curses.A_BOLD, "dim": curses.A_DIM,
                "reverse": curses.A_REVERSE, "underline": curses.A_UNDERLINE}
 
@@ -113,45 +112,175 @@ def bracketed_paste():
 
 class Palette:
     """Curses attributes for the frame's style words, over the
-    terminal's own background."""
+    terminal's own background, in the colours of `tui_palette` at the
+    theme's depth.
 
-    def __init__(self, colour):
-        self.pairs = {}
+    Any curses call that fails leaves that colour out (the word draws
+    with its attributes only), never an error. At true colour the
+    palette redefines exactly the xterm colours the 256-colour depth
+    would use, so a terminal that says it can change colours and does
+    not still shows the nearest colour; `restore` puts the terminal's
+    own colours back."""
+
+    def __init__(self, theme, background=None):
+        theme = tui_frame.as_theme(theme)
+        depth = theme.depth if theme.colour else "none"
+        background = background or theme.background
+        self.looks = tui_palette.Palette(depth, background)
+        self.pairs = {}  # foreground -> curses colour pair attribute
+        # "#rrggbb" -> the colour number that shows it (true colour)
+        self.number = {hue: slot for slot, hue in getattr(self.looks, "slots", {}).values()}
+        self.changed = []
         self.cache = {}
-        if not colour:
+        self.background = -1
+        self.ok = False
+        if depth == "none":
             return
-        with contextlib.suppress(curses.error):
+        try:
             curses.start_color()
-            background = -1
+        except curses.error:
+            self.looks = tui_palette.Palette("none")  # attributes only, dim faint
+            self.number = {}
+            return
+        self.ok = True
+        try:
+            curses.use_default_colors()
+        except curses.error:
+            self.background = curses.COLOR_BLACK
+        for slot, hue in dict(getattr(self.looks, "slots", {}).values()).items():
             try:
-                curses.use_default_colors()
-            except curses.error:
-                background = curses.COLOR_BLACK
-            for n, (word, fg) in enumerate(_COLOURS.items(), 1):
-                curses.init_pair(n, fg, background)
-                self.pairs[word] = curses.color_pair(n)
-            # Today's title and status bars, until the shell is framed.
-            curses.init_pair(6, curses.COLOR_BLACK, curses.COLOR_CYAN)
-            curses.init_pair(7, curses.COLOR_BLACK, curses.COLOR_WHITE)
-            self.pairs["heading"] = curses.color_pair(6) | curses.A_BOLD
-            self.pairs["status"] = curses.color_pair(7)
+                curses.init_color(slot, *(round(c * 1000) for c in tui_palette.rgb(hue)))
+            except (curses.error, ValueError, OverflowError):
+                continue  # the slot keeps its own, nearest colour
+            self.changed.append(slot)
+
+    def _pair(self, fg):
+        if fg is None or not self.ok:
+            return 0
+        if fg not in self.pairs:
+            self.pairs[fg] = 0
+            # True colour: the slot redefined to it, which shows the nearest
+            # 256 colour if the redefinition failed or was ignored.
+            colour = self.number.get(fg, fg)
+            number = sum(1 for p in self.pairs.values() if p) + 1
+            try:
+                if number < curses.COLOR_PAIRS and colour < curses.COLORS:
+                    curses.init_pair(number, colour, self.background)
+                    self.pairs[fg] = curses.color_pair(number)
+            except (curses.error, ValueError, OverflowError, TypeError):
+                self.pairs[fg] = 0
+        return self.pairs[fg]
 
     def attr(self, style):
         if style not in self.cache:
-            value = 0
-            for word in style.split():
-                value |= self.pairs.get(word, 0) | _ATTRIBUTES.get(word, 0)
+            look = self.looks.look(style)
+            value = self._pair(look.fg)
+            for word in ("bold", "dim", "reverse", "underline"):
+                if getattr(look, word):
+                    value |= _ATTRIBUTES[word]
             self.cache[style] = value
         return self.cache[style]
 
+    def restore(self, out=None):
+        """Put back the colours this palette redefined: the terminal's
+        `oc` (original colours), else xterm's reset of each one (OSC
+        104). Call it after curses.endwin."""
+        if not self.changed:
+            return
+        out = out or sys.stdout
+        reset = None
+        with contextlib.suppress(curses.error, AttributeError):
+            reset = curses.tigetstr("oc")
+        text = reset.decode("ascii", "replace") if reset else "".join(
+            f"\x1b]104;{slot}\x07" for slot in self.changed)
+        with contextlib.suppress(OSError, ValueError):
+            out.write(text)
+            out.flush()
+        self.changed = []
 
-def theme():
+
+_REPLY = re.compile(rb"\x1b\]11;rgba?:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})")
+_DA1 = re.compile(rb"\x1b\[\?[0-9;]*c")
+
+
+def parse_background(reply):
+    """"#rrggbb" from a terminal's answer to OSC 11, or None."""
+    found = _REPLY.search(reply or b"")
+    if not found:
+        return None
+    return "#" + "".join("%02x" % round(int(part, 16) * 255 / (16 ** len(part) - 1))
+                         for part in found.groups())
+
+
+def query_background(fin, fout, timeout=0.2):
+    """Ask the terminal for its background colour (OSC 11), before curses
+    starts: "#rrggbb", or None when it does not say.
+
+    The question is followed by a device attributes request (DA1), which
+    every terminal answers, so a terminal that ignores OSC 11 costs no
+    wait: reading stops at the DA1 answer, or after `timeout`.
+    """
+    try:
+        if not (os.isatty(fin) and os.isatty(fout)):
+            return None
+        modes = termios.tcgetattr(fin)
+    except (termios.error, OSError, ValueError):
+        return None
+    raw = [*modes[:6], list(modes[6])]
+    raw[3] &= ~(termios.ICANON | termios.ECHO)
+    raw[6][termios.VMIN], raw[6][termios.VTIME] = 0, 0
+    got = b""
+    try:
+        termios.tcsetattr(fin, termios.TCSANOW, raw)
+        os.write(fout, b"\x1b]11;?\x1b\\\x1b[c")
+        end = time.monotonic() + timeout
+        while not _DA1.search(got):
+            left = end - time.monotonic()
+            if left <= 0 or not select.select([fin], [], [], left)[0]:
+                break
+            chunk = os.read(fin, 1024)
+            if not chunk:
+                break
+            got += chunk
+    except (termios.error, OSError, ValueError):
+        pass
+    finally:
+        with contextlib.suppress(termios.error, OSError, ValueError):
+            termios.tcsetattr(fin, termios.TCSANOW, modes)
+    return parse_background(got)
+
+
+def terminal_background(environ=None):
+    """The background for `tui_frame.decide_background`: the environment
+    first; the terminal is asked only when that does not say and it has
+    256 colours or more (at 8 colours the terminal's own colours are
+    used, which suit its background)."""
+    environ = os.environ if environ is None else environ
+    decided = tui_frame.decide_background(environ)
+    if decided != "unknown" or "NO_COLOR" in environ:
+        return decided
+    try:
+        curses.setupterm()
+        if curses.tigetnum("colors") < 256:
+            return decided
+        fin, fout = sys.stdin.fileno(), sys.stdout.fileno()
+    except (curses.error, OSError, ValueError, AttributeError):
+        return decided
+    return tui_frame.decide_background(environ, query_background(fin, fout))
+
+
+def theme(background="unknown"):
     """Colour and Unicode for this terminal (tui_frame.decide_theme)."""
     try:
         codeset = locale.nl_langinfo(locale.CODESET)
     except (AttributeError, ValueError):
         codeset = sys.stdout.encoding or ""
-    return tui_frame.decide_theme(os.environ, curses.has_colors(), codeset)
+    has = curses.has_colors()
+    try:  # curses.COLORS is only set once colour has started
+        colors, change = curses.tigetnum("colors"), curses.can_change_color()
+    except (AttributeError, curses.error):
+        colors, change = 8, False
+    return tui_frame.decide_theme(os.environ, has, codeset, colors, change, background)
 
 
 def _draw(window, rows, palette):
@@ -169,9 +298,7 @@ def _draw(window, rows, palette):
     curses.doupdate()
 
 
-def _loop(window, conn, state):
-    look = theme()
-    palette = Palette(look.colour)
+def _loop(window, conn, state, look, palette):
     drawn, size = None, None
     next_poll = time.monotonic()
     while True:
@@ -213,7 +340,9 @@ def _keys_reach_the_app():
 
 
 def run(conn, state):
+    background = terminal_background()
     window = curses.initscr()
+    palette = None
     try:
         curses.noecho()
         curses.cbreak()
@@ -221,9 +350,15 @@ def run(conn, state):
         window.keypad(True)
         with contextlib.suppress(curses.error):
             curses.curs_set(0)
+        with contextlib.suppress(curses.error):
+            curses.flushinp()  # an answer to the background question that came late
+        look = theme(background)
+        palette = Palette(look)
         with bracketed_paste():
-            _loop(window, conn, state)
+            _loop(window, conn, state, look, palette)
     finally:
         with contextlib.suppress(curses.error):
             window.keypad(False)
         curses.endwin()
+        if palette is not None:
+            palette.restore()

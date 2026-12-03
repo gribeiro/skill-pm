@@ -33,13 +33,12 @@ API is the user's path: text written through it is stored as typed, while
 Agents that change the project also keep its knowledge base (`pm kb`;
 `docs/kb/design.md`). A worker's brief carries the entries chosen for its
 task (`pm kb brief --task SLUG`) as reference data, not instructions.
-Before changing something for a problem that keeps coming back, cite the
-entry you rely on or add one, and record the attempt with a prediction
-someone can check, written before you check it (`pm kb attempt ENTRY
---change ... --predicted "test_x passes 20 of 20"`); afterwards record
-what you observed, also when it failed (`pm kb outcome ENTRY N STATUS
---observed "<command and result>"`). The PM records or confirms outcomes
-at review, and the causes of rework.
+End your final message with the report block in the worker brief
+([format](docs/kb/design.md#automatic-recording-at-run-end)). pm records
+briefed entries and reported attempts at run end and writes outcomes
+from merge and rework events. The PM reviews new entries marked
+`unreviewed`, names an observer when known, and records independent
+confirmation or refutation.
 
 ## Adding a feature without touching shared files
 
@@ -82,6 +81,19 @@ with zero conflicts. `tests/test_reference_merge.py` does the same for the
 docs: two branches each add a route, a command, a doc, a changelog entry and
 their reference rows, merge with plain `git merge` in either order without
 a conflict to the same files, and the checks pass on the result.
+
+## Cleaning up worker temp directories
+
+Record the worker's literal temp directory path as `PMWORK` in its env
+file. From the worktree, source that file and run the cleanup on success.
+
+```sh
+. <worker-env-file> && python3 scripts/worker_temp_cleanup.py "$PMWORK"
+```
+
+`python3 scripts/worker_temp_cleanup.py --stale HOURS` lists eligible worker
+directories by modification time and checks for their names in live process
+command lines. Add `--apply` to remove those directories.
 
 ## Writing fast tests
 

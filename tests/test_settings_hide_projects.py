@@ -496,3 +496,42 @@ class TestHideProjectInChrome(unittest.TestCase):
         self.assertEqual(self.picker(), ["", "alpha", "beta", "gamma"])
         self.all_projects()
         self.wait("document.querySelectorAll('#board .card').length === 3")
+
+    def test_activity_describes_hiding_and_showing(self):
+        self.cdp.call("Emulation.setDeviceMetricsOverride", width=1440,
+                      height=900, deviceScaleFactor=1, mobile=False)
+        for sentence in ("Hid beta from the board",
+                         "Showed beta on the board again"):
+            with self.subTest(sentence=sentence):
+                self.toggle_beta()
+                with contextlib.closing(db.connect(self.dbfile)) as conn:
+                    event = next(e for e in db.list_events(conn, "beta")
+                                 if e["kind"] == "project")
+                self.open("/?project=beta")
+                selector = f'[data-ev="{event["id"]}"] .feed-text'
+                row = f"document.querySelector({json.dumps(selector)})"
+                self.wait(row)
+                self.assertEqual(self.js(f"{row}.textContent"), sentence)
+
+        # The same formatter describes combined visibility and settings edits,
+        # and still uses the normal wording for events without a visibility edit.
+        out = self.js("""
+            import('/feed.js').then(({ describeEvent }) => {
+              const describe = (data) => describeEvent({
+                kind: 'project', project: 'beta', data,
+              });
+              const goal = { old: 'old goal', new: 'new goal' };
+              return [
+                describe({ action: 'create' }),
+                describe({ action: 'update', changes: { goal } }),
+                describe({ action: 'update', changes: {
+                  hidden: { old: 0, new: 1 }, goal,
+                } }),
+              ];
+            })
+        """)
+        self.assertEqual(out, [
+            "Project created",
+            "Project settings changed: goal edited",
+            "Hid beta from the board. Project settings changed: goal edited",
+        ])

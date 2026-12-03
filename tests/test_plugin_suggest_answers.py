@@ -121,8 +121,9 @@ class Create(Case):
         self.assertEqual(t["labels"], ["from-user", "plugin"])
         self.assertEqual(t["priority"], "P2")
         self.assertIsNone(t["sprint"])
-        self.assertEqual(t["title"], "Build the shots-check plugin: ask for "
-                                     "its result before a merge")
+        self.assertEqual(t["title"], "Build the shots-check plugin to require "
+                                     "evidence from scripts/shots_check.py "
+                                     "before a merge")
         d = t["detail"]
         self.assertTrue(d.startswith(
             "Suggested by plugin suggestions on the Insights page (id %s), "
@@ -138,7 +139,7 @@ class Create(Case):
         self.assertIn("- pm plugin list in this repository shows shots-check "
                       "as available, origin", d)
         self.assertIn("tests/test_plugin_shots_check.py", d)
-        self.assertIn("Counted: named in 5 briefs over 4 sprints.", d)
+        self.assertIn("Counted: used as a step in 5 briefs over 4 sprints.", d)
         self.assertIn("- Knowledge base: none", d)
         self.assertEqual(task_templates.lint(d), [])
         rc, text, _ = self.pm("task", "lint", "plugin-shots-check")
@@ -200,6 +201,56 @@ class Create(Case):
         self.assertEqual(t["title"], "Build the nightly-sweep plugin: file "
                                      "or do the recurring task")
         self.assertIn("Command: pm nightly-sweep", t["detail"])
+
+    def test_flaky_triage_draft_names_the_rerun_and_lists_items(self):
+        ids = [self.h.triage("Flaky test: invented probe", sprint)
+               for sprint in (4, 5, 6, 7, 8)]
+        out = self.answer("repeated_triage:worker:flaky test", "create",
+                          dry_run=True)
+        draft = out["draft"]
+        self.assertEqual(draft["title"],
+                         "Build the flaky-test plugin to rerun suspected "
+                         "flaky tests and file the results in triage")
+        self.assertIn("- Triage / requests: " + ", ".join("#%d" % i
+                      for i in reversed(ids)), draft["detail"])
+
+    def test_a_changed_problem_offer_reuses_the_task_after_undo(self):
+        first = self.answer(FLAKY, "create")
+        with self.conn:
+            self.conn.execute("UPDATE kb_outcomes SET status = 'worked'")
+            self.conn.execute(
+                "INSERT INTO kb_outcomes (attempt_id, status, observed,"
+                " writer, author, host, created)"
+                " SELECT id, 'worked', 'seen', 'agent', 'pm', 'claude-code',"
+                " created FROM kb_attempts WHERE id NOT IN"
+                " (SELECT attempt_id FROM kb_outcomes)")
+        row, = self.suggest()["answered"]
+        self.assertEqual(row["id"], FLAKY)
+        self.assertEqual(row["kind"], "check")
+        self.answer(FLAKY, "undo")
+        row, = [s for s in self.suggest()["suggestions"] if s["id"] == FLAKY]
+        self.assertEqual(row["kind"], "page")
+        again = self.answer(FLAKY, "create")
+        self.assertEqual(again["made"], dict(first["made"], existing=True))
+        self.assertEqual(again["suggestion"]["answer"]["kind"], "check")
+
+    def test_completed_problem_creates_a_convention_using_the_diagnosis(self):
+        tasks = [self.h.task("calibrate-" + c, 4) for c in "abc"]
+        self.h.kb_problem("clock-rule", "Deadlines jump", [
+            (4, tasks[0], "worked"), (5, tasks[1], "worked"),
+            (6, tasks[2], "worked"), (7, tasks[0], "worked"),
+            (8, tasks[1], "worked")])
+        sid = "problem_returns:kb:clock-rule"
+        dry = self.answer(sid, "create", dry_run=True)
+        self.assertEqual(dry["draft"]["kind"], "kb")
+        self.assertEqual(dry["draft"]["title"],
+                         "Prevention guidance for “Deadlines jump”")
+        self.assertEqual(dry["draft"]["summary"], "an invented diagnosis")
+        self.assertIn("clock-rule", dry["draft"]["body"])
+        self.assertIn("- a change", dry["draft"]["body"])
+        out = self.answer(sid, "create")
+        self.assertEqual(out["made"]["kind"], "kb")
+        self.assertEqual(self.tasks(), [])
 
     def test_dry_run_writes_nothing(self):
         before = self.conn.execute("SELECT COUNT(*) FROM events").fetchone()
@@ -274,9 +325,10 @@ class FiledTaskIsNotEvidence(Case):
                       db.get_task(self.conn, "p", slug)["detail"])
         self.plan(slug)
         s = self.counted(SHOTS)
-        self.assertEqual(s["saving"]["text"], "named in 5 briefs over 4 "
-                                              "sprints")
-        self.assertIn("5 times over 4 sprints", s["sentence"])
+        self.assertEqual(s["saving"]["text"],
+                         "used as a step in 5 briefs over 4 sprints")
+        self.assertIn("used as a step in 5 briefs over 4 sprints",
+                      s["sentence"])
         self.assertNotIn(slug, s["evidence"]["tasks"])
         # After an Undo the same suggestion is open again, same id, same
         # count.
