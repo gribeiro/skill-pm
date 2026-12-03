@@ -356,6 +356,7 @@ COMMANDS = {
                                     "--data", json.dumps({"job": {
                                         "title": "t", "instructions":
                                         H("MKARGDJOB")}})],
+    ("skill", "schedule", "tick"): ("user", ["skill", "schedule", "tick"]),
     ("tui",): ["tui"],
     ("squad", "add"): ["squad", "add", "api", "--goal", H("MKARGSQGOAL")],
     ("squad", "list"): ["squad", "list"],

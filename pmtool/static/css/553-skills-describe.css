@@ -1,0 +1,124 @@
+/* New saved job window (skills-describe.js and its views): Ask the PM's
+   window (200-ask.css: the same size, head, status line, questions and
+   phone layout) with a step rail, the draft as a spec sheet, what the
+   assistant guessed, and the run access next to Save. Tokens only. */
+/* contrast: muted on card text: step names, the lead, fact names, slug */
+/* contrast: fg on card text: the current step, the draft's facts */
+/* contrast: accent-fg on accent text: a done step's check */
+/* contrast: accent on accent-soft text: the current step's number, a ready draft */
+/* contrast: border on card ui: an upcoming step's ring */
+/* contrast: accent on card ui: the current step's ring */
+/* contrast: fg on lane text: the draft's head, command and folder chips */
+/* contrast: muted on lane text: the kicker and slug in the draft's head, the run access sentence */
+/* contrast: you on you-soft text: what the assistant guessed, its heading */
+/* contrast: fg on you-soft text: each guess */
+/* contrast: warn on lane ui: the run access edge */
+/* contrast: error on card text: the discard button */
+/* contrast: error on card ui: the discard button's border, a refused part of the draft */
+
+/* Phones: full screen, as every dialog (090-phone.css). */
+@media (min-width: 641px) {
+  dialog#skills-describe { width: min(620px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+}
+.sd-body { gap: var(--space-4); }
+.sd-lead { color: var(--muted); font-size: var(--text-sm); }
+.sd-note { font-size: var(--text-sm); }
+
+/* Steps: Describe, Questions, Draft. */
+.sd-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--text-xs); color: var(--muted); }
+.sd-step { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
+.sd-step + .sd-step::before { content: ""; flex: none; width: var(--space-6); height: var(--border-width); background: var(--line); margin-inline-end: var(--space-0); }
+.sd-step-mark {
+  flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  border: var(--border-width) solid var(--border); background: var(--card);
+  font-family: var(--font-figures); font-variant-numeric: tabular-nums; font-size: var(--text-2xs); font-weight: var(--weight-semibold);
+  transition: background-color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
+}
+.sd-step[data-state="current"] { color: var(--fg); font-weight: var(--weight-semibold); }
+.sd-step[data-state="current"] .sd-step-mark { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.sd-step[data-state="done"] .sd-step-mark { border-color: var(--accent); color: var(--accent-fg); background: var(--accent); }
+.sd-step[data-state="done"] + .sd-step::before { background: var(--accent); }
+.sd-step[data-state="skipped"] .sd-step-mark { border-style: dashed; }
+
+/* The assistant at work: the draft's outline, breathing. */
+.sd-working { display: grid; gap: var(--space-2); padding: var(--space-4); border: var(--border-width) dashed var(--line); border-radius: var(--radius-lg); }
+.sd-bone { display: block; height: 10px; border-radius: var(--radius-sm); background: var(--lane); animation: sd-breathe 1.6s var(--ease-in-out) infinite; }
+.sd-bone.w60 { width: 60%; height: 16px; }
+.sd-bone.w35 { width: 35%; animation-delay: 0.1s; }
+.sd-bone.w90 { width: 90%; margin-top: var(--space-2); animation-delay: 0.2s; }
+.sd-bone.w75 { width: 75%; animation-delay: 0.3s; }
+.sd-bone.w50 { width: 50%; animation-delay: 0.4s; }
+@keyframes sd-breathe { 50% { opacity: 0.4; } }
+.ask-status[data-tone="drafted"], .sd-row[data-tone="drafted"] .req-state { background: var(--accent-soft); color: var(--accent); }
+
+/* The draft: a spec sheet. */
+.sd-result { display: flex; flex-direction: column; gap: var(--space-3); }
+.sd-understood { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.sd-understood-lead { font-weight: var(--weight-semibold); }
+.sd-sheet { border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); background: var(--card); overflow: hidden; }
+.sd-sheet-head { display: grid; gap: var(--space-0); padding: var(--space-3) var(--space-4); background: var(--lane); border-block-end: var(--border-width) solid var(--line); }
+.sd-kicker { font-size: var(--text-2xs); font-weight: var(--weight-semibold); font-variant-caps: var(--label-caps); letter-spacing: var(--label-tracking); color: var(--muted); }
+.sd .sd-title { margin: 0; color: var(--fg); font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: var(--leading-tight); overflow-wrap: anywhere; }
+.sd-title:focus { outline: none; }
+.sd-title:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.sd-slug { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.sd-desc { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.sd-body .sd-desc { margin-top: var(--space-1); }
+.sd-facts { margin: 0; }
+.sd-fact { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: var(--space-1) var(--space-3); align-items: baseline; padding: var(--space-2) var(--space-4); border-block-start: var(--border-width) solid var(--line); }
+.sd-fact:first-child { border-block-start: 0; }
+.sd-fact dt { font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
+.sd-fact dd { margin: 0; min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.sd-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.sd-chips li { font-family: var(--font-mono); font-size: var(--text-xs); padding: 0 var(--space-1-5); border-radius: var(--radius-sm); background: var(--lane); color: var(--fg); overflow-wrap: anywhere; }
+.sd-none { color: var(--muted); }
+/* .sheet's section rule and heading (080-detail.css) don't apply here. */
+.sd section.sd-sec { border-top: 0; }
+.sd .sd-sec h3 { margin: 0 0 var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-semibold); color: var(--muted); }
+.sd section.sd-instructions { padding: var(--space-3) var(--space-4); border-block-start: var(--border-width) solid var(--line); }
+.sd-prose { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; font-size: var(--text-sm); }
+.sd section.sd-guesses { padding: var(--space-2) var(--space-3); background: var(--you-soft); border-inline-start: 3px solid var(--you); border-radius: var(--radius); }
+.sd .sd-guesses h3 { color: var(--you); font-size: var(--text-sm); }
+.sd-guesses p { color: var(--fg); }
+.sd-guess-list { margin: var(--space-1) 0 0; padding-inline-start: var(--space-5); font-size: var(--text-sm); color: var(--fg); overflow-wrap: anywhere; }
+.sd-risk { display: grid; gap: var(--space-0); padding: var(--space-2) var(--space-3); background: var(--lane); border-inline-start: 3px solid var(--warn); border-radius: var(--radius); font-size: var(--text-sm); }
+.sd-risk p { color: var(--muted); overflow-wrap: anywhere; }
+/* Stopped by the user: said plainly, not as an error. */
+.sd-failure[data-tone="cancelled"] { border-color: var(--line); border-inline-start-color: var(--border); }
+.sd-failure[data-tone="cancelled"] .ask-fail-msg { color: var(--fg); }
+.sd-invalid { border-inline-start: 3px solid var(--danger); }
+.sd .sd-fact.sd-invalid, .sd .sd-sheet-head.sd-invalid, .sd section.sd-instructions.sd-invalid { padding-inline-start: calc(var(--space-4) - 3px); }
+.sd-invalid > .field-error { grid-column: 1 / -1; }
+.sd-invalid:focus { outline: none; }
+.sd-invalid:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+
+/* The foot: the run access, the store's message, then the actions,
+   primary last; it stays in view while a long draft scrolls. */
+.sd-foot { position: sticky; bottom: 0; z-index: 1; display: grid; gap: var(--space-2); margin-block-end: calc(-1 * var(--space-4)); padding-block-end: var(--space-4); background: var(--card); }
+.sd-actions { align-items: center; }
+.sd-actions .sd-form-link { margin-inline-end: auto; color: var(--accent); min-height: 32px; }
+.sd-compose .sd-actions .sd-form-link { margin-inline-end: 0; }
+.sd-confirm { margin-inline-end: auto; font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+.sd-danger { color: var(--danger); border-color: var(--danger); }
+.sd-danger:hover { background: var(--danger-soft); border-color: var(--danger); }
+.sd-foot-error { flex-basis: 100%; }
+.sd-dialog button[aria-disabled="true"] { cursor: default; color: var(--muted); background: var(--lane); border-color: var(--line); }
+.sd-recent .req-body { white-space: nowrap; }
+.skills-empty-add { margin-top: var(--space-4); }
+
+@media (max-width: 640px) {
+  .sd-fact { grid-template-columns: minmax(0, 1fr); gap: var(--space-0); }
+  .sd-step + .sd-step::before { width: var(--space-3); }
+  .sd-actions .sd-form-link { min-height: 44px; }
+  .sd-compose .sd-actions .sd-form-link { margin-inline-end: auto; }
+  /* The buttons keep one row; the link goes under them. */
+  .sd-foot .sd-form-link { order: 1; flex: 1 0 100%; margin: 0; text-align: start; padding-inline: 0; }
+  .sd-confirm { flex: 1 0 100%; }
+}
+@media (pointer: coarse) {
+  .sd-actions button, .sd-form-link { min-height: 44px; }
+  .sd-body .ask-opt { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd-bone { animation: none; }
+}

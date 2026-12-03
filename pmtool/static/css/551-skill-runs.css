@@ -1,14 +1,14 @@
-/* contrast: focus on progress-soft text: starting and running badges */
 /* contrast: muted on lane text: unavailable run actions */
 /* contrast: muted on card text: run metadata */
 .skill-card-run {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-block-start: var(--space-3);
 }
-.skill-card-run:has(.skill-run-actions > :not([hidden])) { flex: 1; }
-.skill-card-run p:not(.skills-access) { margin: 0; }
+
+.skill-card-run p { margin: 0; }
+.skill-card-run:not(:has(.skill-card-outcome:not(:empty), .skills-help:not([hidden]),
+    .field-error:not(:empty), .skill-run-actions > :not([hidden]))) { display: none; }
 .skill-run-actions { flex-wrap: wrap; justify-content: flex-end; margin-block-start: auto; }
 .skill-run-actions a, .skill-history-row a, .skill-run-changes :is(a, button) {
   display: inline-flex;
@@ -29,18 +29,15 @@
 .skill-run-actions:not(:has(> :not([hidden]))),
 .skill-history-rows + button[hidden] { display: none; }
 
-.skills-card [data-run-state="starting"], .skills-card [data-run-state="running"] {
-  color: var(--focus);
-  background: var(--progress-soft);
-}
 .skill-card-outcome {
   display: grid;
   gap: var(--space-1);
-  margin-block-end: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .skill-run-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .skill-run-cost, .skill-history-row { font-size: var(--text-sm); }
-.skill-run-open > :is(.skills-grid, .skills-empty, .skills-history),
+.skill-run-open > :is(.skills-grid, .skills-empty, .skills-history, .skills-board-access),
 .skill-run-open > .page-head .page-head-acts { display: none; }
 .skill-run-detail {
   max-width: 640px;
@@ -89,5 +86,6 @@
 }
 
 @media (max-width: 640px) {
+  .skill-run-actions { justify-content: flex-start; }
   html.view-skills main .wrap { padding-block-end: calc(var(--space-12) + var(--space-8)); }
 }

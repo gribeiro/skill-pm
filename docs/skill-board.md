@@ -221,6 +221,44 @@ Drafts live in pm's home, one file per draft
 (`skill-drafts/<project>/<id>.json`, readable only by you), beside the
 assistant's run logs: no database change.
 
+**On the board.** New saved job (the page button, and the button in an
+empty Skill board) opens a window like Ask the PM: one box for what the
+job should do, and Send (Ctrl or Cmd+Enter). The window then shows what
+the assistant is doing (with Cancel), its questions as radio or checkbox
+groups with your own answer always possible (number keys pick, Enter
+continues), and the draft: name, slug, model, time and spend limits, the
+folders it may read and write, the pm commands it may use, the
+instructions, and what the assistant guessed. The run access sentence
+sits next to Save, as in the form. Save adds the card to the board; Edit
+in form opens the form filled in with the draft, and saving there
+removes the draft; Discard asks once. A refused save shows the store's
+message under the part of the draft at fault. Fill in the form instead
+opens the empty form, as New saved job did before. Closing the window
+stops nothing: your typed words, the open draft and the answers you
+picked are kept in this tab, the next New saved job shows a draft that is
+being written or waiting on you, and the project's other drafts are
+listed under the box. A device on the network sees no New saved job
+button, as before.
+
+## Scheduled runs
+
+A saved job's schedule (`docs/spikes/skill-schedules.md`) starts runs
+through `pm skill schedule tick`, the step the scheduler's timer runs
+once a minute; you can run it yourself too. Nobody else may: the PM,
+workers, leads, the assistant and a saved job run are refused. A tick
+starts nothing unless something is due, and then at most one run per job
+however many times were missed (the newest one counts), and only when the
+schedule is active and approved for the job's current revision, all
+schedules are not paused, the job has a spend limit with a known cost,
+the shared daily allowance has room for that limit, the job has no open
+run and its model has a free worker slot. Every refusal but a full
+worker pool is kept in the schedule history (`pm skill schedule history
+SLUG`) with its reason. An event schedule starts one run for the newest
+matching event and never for events a saved job run wrote. After three
+failed attempts in a row the schedule pauses and waits in Needs you as
+"Saved job schedule paused". A scheduled run is the same run as one you
+start, with the same limits and Stop.
+
 ## Deviations from the design, as built
 
 - The manifest filename supplies the built-in key. pm derives the slug
