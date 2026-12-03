@@ -1,0 +1,261 @@
+pm tui at 80x24, 256 colours
+
+--- Start pm tui on the Board ---
+ SkillPM  ▌Board 1▐   Ask the PM    Roadmap 1                       walkthrough
+ All tasks  █████░░░░░░░░░░░░░░░ 1/4 done · 0 running · 0 blocked
+╔═ ◉ Needs you 1 ══════════════════════════════════════════════════════════════╗
+║ Review a keyboard shortcut — Which shortcut belongs on the launch card?      ║
+║    1 Help   2 Search   e Your words   Enter Send                             ║
+╚════════════════════════════════════════════════════════ [ ] Question 1 of 1 ═╝
+  Backlog 1 │▌In progress 1▐│ Review 1 │ Done 1 │ Blocked 0
+› ▶ P1 Polish the board lanes
+        pm
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ←→ Lane  Enter Open  < > Move card  1-2 Answer  ? Keys
+
+--- Left selects Backlog ---
+ SkillPM  ▌Board 1▐   Ask the PM    Roadmap 1                       walkthrough
+ All tasks  █████░░░░░░░░░░░░░░░ 1/4 done · 0 running · 0 blocked
+╔═ ◉ Needs you 1 ══════════════════════════════════════════════════════════════╗
+║ Review a keyboard shortcut — Which shortcut belongs on the launch card?      ║
+║    1 Help   2 Search   e Your words   Enter Send                             ║
+╚════════════════════════════════════════════════════════ [ ] Question 1 of 1 ═╝
+ ▌Backlog 1▐│ In progress 1 │ Review 1 │ Done 1 │ Blocked 0
+› ○ P1 Read the board
+        pm
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ←→ Lane  Enter Open  < > Move card  1-2 Answer  ? Keys
+
+--- Enter opens the task sheet ---
+ SkillPM  ▌Board 1▐   Ask the PM    Roadmap 1                       walkthrough
+ A╔═ Task ═══════════════════════════════════════════════════════════════════╗
+╔═║ Read the board                                                           ║═╗
+║ ║ boarding · Backlog · P1 · pm                                             ║ ║
+║ ║                                                                          ║ ║
+╚═║ ─ Detail ─────────────────────────────────────────────────────────────── ║═╝
+ ▌║ Confirm that the terminal shows the task details.                        ║
+› ║                                                                          ║
+  ║ ─ Notes ──────────────────────────────────────────────────────────────── ║
+  ║ No notes.                                                                ║
+  ║                                                                          ║
+  ║ ─ Thread ─────────────────────────────────────────────────────────────── ║
+  ║ No comments.                                                             ║
+  ║                                                                          ║
+  ║ ─ Runs ───────────────────────────────────────────────────────────────── ║
+  ║ No runs yet.                                                             ║
+  ║                                                                          ║
+  ║                                                                          ║
+  ║                                                                          ║
+  ║                                                                          ║
+  ║                                                                          ║
+  ║                                                                          ║
+  ╚══════════════════════════════════════════════════════════════════════════╝
+ ↑↓ Scroll  S Status  P Priority  A Owner  c Comment  Esc Close  ? Keys
+
+--- Esc returns to the lane ---
+ SkillPM  ▌Board 1▐   Ask the PM    Roadmap 1                       walkthrough
+ All tasks  █████░░░░░░░░░░░░░░░ 1/4 done · 0 running · 0 blocked
+╔═ ◉ Needs you 1 ══════════════════════════════════════════════════════════════╗
+║ Review a keyboard shortcut — Which shortcut belongs on the launch card?      ║
+║    1 Help   2 Search   e Your words   Enter Send                             ║
+╚════════════════════════════════════════════════════════ [ ] Question 1 of 1 ═╝
+ ▌Backlog 1▐│ In progress 1 │ Review 1 │ Done 1 │ Blocked 0
+› ○ P1 Read the board
+        pm
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ ←→ Lane  Enter Open  < > Move card  1-2 Answer  ? Keys
+
+--- ? opens the keys page ---
+ SkillPM  ▌Board 1▐   Ask the PM    Roadmap 1                              Keys
+ Keys · press a key to try it, Esc to go back
+
+   Everywhere
+     b a r   Switch screen
+     n       Ask the PM
+     ?       These keys
+     q       Quit
+
+   Board
+     ←→ ↑↓   Lane, card
+     Enter   Open the card, send an answer
+     < >     Move the card a lane
+     S P A   Status, priority, owner
+     1-9 e   Answer, your words
+     [ ]     Previous, next question
+     c z /   Comment, take back, filter
+     PgUp PgDn A page of cards
+     Home End First, last card
+     Esc     Back; clear answer, filter
+     s p     Sprint, project
+
+   Ask the PM and Roadmap: ↓ scroll for more
+ ↑↓ Scroll  Esc Back  q Quit
+
+--- n opens Ask the PM and typing fills the request ---
+ SkillPM   Board 1   ▌Ask the PM▐   Roadmap 1                       walkthrough
+
+ No requests.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╔═ Ask the PM ═════════════════════════════════════════════════════════════════╗
+║ Which lane needs my review?│                                                 ║
+║                                                                              ║
+║ Enter Send · Ctrl+O New line                                                 ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+ Enter Send  Ctrl+O New line  Esc Keep the draft
+
+--- Enter sends the request ---
+ SkillPM   Board 1   ▌Ask the PM▐   Roadmap 1                       walkthrough
+ ‹ [  #1 Which lane needs my review?   1 of 1  ] ›
+ Waiting <1 min | No PM check yet
+ You · <1 min ago
+   Which lane needs my review?
+
+
+
+
+
+
+
+
+
+
+
+
+ Request #1 sent.
+┌─ Ask the PM ─────────────────────────────────────────────────────────────────┐
+│ Ask the PM something new…                                                    │
+│                                                                              │
+│ Enter Send · Ctrl+O New line                                                 │
+└──────────────────────────────────────────────────────────────────────────────┘
+ [ ] Request  n Write  ↑↓ Scroll  ? Keys
+
+--- r opens the Roadmap ---
+ SkillPM   Board 1    Ask the PM   ▌Roadmap 1▐                      walkthrough
+ Vision: No vision yet.
+ ▌Proposed 1▐│ Approved 0 │ Planned 0 │ Removed 0
+ › #1 Ship the terminal guide
+     Document how to run the terminal app.
+     p Approve · x Remove
+
+
+
+
+
+
+
+
+
+
+
+┌─ Product owner · idle ───────────────────────────────────────────────────────┐
+│ No messages yet.                                                             │
+│                                                                              │
+│                                                                              │
+│ w Write  f Answer  d Open the dialogue                                       │
+└───────────────────────────────────────────────────────────────────── d Open ─┘
+ ←→ State  ↑↓ Goal  p Approve  x Remove  m Move  w Write  d Dialogue  ? Keys
+
+--- p opens the approval prompt ---
+ SkillPM   Board 1    Ask the PM   ▌Roadmap 1▐                      walkthrough
+╔═ Confirm ════════════════════════════════════════════════════════════════════╗
+║ Approve "Ship the terminal guide"?                                           ║
+║ The PM can now plan this goal.                                               ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+║                                                                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+ y Approve  Esc Cancel  ↑↓ Scroll
+
+--- y approves the goal ---
+ SkillPM   Board 1    Ask the PM   ▌Roadmap▐                        walkthrough
+ Vision: No vision yet.
+ Approved. The PM can now plan this goal.
+  Proposed 0 │▌Approved 1▐│ Planned 0 │ Removed 0
+ › #1 Ship the terminal guide
+     Document how to run the terminal app.
+     Not seen by the PM yet
+
+
+
+
+
+
+
+
+
+
+┌─ Product owner · idle ───────────────────────────────────────────────────────┐
+│ No messages yet.                                                             │
+│                                                                              │
+│                                                                              │
+│ w Write  f Answer  d Open the dialogue                                       │
+└───────────────────────────────────────────────────────────────────── d Open ─┘
+ ←→ State  ↑↓ Goal  u Unapprove  x Remove  m Move  w Write  Enter Open  ? Keys

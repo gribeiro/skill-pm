@@ -4,4 +4,6 @@
 
 ## docs.list
 
-247 - `docs/tui.md`: the terminal app's colours: the board token behind each style word, which board mode the hues come from, how the depth and the background are decided, and how to turn colour off.
+247 - `docs/tui.md`: the terminal app's keys, supported actions, SSH setup and colour settings, with a recorded keyboard walkthrough.
+
+248 - `docs/tui-proof/` records the same keyboard round at 80 × 24 and 160 × 45, with 256 colours and with colour off.

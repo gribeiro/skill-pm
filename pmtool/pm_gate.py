@@ -28,7 +28,9 @@ SKILL_RUN_CMD = "pmtool.skill_run_cmd."
 SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
 SKILL_DRAFT_CMD = "pmtool.skill_draft_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
+TUI_HANDLER = "pmtool.tui_cli.cmd_tui"
 USER_ONLY_TEXT = "Only you can change saved jobs."
+TUI_USER_ONLY_TEXT = "Only you can run pm tui."
 SOURCE_TRY_ONLY_TEXT = "Only you can try sources."
 SOURCE_APPROVE_ONLY_TEXT = "The writer proposes; the PM approves."
 SOURCE_SECRET_ONLY_TEXT = "Only you can manage source secrets."
@@ -47,6 +49,7 @@ _USER_ONLY_REFUSALS = {
                            "discard"), USER_ONLY_TEXT))
     for command in commands
 }
+_USER_ONLY_REFUSALS[TUI_HANDLER] = TUI_USER_ONLY_TEXT
 _USER_ONLY_REFUSALS["pmtool.source_cli.cmd_try"] = SOURCE_TRY_ONLY_TEXT
 _USER_ONLY_REFUSALS["pmtool.source_tools_cmd.cmd_secret"] = SOURCE_SECRET_ONLY_TEXT
 USER_ONLY = frozenset(_USER_ONLY_REFUSALS)

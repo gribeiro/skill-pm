@@ -8,6 +8,7 @@ import math
 import os
 import re
 import select
+import sqlite3
 import sys
 import termios
 import time
@@ -19,6 +20,7 @@ from pmtool.tui_render import render
 
 
 POLL_SECONDS = 1
+POLL_BUSY_MS = 100
 PASTE_START, PASTE_END = "[200~", "\x1b[201~"
 KEYS = {
     curses.KEY_UP: "up", curses.KEY_DOWN: "down", curses.KEY_LEFT: "left",
@@ -298,13 +300,32 @@ def _draw(window, rows, palette):
     curses.doupdate()
 
 
+def _poll(conn, state):
+    """Keep the last frame during contention and try again on the next poll."""
+    timeout = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    conn.execute(f"PRAGMA busy_timeout = {POLL_BUSY_MS}")
+    try:
+        return refresh(conn, state)
+    except sqlite3.OperationalError as exc:
+        code = getattr(exc, "sqlite_errorcode", None)
+        if code is not None:
+            busy = (code & 0xff) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+        else:  # Python 3.10 does not expose SQLite result codes.
+            busy = str(exc) in ("database is locked", "database table is locked")
+        if not busy:
+            raise
+        return state
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {timeout}")
+
+
 def _loop(window, conn, state, look, palette):
     drawn, size = None, None
     next_poll = time.monotonic()
     while True:
         now = time.monotonic()
         if now >= next_poll:
-            state = refresh(conn, state)
+            state = _poll(conn, state)
             next_poll = time.monotonic() + POLL_SECONDS
         height, width = window.getmaxyx()
         if state is not drawn or (height, width) != size:

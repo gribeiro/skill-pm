@@ -210,7 +210,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, d68430ae -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, 345856c4 -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -233,6 +233,8 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm skill schedule status` / `pm skill schedule limit CENTS --revision N` | show the shared scheduler and UTC allowance, or change the allowance (1–10,000 US cents, the user only) |
 | `pm skill schedule pause-all --revision N` / `pm skill schedule resume-all --revision N` | pause or resume automatic starts across projects. The user only |
 | `pm skill schedule tick` | check active schedules once and start what is due: one run per job however many times were missed, every refusal kept in the schedule history. The timer's step; the user only |
+| `pm skill schedule install` | install this login's timer that runs `pm skill schedule tick` once a minute and once after a sleep (launchd or a systemd user timer). Shows the access disclosure and asks first; the user at a terminal only |
+| `pm skill schedule stop` / `pm skill schedule start` / `pm skill schedule uninstall` | stop or restart the timer, or remove exactly the files install wrote. Schedules, history and the allowance stay. The user at a terminal only |
 | `pm skill draft start TEXT\|--file PATH` / `pm skill draft answer ID [--round N] --data JSON\|--file PATH` | describe a saved job in your words; an assistant asks up to 2 rounds of questions and writes a draft of every field. The user only |
 | `pm skill draft list` / `pm skill draft show ID [--wait S]` | a project's drafts, or one: its state, questions, the drafted job, assumptions or why it failed |
 | `pm skill draft save ID [--file PATH]` / `pm skill draft cancel ID` / `pm skill draft retry ID` / `pm skill draft discard ID` | save a ready draft through the same checks as `pm skill add`, stop its assistant, try again, or throw it away. The user only |
@@ -526,7 +528,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 
 ### Board server
 
-<!-- generated: board-server.commands from reference/ by scripts/reference.py, bcce6aea -->
+<!-- generated: board-server.commands from reference/ by scripts/reference.py, 7980d0d7 -->
 | command | does |
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
@@ -536,7 +538,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 | `pm lan passcode [--generate \| --stdin]` | set the passcode network devices log in with: a hidden prompt (asked twice) or one line of stdin, never the command line; `--generate` makes one and prints it once. Ends every session. Refused for agents |
-| `pm tui` | open your terminal app (only you; no board server needed): the Board's lanes with a Needs-you strip you answer in, Ask the PM and the Roadmap. `b` `a` `r` switch screens, `n` asks the PM from any screen, `?` shows every key, `q` quits. In a text box Enter sends, Ctrl+O starts a new line |
+| `pm tui` | open your terminal app against the local store (user only). `b` `a` `r` switch Board, Ask and Roadmap, `n` writes a request, `?` lists keys, `q` quits. See [keys, SSH and colour](docs/tui.md) |
 | `pm lan status` | whether a passcode is set, the devices logged in (address, since, until, browser), where a board on this home is reachable from the network, what a device can do and the last agents devices started or stopped |
 | `pm lan logout-all` | end every device's session |
 | `pm lan off` | close the running board's network listener (`SIGUSR2`); the board stays on this computer |
@@ -1405,7 +1407,7 @@ Retake the three README demos with `python3 scripts/board_gifs.py`. Recording us
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, 58e43a06 -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, d1941225 -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1446,4 +1448,5 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/plain-folders.md`: a project folder with no git repository: what works without one, `pm project init-repo` (who may run it, what goes into the first commit and what is left out, its refusals) and the warning for a folder a sync service copies.
 - `docs/agent-guard.md`: pm starts a real agent only in a real setup: the rule (a default-named binary, a temp home or a worktree's code, the override), what each launcher does when refused, and how the walk test keeps new launch sites behind the guard.
 - `docs/skill-board.md`: running Skill board saved jobs: who may start one, what pm checks (the command allow-list, tagged writes), the limits, Stop, Needs you and what a run records.
-- `docs/tui.md`: the terminal app's colours: the board token behind each style word, which board mode the hues come from, how the depth and the background are decided, and how to turn colour off.
+- `docs/tui.md`: the terminal app's keys, supported actions, SSH setup and colour settings, with a recorded keyboard walkthrough.
+- `docs/tui-proof/` records the same keyboard round at 80 × 24 and 160 × 45, with 256 colours and with colour off.

@@ -8,9 +8,6 @@ def cmd_tui(ctx, args):
 
     from pmtool import plugin_trust
 
-    why = plugin_trust.agent_problem()
-    if why:
-        raise cli.PMError("Only the user can run pm tui (%s)." % why)
     if sys.platform == "win32":
         raise cli.PMError("pm tui is unavailable on Windows because its "
                           "Python standard library has no curses module.")

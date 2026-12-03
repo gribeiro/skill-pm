@@ -1,4 +1,0 @@
-section: Added
-- `pm model discover codex [--register] [--all] [--json]`: Codex says which models to register. pm reads the catalog the installed Codex CLI chooses from (`codex debug models`, which runs no model; `--bundled` when the refresh fails) and lists each model as new, registered, taken or invalid, plus your `codex` models whose id it lacks. `--register` (the PM or you; refused to workers, leads and sub-agents) adds the new ones on runner `codex` with sandbox none, never changing a model you have.
-- A discovered model says "unverified: from Codex's catalog, no run yet" in `pm model list`, `pm model show` and Settings > Models until a `pm worker launch` run on it exits 0; `pm model test` on a `codex` model says whether its id is in Codex's catalog.
-- `scripts/host_trial.sh` no longer registers `gpt-5-codex` (which a ChatGPT login refuses): it registers Codex's models by discovery and files task 3 on the first one; with no list, on `claude` as before.

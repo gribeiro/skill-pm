@@ -1,3 +1,0 @@
-section: Added
-- Every run says how it ran: `pm run start` records `runner: "subagent"` and `host` (the PM's host: `claude-code`, `codex`, `antigravity`, or none), next to the `runner` that `pm worker launch` already recorded; `pm run list` shows both (`--json`: `runner`, `host`, null for older runs; text: `runner: codex`, `runner: sub-agent in claude-code`).
-- The task sheet's runs table says which model and runner each run was: `gpt-6.2-sol (codex)`, `opus (claude)`, `opus (sub-agent, Claude Code)`, with "routed to <model>" under it when routing chose another model and "ran on <model>" when the transcript names another one. Older runs show their model alone, as before (`static/runs.js`, `css/897-runs-runner.css`).

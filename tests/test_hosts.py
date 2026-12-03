@@ -500,6 +500,7 @@ COMMANDS = [
     # Not installed in this temp home: refused by pm update itself (exit 1).
     (["update"], "AARRRR"),
     (["update", "--check"], "AAAAAA"),
+    (["tui"], "ARRRRR"),
     (["skill", "add", "--file", "missing.json"], "ARRRRR"),
     (["skill", "edit", "missing", "--revision", "1", "--file", "missing.json"],
      "ARRRRR"),
