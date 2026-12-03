@@ -140,6 +140,7 @@ export function badgeFor(item, fallback) {
 function receipt(r, ctx) {
   var li = el("li", "needs-sent-row");
   li.dataset.key = r.key;
+  li.dataset.task = r.task.id; // needs-focus.js finds this answer's Undo by it
   var who = r.reader_label;
   var p = el("p", "needs-sent-text");
   p.append(el("span", "needs-sent-what", "Sent to " + (who === "The PM" ? "the PM" : who) + ": " + (r.words || r.choice)));
