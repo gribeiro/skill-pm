@@ -401,7 +401,7 @@ class TuiRoadmapKeyboardPtyTest(unittest.TestCase):
                 "options": [{"label": "Core"}, {"label": "Docs"}],
             }])
         with terminal.session(NO_COLOR="", PM_TUI_ASCII="1") as (child, master, _):
-            terminal.read_until(master, b"Live")
+            terminal.read_until(master, b"Board")
             os.write(master, b"r")
             terminal.read_until(master, b"p Approve")
             os.write(master, b"p")
