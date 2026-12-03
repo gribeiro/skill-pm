@@ -222,6 +222,11 @@ def cmd_model_clear_key(ctx, args):
 
 
 def cmd_model_test(ctx, args):
+    m = model_registry.get(ctx.conn, args.name)
+    if m.get("runner") == "codex" and runs_on_codex(m):
+        # Runner codex as set (the codex preset); an OpenAI model with no
+        # runner keeps the provider check below.
+        return _test_codex(ctx, m)
     r = model_registry.test_model(ctx.conn, args.name)
     if not r["ok"]:
         ctx.exit_code = 1
@@ -242,6 +247,17 @@ def cmd_model_test(ctx, args):
     if r.get("note"):
         lines.append("  %s" % r["note"])
     return r, "\n".join(lines)
+
+
+def _test_codex(ctx, m):
+    """``pm model test`` for a model on the ``codex`` runner: the codex
+    program and its login, no session and no network
+    (pmtool/codex_preflight.py); exit 1 when either is missing."""
+    from pmtool import codex_preflight
+    r = codex_preflight.test_codex(ctx.conn, m)
+    if not r["ok"]:
+        ctx.exit_code = 1
+    return r, "\n".join(codex_preflight.test_lines(r))
 
 
 def _field_args(p, add):

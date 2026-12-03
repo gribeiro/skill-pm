@@ -19,6 +19,8 @@ from tests.test_worker_runtime import WorkerCase
 
 FAKE_CODEX = r'''#!%(python)s
 import json, os, sys
+if sys.argv[1:3] == ["login", "status"]:  # the login check: logged in
+    sys.exit(0)
 brief = sys.stdin.read()
 print(json.dumps({"argv": sys.argv[1:], "brief": brief}), flush=True)
 rec = os.environ.get("FAKE_RECORD")
