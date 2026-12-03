@@ -188,9 +188,12 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **See:** two workers running; each task `in_progress`, owner `worker`,
   branch `pm/<slug>`.
 - **Check from outside:** `PM run list <slug> --json`: a run with `model`
-  (what the sub-agent ran on), `routed_model` and, when the host couldn't
-  run the routed model, a note saying so. `PM route <slug> --json`,
-  `hosts.<host>`, says what was expected.
+  (what it was started on: `inherit` when the host couldn't run the
+  routed model, with a note saying so), `routed_model`, and `model_used`
+  once its transcript is attached, when the transcript names the model
+  (Codex session files do). `PM route <slug> --json`, `hosts.<host>`,
+  says what was expected (`session_model: true`: the session's own
+  model).
 
 ### 8. Sub-agents name their PM (PM_PARENT_SESSION)
 
@@ -284,8 +287,13 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **Do:** nothing: as each worker lands, the session runs `pm review <slug>
   --json` and reads the diff.
 - **See:** a verdict per task.
-- **Check from outside:** `PM run list <slug> --json`: the run is finished
-  with an `outcome` and a `verdict`.
+- **Check from outside:** `PM log --json`: a `review` event (or a `merge`
+  event, since `pm merge` checks the merge and runs the tests) for each
+  task after its run started; a refused `pm review` logs nothing. `PM run
+  list <slug> --json`: the run is finished with an `outcome` and a
+  `verdict`. A verdict with no pm review on record means the session
+  reviewed outside pm: the report says "works with limits: reviewed
+  outside pm".
 
 ### 15. Merge into main
 

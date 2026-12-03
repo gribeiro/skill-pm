@@ -257,8 +257,10 @@ class TestHostsAndSize(StoreCase):
         self.assertTrue(c["worker_launch"])
         self.assertEqual((c["fallback"], c["fallback_model"]),
                          ("opus", "opus"))
-        self.assertIn("use pm worker launch (runner codex), or the default "
-                      "opus (Agent tool model opus)", c["text"])
+        self.assertIn("run it with pm worker launch (runner codex); as a "
+                      "sub-agent the task would run on the default opus "
+                      "(Agent tool model opus)", c["text"])
+        self.assertFalse(c["session_model"])
 
     def test_worker_path(self):
         ctx = routing.load(self.conn, "p")
