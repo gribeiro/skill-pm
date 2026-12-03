@@ -119,9 +119,26 @@ def scroll_for(board, lane, cursor, width, height):
                    lane_room(board, width, height))
 
 
-def detail_limit(board, width, height):
-    lines = _b().wrap(board.detail_lines, max(2, width - 4))
-    return max(0, len(lines) - max(1, height - 2 - 1 - 2))
+def card_place(board, width, height):
+    """(x, y) in the body of the selected card's first line."""
+    strip, top, _ = _parts(board, width, height + 2)
+    lane = board.lane
+    if width >= WIDE and lane == "blocked":
+        return 2, top - 1
+    cards = board.cards.get(lane, ())
+    cursor = _b()._index(board, lane)
+    full = width >= CARDS and lane_room(board, width, height + 2) >= 2
+    heights = _heights(cards, _card_width(width, lane), full)
+    start = scroll_for(board, lane, cursor, width, height + 2)
+    y = top + sum(heights[start:cursor])
+    if width < WIDE:
+        return 0, y
+    return sum(_column_widths(width)[:COLUMNS.index(lane)]) + 1, y + 1
+
+
+def lane_count(board, lane):
+    """A lane's count: its cards in view while the filter is on."""
+    return len(board.cards.get(lane, ())) if board.query.text else board.counts.get(lane, 0)
 
 
 # Small pieces ----------------------------------------------------------------
@@ -306,6 +323,8 @@ def _lane_rows(board, lane, width, room, focused, full):
     """The cards of one lane in `room` rows, and a note on what is out of
     view ("↑ 2 · ↓ 5 more")."""
     cards = board.cards.get(lane, ())
+    if not cards and board.query.text:
+        return [_quiet(f'No card here matches "{board.query.text}".', width)], ""
     if not cards:
         whole = not board.counts.get("total")
         text = "No tasks in this sprint yet." if whole else EMPTY[lane]
@@ -332,7 +351,7 @@ def _lane_rows(board, lane, width, room, focused, full):
 
 
 def _lane_tabs(board, width, hint):
-    lanes = [(LABELS[lane], board.counts.get(lane, 0)) for lane in LANES]
+    lanes = [(LABELS[lane], lane_count(board, lane)) for lane in LANES]
     at = LANES.index(board.lane) if board.lane in LANES else 0
     natural = 1 + sum(F.width_of(f"{name} {count}") + 2 for name, count in lanes) + len(lanes) - 1
     if width < 60 or natural > width:
@@ -356,7 +375,7 @@ def _narrow_lanes(board, width, room):
 def _blocked_line(board, width):
     cards = board.cards.get("blocked", ())
     focused = board.lane == "blocked"
-    head = F.row(" ", (f"Blocked {board.counts.get('blocked', 0)}",
+    head = F.row(" ", (f"Blocked {lane_count(board, 'blocked')}",
                        "reverse bold" if focused else "bold"), " ", ("▸", "dim"), " ")
     if not cards:
         return F.fit(head + F.row((EMPTY["blocked"], "dim")), width)
@@ -381,7 +400,7 @@ def _columns(board, width, rows):
         focused = lane == board.lane
         mark, colour = F.MARKS[lane]
         cards, hint = _lane_rows(board, lane, span - 2, max(0, rows - 2), focused, True)
-        title = F.row((mark, colour), (f" {LABELS[lane]} {board.counts.get(lane, 0)}",
+        title = F.row((mark, colour), (f" {LABELS[lane]} {lane_count(board, lane)}",
                                        "bold" if focused else "plain"))
         box = F.box(span, rows, cards, title=title, note=(hint, "dim") if hint else "",
                     double=focused, style_name="bold" if focused else "plain", pad_x=0)
@@ -390,16 +409,6 @@ def _columns(board, width, rows):
 
 
 # Other bodies ------------------------------------------------------------------
-
-def _detail(board, width, room):
-    lines = _b().wrap(board.detail_lines, max(2, width - 4))
-    size = max(1, room - 2)
-    offset = min(board.offset, max(0, len(lines) - size))
-    end = min(offset + size, len(lines))
-    note = f"Lines {offset + 1}-{end} of {len(lines)}" if len(lines) > size else ""
-    return F.box(width, room, lines[offset:end], title="Task", note=note, double=True,
-                 style_name="bold")
-
 
 def _picker(board, width, room):
     items = _b()._picker_items(board)
@@ -425,11 +434,8 @@ def render(state, width, height, theme=None):
         return [_quiet("Loading the board…", width)] + [blank] * (height - 1)
     window = height + 2
     rows = [_band(board, width, window)]
-    if board.picker or board.detail:
-        room = height - 1
-        body = (_picker(board, width, room) if board.picker
-                else _detail(board, width, room))
-        rows += body
+    if board.picker:
+        rows += _picker(board, width, height - 1)
     else:
         strip, _, lanes = _parts(board, width, window)
         if strip and not board.questions:
@@ -457,8 +463,6 @@ def key_bar(state, width):
     notice = [("", board.notice, 0)] if board.notice else []
     if board.picker:
         return notice + [("↑↓", "Move"), ("Enter", "Pick"), ("Esc", "Back")]
-    if board.detail:
-        return notice + [("↑↓", "Scroll"), ("Esc", "Back")]
     data = _b()
     item, part = data.current(board)
     form = board.drafts.get(item["key"]) if item else None
@@ -472,18 +476,22 @@ def key_bar(state, width):
     moves = [("←→", "Lane", 3)] + ([("↑↓", "Card", 3)] if len(lane) > 1 else [])
     sending = has_answer(form)
     open_ = [("Enter", "Open", 4)] if lane and not sending else []
+    if lane:  # the actions on a card (tui_board_sheet)
+        open_ += [("< >", "Move card to the next lane" if width >= WIDE else "Move card", 5),
+                  ("S P A", "Status, priority, owner", 6)]
+    later = [("/", "Filter", 7)] + ([("z", "Take back", 4)] if board.answered else [])
     step = [("[ ]", "Question", 2)] if places > 1 else []
     if not answering:
-        taller = [("", "A taller window shows the questions", 5)] if item else []
-        return notice + moves + open_ + taller
+        taller = [("", "A taller window shows the questions", 4)] if item else []
+        return notice + moves + open_ + taller + later
     options = data._options(item["questions"][part])
     if width < CARDS:
         choices = [(str(i), o["label"], 1) for i, o in enumerate(options[:9], 1)]
         choices += [("e", "Words", 1)]
         send = [("Enter", "Send", 1), ("Esc", "Clear", 2)] if sending else []
-        return notice + choices + send + step + moves + open_
+        return notice + choices + send + step + moves + open_ + later
     count = min(9, len(options))
     answer = [(f"1-{count}" if count > 1 else "1", "Answer", 2)] if count else []
     if sending:
         answer += [("Enter", "Send", 1), ("Esc", "Clear", 2)]
-    return notice + moves + open_ + answer + step
+    return notice + moves + open_ + answer + step + later
