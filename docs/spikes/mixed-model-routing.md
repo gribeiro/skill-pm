@@ -22,18 +22,26 @@ worktree like every other worker; the sandbox stays a setting of the
 model (`options.sandbox`), and a user who sets one is told plainly that
 the worker then cannot commit. What confines a Codex worker is what
 confines a Claude worker: its brief's rules, pm's role checks and the
-real-agent guard. Seven build tasks follow in three waves, ending with a
-real mixed sprint (Opus, and the user's two Codex models) on a trial
-project.
+real-agent guard. A model can have worker slots of its own in a project
+(`pm project slots gpt-6.2-sol 4`: Opus keeps the project's 3, sol gets
+4), and which tasks go to it is a visible routing rule, never the PM's
+silent choice. The user never types a Codex model id: `pm model
+discover codex` asks the installed Codex CLI for its model catalog
+(`codex debug models`, which runs no model and costs nothing) and
+registers each model on the `codex` runner, marked unverified until a run
+on it succeeds (the user's words: "make codex register their models, he
+knows better than us"). Ten build tasks follow in three waves, ending
+with a real mixed sprint (Opus, and the user's two Codex models) on a
+trial project.
 
 Words used here: **host** is the program the PM session runs in (Claude
 Code, Codex, Antigravity); **runner** is how `pm worker launch` starts a
 headless worker (`claude`, `codex`, `command`; `agent` means "only the
 host's sub-agent tool"); **model** is a row of the registry (`pm model`).
-Model ids are whatever the user registers: this document's example uses
-the two the user named, written as the ids `gpt-6.2-astra` (one real launch
-ran on it) and `gpt-6.2-sol` (not yet run); pm never checks an id against
-a list.
+Model ids come from Codex itself (section 2.1): this document's example
+uses the two the user named, `gpt-6.2-astra` (one real launch ran on it)
+and `gpt-6.2-sol` (not yet run), both in the catalog of the installed
+codex-cli 0.172.0.
 
 ## Contents
 
@@ -111,47 +119,128 @@ transcripts carry tokens and no cost.
 
 ## 2. The user's side: saying where each task goes
 
-### 2.1 Registering Codex models (once)
+### 2.1 Registering Codex models: Codex says which (build task 9)
 
-The user registers each Codex model under a name they choose. With the
-`codex` preset this sprint adds (build task 1), the user's two:
+The user's words: "make codex register their models, he knows better than
+us". The user never types a Codex model id.
 
-```sh
-pm model add astra --preset codex --model-id gpt-6.2-astra
-pm model add sol   --preset codex --model-id gpt-6.2-sol
-pm model test sol          # the Codex CLI is installed and logged in (task 2)
+**How pm learns the list.** The installed Codex CLI (codex-cli 0.172.0)
+has `codex debug models` ("Render the raw model catalog as JSON"; read
+from `codex --help` and `codex debug --help` in a temp `HOME` and
+`CODEX_HOME`, which starts no session). It runs no model and costs
+nothing: it prints the catalog Codex itself chooses from, refreshed for
+the login (`--bundled`: "Skip refresh and dump only the bundled catalog
+shipped with this binary", offline). Its shape, from `codex debug models
+--bundled` run in that temp home: `{"models": [{"slug", "display_name",
+"description", "visibility": "list" | "hide", "supported_in_api",
+"priority", ...}]}`, 14 models, among them `gpt-6.2-sol` ("GPT-6.2-Sol",
+priority 1) and `gpt-6.2-astra` ("GPT-6.2-Astra", priority 2); `hide` ones
+are Codex's own internal models (`codex-auto-review`). Codex's documented
+pages list no model-listing command; `debug` is a debugging subcommand, so
+pm reads it defensively: a missing command, a non-zero exit, or output
+without a `models` list of objects with a string `slug` is "Codex did not
+give a model list" (never a crash), and pm then registers nothing.
+
+**Recommended:** the refreshed catalog (`codex debug models`, with the
+user's login), falling back to `--bundled` only when the refresh fails,
+and saying so ("from the catalog shipped with codex 0.172.0: it may list
+models your account can't use"). Rejected: asking a model with a short
+`codex exec` to print the ids it can run as (it costs a run, needs the
+user's leave, and its answer is a model's claim, not Codex's catalog);
+kept as a note for the day `debug models` disappears (10).
+
+**The command** (a `pm model` verb, beside `add` and `test`):
+
+```
+$ pm model discover codex
+Codex 0.172.0 (/Users/.../codex), catalog refreshed for your login: 11 models
+  gpt-6.2-sol     GPT-6.2-Sol     new
+  gpt-6.2-astra   GPT-6.2-Astra   registered as gpt-6.2-astra (verified: a run succeeded)
+  gpt-6.1-terra   GPT-6.1 Terra   new
+  ...
+  trial-cli       (yours)         model id gpt-5-codex: not in Codex's catalog
+Register the new ones: pm model discover codex --register
+
+$ pm model discover codex --register
+registered gpt-6.2-sol, gpt-6.1-terra, ... (runner codex, sandbox none, unverified)
 ```
 
-Each is the same as, and can be typed today without the preset (except
-`sandbox`, which task 1 adds):
+- Lists every `visibility: "list"` model (`--all` adds the hidden ones),
+  in Codex's `priority` order, against the registry: `new`, `registered as
+  NAME` (a model on runner `codex` whose model id is that slug), and, at
+  the end, registered `codex` models whose id is not in the catalog.
+- `--register` adds each `new` one: name = the slug (the registry's name
+  rule, `[A-Za-z0-9._:-]{1,64}`, takes every slug seen; a slug it doesn't
+  is listed `can't register: <why>`), provider `openai`, runner `codex`,
+  model id = the slug, host alias `codex=<slug>`, `options.sandbox:
+  "none"`, `options.discovered: {"from": "codex debug models" |
+  "codex debug models --bundled", "codex": "<version>", "at": "<time>",
+  "display_name": "...", "verified": false}`; no key, no price (cost shows
+  "cost not known" until the user sets one). A name already taken by any
+  model, or a slug already registered under another name, is left alone
+  and listed (`exists, not changed`). It never removes, renames, disables
+  or overwrites a model, including one it registered earlier.
+- **Verified:** a model is unverified until a `pm worker launch` run on it
+  ends with exit 0 (pm sets `discovered.verified: true` and
+  `verified_at` when it notices the exit, `worker_runtime.refresh`). `pm
+  model list`, `pm model show` and Settings > Models show "unverified:
+  from Codex's catalog, no run yet" until then. No paid check is made to
+  verify.
+- `--json`: `{codex, version, source: "refreshed" | "bundled", models:
+  [{slug, display_name, priority, visibility, state: "new" | "registered"
+  | "taken" | "invalid", name}], registered: [names], missing: [{name,
+  model_id}]}`.
+
+**Who may run it.** Listing (`pm model discover codex`) is open to
+everyone, like `pm model list`. `--register` changes where tasks can go,
+so it is PM-only in `pmtool/pm_gate.py` (refused for workers, leads,
+sub-agents and other sessions; the user at a terminal may run it): the
+same rule as `pm route rule add`, which it most resembles. `pm model add`
+itself stays as it is. The skill: the PM runs `--register` when the user
+asks for Codex workers and no `codex` model is registered, and when a
+launch fails on a model id (below); it tells the user what it registered.
+
+**Keeping it current.** When a `codex` run fails and its quoted error
+names the run's model id (worker run 1: "The 'gpt-5-codex' model is not
+supported when using Codex with a ChatGPT account"), the verdict ends
+with "run `pm model discover codex` to see the models your Codex can
+use" (task 2's verdict, task 9's sentence). `pm model test NAME` for a
+`codex` model says `not in Codex's catalog` when its id isn't (task 9).
+
+**The trial** (`scripts/host_trial.sh`) runs `pm model discover codex
+--register` in the trial's own pm home instead of registering
+`gpt-5-codex`, and routes task 3 to the first registered slug in Codex's
+`priority` order; with no `codex` (or no list), it registers on `claude`
+as today (task 9).
+
+The worked example's result, with no id typed by hand:
 
 ```sh
-pm model add sol --provider openai --model-id gpt-6.2-sol --runner codex \
-  --host-alias codex=gpt-6.2-sol --option sandbox=none
+pm model discover codex --register     # registers gpt-6.2-sol, gpt-6.2-astra, ...
+pm model test gpt-6.2-sol              # codex installed, logged in, in the catalog
 ```
 
-- `--model-id` is what `codex exec --model` takes, as the user's Codex
-  account knows it. Left out (`pm model add mycodex --preset codex`), the
-  runner passes no `--model` and Codex uses its own default model (task
-  1). A wrong id is Codex's to refuse: the first real launch showed
-  "The 'gpt-5-codex' model is not supported when using Codex with a
-  ChatGPT account", which pm now shows in the failed run's verdict
-  (task 2). The board and `pm model show` never claim an id works until a
-  run on it did.
+`pm model add NAME --preset codex [--model-id ID]` (task 1) stays for a
+model Codex's catalog doesn't list (a local or custom provider): it
+writes the same fields as `--register`. With no model id the runner
+passes no `--model`, and Codex uses its own default.
+
+About each registered model:
+
 - `--host-alias codex=<id>` lets a **Codex** PM run the model as its own
-  sub-agent (section 3). Leave it out (`pm model update sol --host-alias
+  sub-agent (section 3). Leave it out (`pm model update gpt-6.2-sol --host-alias
   codex=`) if every task on it should be a launched worker even under a
   Codex PM.
 - `sandbox=none` is the default the preset writes (section 4). `pm model
-  show sol` then says: "sandbox: none: a Codex worker on this model runs
+  show gpt-6.2-sol` then says: "sandbox: none: a Codex worker on this model runs
   with your full file and network access (docs/hosts.md, 'Codex: launched
   workers')".
 - No API key is needed when the user is logged in to the Codex CLI
-  (`codex exec` reuses its saved login). `pm model set-key sol` stores one
+  (`codex exec` reuses its saved login). `pm model set-key gpt-6.2-sol` stores one
   only for a user who wants `CODEX_API_KEY` instead (pm already passes it
   in that variable, `KIND_KEY_ENV`).
 - A price, when the user wants a cost instead of "cost not known":
-  `pm model update sol --option 'price={"input": ..., "cached_input":
+  `pm model update gpt-6.2-sol --option 'price={"input": ..., "cached_input":
   ..., "output": ...}'` (US dollars per million tokens; from
   `hosts-codex-transcripts-no-cost`).
 
@@ -160,35 +249,35 @@ Opus needs nothing: `opus` is seeded.
 ### 2.2 Saying which tasks go where
 
 All of this exists; this sprint adds nothing to it. The worked example:
-Opus by default, `astra` for tasks labelled `codex`, `sol` for one
+Opus by default, `gpt-6.2-astra` for tasks labelled `codex`, `gpt-6.2-sol` for one
 particular task, and big tasks on Opus whatever their label:
 
 ```sh
 pm project set --worker-model opus                   # the default
 pm route rule add --size L --model opus              # rule 1: size L -> opus
-pm route rule add --label codex --model astra        # rule 2: label codex -> astra
-pm task update parser-rewrite --model sol            # this task: sol, over every rule
+pm route rule add --label codex --model gpt-6.2-astra        # rule 2: label codex -> gpt-6.2-astra
+pm task update parser-rewrite --model gpt-6.2-sol            # this task: gpt-6.2-sol, over every rule
 ```
 
 | the user wants | CLI | board |
 |---|---|---|
-| this one task on a model | `pm task update <slug> --model sol` (`-` goes back to the rules) | task sheet, Model select |
-| several tasks at once | `pm task update` per task | select cards, command menu "Set model of N tasks to sol" (`bulk-model.js`) |
-| every task with a label | `pm route rule add --label codex --model astra` | Settings > Models, Routing rules |
+| this one task on a model | `pm task update <slug> --model gpt-6.2-sol` (`-` goes back to the rules) | task sheet, Model select |
+| several tasks at once | `pm task update` per task | select cards, command menu "Set model of N tasks to gpt-6.2-sol" (`bulk-model.js`) |
+| every task with a label | `pm route rule add --label codex --model gpt-6.2-astra` | Settings > Models, Routing rules |
 | by size, priority or squad | `pm route rule add --size L --model opus`, `--priority P0`, `--squad api` | same |
 | a project default | `pm project set --worker-model opus` | Settings > Project, Worker model |
-| a squad default | `pm squad update <squad> --worker-model astra` | squad settings |
+| a squad default | `pm squad update <squad> --worker-model gpt-6.2-astra` | squad settings |
 
 A rule is a project setting: the user edits it, and the PM only when the
 user asks (`pm route rule` is PM-only and the skill says "only when the
 user asks"). A task's own model is a task field: the PM sets one when the
-user names a task in chat ("put the parser task on sol").
+user names a task in chat ("put the parser task on gpt-6.2-sol").
 
 **By path:** no new condition. A rule by path would need a task's paths,
 which a task doesn't carry (its detail names files only in prose; the
 size suggestion's file count is a guess). The squad condition is the path
 rule that exists: a squad owns path globs (`--scope`), and `pm route rule
-add --squad api --model astra` sends that squad's tasks to astra.
+add --squad api --model gpt-6.2-astra` sends that squad's tasks to gpt-6.2-astra.
 
 ### 2.3 Seeing where each ready task will go, before anything starts
 
@@ -202,8 +291,8 @@ $ pm route --sprint
 Sprint Textkit, host claude-code: 4 open tasks
   top-words       opus   project default    sub-agent (Agent tool model opus)
   big-refactor    opus   rule 1: size L     sub-agent (Agent tool model opus)
-  reading-time    astra  rule 2: label codex  pm worker launch (runner codex)
-  parser-rewrite  sol    set on this task   pm worker launch (runner codex)
+  reading-time    gpt-6.2-astra  rule 2: label codex  pm worker launch (runner codex)
+  parser-rewrite  gpt-6.2-sol    set on this task   pm worker launch (runner codex)
 ```
 
 and in a Codex PM the same tasks read:
@@ -212,8 +301,8 @@ and in a Codex PM the same tasks read:
 Sprint Textkit, host codex: 4 open tasks
   top-words       opus   project default    pm worker launch --runner claude
   big-refactor    opus   rule 1: size L     pm worker launch --runner claude
-  reading-time    astra  rule 2: label codex  sub-agent (subagent model gpt-6.2-astra)
-  parser-rewrite  sol    set on this task   sub-agent (subagent model gpt-6.2-sol)
+  reading-time    gpt-6.2-astra  rule 2: label codex  sub-agent (subagent model gpt-6.2-astra)
+  parser-rewrite  gpt-6.2-sol    set on this task   sub-agent (subagent model gpt-6.2-sol)
 ```
 
 A task that cannot start says so instead: `can't start: the codex program
@@ -260,7 +349,7 @@ launch` costs a second CLI, a second login and a wake-up path of its own
 | routed to | the PM does | what waits, and how it learns the worker ended |
 |---|---|---|
 | Opus | as today: `pm task move <slug> in_progress --owner worker --branch pm/<slug>`, `pm run start <slug>`, `pm kb brief --task <slug> --json`, then the `Agent` tool with `model: "opus"` (`hosts.claude-code.model`) and the brief; `pm run attach <slug> --transcript <output_file>` | the Agent tool runs in the background; its completion notification wakes the session |
-| astra, sol (Codex) | write the brief to a file outside the repo (it says the worktree already exists); `pm worker launch <slug> --brief <file> --json` (it makes the worktree, moves the task, records the run, adds the kb brief; no `pm run start`) | the worker runs detached; the PM's background `pm request wait` (which it keeps running whenever it waits, as today) returns with `workers_ended` when the worker ends (task 4); the PM runs `pm worker ps --json` and reviews |
+| gpt-6.2-astra, gpt-6.2-sol (Codex) | write the brief to a file outside the repo (it says the worktree already exists); `pm worker launch <slug> --brief <file> --json` (it makes the worktree, moves the task, records the run, adds the kb brief; no `pm run start`) | the worker runs detached; the PM's background `pm request wait` (which it keeps running whenever it waits, as today) returns with `workers_ended` when the worker ends (task 4); the PM runs `pm worker ps --json` and reviews |
 
 Skill sentence (task 7): "In Claude Code, start a task whose
 `hosts.claude-code.available` is true with the Agent tool on that model;
@@ -278,14 +367,14 @@ says so (task 7).
 
 | routed to | the PM does | what waits, and how it learns the worker ended |
 |---|---|---|
-| astra or sol, with a `codex` host alias | `pm task move`, `pm run start <slug>` (records model `sol`, runner `subagent`, task 5), spawn a sub-agent with model `hosts.codex.model` and the brief with the sub-agent line and `pm run attach <slug> --codex-thread "$CODEX_THREAD_ID"` (as today) | Codex's own wait on its sub-agents, in rounds of at most 2 minutes with `pm request wait --timeout 0 --json` between them (as today) |
-| astra or sol, no alias | `pm worker launch <slug> --brief <file> --json` | the same rounds: `pm request wait --timeout 0` returns `workers_ended` when one ended |
+| gpt-6.2-astra or gpt-6.2-sol, with a `codex` host alias | `pm task move`, `pm run start <slug>` (records model `gpt-6.2-sol`, runner `subagent`, task 5), spawn a sub-agent with model `hosts.codex.model` and the brief with the sub-agent line and `pm run attach <slug> --codex-thread "$CODEX_THREAD_ID"` (as today) | Codex's own wait on its sub-agents, in rounds of at most 2 minutes with `pm request wait --timeout 0 --json` between them (as today) |
+| gpt-6.2-astra or gpt-6.2-sol, no alias | `pm worker launch <slug> --brief <file> --json` | the same rounds: `pm request wait --timeout 0` returns `workers_ended` when one ended |
 | Opus | `pm worker launch <slug> --runner claude --brief <file> --json` (`claude -p ... --model opus`, headless) | the same rounds |
 
 Unverified and left to the trial (build task 8): whether Codex's
 sub-agent tool takes a model other than the session's. If it does not,
 the PM records what it ran (`--model inherit --note ...`, as in PM run
-2), and a user who wants astra and sol kept apart under a Codex PM
+2), and a user who wants gpt-6.2-astra and gpt-6.2-sol kept apart under a Codex PM
 removes the host aliases so those tasks go through `pm worker launch`.
 
 Skill sentence: "In Codex, start a task whose `hosts.codex.available` is
@@ -334,20 +423,20 @@ compatibility; the skill no longer reads them.
 Decided: the task stays where it is (`backlog`, ready), nothing is
 claimed or created, and the PM says so in its report and, when the cause
 is the user's to fix (CLI missing, not logged in), in one Needs-you line:
-"<slug> is routed to sol (Codex), but <why>; fix it, or route it
+"<slug> is routed to gpt-6.2-sol (Codex), but <why>; fix it, or route it
 elsewhere with `pm task update <slug> --model opus`". The PM fills the
 slot with the next ready task.
 
 A fallback happens only when the user set one on the model:
-`pm model update sol --option fallback=astra`. `pm route` then gives the
-fallback's `launch`, and the run records `model: astra`, `routed_model:
-sol`, note "fell back: <why>". One level only (a fallback's fallback is
+`pm model update gpt-6.2-sol --option fallback=gpt-6.2-astra`. `pm route` then gives the
+fallback's `launch`, and the run records `model: gpt-6.2-astra`, `routed_model:
+gpt-6.2-sol`, note "fell back: <why>". One level only (a fallback's fallback is
 not followed). A run that *started* and failed (a model id Codex refuses,
 say) is a failed run, not a reason to fall back: the PM reports it.
 
 `pm worker launch` already refuses before any claim, worktree or run when
 the program is missing ("runner executable 'codex' not found on PATH
-(model sol, runner codex)"); task 2 adds the login check.
+(model gpt-6.2-sol, runner codex)"); task 2 adds the login check.
 
 ## 4. The `codex` runner: command line and sandbox
 
@@ -384,7 +473,8 @@ codex exec [--model <model-id>] --cd <worktree> --sandbox danger-full-access --j
 
 (brief on stdin, as today; `--model <model-id>` only when the model has
 a model id). This is the flag set PM run 2 ran unattended with, start to
-merge. No approval flag is added: `codex exec` is non-interactive; with
+merge. No approval flag is added: `codex exec` is non-interactive (its `--help`
+in codex-cli 0.172.0 has no `--ask-for-approval`); with
 no sandbox there is nothing for a command to ask leave to escape, and
 PM run 2 (`-s danger-full-access`, no `-a`) and worker run 2 (`-s
 workspace-write`, no `-a`) both ran to the end with nobody to approve.
@@ -465,12 +555,100 @@ Other changes to the template (task 1):
 
 ## 6. Limits and safety
 
-### 6.1 Worker slots
+### 6.1 Worker slots per model (build task 10)
 
-`max_workers` (project, and per squad) counts open runs of every runner,
-sub-agents included (`idle_slots`). No per-runner slot count: the user
-asked for one sprint, not two pools, and a second limit would leave slots
-idle when one runner has no ready tasks.
+The user: "as soon as sol becomes available to handle tasks, start
+routing tasks to it. max 4 sol plus the opus workers that we have right
+now." Today the project has `max_workers` 3, all Opus. Wanted: Opus keeps
+its 3, `gpt-6.2-sol` gets 4 of its own, up to 7 at once.
+
+**Per model, not per runner.** The user spoke of a model ("sol"); a
+runner limit would put astra and sol in one pool, and an Opus task under
+a Codex PM (runner `claude`) in a pool with nothing to do with Opus
+sub-agents. A pool is named by the registered model a run *used* (the
+run's `model`).
+
+**Pools.** A model with a slot count of its own is a pool of its own: its
+open runs count against that count and not against `max_workers`. Every
+other model shares `max_workers`, as today. So with `max_workers` 3 and
+`gpt-6.2-sol` 4: Opus (and any model without its own count) 3, sol 4,
+7 at once. A squad keeps its own `max_workers` as today; per-model counts
+are the project's (a squad's sol runs count in the project's sol pool
+too: one Codex account).
+
+**Where it is stored:** a project pref, `workers.model_slots`, a JSON
+object `{"gpt-6.2-sol": 4}` (the `prefs` table, like the hold's internal
+pref: no migration). Not the model's options: the registry is shared by
+every project, and slots are a project's, like `max_workers`. Values are
+whole numbers 0..32 (0: no runs on that model in this project); a name
+must be a registered model.
+
+**Setting it:**
+
+```
+pm project slots                          # list the pools
+pm project slots gpt-6.2-sol 4            # sol: 4 of its own
+pm project slots gpt-6.2-sol -            # back to sharing max_workers
+```
+
+Text: `shared (every other model): 3 slots, 3 running | gpt-6.2-sol: 4
+slots, 1 running`. `--json`: `{project, max_workers, pools: [{model:
+null | NAME, slots, running, free, ready: [slugs], ready_count}]}`. The
+user and the PM may set it (the PM when the user says so, as with
+`max_workers`); workers, leads and sub-agents are refused
+(`pmtool/pm_gate.py`). Board: Settings > Project, under Max workers, a
+"Slots per model" list: one row per pool (model name, a number field, a
+Remove button) and an "Add a model" select of the enabled models with no
+count yet; writes through `POST /api/model-slots/<project>` `{model,
+slots | null}`.
+
+**Counting and reporting** (`idle_slots.entry` becomes per pool, one
+place):
+
+- A ready task belongs to the pool of its routed model (`routing.load`,
+  read once). `pm next --json` gains `slots: [the pools]` and, per task,
+  `pool`.
+- The idle-slots line, per pool with free slots and ready tasks: "2 of 4
+  gpt-6.2-sol slots free, 3 tasks ready for it (parser-rewrite, cli,
+  docs-fix)"; "1 of 3 shared slots free, 2 tasks ready". `needs_pm.
+  idle_slots` holds one entry per such pool (the entry's fields as today,
+  plus `model`).
+- `pm request wait` wakes for a pool after the same grace period, once
+  per situation; a situation is now keyed per pool.
+- `pm pm hold` holds every pool (one hold, as today); its line names the
+  pools it holds free.
+- A full pool never lends slots to another: a task routed to sol waits
+  for a sol slot even when Opus slots are free, and the reverse. That is
+  the no-silent-fallback rule (3.6); the line says it: "gpt-6.2-sol: 4 of
+  4 slots in use; 3 tasks wait for it".
+
+**At the limit**, `pm run start` and `pm worker launch` refuse a run on a
+model whose own pool is full, before any claim, worktree or run: "pm did
+not start <slug>: model gpt-6.2-sol has 4 of 4 worker slots in use in
+project <project> (running: a, b, c, d). Wait for one to end, or change
+it with `pm project slots gpt-6.2-sol N`." The shared pool stays as
+today (reported, not refused): making `max_workers` refuse would change
+every existing PM's behaviour, which this sprint doesn't need.
+
+**Which tasks go to sol when the user gave no rule.** Not the PM's
+silent choice: a routing rule the user can see and change. When the user
+gives a model its own slots ("max 4 sol") and no rule or task model
+routes anything to it, the PM proposes, adds when the user agrees (here
+the user's words already say "start routing tasks to it"), and says in
+its report:
+
+```
+pm route rule add --size S,M --model gpt-6.2-sol
+```
+
+Small and medium tasks to sol, large ones (and unsized ones, which no
+size rule matches) to Opus. It shows in Settings > Models' rules, in `pm
+route rule list`, and on every card it routes (section 7). The PM sets
+`--size` on each task it plans (the skill already says so when rules use
+size), so the rule has something to match. "As soon as sol becomes
+available": the PM adds the rule once a first run on sol has succeeded
+(the model shows `verified`, 2.1); until then it routes one task to sol
+with `pm task update <slug> --model gpt-6.2-sol` to prove it.
 
 ### 6.2 Spend
 
@@ -564,19 +742,20 @@ your machine, as for a Claude worker."
 ## 7. The board
 
 - **Card:** a route chip on each open card whose routed model is not the
-  project's default: `sol · Codex` (runner `codex`), `opus · Claude`
+  project's default: `gpt-6.2-sol · Codex` (runner `codex`), `opus · Claude`
   (runner `claude`), or `<model>` (a sub-agent model), with the title
-  "Routed to sol (set on this task); starts with pm worker launch (runner
-  codex)". A task that can't start shows `sol · can't start` in the
+  "Routed to gpt-6.2-sol (set on this task); starts with pm worker launch (runner
+  codex)". A task that can't start shows `gpt-6.2-sol · can't start` in the
   failed-chip style, title the `why`. Default-routed cards show none (most
   cards; no noise). Data from a new `GET /api/route-map/<project>?host=`
   (task 6), read again only after a task, model, rule or project event.
-- **Task sheet, runs table:** the Model column shows `sol (codex)`,
+- **Task sheet, runs table:** the Model column shows `gpt-6.2-sol (codex)`,
   `opus (claude)` or `opus (sub-agent, Claude Code)`, and when the run's
   model differs from `routed_model`, "routed to <routed_model>" under it.
   Needs `runner` and `host` in `runs.list_runs` (task 5).
 - **Task sheet, Model row:** unchanged (it already says the routed model
   and why).
+- **Settings > Project:** "Slots per model" under Max workers (6.1).
 - **Where the user changes a route:** the task sheet's Model select, the
   bulk command, Settings > Models (rules, and a model's options, sandbox
   included, in the model form's options field: no new control this
@@ -592,8 +771,13 @@ distinct functions as noted). Every task follows CONTRIBUTING.md's
 
 **Before wave A:** the three in-flight branches are merged (tasks 1 and 2
 edit `worker_runtime.py`, which `hosts-codex-transcripts-no-cost` changes;
-task 1 edits `scripts/host_trial.sh`, which
+task 9 edits `scripts/host_trial.sh`, which
 `hosts-trial-worker-launch-needs-terminal-optin` changes).
+
+Order: wave A = 1, 2, 3, 4, 10 (10 first among them when workers are
+short: the user wants sol routed as soon as it works); wave B = 5, 6, 9
+(after A); wave C = 7 (after B), then 8 (the real sprint). Task numbers
+are names, not order.
 
 ### Wave A (parallel)
 
@@ -604,9 +788,7 @@ lines), a new `pmtool/codex_sandbox.py` (the setting, its sentences),
 `pmtool/model_registry.py` (preset `codex`: provider `openai`, runner
 `codex`, `options.sandbox: "none"`, host alias `codex=<model-id>` when
 `--model-id` is given), `pmtool/model_cli.py` (`pm model show`'s sandbox
-line), `scripts/host_trial.sh` (registers `trial-cli` with the preset,
-and asks for the model id instead of hard-coding `gpt-5-codex`, which
-Codex refused on a ChatGPT login), `tests/test_codex_sandbox.py`.
+line), `tests/test_codex_sandbox.py`.
 Shapes: 4.2 exactly; the sentence of 6.4 in `pm model show` and the dry
 run; `--json` of the dry run and the launch gains `sandbox` and, for
 `workspace-write`/`read-only`, `warning`.
@@ -615,7 +797,7 @@ Done when: with a fake `codex` that prints its argv, `pm worker launch
 gpt-6.2-sol --cd <wt> --sandbox danger-full-access --json
 --skip-git-repo-check -`, and with no model id the same without
 `--model`; `sandbox=workspace-write` launches with the warning; a bad
-value is refused before any worktree or run exists; `pm model add sol
+value is refused before any worktree or run exists; `pm model add gpt-6.2-sol
 --preset codex --model-id gpt-6.2-sol` shows runner codex, sandbox none
 with the sentence, host alias codex=gpt-6.2-sol; `test_agent_guard`
 passes.
@@ -628,7 +810,7 @@ the preflight after the guard; in `refresh`/`exit_text` the `time_limit`
 reason and the quoted message; `format: "codex-json"`),
 `pmtool/model_cli.py` (`pm model test` for runner `codex`: a new branch
 in its own function), `tests/test_codex_preflight.py`.
-Shapes: 6.5's refusal text; `pm model test sol` prints `codex: <path>
+Shapes: 6.5's refusal text; `pm model test gpt-6.2-sol` prints `codex: <path>
 (<first line of codex --version>)` and `login: logged in | not logged
 in`, exit 1 when not; `pm worker launch --max-minutes N`,
 `options.max_minutes` (default 90, 1..1440); the verdict of 5.
@@ -650,11 +832,11 @@ model's `options.fallback`), `pmtool/route_cli.py` (`--sprint [NAME]`, the
 `launch:` line), `tests/test_route_launch.py`, `docs/routing.md` (a "How a
 task starts" section replacing the fallback paragraph).
 Shapes: 2.3 and 3.4 exactly. Program checks use `shutil.which` only.
-Done when: in a temp project with `opus`, `astra` and `sol` and the rules
+Done when: in a temp project with `opus`, `gpt-6.2-astra` and `gpt-6.2-sol` and the rules
 of 2.2, `pm route --sprint --host claude-code` and `--host codex` print
 the two tables of 2.3; with no `codex` on PATH the Codex rows say `can't
-start: the codex program is not on PATH`; `options.fallback=astra` on sol
-turns its row into astra's; `pm route --sprint --json` over 200 tasks
+start: the codex program is not on PATH`; `options.fallback=gpt-6.2-astra` on gpt-6.2-sol
+turns its row into gpt-6.2-astra's; `pm route --sprint --json` over 200 tasks
 keeps `test_batch_reads`' budget.
 
 **4. `workers-ended-wake-pm`: a launched worker's end wakes the PM.**
@@ -673,8 +855,33 @@ request wait --interval 0.2` return 0 with `workers_ended` within 2
 seconds; `pm worker ps` closing a failed run, or `pm run finish` on an
 exited one, clears it; `test_status_line_fence` passes.
 
-(Four tasks in wave A: 1 and 2 share a file and are small; if only three
-workers are free, 2 starts when the first of the others lands.)
+**10. `model-slots`: worker slots per model.**
+Files: new `pmtool/model_slots.py` (the pref, the pools, the check),
+new `pmtool/model_slots_cli.py` (`pm project slots`), `pmtool/idle_slots.py`
+(`entry` per pool; the situation key per pool; the hold's line),
+`pmtool/runs_cli.py` (one call to the check in `pm run start`),
+`pmtool/worker_runtime.py` (one call in `cmd_launch`, before the claim),
+`pmtool/pm_gate.py` (setting slots is refused for workers, leads and
+sub-agents), new `pmtool/routes/model_slots.py` (`GET|POST
+/api/model-slots/<project>`), new `pmtool/static/settings-model-slots.js`,
+`tests/test_model_slots.py`, `reference/model-slots.md` (command and
+route rows).
+Shapes: 6.1 exactly (command, text, `--json`, the refusal, the line,
+`pm next`'s `slots` and `pool`).
+Done when: in a temp project with `max_workers` 3 and `pm project slots
+gpt-6.2-sol 4`, three open Opus runs and four open sol runs make a fifth
+sol `pm run start` refuse with the sentence and a fourth Opus one go on
+as today (reported); `pm status` shows "2 of 4 gpt-6.2-sol slots free, 3
+tasks ready for it" when two sol runs are open and three tasks route to
+sol; `pm request wait` wakes once for that situation, not again for the
+same one; `pm project slots gpt-6.2-sol -` puts sol back in the shared
+pool; the Settings row sets and removes a count with the keyboard,
+light and dark, 390/1024/1440; `test_batch_reads` keeps its budget.
+Parallel with 1 to 4: one-line calls in `runs_cli.py` and
+`worker_runtime.py`; it rebases on whichever lands first.
+
+(Five tasks in wave A: 1 and 2 share a file and are small; with three
+workers free, start 10, 1 and 3, then 4 and 2 as they land.)
 
 ### Wave B (parallel, after wave A)
 
@@ -685,7 +892,7 @@ Files: `pmtool/runs.py` (`_pair` returns `runner`, `host`),
 `tests/test_runs_runner.py`.
 Done when: `pm run list --json` shows `runner`/`host` for a sub-agent
 run and a launched run, null for old runs; the sheet's runs table reads
-`sol (codex)` and "routed to opus" for a fallback run, light and dark,
+`gpt-6.2-sol (codex)` and "routed to opus" for a fallback run, light and dark,
 390/1024/1440 px, in `scripts/board_shots.py` screenshots.
 Depends on: nothing in code; in wave B to keep wave A small.
 
@@ -698,19 +905,56 @@ the chip from `card-route.js`, and `runKey` includes it), a new
 `pmtool/static/css/<NNN>-card-route.css`, `reference/card-route-chip.md`
 (json-api row), `tests/test_card_route.py`.
 Done when: on a seeded board, a card routed by task model or rule shows
-`sol · Codex`, a default-routed card shows none, a can't-start card shows
+`gpt-6.2-sol · Codex`, a default-routed card shows none, a can't-start card shows
 the failed style; the chip updates after a Model change on the sheet
 without losing focus; screenshots at 390/1024/1440, light and dark; the
 chip fits one line at 1024.
 Depends on: 3. Edits `runs.js` like 5: different functions; the second to
 land rebases.
 
-**7. `skill-mixed-routing`: the skill and docs follow sections 3 to 6.**
+**9. `codex-model-discover`: Codex says which models to register.**
+Files: new `pmtool/codex_models.py` (run `codex debug models` through the
+agent guard with a 30-second timeout, then `--bundled` on failure; parse
+defensively; compare with the registry; register), new
+`pmtool/model_discover_cli.py` (`pm model discover codex [--register]
+[--all] [--json]`, added under `pm model` the way CONTRIBUTING.md says a
+subcommand is added), `pmtool/pm_gate.py` (`--register` PM-only, like
+`pm route rule add`), `pmtool/worker_runtime.py` (`refresh`: an exit 0 of
+a run whose model has `options.discovered` sets `verified: true` and
+`verified_at`, one `update_model`), `pmtool/model_cli.py` (`pm model
+test`: `in Codex's catalog | not in Codex's catalog`; `list`/`show`: the
+"unverified" line), `pmtool/static/settings-models.js` (the "unverified:
+from Codex's catalog, no run yet" note), `scripts/host_trial.sh`
+(discovers and registers instead of `gpt-5-codex`; task 3 on the first
+registered slug by priority; `claude` when there is no `codex` or no
+list), `tests/test_codex_models.py`, `reference/codex-model-discover.md`
+(the command's row).
+Shapes: 2.1 exactly (text, `--json`, the registered fields, the hint
+sentence "run `pm model discover codex` to see the models your Codex can
+use", which task 2's verdict appends when the quoted error contains the
+run's model id).
+Done when: with a fake `codex` whose `debug models` prints a catalog
+fixture copied from the shape in 2.1 (no real catalog text beyond slugs
+and display names), `pm model discover codex` lists new / registered /
+taken / missing rows; `--register` adds the new ones with every field of
+2.1 and changes no existing model (a hand-registered model of the same
+name, and one with the same id under another name, are byte-for-byte the
+same after); a fake whose `debug models` fails falls back to `--bundled`
+and says so, and one with no `debug` command registers nothing and says
+"Codex did not give a model list"; `--register` from a worker
+environment (`PM_AGENT=1`, `PM_WORKER_TASK`) is refused; a fake run's
+exit 0 marks its model verified; `host_trial.sh --dry-run` with the fake
+shows the discovered slug for task 3.
+Depends on: 1 (preset fields), 2 (the verdict's hint).
+
+**7. `skill-mixed-routing`: the skill and docs follow sections 2 to 6.**
 Files: `skills/pm/SKILL.md` (the bullets "Launch each worker on its
 task's routed model", "Workers on other models", the Claude Code and
 Codex bullets: the sentences of 3.2 and 3.3, `launch.how`, the
 no-fallback rule of 3.6, `workers_ended`; a launched worker's brief says
-its worktree exists), `docs/hosts.md` (new "Codex: launched workers":
+its worktree exists; `pm model discover codex --register` when the user
+asks for Codex workers and none is registered, and after a model-id
+failure), `docs/hosts.md` (new "Codex: launched workers":
 4.2 and 6.4, with the sentence of 6.4; and "a Codex PM session runs with
 full access", 3.3), `docs/hosts-checklist.md` (step 9's command line),
 `README_AGENTS.md` fragments under `reference/`,
@@ -719,7 +963,7 @@ Done when: the skill has no `fallback_model` step; `test_host_neutral_wording`
 and the reference checks pass; a fresh sub-agent given the skill and a
 four-task scenario (2.3) writes the steps of 3.2 and 3.3 (the PM pastes
 its answer in the run's verdict).
-Depends on: 1, 3, 4.
+Depends on: 1, 3, 4, 9.
 
 ### Wave C
 
@@ -728,14 +972,17 @@ user's leave).**
 Not a worker task: real paid agents on the user's logins.
 Steps:
 1. The user, at their terminal: `scripts/host_trial.sh --host claude-code
-   --allow-real-agent`; then, in the trial, `<trial>/bin/pm model add
-   astra --preset codex --model-id gpt-6.2-astra` and the same for `sol`
-   (`gpt-6.2-sol`, or the id the user's account shows); `<trial>/bin/pm
-   model test sol`.
+   --allow-real-agent` (which now discovers and registers the Codex
+   models, task 9); `<trial>/bin/pm model list` shows `gpt-6.2-sol` and
+   `gpt-6.2-astra` among them, unverified; `<trial>/bin/pm model test
+   gpt-6.2-sol`.
 2. A Claude Code PM session on the trial project, goal of three tasks:
    one with no model (project default `opus`, an Agent-tool sub-agent),
-   one with `--model astra`, one with `--model sol` (both `pm worker
-   launch`, runner `codex`, `sandbox: none`).
+   one with `--model gpt-6.2-astra`, one with `--model gpt-6.2-sol` (both `pm worker
+   launch`, runner `codex`, `sandbox: none`), with `max_workers` 1 and
+   `pm project slots gpt-6.2-sol 1` (so the Opus and astra tasks share
+   the one shared slot, and sol has its own: the line and a refusal at
+   the limit are part of the evidence).
 3. All reviewed and merged by the PM; sprint closed.
 Evidence to collect, into `docs/hosts-checklist.md`'s results (steps 9
 and 11, Claude Code column) and the task's verdict: `pm route --sprint
@@ -747,15 +994,18 @@ codex transcript's first and last 20 lines (`pm worker logs`); `git -C
 request wait` output that returned with `workers_ended`; screenshots of
 the cards and the runs table.
 Done when: the three tasks are merged, each run's model and runner are
-right in `pm run list`, and both codex runs show tokens. Then, if the
+right in `pm run list`, both codex runs show tokens, and both Codex
+models now show as verified. Then, if the
 user wants it, the same with `--host codex` (the Opus task through
 `--runner claude`).
-Depends on: 1 to 7.
+Depends on: 1 to 7, 9 and 10.
 
 ## 9. Probes for the PM to run
 
-None was run for this spike: they start a real `codex` on the user's
-login, which a worker may not do.
+None was run for this spike: 9.1 and 9.2 start a real `codex` on the
+user's login, which a worker may not do. (`codex --help`, its
+subcommands' help and `codex debug models --bundled` were run, with a
+temp `HOME` and `CODEX_HOME`: no session, no login, no network.)
 
 ### 9.1 Does the new command line commit? (before wave C, after task 1)
 
@@ -773,13 +1023,23 @@ git -C <trial>/project log --oneline main..pm/cli
 Passes when the worker exits 0 and `pm/cli` has its commit. (`--force`
 abandons worker run 2's open run.)
 
-### 9.2 Is the user's second model id right?
+(9.1 types the id `gpt-6.2-astra` only because it runs before task 9;
+afterwards the trial registers it by discovery.)
 
-`<trial>/bin/pm model add sol --preset codex --model-id gpt-6.2-sol`,
-then a one-line task launched on it. A refused id shows Codex's message
-in the failed run's verdict (task 2) or, before task 2, in `pm worker logs
-<slug>`; the user then gives the id their Codex shows (`codex` interactive,
-`/model`).
+### 9.2 Does the user's login see the same catalog?
+
+Free, before task 9 is built: at the user's terminal (their real
+`CODEX_HOME`, so the refresh uses their login; it runs no model):
+
+```sh
+codex debug models | python3 -c 'import json,sys; [print(m["slug"], m.get("visibility")) for m in json.load(sys.stdin)["models"]]'
+```
+
+Passes when `gpt-6.2-sol` and `gpt-6.2-astra` are listed with
+`visibility` `list`, and `gpt-5-codex` is not (worker run 1's refusal).
+If the refreshed list differs from the bundled one, task 9's fixture
+keeps the shape only; nothing else changes. If the command fails, record
+its error: task 9's fallback to `--bundled` is then the normal path.
 
 ### 9.3 Does a worker launched from a Claude Code PM write `.git`?
 
@@ -815,8 +1075,24 @@ permission error, record it: the fix is the PM's Bash setting, not pm.
   give pm a second way to author commits.
 - **Hard-coding the sandbox flag in the template:** rejected; the sandbox
   is the model's `options.sandbox`.
-- **Per-runner worker slots or dollar caps:** rejected (6.1, 6.2); a time
-  cap applies to every runner instead.
+- **Worker slots per runner:** rejected for slots per model (6.1), as the
+  user spoke ("max 4 sol").
+- **Slot counts in the model's options:** rejected; the registry is
+  shared by every project, and slots are a project's (6.1).
+- **A full pool borrowing another's free slots:** rejected; it would run
+  a task on a model it wasn't routed to (3.6).
+- **The PM picking which tasks go to sol by its own judgement:**
+  rejected for a visible size rule (6.1).
+- **Dollar caps per runner:** rejected (6.2); a time cap applies to every
+  runner instead.
+- **Registering Codex models by hand-typed ids:** rejected by the user
+  ("make codex register their models"); `pm model discover codex` (2.1).
+  `pm model add --preset codex` stays for models Codex's catalog lacks.
+- **Asking a model (`codex exec`) to list the ids it can run as:**
+  rejected while `codex debug models` exists: it costs a run, needs the
+  user's leave, and gives a model's claim instead of Codex's catalog. The
+  fallback if a later Codex drops `debug models`: a one-off `codex exec`
+  with the user's leave, each id registered unverified.
 - **Polling `pm worker ps` in the PM's loop as the only notice** (today's
   skill): rejected for `workers_ended` in `pm request wait`, which the PM
   already keeps running; a Claude Code PM would otherwise sleep through a
