@@ -28,11 +28,19 @@ export function banners() {
   return out;
 }
 
+function keyFocus(n) {
+  try { return n.matches(":focus-visible"); } catch (e) { return true; }
+}
+
 export function placeFab() {
   var fab = $("new-task-fab"), aside = false, h = window.innerHeight;
   if (!fab) return;
-  // Never while it has focus: a key press must not lose its place.
-  if (phone() && fab.getClientRects().length && document.activeElement !== fab) {
+  // Never while it has keyboard focus: a key press must not lose its place.
+  // Focus a tap left on it doesn't count (phone-fab-covers-needs-form):
+  // closing the Ask the PM box hands focus back to the button, and it then
+  // stayed over the Needs you strip, an open answer form's Send and image
+  // tiles included, at every scroll position until focus moved on.
+  if (phone() && fab.getClientRects().length && (document.activeElement !== fab || !keyFocus(fab))) {
     aside = banners().some(function (n) { var r = n.getBoundingClientRect(); return r.top < h && r.bottom > h - BAND; });
   }
   if (fab.classList.contains("is-aside") !== aside) fab.classList.toggle("is-aside", aside);
@@ -47,6 +55,9 @@ function soon() {
 function bind() {
   window.addEventListener("scroll", soon, { passive: true });
   window.addEventListener("resize", soon);
+  // Focus leaving the button (Tab on, a tap elsewhere) or reaching it.
+  document.addEventListener("focusin", soon);
+  document.addEventListener("focusout", soon);
   // The banners move without a scroll when the header grows (Filters
   // opened) or one of them does (Show all, the advice card coming).
   if (window.ResizeObserver) {

@@ -1,0 +1,2 @@
+section: Fixed
+- Phone: the floating Ask the PM button no longer stays over the Needs you strip, an open answer form's Send answer and its image tiles after you ask the PM something. Closing the Ask the PM box hands focus back to the button, and while it had focus it never stepped aside for the strip, at any scroll position. Now only keyboard focus keeps it in place (so a key press doesn't lose its place), and it steps aside again as soon as focus moves on. `tests/test_phone_fab_covers_needs_form.py` checks it in Chrome at 390 px, light and dark.

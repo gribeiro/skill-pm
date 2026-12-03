@@ -11,8 +11,8 @@
 import { el, feature } from "/core.js";
 import { announce } from "/keys.js";
 import { syncChildren } from "/reconcile.js";
-import { ACCEPT, LABEL, MAX_COUNT, TOO_MANY, changed, entries, forget, listDrafts, nextLocal, precheck,
-         removeDraft, setDrafts, tick, upload, watch } from "/needs-images-data.js";
+import { ACCEPT, LABEL, MAX_COUNT, NOT_IMAGE, SVG, changed, entries, forget, limitWords, listDrafts, nextLocal,
+         precheck, removeDraft, setDrafts, tick, upload, watch } from "/needs-images-data.js";
 
 export var NOTE = "Images aren't checked for secrets: crop out keys, passwords and personal details before you add one.";
 export var DROP_HINT = "Drop to add the image";
@@ -48,12 +48,29 @@ export function imageControl(opts) {
   node.append(list, row, msg, hint, input);
 
   var tiles = {}, subs = [], focusAfter = null;
+  // The message under the control says one thing at a time and goes when
+  // it no longer applies: the next add, a remove, a Send (whose refusal,
+  // such as "Keep it" with images, is about something else) or another
+  // message replaces it. `said` counts those, so words worked out after
+  // one of them (a batch's left-out files, read in the background) are
+  // dropped; `limit` is a batch stopped at MAX_COUNT, worded again as the
+  // count changes (limitWords).
+  var said = 0, limit = null;
 
   function items() { return entries(project, key); }
   function counted() { return items().filter(function (e) { return e.state !== "failed"; }).length; }
   function say(text) {
-    msg.textContent = text;
+    said++;
+    limit = null;
+    if (msg.textContent !== text) msg.textContent = text;
     msg.hidden = !text;
+  }
+  function sayLimit() {
+    if (!limit) return;
+    var text = limitWords(limit, counted() >= MAX_COUNT);
+    if (msg.textContent !== text) msg.textContent = text;
+    msg.hidden = false;
+    return text;
   }
 
   function tileFor(e) {
@@ -112,6 +129,7 @@ export function imageControl(opts) {
     Object.keys(tiles).forEach(function (k) { if (!shown[k]) delete tiles[k]; });
     syncChildren(list, lis);
     list.hidden = !lis.length;
+    sayLimit();
     if (focusAfter) {
       var f = focusAfter;
       focusAfter = null;
@@ -123,20 +141,25 @@ export function imageControl(opts) {
 
   watch(project, key, render);
 
-  function addFiles(files) {
+  // A batch (one paste, drop or choice): files go in while there is room;
+  // the rest are left out and told in one message (limitWords), shown once
+  // their first bytes are read and announced after the batch's own
+  // "Image added" lines, so those don't cut it off.
+  function addFiles(files, quiet) {
     files = Array.prototype.slice.call(files || []);
     if (!files.length) return;
     say("");
+    // The form's own message (a refusal of Send) is about what was there
+    // before: as with a choice changed, it goes. The file chooser's own
+    // change event already says so.
+    if (!quiet) node.dispatchEvent(new Event("change", { bubbles: true }));
+    var mine = said, left = [], going = [];
     files.forEach(function (file) {
-      if (counted() >= MAX_COUNT) {
-        say(TOO_MANY);
-        announce(TOO_MANY);
-        return;
-      }
+      if (counted() >= MAX_COUNT) { left.push(file); return; }
       var e = { local: nextLocal(), state: "uploading", error: "", since: 0 };
       items().push(e);
       changed(project, key);
-      precheck(file).then(function (words) {
+      going.push(precheck(file).then(function (words) {
         if (words) throw new Error(words);
         return upload(project, key, file);
       }).then(function (img) {
@@ -149,6 +172,20 @@ export function imageControl(opts) {
         e.error = (x && x.message) || String(x);
         changed(project, key);
         announce(e.error);
+      }));
+    });
+    if (!left.length) return;
+    var b = { total: files.length, left: left.length, wrong: 0, svg: 0 };
+    Promise.all(left.map(precheck)).then(function (why) {
+      if (said !== mine) return;
+      why.forEach(function (w) {
+        if (w === SVG || w === NOT_IMAGE) b.wrong++;
+        if (w === SVG) b.svg++;
+      });
+      limit = b;
+      sayLimit();
+      return Promise.all(going).then(function () {
+        if (limit === b) announce(sayLimit());
       });
     });
   }
@@ -179,9 +216,11 @@ export function imageControl(opts) {
 
   add.addEventListener("click", function () { input.click(); });
   input.addEventListener("change", function () {
-    addFiles(input.files);
+    addFiles(input.files, true);
     input.value = "";
   });
+  // A Send (and its refusals) is about the answer as it is now.
+  if (opts.zone) opts.zone.addEventListener("submit", function () { say(""); }, true);
 
   var zone = opts.zone || node, depth = 0;
   function hasFiles(ev) {
