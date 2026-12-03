@@ -90,7 +90,7 @@ ALLOWED = [
     ("README_AGENTS.md", "| `pm worker launch SLUG [--model NAME] "
      "[--runner claude", RUNNER),
     ("README_AGENTS.md", "(turns and cost for `claude`, tokens for `codex`)", RUNNER),
-    ("README_AGENTS.md", "(a readable summary for `claude`'s stream-json)",
+    ("README_AGENTS.md", "(a readable summary for `claude`'s stream-json and",
      RUNNER),
     ("README_AGENTS.md", "- **On exit.** A worker that exits 0", RUNNER),
     ("README_AGENTS.md", "- **Runners.** The model's `runner` picks one",
@@ -271,8 +271,7 @@ ALLOWED = [
     ("pmtool/squad_runtime.py", "print the claude argv", LEADS),
     ("pmtool/squad_runtime.py", "claude executable %r not found", LEADS),
     ("pmtool/squad_runtime.py", "refusing to pass %r to claude", LEADS),
-    ("pmtool/worker_cli.py", "(summary for claude, raw tail otherwise)",
-     RUNNER),
+    ("pmtool/worker_cli.py", "(summary for claude and", RUNNER),
     ("pmtool/worker_runtime.py", "pass --runner claude to run it headless "
      "through the claude program", RUNNER),
     ("pmtool/codex_sandbox.py", "between it and the rest of your machine, "

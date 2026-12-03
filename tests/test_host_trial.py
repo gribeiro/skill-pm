@@ -36,6 +36,7 @@ WRITERS = ("mkdir", "ln", "mv", "git", "mktemp", "rm")
 
 FAKE_CODEX = r'''#!/bin/sh
 # Fake `codex exec`: reads the brief, writes the CLI task, commits it.
+[ "$1 $2" = "login status" ] && exit 0   # the login check: logged in
 cat > /dev/null
 cat > textkit/__main__.py <<'EOF'
 import sys
