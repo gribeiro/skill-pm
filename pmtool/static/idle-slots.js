@@ -5,9 +5,14 @@
 // sprint, 2 in planned sprints)." and, when the PM stated a hold (pm pm hold
 // --reason), "The PM is holding them since 14:02 (until 14:32): <reason>".
 // The hold never hides the free slots: both show. Nothing shows when all is
-// well. Inside the strip under the goal (after the sprint update's line)
-// while the strip shows open, else on its own just after it (no sprint
-// shown, or the phone's folded strip, which hides all but its head).
+// well. With worker slots per model (pm project slots) a line per pool with
+// free slots, the shared pool first: "1 of 3 shared worker slots free, ..."
+// and "2 of 4 gpt-6.2-sol worker slots free, 3 tasks ready for it (...).",
+// then each full pool tasks wait for ("gpt-6.2-sol: 4 of 4 worker slots in
+// use; 1 task waits for it."). Inside the strip under the goal (after the
+// sprint update's line) while the strip shows open, else on its own just
+// after it (no sprint shown, or the phone's folded strip, which hides all
+// but its head).
 // Data: GET /api/projects/<p>/slots, again when an event may change it
 // (runs, moves, sprints, holds) and every minute (a hold lapses by itself).
 // Text is set with textContent only: the reason is the PM's words.
@@ -37,21 +42,49 @@ eventKind("slots_hold_clear", { board: false, sentence: function (d) {
   return [(d.by === "you" ? "You" : "The PM") + " ended the hold on free worker slots"];
 } });
 
+// One pool's count line. `who` names the pool ("" with no per-model slots:
+// the line as it always was; "shared " or "<model> "); `forIt` after "ready".
+function countText(e, who, forIt) {
+  var where = [];
+  if (e.ready_here_count) where.push(e.ready_here_count + " in the active sprint");
+  if (e.ready_in_planned_count) where.push(e.ready_in_planned_count + " in planned sprints");
+  return e.free + " of " + e.max_workers + " " + who + (e.max_workers === 1 ? "worker slot" : "worker slots") +
+         " free, " + plural(e.ready, "task", "tasks") + " ready" + forIt + (where.length ? " (" + where.join(", ") + ")" : "") + ".";
+}
+
+// Every pool, shared first (pmtool/model_slots.py): each entry, a hold's
+// held_pools, and the full pools tasks wait for (said once).
+function pools(d) {
+  var flat = [], full = [], seen = {};
+  (d.pools || []).forEach(function (e) {
+    [e].concat(e.held_pools || []).forEach(function (x) { flat.push(x); });
+    (e.full_pools || []).forEach(function (f) {
+      if (!seen[f.model]) { seen[f.model] = 1; full.push(f); }
+    });
+  });
+  return { flat: flat, full: full };
+}
+
 // The lines for a payload: [] when all is well.
 export function slotLines(d) {
   var e = d && d.idle_slots, out = [];
   if (!e) return out;
-  var where = [];
-  if (e.ready_here_count) where.push(e.ready_here_count + " in the active sprint");
-  if (e.ready_in_planned_count) where.push(e.ready_in_planned_count + " in planned sprints");
-  out.push({ cls: "idle-slots-count", text: e.free + " of " + plural(e.max_workers, "worker slot", "worker slots") +
-             " free, " + plural(e.ready, "task", "tasks") + " ready" + (where.length ? " (" + where.join(", ") + ")" : "") + "." });
+  var ps = d.pools && d.pools.length ? pools(d) : { flat: [e], full: [] };
+  ps.flat.forEach(function (p) {
+    var named = "model" in p;
+    out.push({ cls: "idle-slots-count", text: countText(p, !named ? "" : p.model == null ? "shared " : p.model + " ",
+                                                         named && p.model != null ? " for it" : "") });
+  });
+  ps.full.forEach(function (f) {
+    out.push({ cls: "idle-slots-full", text: f.model + ": " + f.running + " of " +
+               plural(f.slots, "worker slot", "worker slots") + " in use; " + plural(f.waiting, "task waits", "tasks wait") + " for it." });
+  });
   var h = e.hold || (d && d.hold);
   if (h) {
     out.push({ cls: "idle-slots-hold", text: (h.by === "you" ? "You are holding them" : "The PM is holding them") +
                " since " + clock(h.since) + " (until " + clock(h.until) + "): " + String(h.reason || "no reason given") });
   }
-  (e.stale_runs || []).forEach(function (r) {
+  ps.flat.reduce(function (a, p) { return a.concat(p.stale_runs || []); }, []).forEach(function (r) {
     out.push({ cls: "idle-slots-stale", text: "The run on " + r.slug + " has been open " + r.hours + " h" +
                (r.seen_alive_until ? "; the PM saw it alive (until " + clock(r.seen_alive_until) + ")."
                                    : " with no live worker: pm recover checks it.") });
