@@ -257,6 +257,8 @@ ALLOWED = [
     ("docs/spikes/mixed-model-routing.md", None, RECORD),
     ("docs/spikes/skill-board.md", "existing *claude* or *codex* login", RUNNER),
     ("docs/spikes/skill-board.md", "headless Claude profile", RUNNER),
+    ("docs/spikes/skill-schedules.md", "Claude remaining-budget flag, Codex "
+     "captured estimate", RUNNER),
     ("docs/spikes/skill-board.md", "its runner is Claude-only", ASSISTANT),
     ("docs/spikes/skill-board.md", "Reuse the worker Claude stream profile", RUNNER),
     ("docs/spikes/skill-board.md", "Parse the latest cumulative Claude result",
