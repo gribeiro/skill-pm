@@ -16,16 +16,16 @@ import { fillSetup, isSetup, setupLine } from "/needs-setup.js";
 
 export var openKey = { key: null };
 
-var KIND_BADGE = { squad: "Question", request: "Your request", ask: null, setup: "In a terminal" };
+var KIND_BADGE = { squad: "Question", request: "Your request", skill: "Saved job needs you", ask: null, setup: "In a terminal" };
 
 // The text of the row's second line: "The PM asks: Merge this?".
 export function askLine(item) {
   if (isSetup(item)) return setupLine(item);
-  return item.asker.label + " asks: " + item.question;
+  return item.kind === "skill" ? item.question : item.asker.label + " asks: " + item.question;
 }
 
 function choiceLabels(item) {
-  if (item.questions.length !== 1) return [];
+  if (item.kind === "skill" || item.questions.length !== 1) return [];
   var q = item.questions[0];
   return q.options.filter(function (o) { return !o.open; }).map(function (o) { return o.label; })
     .concat(q.other ? ["Other"] : []);
@@ -37,7 +37,8 @@ export function fillRow(li, b, item, ctx) {
   if (isSetup(item)) { fillSetup(li, b, item); return; }
   var row = el("div", "needs-line"), line = el("span", "needs-row-ask");
   if (item) {
-    line.append(el("span", "needs-asker", item.asker.label + " asks:"), " ", el("span", "needs-q", item.question));
+    if (item.kind !== "skill") line.append(el("span", "needs-asker", item.asker.label + " asks:"), " ");
+    line.append(el("span", "needs-q", item.question));
     var note = ui.questionImagesNote && ui.questionImagesNote(item); // question-images.js
     if (note) line.append(" ", note);
   } else {
@@ -70,6 +71,7 @@ export function fillRow(li, b, item, ctx) {
     if (panel.hidden) openPanel(li, b, item, ctx, 0); else closePanel(li, b, true);
   });
   b.addEventListener("keydown", function (e) {
+    if (item.kind === "skill") return;
     var n = Number(e.key);
     if (!(n >= 1 && n <= 9) || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
@@ -103,7 +105,7 @@ function openPanel(li, b, item, ctx, pick, quiet) {
 
 function focusFirst(form) {
   var inp = form.querySelector("input[name]:checked") || form.querySelector("input[name]");
-  if (inp) inp.focus({ preventScroll: false });
+  (inp || form.querySelector(".skill-answer-field, [tabindex]"))?.focus({ preventScroll: false });
 }
 
 export function closePanel(li, b, refocus) {
@@ -118,6 +120,7 @@ export function closePanel(li, b, refocus) {
 
 function sent(res, item, ctx) {
   openKey.key = null;
+  if (item.kind === "skill") { announce(res.said); ctx.afterSend(item); return; }
   // To a lead stopped by you: stored, not woken (the POST's `held`).
   announce("Sent: " + (res.choice || "your answer") + (res.images ? ", " + imageCount(res.images) : "") + ". " +
            (res.held || res.said || "") +

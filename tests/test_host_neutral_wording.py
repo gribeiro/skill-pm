@@ -132,6 +132,15 @@ ALLOWED = [
     ("docs/agent-guard.md", "launched the real `claude` it found on "
      "`PATH`", BINARY),
     ("docs/agent-guard.md", "`claude` (squad", BINARY),
+    ("docs/agent-guard.md", "`claude` or `codex` through `agent_guard.which` "
+     "before the run is claimed", BINARY),
+    ("docs/skill-board.md", "stock `claude` or `codex` program, exactly as",
+     RUNNER),
+    ("docs/skill-board.md", "- Claude: `claude -p --model ID", RUNNER),
+    ("docs/skill-board.md", "reported (Claude) or estimated from the "
+     "registry price (Codex)", RUNNER),
+    ("docs/skill-board.md", "goes on stdin for Claude too (`claude -p`",
+     RUNNER),
     ("docs/agent-guard.md", "leads, the `claude` worker runner", BINARY),
     ("docs/agent-guard.md", "pm did not start the real claude", BINARY),
     ("docs/agent-guard.md", "`PM_CLAUDE_BIN=/nonexistent/claude`", BINARY),

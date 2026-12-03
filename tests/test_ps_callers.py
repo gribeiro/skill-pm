@@ -58,6 +58,7 @@ READERS = {
     "assistant.py": ({"assistant"}, {"_wrapper_alive"}),
     "squad_reach.py": (set(), {"_waker", "_lead_now"}),
     "request_wait.py": (set(), {"_ppid_of"}),
+    "skill_runtime.py": (set(), {"_wrapper_state"}),
 }
 
 UNKNOWN = "passes no answer on (unknown / None)"
@@ -134,6 +135,20 @@ CALLERS = {
         "unknown=False: not confirmed, so not signalled",
     ("assistant.py", "_settle", "squad_runtime.is_claude"):
         "False: not confirmed, so not signalled",
+    # Skill board saved job runs (pmtool/skill_runtime.py)
+    ("skill_runtime.py", "_claim", "squad_runtime.ps_started"):
+        "no start time recorded: the wrapper is then known by its pid and "
+        "command line only",
+    ("skill_runtime.py", "_wrapper_state", "worker_runtime.wrapper_check"):
+        "'unknown', passed on",
+    ("skill_runtime.py", "_wrapper_state", "squad_runtime.ps_started"):
+        "'unknown', passed on",
+    ("skill_runtime.py", "settle", "skill_runtime._wrapper_state"):
+        "the run stays as it is (running or stopping): the next reader "
+        "asks again",
+    ("skill_runtime.py", "_signal", "skill_runtime._wrapper_state"):
+        "nothing is signalled; Stop reports stopping and a later read "
+        "signals once ps answers",
     # the board server
     ("server.py", "_serve_check", "squad_runtime.ps_command"): UNKNOWN,
     ("server.py", "_is_serve_process", "server._serve_check"):

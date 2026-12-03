@@ -5,23 +5,18 @@ from functools import partial
 from sqlite3 import OperationalError
 
 from pmtool import db, roadmap, roadmap_cli, roadmap_order
-from pmtool import roadmap_run, text_mask
+from pmtool import roadmap_run, text_mask, tui_frame, tui_keys
 from pmtool.sprint_label import sprint_label
 
 
-try:
-    import curses
-except ImportError:  # The CLI refuses here, but the pure model is importable.
-    curses = None
-
-UP = (getattr(curses, "KEY_UP", None), "k")
-DOWN = (getattr(curses, "KEY_DOWN", None), "j")
-ENTER = ("\n", "\r", getattr(curses, "KEY_ENTER", None))
-KEY_LEFT = getattr(curses, "KEY_LEFT", None)
-KEY_RIGHT = getattr(curses, "KEY_RIGHT", None)
-KEY_HOME = getattr(curses, "KEY_HOME", None)
-KEY_BACKSPACE = getattr(curses, "KEY_BACKSPACE", None)
-ESC = "\x1b"
+UP = ("up", "k")
+DOWN = ("down", "j")
+ENTER = ("enter",)
+KEY_LEFT = "left"
+KEY_RIGHT = "right"
+KEY_HOME = "home"
+ESC = "esc"
+LIMITS = {"write": 16000, "position": 8, "other": 1000}
 MOVES = {"u": ("by_step", -1), "d": ("by_step", 1), "t": ("top", True)}
 
 
@@ -44,6 +39,7 @@ class Screen:
     message: int | None = None  # None follows the newest message
     notice: str = ""
     draft: str = ""
+    kept: str = ""  # the message to the product owner, while out of its box
     questions: Questions | None = None
     confirm: tuple = ()
     last_move: int | None = None
@@ -193,23 +189,20 @@ def _scroll(screen, key):
 
 
 def _edit(screen, key):
-    if key in (KEY_BACKSPACE, "\b", "\x7f"):
-        return replace(screen, draft=screen.draft[:-1], notice="")
-    if key == "\x0f" and screen.mode == "write" and len(screen.draft) < 16000:
-        return replace(screen, draft=screen.draft + "\n", notice="")
-    if key == "\x15":  # Ctrl+U
-        return replace(screen, draft="", notice="")
-    if isinstance(key, str) and key.isprintable():
-        limit = {"write": 16000, "position": 8, "other": 1000}[screen.mode]
-        if len(screen.draft) < limit:
-            return replace(screen, draft=screen.draft + key, notice="")
-    return screen
+    typed = tui_keys.Draft(screen.draft, len(screen.draft))
+    draft = typed.edit(key, multiline=screen.mode == "write", limit=LIMITS[screen.mode])
+    if draft.text == typed.text:
+        return screen
+    return replace(screen, draft=draft.text, notice="")
 
 
 def _input_key(screen, key, act):
     if key == ESC:
-        return act(_mode(screen, "questions" if screen.mode == "other" else "goals",
-                         draft=""))
+        if screen.mode == "write":  # leave the box, keep the draft
+            return act(_mode(screen, "goals", draft="", kept=screen.draft))
+        if screen.mode == "other":  # keep your words, as Enter does
+            return _input_key(screen, "enter", act)
+        return act(_mode(screen, "goals", draft=""))
     if key not in ENTER:
         return act(_edit(screen, key))
     if screen.mode == "write":
@@ -249,7 +242,7 @@ def _question_key(screen, key, act):
     return act(_scroll(screen, key))
 
 
-def handle_key(state, key):
+def handle_key(state, key, width=80, height=24):
     """Handle Roadmap keys, or return None to let the shell handle the key."""
     screen = state.roadmap
     if screen is None:
@@ -292,7 +285,7 @@ def handle_key(state, key):
     if key == "d":
         return act(_mode(screen, "dialogue", message=None))
     if key == "w":
-        return act(_mode(screen, "write", draft=""))
+        return act(_mode(screen, "write", draft=screen.kept, kept=""))
     if key == "f":
         return act(_start_questions(screen))
     if key == "s":
@@ -450,7 +443,14 @@ def captures_shell_keys(screen):
     return screen.mode in ("write", "other", "position", "confirm", "questions", "move")
 
 
-def render(screen, width, room, line, escape):
+def render(state, width, room, theme=None):
+    """The Roadmap's rows, or None before its first poll."""
+    if state.roadmap is None:
+        return None
+    return render_screen(state.roadmap, width, room, tui_frame.line, tui_frame.ESCAPE)
+
+
+def render_screen(screen, width, room, line, escape):
     """Return terminal rows without accessing the store or terminal."""
     mode = screen.mode
     notice = (list(_wrap(screen.notice, width, line, escape))[:2]
@@ -521,3 +521,14 @@ def render(screen, width, room, line, escape):
             if len(rows) > slots and mode == "confirm":
                 footer = ("↑↓ Read   " + footer[0],)
     return (body + notice + [line(text, width) for text in footer])[:room]
+
+
+def _refresh(conn, state):
+    # Like the board, settle and read only while the user looks at it.
+    return refresh(conn, state) if state.screen == "r" else state
+
+
+SCREEN = tui_frame.Screen(
+    key="r", name="Roadmap", empty="No goals.", render=render,
+    handle_key=handle_key, refresh=_refresh,
+    modal=lambda state: state.roadmap is not None and captures_shell_keys(state.roadmap))

@@ -64,7 +64,8 @@ print(json.dumps({"rc": rc, "out": out.getvalue(), "compiled": compiled,
 # the plugin kernel and its hooks (mounted only when a plugin can run:
 # cli._READS), argparse's colours when nothing can show them.
 EVERY = ("curses", "_curses", "pmtool.tui_cli", "pmtool.tui_model",
-         "pmtool.tui_render", "pmtool.tui_terminal", "pmtool.server", "pmtool.routes", "http.server", "http.client",
+         "pmtool.tui_render", "pmtool.tui_terminal", "pmtool.tui_frame",
+         "pmtool.tui_keys", "pmtool.server", "pmtool.routes", "http.server", "http.client",
          "socketserver", "ssl", "urllib.request", "concurrent.futures",
          "logging", "pmtool.worker_runtime", "pmtool.model_registry",
          "pmtool.plugins.kernel", "pmtool.plugins.hooks", "_colorize",

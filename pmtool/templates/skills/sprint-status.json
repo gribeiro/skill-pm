@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "title": "Write the sprint’s status",
+  "description": "Post a short status update on the active sprint.",
+  "instructions": "Read the active sprint and its task counts, current tasks and recent updates. Write one status update with the sprint goal, counts by status, what moved, and blockers or next steps. State when the records provide too little evidence. Use off-track if the records say the goal will be missed, at-risk if blockers threaten the goal, and on-track otherwise. Ask one focused question if the update depends on a decision only the user can make. Post once to the captured active sprint and summarize the posted update.",
+  "commands": ["skill ask", "skill done", "sprint show", "sprint update", "task list", "task show"],
+  "read_folders": [],
+  "write_folders": [],
+  "model": null,
+  "max_minutes": 10,
+  "budget_cents": null
+}

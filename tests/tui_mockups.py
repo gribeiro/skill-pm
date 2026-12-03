@@ -1,0 +1,210 @@
+"""Design B's mockups, cut from docs/spikes/tui-design-mockups-screens.md.
+
+Each line is exactly as drawn there. The last row of a whole screen ends
+with a space: its last cell, which the app leaves empty.
+"""
+
+# Design B, Board, 80x24.
+BOARD_80 = (
+    " SkillPM  ▌Board▐   Ask the PM 1    Roadmap 2                              demo ",
+    " Board polish  █████░░░░░░░░░░░░░░░ 7/29 done · 4 running · 7 blocked           ",
+    "╔═ ◉ Needs you 12 ═════════════════════════════════════════════════════════════╗",
+    "║ Pick the terminal app's layout before the design pass starts — Which layout… ║",
+    "║    1 Panes   2 Columns   3 Table   e Your words   Enter Send                 ║",
+    "╚═══════════════════════════════════════════════════════ [ ] Question 1 of 12 ═╝",
+    "  Backlog 5 │▌In progress 5▐│ Review 5 │ Done 7 │ Blocked 7                     ",
+    "› ▶ P0 Validate squad scopes (2)                                                ",
+    "        pm · ● run 1 · 6 min                                                    ",
+    "                                                                                ",
+    "  ▶ P1 Board favicon                                                            ",
+    "        you · web · ● run 1 · 6 min · ◉ needs you                               ",
+    "                                                                                ",
+    "  ▶ P1 Phone layout for lanes (2)                                               ",
+    "        pm · web                                                                ",
+    "                                                                                ",
+    "  ▶ P2 Validate squad scopes                                                    ",
+    "        you · core · ◉ needs you                                                ",
+    "                                                                                ",
+    "  ▶ P2 Card drag between lanes (2)                                              ",
+    "        worker · core · ● run 1 · 6 min                                         ",
+    "                                                                                ",
+    "                                                                                ",
+    " ←→ Lane  ↑↓ Card  Enter Open  < > Move card  1-3 Answer  [ ] Question  ? Keys  ",
+)
+
+# Design B, Board, 80x24, no colour and no Unicode.
+BOARD_80_ASCII = (
+    " SkillPM  [Board]   Ask the PM 1    Roadmap 2                              demo ",
+    " Board polish  #####............... 7/29 done - 4 running - 7 blocked           ",
+    "+= ! Needs you 12 =============================================================+",
+    "# Pick the terminal app's layout before the design pass starts - Which layout~ #",
+    "#    1 Panes   2 Columns   3 Table   e Your words   Enter Send                 #",
+    "+======================================================= [ ] Question 1 of 12 =+",
+    "  Backlog 5 |[In progress 5]| Review 5 | Done 7 | Blocked 7                     ",
+    "> + P0 Validate squad scopes (2)                                                ",
+    "        pm - @ run 1 - 6 min                                                    ",
+    "                                                                                ",
+    "  + P1 Board favicon                                                            ",
+    "        you - web - @ run 1 - 6 min - ! needs you                               ",
+    "                                                                                ",
+    "  + P1 Phone layout for lanes (2)                                               ",
+    "        pm - web                                                                ",
+    "                                                                                ",
+    "  + P2 Validate squad scopes                                                    ",
+    "        you - core - ! needs you                                                ",
+    "                                                                                ",
+    "  + P2 Card drag between lanes (2)                                              ",
+    "        worker - core - @ run 1 - 6 min                                         ",
+    "                                                                                ",
+    "                                                                                ",
+    " <> Lane  ^v Card  Enter Open  < > Move card  1-3 Answer  [ ] Question  ? Keys  ",
+)
+
+# Design B, an opened task, 80x24: the sheet over the dimmed Board.
+TASK_80 = (
+    " SkillPM  ▌Board▐   Ask the PM 1    Roadmap 2                              demo ",
+    " B╔═ Task ═══════════════════════════════════════════════════════════════════╗  ",
+    "╔═║ Retro summary when a sprint closes, with carried and rework counts       ║═╗",
+    "║ ║ t06-retro-summary-when-a-spr · Backlog · P2 · you · Board polish · core  ║ ║",
+    "║ ║                                                                          ║ ║",
+    "╚═║ ◉ The PM asks, 1d ago: This is yours: what next?                         ║═╝",
+    "  ║  1 ( ) Done                    Moves it to Done; the PM hears about it.  ║  ",
+    "› ║  2 ( ) Hand it back to the PM  The PM picks it up. Say why in the box.   ║  ",
+    "  ║  3 ( ) Keep it                 It stays with you and leaves this list u… ║  ",
+    "  ║                                                                          ║  ",
+    "  ║ ─ Detail ─────────────────────────────────────────────────────────────── ║  ",
+    "  ║ Demo task 6.                                                             ║  ",
+    "  ║                                                                          ║  ",
+    "  ║ ─ Notes ──────────────────────────────────────────────────────────────── ║  ",
+    "  ║ No notes.                                                                ║  ",
+    "  ║                                                                          ║  ",
+    "  ║ ─ Thread 1 ───────────────────────────────────────────────────────────── ║  ",
+    "  ║ you · 2026-12-03 04:18                                                   ║  ",
+    "  ║ Keep the carried count, drop the chart.                                  ║  ",
+    "  ║                                                                          ║  ",
+    "  ║                                                                          ║  ",
+    "  ║                                                                          ║  ",
+    "  ╚═══════════════════════════════════════════════════════ Lines 1-18 of 21 ═╝  ",
+    " ↑↓ Scroll  1-3 Choose  S Status  P Priority  c Comment  Esc Close  ? Keys      ",
+)
+
+# Design B, Board, 160x45: rows 10-43, columns 0-79 (Backlog and In progress).
+LANES_160 = (
+    "┌─ ○ Backlog 5 ────────────────────────┐╔═ ▶ In progress 5 ════════════════════╗",
+    "│  ○ P0 Worker model per squad         │║› ▶ P0 Validate squad scopes (2)      ║",
+    "│        worker                        │║        pm · ● run 1 · 6 min          ║",
+    "│                                      │║                                      ║",
+    "│  ○ P0 Retro summary when a sprint    │║  ▶ P1 Board favicon                  ║",
+    "│        closes, with carried and rewo…│║        you · web · ● run 1 · 6 min ·…║",
+    "│        pm                            │║                                      ║",
+    "│                                      │║  ▶ P1 Phone layout for lanes (2)     ║",
+    "│  ○ P1 Sprint picker on the board (2) │║        pm · web                      ║",
+    "│        pm · web                      │║                                      ║",
+    "│                                      │║  ▶ P2 Validate squad scopes          ║",
+    "│  ○ P2 Retro summary when a sprint    │║        you · core · ◉ needs you      ║",
+    "│        closes, with carried and rewo…│║                                      ║",
+    "│        you · core · ◉ needs you      │║  ▶ P2 Card drag between lanes (2)    ║",
+    "│                                      │║        worker · core · ● run 1 · 6 m…║",
+    "│  ○ P2 Faster ready-task query (2)    │║                                      ║",
+    "│        you · core · ◉ needs you      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "│                                      │║                                      ║",
+    "└──────────────────────────────────────┘╚══════════════════════════════════════╝",
+)
+
+# Design B, Board, 160x45: the tab bar and the sprint band.
+TOP_160 = (
+    " SkillPM  ▌Board▐   Ask the PM 1    Roadmap 2                                                                                                              demo ",
+    " Sprint Board polish  ██████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  7 of 29 done  ·  4 running (3 slots)  ·  7 blocked  ·  5 in review  ·  s Sprint  p Project      ",
+)
+
+# Design B, Ask the PM, 80x24: rows 0, 6-12 and 18-22.
+ASK_80 = (
+    " SkillPM   Board   ▌Ask the PM 1▐   Roadmap 2                              demo ",
+    " ┌─ The assistant asks · round 1 of 3 ────────────────────────────────────────┐ ",
+    " │ Look at both failed runs or only the last one?                             │ ",
+    " │  1 ( ) Both                                                                │ ",
+    " │  2 ( ) Last only                                                           │ ",
+    " │  o     Other…                                                              │ ",
+    " │                                                                            │ ",
+    " └─────────────────────────────────────────────────── 1-2 Choose  Enter Send ─┘ ",
+    "┌─ Ask the PM ─────────────────────────────────────────────────────────────────┐",
+    "│ Ask the PM something new…                                                    │",
+    "│                                                                              │",
+    "│ Enter Send · Ctrl+O New line                                                 │",
+    "└──────────────────────────────────────────────────────────────────────────────┘",
+)
+
+# Design B, Roadmap, 80x24: rows 0, 3 and 17-23.
+ROADMAP_80 = (
+    " SkillPM   Board    Ask the PM 1   ▌Roadmap 2▐                             demo ",
+    " ▌Proposed 2▐│ Approved 1 │ Planned 1 │ Removed 1                               ",
+    "┌─ Product owner · idle ───────────────────────────────────────────────────────┐",
+    "│ Product owner                                                                │",
+    "│   I proposed four goals in order, phones first, and one suggestion of mine.  │",
+    "│   I left out a server rewrite: nothing in your vision needs it.              │",
+    "│ w Write  f Answer  d Open the dialogue                                       │",
+    "└───────────────────────────────────────────────────────────────────── d Open ─┘",
+    " ←→ State  ↑↓ Goal  p Approve  x Remove  m Move  w Write  d Dialogue  ? Keys    ",
+)
+
+# Design B, the keys page, 80x24.
+HELP_80 = (
+    " SkillPM  ▌Board▐   Ask the PM 1    Roadmap 2                              Keys ",
+    " Keys · press a key to try it, Esc to go back                                   ",
+    "                                                                                ",
+    "   Everywhere                                                                   ",
+    "     b a r   Switch screen                                                      ",
+    "     Tab     Next pane                                                          ",
+    "     n       Ask the PM                                                         ",
+    "     /       Filter the list                                                    ",
+    "     ?       These keys                                                         ",
+    "     q       Quit                                                               ",
+    "                                                                                ",
+    "   Board                                                                        ",
+    "     ←→ ↑↓   Lane, card                                                         ",
+    "     Enter   Open the card                                                      ",
+    "     < >     Move the card a lane                                               ",
+    "     1-9 e   Answer, your words                                                 ",
+    "     [ ]     Previous, next question                                            ",
+    "     S P A   Status, priority, owner                                            ",
+    "     c z     Comment, take back                                                 ",
+    "                                                                                ",
+    "   Ask the PM and Roadmap: ↓ scroll for more                                    ",
+    "                                                                                ",
+    "                                                                                ",
+    " ↑↓ Scroll  Esc Back  q Quit                                                    ",
+)
+
+# Design B, the keys page, 160x45: rows 0-13 and 44 (the rest is blank).
+HELP_160 = (
+    " SkillPM  ▌Board▐   Ask the PM 1    Roadmap 2                                                                                                              Keys ",
+    " Keys · press a key to try it, Esc to go back                                                                                                                   ",
+    "                                                                                                                                                                ",
+    "   Everywhere                              Board                                   Ask the PM                              Roadmap                              ",
+    "     b a r   Switch screen                   ←→ ↑↓   Lane, card                      n       New request                     p u     Approve/unapprove          ",
+    "     Tab     Next pane                       Enter   Open the card                   1-4 o   Choose, other                   x       Remove a goal              ",
+    "     n       Ask the PM                      < >     Move the card a lane            Enter   Send                            m z     Move, undo move            ",
+    "     /       Filter the list                 1-9 e   Answer, your words              Ctrl+O  New line                        w f     Write, answer              ",
+    "     ?       These keys                      [ ]     Previous, next question         R       Retry failed one                s       Start or retry             ",
+    "     q       Quit                            S P A   Status, priority, owner         z       Drop its new tasks              e       Edit the vision            ",
+    "                                             c z     Comment, take back                                                      h R     Removed, restore           ",
+    "                                                                                                                                                                ",
+    "   Every compose box: Enter sends, Ctrl+O starts a new line, Esc leaves and keeps the draft.                                                                    ",
+    "   Writes that cannot be taken back (merge, drop, remove a goal) ask you first.                                                                                 ",
+    " Esc Back  q Quit                                                                                                                                               ",
+)

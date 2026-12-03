@@ -2849,6 +2849,13 @@ def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
     argv = list(argv)
+    from pmtool import hosts
+    if hosts.is_skill():
+        # A Skill board saved job run: its own gate and typed commands, in
+        # this process, before the parser, plugins and global options, with
+        # no way back to the general dispatcher (docs/skill-board.md, 4).
+        from pmtool import skill_commands
+        return skill_commands.main(argv)
     off = _plugins_off(argv)
     deferred = []  # a read's plugin mount, waiting (_mount_plugins)
     # Git answers that can't change during this command are asked once

@@ -185,7 +185,7 @@ class TuiRoadmapTest(unittest.TestCase):
         roadmap.say(self.conn, PROJECT, "I can propose a smaller first sprint.", by=roadmap.OWNER)
         self.state = refresh(self.conn, self.state)
         self.assertIn("I can propose a smaller first sprint.", self.screen_text())
-        self.keys(shell.curses.KEY_LEFT)
+        self.keys("left")
         self.assertIn("a q ? r", self.screen_text())
 
         roadmap.ask(self.conn, PROJECT, [

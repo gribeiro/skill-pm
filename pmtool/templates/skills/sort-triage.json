@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "title": "Sort new triage items",
+  "description": "Turn clear findings into backlog tasks and link clear duplicates.",
+  "instructions": "Read the first 25 new triage items and look for matching tasks in the project. Act on at most 10 items. Mark an item a duplicate only when an existing task describes the same problem. Accept a clear, actionable item into the unscheduled backlog if you can rule out a duplicate from the records you saw. Leave unclear or uncertain items new. If one decision needs the user's answer to proceed, ask one focused question. Report counts of items examined, accepted, marked duplicate and left new, including why items were left. Use only the recorded actions for the counts.",
+  "commands": ["skill ask", "skill done", "task list", "task show", "triage accept", "triage duplicate", "triage list", "triage show"],
+  "read_folders": [],
+  "write_folders": [],
+  "model": null,
+  "max_minutes": 10,
+  "budget_cents": null
+}
