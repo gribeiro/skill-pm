@@ -18,7 +18,7 @@ user's real agent.
 
 ## The rule
 
-pm refuses to start an agent binary when all three hold:
+pm refuses to start an agent binary when all of these hold:
 
 1. **The binary was found under its default name.** `claude` (squad
    leads, the `claude` worker runner, the request assistant, the
@@ -42,6 +42,25 @@ pm refuses to start an agent binary when all three hold:
    set. It is refused under an agent marker (`CLAUDECODE`, `PM_AGENT`,
    `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT`): it is for the user at their
    own terminal. When it is used, pm says so on stderr once per process.
+4. **The user didn't allow it for this host trial.** A host trial
+   (`scripts/host_trial.sh`, [hosts-checklist.md](hosts-checklist.md))
+   runs a real host session on a temporary pm home, and its step 9 needs
+   that session to start a real agent with `pm worker launch`. The
+   environment variable can't serve: the session is an agent, and pm can't
+   tell a variable the user put in its environment from one the agent
+   set in its own command. So the opt-in is made when the trial is
+   prepared: `host_trial.sh --allow-real-agent`, refused under an agent
+   marker or without a terminal on stdin, writes `"allow_real_agent":
+   true` in the trial's `trial.json`. pm allows the launch, under an agent
+   marker too, when `PM_HOME` is the `pmhome` folder that a
+   `trial.json` beside it (`format: skillpm-host-trial`) names, with the
+   same `PM_DB` when that is set, and that flag is `true`; it says so on
+   stderr once per process. A trial without it is refused with how its
+   user gives it (below). What this cannot stop: an agent that edits
+   `trial.json` by hand, or runs the script with its markers removed and
+   a pseudo-terminal; the trial's prompt forbids both, and the opt-in
+   counts only for a trial's own pm home, never for a test's or a
+   worker's.
 
 What keeps working: the installed app (`~/.skillpm/app` links the main
 checkout, a plain clone, and `HOME` is the user's); a user running pm from
@@ -62,6 +81,11 @@ terminal
 ```
 
 (or `its code runs from the git worktree <path>` for the second case).
+In a host trial prepared without the opt-in, the end names the trial
+instead: `...; it is the host trial in <trial>, prepared without the
+real-agent opt-in: to let a trial start real agents, prepare a new one at
+your own terminal with scripts/host_trial.sh --allow-real-agent (an agent
+session cannot give it)`.
 The caller gets what a failed launch gives, with no traceback:
 
 | launcher | where the sentence shows |
