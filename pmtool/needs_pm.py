@@ -54,6 +54,13 @@ roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
   ``pm request wait`` returns for it only after a grace period and once
   per situation (:func:`pmtool.idle_slots.wake`).
 
+* ``workers_ended``: workers started with ``pm worker launch`` that ended
+  while their run is still open (:func:`pmtool.workers_ended.for_needs_pm`):
+  ``{slug, run, model, runner, status, exit_code, commits, transcript}``.
+  ``pm worker ps`` closing a failed one, or ``pm run finish``, clears it;
+  ``pm request wait`` returns once per ended worker
+  (:func:`pmtool.workers_ended.gate`).
+
 An item with ``counts: false`` is shown and not counted in ``count``.
 
 Each kind is one entry of :data:`KINDS`: add a kind by adding a function
@@ -161,6 +168,13 @@ def _idle_slots(conn, project, hint, data):
     return idle_slots.for_needs_pm(conn, project)
 
 
+def _workers_ended(conn, project, hint, data):
+    """Launched workers that ended, their run still open: no statement
+    when no worker ended (a stat of each running one's exit file)."""
+    from pmtool import workers_ended
+    return workers_ended.for_needs_pm(conn, project)
+
+
 def _answers(conn, project, hint, data):
     """The user's answers in Needs you the PM hasn't read: one statement
     when nobody ever answered."""
@@ -177,6 +191,7 @@ KINDS = (
     ("roadmap_order", _roadmap_order),
     ("squads", _squads),
     ("idle_slots", _idle_slots),
+    ("workers_ended", _workers_ended),
 )
 
 
@@ -202,7 +217,7 @@ def shown(n):
 # The kinds summary_line and pm request wait's text have their own words
 # for; any other kind in KINDS is shown by other_kinds, from the data.
 WORDED = ("answers", "requests", "from_user", "roadmap_to_plan",
-          "roadmap_order", "squads", "idle_slots")
+          "roadmap_order", "squads", "idle_slots", "workers_ended")
 
 
 def other_kinds(n):
@@ -247,6 +262,11 @@ TEXT_DECISIONS = {
     "squads": ((), "the squad's name (a checked slug) and message ids"),
     "idle_slots": (("hold",), "counts, checked task slugs and times; the "
                    "hold's reason is quoted (idle_slots.held_line)"),
+    "workers_ended": ((), "the task's slug (checked), run, status, exit "
+                      "code, commit count and transcript path are pm's; "
+                      "the model and runner, read from the worker's state "
+                      "file, go through ref_fence.ident (workers_ended."
+                      "line)"),
 }
 
 
@@ -292,6 +312,9 @@ def summary_line(n, user=None):
             and e.get("counts") is not False]
     for e in idle:
         todo.append(idle_slots.todo(e))
+    if n.get("workers_ended"):
+        from pmtool import workers_ended
+        todo.append(workers_ended.TODO)
     from pmtool import needs_ask
     for a in n.get("answers", []):
         bits.append(needs_ask.line(a, user=user))
@@ -316,6 +339,9 @@ def summary_line(n, user=None):
                        "" if s["unread"] == 1 else "s"))
     for e in idle:
         bits.append(idle_slots.facts(e))
+    for w in n.get("workers_ended", []):
+        from pmtool import workers_ended
+        bits.append(workers_ended.line(w, user=user))
     for kind, items in other_kinds(n):
         bits.append("%s: %s" % (kind_label(kind), ", ".join(
             item_quote(i, user=user) for i in items)))
