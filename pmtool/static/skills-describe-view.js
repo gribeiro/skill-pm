@@ -64,7 +64,7 @@ function clock(since) {
 export function statusText(v, sending) {
   if (sending) return sending;
   if (v.status !== "running" || !v.run?.started) return v.label;
-  return v.label.replace(/…$/, "") + " · " + clock(v.run.started);
+  return v.label.replace(/…$/, "") + ", " + clock(v.run.started);
 }
 
 export function statusLine(v, sending) {
@@ -277,7 +277,7 @@ export function draftList(rows, onPick) {
     b.dataset.tone = TONE[r.status];
     b.dataset.id = r.id;
     b.append(el("span", "req-state", r.label), el("span", "req-body", r.title || r.description),
-      el("span", "req-meta", "#" + r.id + " · " + ago(r.updated || r.created)));
+      el("span", "req-meta", "#" + r.id + ", " + ago(r.updated || r.created)));
     b.addEventListener("click", () => onPick(r));
     li.append(b);
     ul.append(li);
