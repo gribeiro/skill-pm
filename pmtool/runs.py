@@ -7,7 +7,9 @@ seconds}``. ``run`` numbers the starts of a task from 1. A task has at most
 one open run (a start with no finish). A ``run_transcript`` event ``{run,
 transcript}`` or ``{run, archive}`` records where a run's agent transcript
 is, or its compacted copy (:mod:`pmtool.transcripts`); a ``transcript``
-in the ``run_start`` data counts too. Standard library only.
+in the ``run_start`` data counts too. Its ``model_used`` (when the
+transcript names a model, :mod:`pmtool.run_model`) is the model the run
+actually ran on. Standard library only.
 """
 
 import json
@@ -62,13 +64,13 @@ def _pair(events):
                          "model": d.get("model"), "note": d.get("note"),
                          "routed_model": d.get("routed_model"),
                          "routed_by": d.get("routed_by"),
-                         "verdict": None,
+                         "verdict": None, "model_used": None,
                          "transcript": d.get("transcript"), "archive": None})
             continue
         if e["kind"] == TRANSCRIPT:
             match = [r for r in runs if r["run"] == d.get("run")]
             if match:
-                for k in ("transcript", "archive"):
+                for k in ("transcript", "archive", "model_used"):
                     if d.get(k):
                         match[-1][k] = d[k]
             continue
@@ -90,10 +92,13 @@ def _pair(events):
 
 def list_runs(conn, project, slug):
     """``[{run, started, finished, outcome, seconds, model, verdict,
-    note, transcript, archive, routed_model, routed_by}]`` for the task,
-    oldest first. ``model`` is the model the run used; ``routed_model``
-    and ``routed_by`` what routing chose when it started (None for runs
-    from before routing; see :mod:`pmtool.routing`).
+    note, transcript, archive, routed_model, routed_by, model_used}]`` for
+    the task, oldest first. ``model`` is the model the run was started on
+    (``inherit`` for a Codex or Antigravity sub-agent on the session's own
+    model); ``model_used`` the one its transcript names (None until a
+    transcript naming one is attached or archived; :mod:`pmtool.run_model`);
+    ``routed_model`` and ``routed_by`` what routing chose when it started
+    (None for runs from before routing; see :mod:`pmtool.routing`).
     ``finished``, ``outcome`` and ``seconds`` are None while a run is open;
     ``transcript`` / ``archive`` are paths or None."""
     t = _task(conn, project, slug)

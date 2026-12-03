@@ -55,7 +55,7 @@ import stat
 import threading
 import time
 
-from pmtool import db, run_usage, runs, transcript_codex, \
+from pmtool import db, run_model, run_usage, runs, transcript_codex, \
     transcript_mask, transcript_plain
 
 KINDS = ("text", "tool_call", "tool_result", "error", "system", "final",
@@ -852,7 +852,9 @@ def record(conn, project, slug, path, run=None):
     """Record ``path`` as the transcript of run ``run`` of the task (default:
     the open run, else the latest finished one). Stores the resolved path
     (an Agent tool ``output_file`` is a symlink into ``~/.claude/projects``,
-    which outlives the temp folder). Returns ``{run, transcript, exists}``."""
+    which outlives the temp folder). Returns ``{run, transcript, exists,
+    model_used}``: ``model_used`` is the model the file names (recorded on
+    the run, :mod:`pmtool.run_model`), else None."""
     t = runs._task(conn, project, slug)
     run_list = runs.list_runs(conn, project, t["slug"])
     if not run_list:
@@ -863,12 +865,16 @@ def record(conn, project, slug, path, run=None):
         r = (open_runs or run_list)[-1]
     else:
         r = _pick(run_list, run)
-    real = resolve(path, allowed_roots(conn))
+    roots = allowed_roots(conn)
+    real = resolve(path, roots)
     if os.path.lexists(real) and not os.path.isfile(real):
         raise ValueError("transcript %s is not a regular file" % path)
     data = {"run": r["run"], "transcript": real}
+    used = run_model.used_model(real, roots)
+    if used:
+        data["model_used"] = used
     db.log_event(conn, project, "run_transcript", t["id"], data)
-    return dict(data, exists=os.path.isfile(real))
+    return dict(data, exists=os.path.isfile(real), model_used=used)
 
 
 def _archive_dir(project, conn=None):
@@ -909,7 +915,9 @@ def archive_run(conn, project, task, run_row, cap=ARCHIVE_CAP):
     """Copy run ``run_row``'s transcript, compacted (masked, long texts cut,
     at most ``cap`` bytes), to ``<db dir>/transcripts/<project>/
     <slug>-run<N>.jsonl`` and log it. Never raises: returns ``{path, items,
-    dropped, bytes}``, or ``{error}`` (e.g. the file is gone)."""
+    dropped, bytes, model_used}`` (``model_used``: the model the source
+    names, also logged; :mod:`pmtool.run_model`), or ``{error}`` (e.g.
+    the file is gone)."""
     src = run_row.get("transcript")
     if not src:
         return {"error": "no transcript recorded"}
@@ -943,11 +951,14 @@ def archive_run(conn, project, task, run_row, cap=ARCHIVE_CAP):
                 os.unlink(tmp)
             raise
         size = os.path.getsize(dest)
-        db.log_event(conn, project, "run_transcript", task["id"],
-                     {"run": run_row["run"], "archive": dest,
-                      "items": len(items), "dropped": drop, "bytes": size})
+        data = {"run": run_row["run"], "archive": dest,
+                "items": len(items), "dropped": drop, "bytes": size}
+        used = run_model.used_model(src, roots)
+        if used:
+            data["model_used"] = used
+        db.log_event(conn, project, "run_transcript", task["id"], data)
         return {"path": dest, "items": len(items), "dropped": drop,
-                "bytes": size}
+                "bytes": size, "model_used": used}
     except Exception as e:  # noqa: BLE001 - finishing a run must not fail
         return {"error": "couldn't archive the transcript: %s" % e}
 
@@ -972,6 +983,7 @@ def run_exit(transcript, started=None, roots=None):
 
 def _run_view(r):
     return {"run": r["run"], "model": r.get("model"),
+            "model_used": r.get("model_used"),
             "started": r.get("started"), "finished": r.get("finished"),
             "outcome": r.get("outcome"), "open": r.get("finished") is None,
             "seconds": r.get("seconds"),
