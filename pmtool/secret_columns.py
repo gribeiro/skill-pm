@@ -57,6 +57,8 @@ COLUMNS = {
         "state": (OPAQUE, "connection state enum"),
         "content": (OPAQUE, "source content enum"), "paused": (OPAQUE, "boolean"),
         "proposed_digest": (OPAQUE, "source bundle digest"),
+        "proposal_project": _PROJECT, "proposer_task": (IDENT, "task slug"),
+        "proposer": (OPAQUE, "caller role or hash of the proposing session"),
         "approved_digest": (OPAQUE, "source bundle digest"),
         "checks_json": (OPAQUE, "conformance booleans and counts"),
         "last_try_json": (OPAQUE, "fixed reason and counts"),

@@ -3,7 +3,7 @@
 import json
 import os
 
-from pmtool import db, prefs
+from pmtool import db, lan_rules, prefs
 from pmtool.routes import HTTPError, route
 
 EVENTS_DEFAULT_LIMIT = 100
@@ -72,7 +72,12 @@ def events(req):
                 EVENTS_MAX_LIMIT)
     since = int_param(query, "since", None)
     skip = [k for k in (query.get("skip") or "").split(",") if k][:100]
+    local = lan_rules.this_computer(req)
+    if not local:
+        skip.append("skill_source_change")
     glob = GLOBAL_KINDS if project else ()
+    if not local:
+        glob = tuple(kind for kind in glob if kind != "skill_source_change")
     # The board's All projects leaves out hidden projects (settings-hide-
     # projects); latest_id still counts every event.
     unseen = (db.hidden_projects(conn)

@@ -27,7 +27,6 @@ def _read_files(path):
         if set(os.listdir(fd)) != set(FILES):
             raise ValueError
         remaining = LIMIT
-        digest = hashlib.sha256()
         files = {}
         for name in FILES:
             handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
@@ -40,9 +39,16 @@ def _read_files(path):
             if remaining < 0:
                 raise ValueError
             files[name] = content.decode("utf-8")
-            # The same encoding and ordering as plugins.state.digest.
-            digest.update(name.encode() + b"\0" + str(len(content)).encode() + b"\0" + content)
-        return files, "sha256:" + digest.hexdigest()
+        return files, digest_files({name: value.encode("utf-8") for name, value in files.items()})
+
+
+def digest_files(files):
+    """Use the same framing and path order as plugins.state.digest."""
+    digest = hashlib.sha256()
+    for name in FILES:
+        content = files[name]
+        digest.update(name.encode() + b"\0" + str(len(content)).encode() + b"\0" + content)
+    return "sha256:" + digest.hexdigest()
 
 
 @contextmanager

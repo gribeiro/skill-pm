@@ -286,6 +286,8 @@ class SkillSourceStore(CLITestCase):
         store = source_secrets.get_backend(copy)
         original = source_secrets.get_backend(self.dbfile)
         account = source_secrets.account(source["name"], "password")
+        with mock.patch.dict(os.environ, {"PM_DB": str(copy), "PM_SECRETS": "keychain"}):
+            self.assertEqual(self.j("source", "status", source["name"])["state"], "needs_secret")
         for backend in (store, original):
             backend.set_key(account, token)
             backend.set_key("another-source/password", "fixture-key")

@@ -65,13 +65,17 @@ def status(db_path, name, keys):
     return {key: backend.has_key(account(name, key)) for key in keys}
 
 
+class MissingSecret(ValueError):
+    pass
+
+
 def resolve(db_path, name, keys):
     backend = get_backend(db_path)
     result = {}
     for key in keys:
         value = backend.get_key(account(name, key))
         if value is None:
-            raise ValueError("%s needs its secret %s; ask the user to run pm source secret %s %s."
+            raise MissingSecret("%s needs its secret %s; ask the user to run pm source secret %s %s."
                              % (name, key, name, key))
         result[key] = _check_secret(value)
     return result

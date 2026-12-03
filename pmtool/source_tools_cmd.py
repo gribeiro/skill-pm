@@ -42,12 +42,16 @@ def _declared(conn, name, key):
         raise ValueError("Unknown source.")
     root = source_versions.directory(conn) / name
     for label in ("proposed", "approved"):
+        expected = row[label + "_digest"]
+        if not expected:
+            continue
         try:
             version = source_protocol.load_version(root / label, name=name)
         except source_records.SourceError:
             continue
-        if key in version.protocol.secrets:
-            return row["id"]
+        if (source_versions.digest_files(version.files) == expected
+                and key in version.protocol.secrets):
+            return row["id"], expected
     raise ValueError("That source does not declare this secret.")
 
 
@@ -68,6 +72,12 @@ def cmd_secret(ctx, args):
             source_secrets.store(path, args.name, args.key, value)
         else:
             source_secrets.remove(path, args.name, [args.key])
+        status = skill_sources.status(conn, args.name)
+        state = status["state"]
+        row = skill_sources.by_name(conn, args.name)
+        if state != row["state"] and state != "changed":
+            conn.execute("UPDATE skill_sources SET state=? WHERE id=?", (state, row["id"]))
+        skill_sources._event(conn)
     return {"name": args.name, "key": args.key, "set": present}, (
         "Source secret saved." if present else "Source secret removed.")
 

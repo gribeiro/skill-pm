@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from pmtool import cli, db, plugin_trust, secrets_store, source_run, source_secrets
+from pmtool import cli, db, plugin_trust, secrets_store, source_run, source_secrets, source_versions
 from pmtool import source_records as wire
 from tests.test_source_protocol import INGEST, MANIFEST, SINCE, UNTIL, write_version
 
@@ -39,10 +39,10 @@ class SourceSecretCase(unittest.TestCase):
         with contextlib.closing(db.connect(self.database)) as conn:
             self.add_source(conn)
 
-    @staticmethod
-    def add_source(conn):
-        conn.execute("INSERT INTO skill_sources (name, kind, state, content, created)"
-                     " VALUES ('fixture', 'program', 'proposed', 'other', ?)", (db.now(),))
+    def add_source(self, conn):
+        _, digest = source_versions.read(conn, "fixture", "proposed")
+        conn.execute("INSERT INTO skill_sources (name, kind, state, content, created, proposed_digest)"
+                     " VALUES ('fixture', 'program', 'proposed', 'other', ?, ?)", (db.now(), digest))
         conn.commit()
 
     @contextlib.contextmanager

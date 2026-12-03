@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 
-from pmtool import home, source_records as wire
+from pmtool import home, secrets_store, source_records as wire
 
 FETCH_SECONDS = 30
 MAP_SECONDS = 10
@@ -157,8 +157,16 @@ def _call(version, mode, request, *, deadline, pm_home, secrets, limit):
         status, raw, stderr = fixed_process(version, mode, request, deadline, cwd)
     if status == 124 and time.monotonic() >= deadline:
         raise wire.SourceError("timed_out")
-    return raw, check_output(version.protocol, mode, raw, status=status, stderr=stderr,
-                             secrets=secrets, limit=limit)
+    try:
+        return raw, check_output(version.protocol, mode, raw, status=status, stderr=stderr,
+                                 secrets=secrets, limit=limit)
+    except wire.SourceError as err:
+        if err.reason != "printed_secret":
+            text = stderr.decode("utf-8", errors="replace")
+            for secret in secrets:
+                text = secrets_store.redact(text, secret)
+            err.diagnostic = text
+        raise
 
 
 def fetch(version, since, until, secrets, *, deadline=None, pm_home=None):
@@ -194,12 +202,16 @@ def first_difference(left, right):
     return None
 
 
-def map_twice(version, items, since, until, **kwargs):
+def map_pair(version, items, since, until, **kwargs):
     raw, records = map_once(version, items, since, until, **kwargs)
     second, repeated = map_once(version, items, since, until, **kwargs)
     if raw != second:
         raise wire.SourceError("not_deterministic", locator=first_difference(records, repeated))
-    return records
+    return raw, records
+
+
+def map_twice(version, items, since, until, **kwargs):
+    return map_pair(version, items, since, until, **kwargs)[1]
 
 
 def run(version, since, until, secrets, *, limit=5, deadline=None, pm_home=None):

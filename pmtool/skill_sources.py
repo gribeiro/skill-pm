@@ -46,13 +46,29 @@ def by_name(conn, name):
     return row
 
 
-def grant(row):
-    return {field: row[field] for field in
-            ("id", "name", "kind", "content", "state", "approved_digest", "paused")}
+def changed_message(name):
+    return "%s changed since it was approved. It needs a new approval." % name
+
+
+def state(conn, row):
+    if not row["removed"] and row["kind"] == "program" and row["approved_digest"]:
+        try:
+            _, digest = source_versions.read(conn, row["name"], "approved")
+        except skills.Conflict:
+            return "changed"
+        if digest != row["approved_digest"]:
+            return "changed"
+    return row["state"]
+
+
+def grant(conn, row):
+    out = {field: row[field] for field in
+           ("id", "name", "kind", "content", "approved_digest", "paused")}
+    return dict(out, state=state(conn, row))
 
 
 def public(conn, row):
-    out = grant(row)
+    out = grant(conn, row)
     out["paused"] = bool(out["paused"])
     out.update({field: row[field] for field in ("proposed_digest", "created", "removed")})
     out["checks"] = json.loads(row["checks_json"] or "null")
@@ -78,10 +94,16 @@ def _version(conn, row, proposed):
     digest = row[version + "_digest"]
     if not digest:
         raise skills.Conflict("This source has no %s version." % version)
-    files, actual = source_versions.read(conn, row["name"], version)
+    try:
+        files, actual = source_versions.read(conn, row["name"], version)
+    except skills.Conflict:
+        if proposed:
+            raise
+        raise skills.Conflict(changed_message(row["name"])) from None
     if digest != actual:
-        raise skills.Conflict("%s changed since it was %s. Read it again." %
-                              (row["name"], version))
+        reason = ("%s changed since it was proposed. Read it again." % row["name"]
+                  if proposed else changed_message(row["name"]))
+        raise skills.Conflict(reason)
     return files, digest
 
 
@@ -89,13 +111,17 @@ def status(conn, name):
     row = by_name(conn, name)
     out = public(conn, row)
     keys = set()
+    active_keys = set()
     if row["kind"] == "program" and not row["removed"]:
         for proposed in (False, True):
             version = "proposed" if proposed else "approved"
             if row[version + "_digest"]:
                 try:
                     files, _ = _version(conn, row, proposed)
-                    keys.update(source_versions.manifest(files, name)["secrets"])
+                    declared = source_versions.manifest(files, name)["secrets"]
+                    keys.update(declared)
+                    if not proposed or not row["approved_digest"]:
+                        active_keys.update(declared)
                 except (skills.Conflict, skills.Invalid):
                     if not proposed or not row["approved_digest"]:
                         out["state"] = "changed"
@@ -105,6 +131,11 @@ def status(conn, name):
             out["secrets"] = source_secrets.status(model_registry.db_file(conn), name, sorted(keys))
         except (OSError, ValueError):
             raise skills.Conflict("Could not check the source secrets.") from None
+        if out["state"] != "changed":
+            if any(not out["secrets"][key] for key in active_keys):
+                out["state"] = "needs_secret"
+            elif out["state"] == "needs_secret":
+                out["state"] = "ready" if row["approved_digest"] else "proposed"
     return out
 
 
@@ -283,7 +314,7 @@ def source_ids(values):
 
 
 def grants(conn, project, job_id):
-    return [grant(row) for row in conn.execute(
+    return [grant(conn, row) for row in conn.execute(
         "SELECT s.* FROM skill_job_sources g JOIN skill_sources s ON s.id = g.source_id"
         " WHERE g.project = ? AND g.job_id = ? ORDER BY s.id", (project, job_id))]
 
@@ -297,7 +328,7 @@ def check_grants(conn, fields, previous, *, explicit=True):
             raise skills.Invalid("source_ids", UNKNOWN) from None
         if row["state"] == "removed" and explicit:
             raise skills.Conflict(REMOVED)
-        if source_id not in previous and (row["state"] != "ready" or row["paused"]):
+        if source_id not in previous and (state(conn, row) != "ready" or row["paused"]):
             raise skills.Conflict(access_message(row["name"]))
 
 
@@ -331,6 +362,8 @@ def run_disabled_reason(job):
     for source in job.get("sources", ()):
         if source.get("paused"):
             return "%s is paused." % source["name"]
+        if source["state"] == "changed":
+            return changed_message(source["name"])
         if source["state"] != "ready":
             return access_message(source["name"])
     return PROFILE_UNAVAILABLE

@@ -26,6 +26,7 @@ class SourceError(ValueError):
         self.field = field
         self.locator = locator
         self.meaning = meaning
+        self.diagnostic = ""
         message = reason
         if index is not None:
             message += " %s" % index

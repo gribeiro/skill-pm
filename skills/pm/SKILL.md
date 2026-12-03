@@ -111,6 +111,7 @@ All task state goes through `pm`. Always pass `--json` and parse the output; err
 | `pm skill list [--deleted]` / `pm skill show SLUG` | read the project’s Skill board saved jobs. Only the user may run `pm skill add`, `edit`, `copy` and `delete`. |
 | `pm source list` / `pm source status NAME` / `pm source show NAME [--proposed]` | Read source metadata or the protocol and code. |
 | `pm source add-folder NAME PATH --content TYPE` / `pm source pause NAME` / `pm source resume NAME` / `pm source remove NAME` | Manage saved-job sources as the PM or user. |
+| `pm source propose NAME --from FOLDER` / `pm source approve NAME DIGEST [--ack FLAG ...]` / `pm source try NAME` | Propose a checked ingest, approve as the proposal's PM or user, or try an approved source at the user's terminal. |
 | `pm skill history [SLUG] [--before RUN] [--limit N]` / `pm skill result RUN` | read saved job runs: state, model, usage and cost label, result, question and answer, and links to what each run changed. Only the user may run `pm skill run`, `stop` and `answer`: never start, stop or answer a saved job run yourself. |
 | `pm source check-output --from FOLDER --mode fetch\|map --file PATH` | validate a saved response against its protocol and return counts without showing records. |
 | `pm source secret NAME KEY [--remove]` | the user enters or removes a named source secret at their terminal. Never ask them to paste it into a conversation. |

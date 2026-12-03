@@ -4,19 +4,19 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
-import sys
 import tempfile
-import types
 import unittest
 from unittest import mock
 
-from pmtool import db, lan_rules, server, skill_sources, skills, text_mask
+from pmtool import db, lan_rules, server, skill_sources, skills, source_approve, text_mask
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_header_pin import Browser, shot
 from tests.test_server import ServerTestCase
 from tests.test_skill_sources_store import (
     JOB, PUBLIC, connect, folder, guard_keychain, program,
 )
+
+from tests.test_source_protocol import INGEST, ITEM, MANIFEST, write_version
 
 SOURCES = "/api/sources"
 EDITOR = ".skills-dialog[open]"
@@ -65,29 +65,31 @@ class SkillSourceRoutes(ServerTestCase):
         self.assertEqual((response.status, json.loads(raw)), (404, {"error": "Unknown source."}))
 
     def test_review_routes(self):
-        with closing(db.connect(self.dbfile)) as conn:
-            source = program(conn)
-        item = SOURCES + "/" + source["name"]
+        with tempfile.TemporaryDirectory() as tmp, closing(db.connect(self.dbfile)) as conn:
+            authoring = Path(tmp) / "draft"
+            write_version(authoring)
+            proposal = source_approve.propose(conn, "fixture", authoring, project="alpha")
+        item = SOURCES + "/fixture"
         show = self.get(item + "/show?proposed=1")
         self.assertEqual(set(show), {"protocol", "checks", "listing", "digest", "code"})
-        self.assertEqual(show["digest"], source["proposed_digest"])
+        self.assertEqual(show["digest"], proposal["digest"])
         self.assertIsNone(self.get(item)["approval"])
         for data, field in (({"digest": "bad", "acks": []}, "digest"),
                             ({"digest": show["digest"], "acks": [True]}, "acks"),
                             ({"digest": show["digest"], "acks": [1, 1]}, "acks")):
             self.assertEqual(self.post(item + "/approve", data, status=400)["field"], field)
-        approved = mock.Mock(return_value={"source": dict(source, state="ready")})
         request = {"digest": show["digest"], "acks": []}
-        with mock.patch.dict(sys.modules, {"pmtool.source_approve": None}):
-            self.assertEqual(self.post(item + "/approve", request, status=409),
-                             {"error": "Source approval is not available yet."})
-        with mock.patch.dict(sys.modules, {"pmtool.source_approve": types.SimpleNamespace(
-                approve=approved)}):
-            self.assertEqual(self.post(item + "/approve", request)["source"]["state"], "ready")
-        _, name, digest = approved.call_args.args
-        self.assertEqual((name, digest, approved.call_args.kwargs),
-                         (source["name"], request["digest"], {"acks": [], "approver": "user"}))
-        self.assertEqual(self.get(item)["state"], "proposed")
+        out = self.post(item + "/approve", request)
+        self.assertEqual(out["source"]["state"], "ready")
+        self.assertEqual(out["source"]["approval"]["approver"], "user")
+        self.assertNotIn(ITEM["body"], json.dumps(out))
+        self.assertEqual(self.get(item)["state"], "ready")
+        events = "/api/events?project=alpha"
+        find_approval = lambda result: any(ev["data"].get("action") == "approved"
+                                           for ev in result["events"])
+        self.assertTrue(find_approval(self.get(events)))
+        with mock.patch.object(lan_rules, "on_network", return_value=True):
+            self.assertFalse(find_approval(self.get(events)))
 
     def test_lan_origin_write_token_and_saved_job_role(self):
         choice = folder("/fixture")
@@ -291,6 +293,40 @@ class SkillSourcesInChrome(unittest.TestCase):
             with closing(db.connect(self.b.db_path)) as conn:
                 for source in (approved, waiting):
                     skill_sources.remove(conn, source["name"])
+
+    def test_approve_checked_program_and_read_activity(self):
+        name = "browser-proposal"
+        code = INGEST + "\nif False:\n    open('scratch.txt', 'w')\n"
+        with tempfile.TemporaryDirectory() as tmp, closing(db.connect(self.b.db_path)) as conn:
+            draft = Path(tmp) / "draft"
+            write_version(draft, code=code, manifest=dict(MANIFEST, name=name))
+            proposal = source_approve.propose(conn, name, draft, project="demo")
+        try:
+            self.enter("/settings/sources", 390, "dark")
+            approve = "button[aria-label='Approve for browser-proposal']"
+            self.wait("!!document.querySelector(%r)" % approve)
+            self.tap(approve)
+            checkbox = ".source-dialog input[type=checkbox]"
+            self.wait("!!document.querySelector(%r)" % checkbox)
+            self.assert_fit(390)
+            self.tap(checkbox)
+            self.wait("document.querySelector(%r)?.checked" % checkbox)
+            self.save_shot("approve-390-dark")
+            self.b.key("Tab")
+            self.b.key("Tab")
+            self.assert_focus(".source-dialog button[type=submit]")
+            self.b.key("Enter")
+            self.wait("!document.querySelector('.source-dialog[open]')")
+            self.wait("document.querySelector('.source-row')?.textContent.includes('Approved by you')")
+            self.enter("/", 1440, "dark")
+            version = proposal["digest"].removeprefix("sha256:")[:12]
+            sentence = "You approved the source %s (version %s). Read its protocol." % (name, version)
+            self.wait("document.querySelector('#activity')?.getBoundingClientRect().width > 0 && "
+                      "document.querySelector('#activity').innerText.includes(%r)" % sentence)
+            self.save_shot("approval-activity-1440-dark")
+        finally:
+            with closing(db.connect(self.b.db_path)) as conn:
+                skill_sources.remove(conn, name)
 
     def test_external_removal_preserves_the_open_draft_and_focus(self):
         b = self.b

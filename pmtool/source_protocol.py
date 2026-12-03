@@ -155,7 +155,7 @@ def parse(markdown, manifest):
     return protocol
 
 
-def load_version(folder, *, name=None):
+def load_version(folder, *, name=None, allow_sample=False):
     """Read exactly the three regular UTF-8 files through one pinned directory."""
     folder = Path(os.path.abspath(folder))
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -164,9 +164,13 @@ def load_version(folder, *, name=None):
     try:
         root = os.open(folder, flags | os.O_DIRECTORY)
         try:
-            if set(os.listdir(root)) != set(FILES):
+            entries = set(os.listdir(root))
+            allowed = set(FILES)
+            if allow_sample and "sample.json" in entries:
+                allowed.add("sample.json")
+            if entries != allowed:
                 raise _invalid("version files")
-            for filename in FILES:
+            for filename in sorted(allowed):
                 fd = os.open(filename, flags, dir_fd=root)
                 with os.fdopen(fd, "rb") as file:
                     info = os.fstat(file.fileno())
@@ -186,4 +190,11 @@ def load_version(folder, *, name=None):
     except (OSError, UnicodeError):
         raise _invalid("version files") from None
     manifest = parse_manifest(files["source.json"], name=name)
-    return Version(folder, manifest, parse(markdown, manifest), files)
+    protocol = parse(markdown, manifest)
+    sample = files.pop("sample.json", None)
+    if sample is not None:
+        sidecar = wire.shape(wire.decode(sample), ("items",))
+        rows = wire.validate_items(sidecar["items"], protocol, limit=5)
+        if wire.encode(rows) != wire.encode(protocol.sample_items):
+            raise _invalid("sample.json")
+    return Version(folder, manifest, protocol, files)
