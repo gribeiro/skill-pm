@@ -283,6 +283,7 @@ COMMANDS = {
     ("run", "archive-transcript"): ["run", "archive-transcript", "t-ready"],
     ("run", "list"): [["run", "list", "t-done"], ["run", "list", "t-ready"]],
     ("serve",): ["serve", "--status"],
+    ("tui",): ["tui"],
     ("squad", "add"): ["squad", "add", "api", "--goal", H("MKARGSQGOAL")],
     ("squad", "list"): ["squad", "list"],
     ("squad", "show"): [["squad", "show", "web"], ["squad", "show", "ops"]],
