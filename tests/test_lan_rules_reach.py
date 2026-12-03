@@ -43,6 +43,15 @@ NEVER_STARTS = {
     ("POST", "squads/<project>/<name>/read"):
         "marks the thread read through _do(kick=False); only a message or "
         "an answer (kick=True) wakes the lead",
+    # Settings > Models' Codex parts (pmtool/routes/model_discover.py): the
+    # codex program asked for its version, login and catalog through the
+    # guard with a timeout; never codex exec, no session.
+    ("POST", "model-discover/codex"):
+        "runs codex debug models and codex --version only",
+    ("POST", "model-discover/codex/register"):
+        "runs codex debug models and codex --version only",
+    ("POST", "models/<name>/test"):
+        "for a codex model, codex --version, login status and debug models",
 }
 
 

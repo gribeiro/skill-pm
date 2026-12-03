@@ -83,10 +83,18 @@ def remove_model(req):
 
 
 @route("POST", "models/<name>/test", doc="""``model_registry.test_model``
-       (body ``{}``)""")
+       (body ``{}``); a model on the codex runner gets pm model test's
+       program, login and catalog check instead""")
 @_secrets
 def test_model(req):
     model_api._check_fields(req.body, ())
+    from pmtool import model_cli
+    m = model_registry.get(req.conn, req.params["name"])
+    if m.get("runner") == "codex" and model_cli.runs_on_codex(m):
+        # As pm model test: an OpenAI model with no runner keeps the HTTP
+        # check (pmtool/routes/model_discover.py).
+        from pmtool.routes import model_discover
+        return model_discover.test_codex(req.conn, m)
     return model_registry.test_model(req.conn, req.params["name"])
 
 

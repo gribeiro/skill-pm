@@ -13,6 +13,7 @@ import { api, el, enc, errorText, feature, state, ui } from "/core.js";
 import { announce } from "/keys.js";
 import { settingsProject, settingsSection, storeProject } from "/settings.js";
 import { closeModelForm, openModelForm } from "/settings-model-form.js";
+import { codexTestText, isCodex } from "/settings-model-codex.js";
 
 export var PROVIDER_LABEL = { anthropic: "Anthropic", openai: "OpenAI",
                               "openai-compatible": "OpenAI-compatible / local", command: "Custom command" };
@@ -47,6 +48,7 @@ export function backendText(b) {
 export function keyState(m) {
   if (m.runner === "agent") return "No key needed: runs as the host's sub-agent";
   if (m.provider === "command") return "No key: runs a command";
+  if (isCodex(m) && !m.has_key) return "No key needed: uses the codex program's own login";
   var parts = [];
   if (m.api_key_env) parts.push("Uses $" + m.api_key_env);
   if (m.has_key) parts.push("Key saved" + (m.key_hint ? ", ends in " + m.key_hint : ""));
@@ -76,6 +78,7 @@ export function verifiedText(m) {
 
 // One line for a test result (POST /api/models/<name>/test).
 export function testText(r) {
+  if (r.runner === "codex") return codexTestText(r);
   if (!r.ok) return "Failed: " + (r.error || "unknown error");
   var out = "Works";
   if (r.status) out += ": HTTP " + r.status;
@@ -169,7 +172,7 @@ function modelRow(m, worker) {
   var head = el("div", "model-head");
   var h = el("h4", "model-name", m.name);
   h.id = "model-" + m.name.replace(/[^A-Za-z0-9_-]/g, "_") + "-h";
-  head.append(h, el("span", "model-provider", PROVIDER_LABEL[m.provider] || m.provider));
+  head.append(h, el("span", "model-provider", isCodex(m) ? "Codex" : PROVIDER_LABEL[m.provider] || m.provider));
   if (m.name === worker) head.append(el("span", "model-badge", "Workers use this"));
   li.append(head);
   var facts = el("dl", "model-facts"), seen = verifiedText(m);

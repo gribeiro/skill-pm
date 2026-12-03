@@ -11,11 +11,14 @@
 //     localStorage, the URL or a log. Afterwards the form shows only "Key
 //     saved, ends in abcd" with Replace and Remove;
 //   - Test (inline result), Save, Cancel. The server's errors go under the
-//     field they are about (its `field`, else read from the message).
+//     field they are about (its `field`, else read from the message);
+//   - the Codex choice (settings-model-codex.js): preset codex, no key, an
+//     optional model id, the full-access sentence and "Find Codex's models".
 import { api, el, enc, errorText, feature } from "/core.js";
 import { announce } from "/keys.js";
-import { HOSTS, backendText, modelsData, recordTest, storeModel, testText } from "/settings-models.js";
+import { HOSTS, backendText, loadModels, modelsData, recordTest, renderList, storeModel, testText } from "/settings-models.js";
 import { BASE_HINT, buildModelForm } from "/settings-model-build.js";
+import { buildCodex, isCodex } from "/settings-model-codex.js";
 
 var NAME_RE = /^[A-Za-z0-9._:-]{1,64}$/, ALIAS_RE = NAME_RE, ENV_RE = /^[A-Z_][A-Z0-9_]{0,127}$/, RUNNER_RE = /^[a-z0-9._-]{0,32}$/;
 
@@ -68,15 +71,16 @@ function provider() {
 }
 
 function sync() {
-  var p = provider(), f = form.f, http = p !== "command", env = f.useEnv.checked;
+  var p = provider(), f = form.f, codex = p === "codex", http = p !== "command" && !codex, env = http && f.useEnv.checked;
+  var m = form.model, saved = !!(m && m.has_key), keyed = http || (codex && saved);  // a Codex model's key only to replace or remove
   form.box.querySelector(".mf-presets").hidden = !http || p === "anthropic";
-  ["base_url", "keybox", "envbox"].forEach(function (k) { form.wrap[k].hidden = !http; });
-  ["command", "runner", "options"].forEach(function (k) { form.wrap[k].hidden = http; });
+  ["base_url", "envbox"].forEach(function (k) { form.wrap[k].hidden = !http; });
+  form.wrap.keybox.hidden = !keyed;
+  ["command", "runner", "options"].forEach(function (k) { form.wrap[k].hidden = p !== "command"; });
   f.base_url.placeholder = BASE_HINT[p] || "";
-  form.wrap.api_key_env.hidden = !http || !env;
-  var m = form.model, saved = !!(m && m.has_key);
-  form.keyHint.hidden = !http || env || !saved || form.replacing;
-  form.wrap.key.hidden = !http || env || (saved && !form.replacing);
+  form.wrap.api_key_env.hidden = !env;
+  form.keyHint.hidden = !keyed || env || !saved || form.replacing;
+  form.wrap.key.hidden = !keyed || env || (saved && !form.replacing);
   form.saveKey.hidden = !form.model || form.wrap.key.hidden;
   form.cancelKey.hidden = !form.replacing;
   form.keyHintText.textContent = saved ? "Key saved, ends in " + (m.key_hint || "…") : "";
@@ -84,12 +88,13 @@ function sync() {
     ", never in the board's database. Only its last 4 characters are shown.";
   form.fetch.hidden = !form.model || !http;
   form.test.hidden = !form.model;
+  form.codex.show(codex, m);
 }
 
 function fill(m) {
   var f = form.f, o = (m && m.options) || {};
   form.box.querySelectorAll('input[name="mf-provider"]').forEach(function (r) {
-    r.checked = r.value === (m ? m.provider : "openai");
+    r.checked = r.value === (isCodex(m) ? "codex" : m ? m.provider : "openai");
   });
   f.name.value = m ? m.name : "";
   f.name.readOnly = !!m;
@@ -111,6 +116,7 @@ function fill(m) {
   form.save.textContent = m ? "Save changes" : "Add model";
   form.result.textContent = "";
   form.ids.textContent = "";
+  form.codex.reset();
   clearErrors();
   sync();
 }
@@ -125,9 +131,15 @@ function values() {
     if (!NAME_RE.test(out.name)) bad.push(["name", "A name of 1 to 64 letters, digits, '.', '_', ':' or '-'."]);
     else if (modelsData().models.some(function (x) { return x.name === out.name; })) bad.push(["name", "A model named " + out.name + " already exists."]);
   }
-  if (!out.model_id) bad.push(["model_id", "A model id is required."]);
+  if (!out.model_id && p !== "codex") bad.push(["model_id", "A model id is required."]);
   else if (/\s/.test(out.model_id)) bad.push(["model_id", "The model id can't contain spaces."]);
-  if (p !== "command") {
+  if (p === "codex") {
+    // Preset codex: provider openai, runner codex, sandbox none, no key.
+    if (form.model) out.runner = "codex";
+    else { delete out.provider; out.preset = "codex"; }
+    if (form.model && form.model.provider === "command") out.options = {};
+  } else if (p !== "command") {
+    if (isCodex(form.model)) out.runner = "";
     out.base_url = f.base_url.value.trim();
     if (out.base_url && !/^https?:\/\/[^\s\/@]+/.test(out.base_url)) bad.push(["base_url", "An http:// or https:// URL with a host, without a user name or password."]);
     out.api_key_env = f.useEnv.checked ? f.api_key_env.value.trim() : "";
@@ -244,7 +256,8 @@ function removeKey() {
 
 function runTest(fetchList) {
   var name = form.model.name;
-  form.result.textContent = fetchList ? "Asking the provider for its models…" : "Testing…";
+  form.result.textContent = fetchList ? "Asking the provider for its models…" :
+    isCodex(form.model) ? "Checking the codex program, its login and its catalog…" : "Testing…";
   busy(true);
   api("POST", "/api/models/" + enc(name) + "/test", {}).then(function (r) {
     busy(false);
@@ -271,11 +284,16 @@ var HANDLERS = {
   cancelReplace: function () { form.replacing = false; form.f.key.value = ""; sync(); form.keyReplace.focus(); },
   removeKey: function () { removeKey(); },
   close: function () { closeModelForm(); },
+  refresh: function () { loadModels(true).then(function () { renderList(); }, function () {}); },
   say: function (msg) { announce(msg); }
 };
 
 export function openModelForm(box, model, done) {
-  if (!form || form.box.parentNode !== box) { box.textContent = ""; form = buildModelForm(box, HANDLERS); }
+  if (!form || form.box.parentNode !== box) {
+    box.textContent = "";
+    form = buildModelForm(box, HANDLERS);
+    form.codex = buildCodex(form, HANDLERS);
+  }
   form.model = model ? Object.assign({}, model) : null;
   form.done = done;
   form.opener = document.activeElement;
