@@ -9,7 +9,7 @@ ignored with a warning, and the session counts as itself."""
 
 import json
 
-from pmtool import hosts
+from pmtool import hosts, pm_gate
 from tests.test_hosts import ACTORS, COMMANDS, GATE_WORDS, WHO, Base
 from tests.test_server import ServerTestCase
 
@@ -72,7 +72,9 @@ class Subagents(Base):
                 rc, out, err = self.run_as(SUB, *argv)
                 refused = any(w in err for w in GATE_WORDS)
                 self.assertEqual(refused, rule[worker] == "R", err)
-                if refused:
+                # Saved-job changes are refused to every agent alike, in
+                # words that name no session.
+                if refused and pm_gate.USER_ONLY_TEXT not in err:
                     self.assertIn("a sub-agent of Codex session cx-pm-00", err)
         # --force-pm gives it nothing; it never claims.
         rc, _, err = self.run_as(SUB, "sprint", "close", "--force-pm")
