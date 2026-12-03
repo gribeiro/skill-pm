@@ -439,7 +439,15 @@ class TimeLimitTest(PreflightCase):
             d = self.launch_sol("--max-minutes", "1")
         self.wait_for(lambda: len(self.started_pids()) == 2)
         runner, child = self.started_pids()
+        task, finished = self.worker_finished()
+        self.assertEqual(finished["outcome"], "failed")
+        self.assertEqual((task["status"], task["owner"], task["notes"]),
+                         ("in_progress", "pm", "pm worker: stopped at the "
+                          "time limit (1 minute)"))
         r = self.wait_ended()
+        handoff, = self.handoffs()
+        self.assertEqual((handoff["kind"], handoff["data"]["run"]),
+                         ("update", 1))
         self.assertEqual((r["status"], r["stop_reason"], r["run_closed"]),
                          ("failed", "time_limit", 1))
         ex = json.load(open(os.path.join(os.path.dirname(d["transcript"]),

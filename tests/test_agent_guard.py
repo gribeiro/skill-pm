@@ -254,7 +254,8 @@ NOT_AGENTS = {
     ("update.py", "apply_in_new_process"): "pm update (pm itself)",
     ("worker_wrap.py", "main"):
         "the wrapped binary, which squad_runtime._spawn's guard approved",
-    ("worker_wrap.py", "_then"): "pm squad wake (pm itself)",
+    ("worker_wrap.py", "_callback"):
+        "pm squad wake or the worker completion callback (pm itself)",
     ("worker_wrap.py", "_start_watchdog"): "fork of the wrapper",
 }
 AGENT_START = ("squad_runtime.py", "_spawn")
