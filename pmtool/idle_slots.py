@@ -766,6 +766,39 @@ def _pool_facts(e):
     return s
 
 
+def pool_lines(es):
+    """Each pool's facts on a line of its own, the shared pool first, then
+    each full pool tasks wait for (``pm pm hold``'s text). ``es`` are
+    :func:`entries`: a hold's one entry gives its own pool and each of its
+    ``held_pools``. With no per-model slots: the one entry's :func:`facts`,
+    as before. A pool's line starts with a capital; a model's name is kept
+    as it is."""
+    if len(es) == 1 and "model" not in es[0]:
+        flat, full = es, []
+    else:
+        flat, full = [], []
+        for e in es:
+            for x in [e] + list(e.get("held_pools") or []):
+                flat.append(dict(x, held_pools=[], full_pools=[]))
+            for f in e.get("full_pools") or []:
+                if f not in full:
+                    full.append(f)
+    lines = [facts(e) for e in flat]
+    return [s[0].upper() + s[1:] for s in lines] + [full_text(f)
+                                                    for f in full]
+
+
+def todos(es):
+    """What to do about the entries ``es``, each sentence once however many
+    pools say it (:func:`todo`), in their order."""
+    out = []
+    for e in es:
+        t = todo(e)
+        if t not in out:
+            out.append(t)
+    return out
+
+
 def full_text(f):
     """``gpt-6.2-sol: 4 of 4 slots in use; 3 tasks wait for it``: a full
     pool never lends a slot to another."""

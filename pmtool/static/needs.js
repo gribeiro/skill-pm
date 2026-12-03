@@ -96,7 +96,11 @@ function onKey(e) {
   var next = k === "Home" ? rows[0] : k === "End" ? rows[rows.length - 1] : rows[at + (k === "ArrowDown" ? 1 : -1)];
   if (next) {
     next.focus({ preventScroll: true });
-    next.scrollIntoView({ block: "nearest" });
+    // Scroll the question and its choices into view with the focused title.
+    // An open form can be taller than the viewport, so scroll to its title.
+    var row = next.parentElement;
+    var target = row.classList.contains("is-open") ? next : row;
+    target.scrollIntoView({ block: "nearest" });
   }
 }
 

@@ -312,9 +312,9 @@ def fmt(out, project):
         if n.get("squads"):
             todo.append("read each squad's thread (pm squad thread NAME) "
                         "and answer its lead (pm squad say NAME \"...\")")
-        for e in n.get("idle_slots", []):
-            if not e.get("hold") and e.get("counts") is not False:
-                todo.append(idle_slots.todo(e))
+        todo.extend(idle_slots.todos([   # once, however many pools
+            e for e in n.get("idle_slots", [])
+            if not e.get("hold") and e.get("counts") is not False]))
         if any(w.get("counts") is not False
                for w in n.get("workers_ended", [])):
             todo.append(workers_ended.TODO)

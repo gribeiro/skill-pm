@@ -502,7 +502,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 
 ### Board server
 
-<!-- generated: board-server.commands from reference/ by scripts/reference.py, 94e0252c -->
+<!-- generated: board-server.commands from reference/ by scripts/reference.py, 2e826a21 -->
 | command | does |
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
@@ -512,6 +512,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 | `pm lan passcode [--generate \| --stdin]` | set the passcode network devices log in with: a hidden prompt (asked twice) or one line of stdin, never the command line; `--generate` makes one and prints it once. Ends every session. Refused for agents |
+| `pm tui` | open the user's read-only terminal app with live previews of the Board, Ask the PM and Roadmap. Press `b`, `a`, or `r` to switch screens, `?` for help, and `q` to quit. Works without the board server |
 | `pm lan status` | whether a passcode is set, the devices logged in (address, since, until, browser), where a board on this home is reachable from the network, what a device can do and the last agents devices started or stopped |
 | `pm lan logout-all` | end every device's session |
 | `pm lan off` | close the running board's network listener (`SIGUSR2`); the board stays on this computer |

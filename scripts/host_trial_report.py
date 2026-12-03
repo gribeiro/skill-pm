@@ -628,15 +628,26 @@ def _sandbox(run):
 
 
 def o_launch(f, host):
+    trial = f["trial"]
     runs = _launch_runs(f)
+    step9 = trial.get("step9") or {}
+    expected = step9.get(host)
+    if expected:
+        matching = [r for r in runs if r["runner"] == expected["runner"]
+                    and r["model"] == expected["model"]]
+        if runs and not matching:
+            return N("expected runner %(runner)s, model %(model)s;"
+                     " no matching worker launch is on record" % expected)
+        runs = matching
+    elif host in step9:
+        return "not tried: no worker launch was expected for this host"
     if not runs:
-        if f["trial"].get("cli_runner") == "none":
+        # Older trials did not record a per-host expectation.
+        if not expected and trial.get("cli_runner") == "none":
             return ("not tried: no worker CLI (codex, claude) was on PATH"
                     " when the trial was made")
-        if not f["trial"].get("allow_real_agent"):
-            # pm refuses a real agent from the trial's temp home unless
-            # the user prepared it with --allow-real-agent: no run, no
-            # event, so this is all that can be seen.
+        if not trial.get("allow_real_agent"):
+            # A refusal before the start leaves no run or event.
             return NO_OPT_IN
         return NOT_TRIED
     r = runs[-1]
