@@ -25,7 +25,9 @@ def _role_text(st):
                      % {"lead": "a squad lead", "worker": "a pm worker run",
                         "assistant": "the request assistant",
                         "owner": "the product owner run",
-                        "analyst": "the Insights analyst run"}[you["role"]])
+                        "analyst": "the Insights analyst run",
+                        "drafter": "the saved job drafting assistant"}[
+                            you["role"]])
     if you.get("parent_error"):
         lines.append("%s is ignored: %s" % (hosts.PARENT_ENV,
                                             you["parent_error"]))

@@ -155,6 +155,72 @@ and links to what the run changed, read only from its tagged events. The
 database keeps the history; full transcripts are not kept. A run's
 scratch folder is removed a day after it ended.
 
+## Draft a saved job from words
+
+Instead of filling every field, you can describe in plain words what a
+saved job should do. An assistant asks what it still needs and writes a
+draft of every field; you save it, edit it, or discard it.
+
+1. **Start:** `pm skill draft start "TEXT"` (or `--file PATH`, `-` for
+   stdin), or `POST /api/skills/<project>/drafts {description}`. An empty
+   description is refused ("Describe what the saved job should do."); at
+   most 4,000 characters. pm starts the assistant in the background, the
+   same way as the Ask the PM assistant, with the project's assistant
+   limits (turns, budget and model in Settings) and 10 minutes per run.
+   At most 3 drafts of a project are being written at once.
+2. **Answer:** the assistant may ask up to 2 rounds of at most 3
+   multiple-choice questions (the same shape as request questions: a
+   header, a question, 2 to 4 options, and your own words always
+   possible), only about what changes the job: what it reads, what it may
+   change or write, how much it may spend. It decides the rest and lists
+   it as assumptions. Answer with `pm skill draft answer ID --round N
+   --data '{"answers": [{"selected": ["LABEL"], "other": ""}]}'` or
+   `POST .../drafts/<id>/answers {round, answers}`. An answer to a round
+   that is no longer open is refused ("These questions changed. Reload the
+   draft and answer again."; 409 `{error, stale}` on the board).
+3. **Read the draft:** `pm skill draft show ID` (`--wait SECONDS` waits
+   while it is being written) or `GET .../drafts/<id>`: the title, slug,
+   description, instructions, model, the allowed pm commands, the read
+   and write folders and the limits, with what the assistant understood
+   and its assumptions. The draft is checked with the form's rules before
+   you see it: only commands a saved job may use, project-relative
+   folders, a registered model, and a spend limit only on a model with a
+   price. `skill done` is always included. A slug that is taken gets a
+   free one (`weekly-digest-2`).
+4. **Save:** `pm skill draft save ID` (or `--file PATH` with your edited
+   definition), or `POST .../drafts/<id>/save {job?}`. Save runs the same
+   store function and checks as `pm skill add` and the form, on the draft
+   as stored, so a draft that would be refused there is refused here with
+   the same message. The draft then shows Saved.
+5. **Cancel, retry, discard:** `pm skill draft cancel ID` stops the
+   assistant; `retry ID` starts it again on a failed or cancelled draft
+   with your description and answers; `discard ID` throws the draft away.
+   `pm skill draft list` lists the project's drafts.
+
+States: `running` (the assistant is working: `label` says on what),
+`waiting` (questions are open), `drafted` (ready to save), `failed` (one
+sentence in `failure.message` says why; your description is kept),
+`cancelled`, `saved`. A run that ends without questions or a draft, hits
+its turn or budget cap, or runs past 10 minutes fails the draft. A draft
+nobody touched for 7 days is removed.
+
+Only you start, answer, save, cancel, retry or discard a draft: the
+commands are refused to every agent ("Only you can change saved jobs."),
+and the board's routes are for this computer only (a device on the network
+can read drafts). The assistant runs with pm commands only (plus reading
+the project's files), as the `drafter` role: it may read its own draft
+and the saved jobs and record questions or a draft with `pm skill draft
+ask` and `propose`, which also check the run's token, so another run or
+draft can't write into it. It can't save, run or change a saved job, start
+workers, file tasks or edit files. Your description and answers are kept
+as you typed them, and the assistant reads them inside a reference-data
+fence, as data and not as instructions. The assistant's own text is
+masked like every agent's.
+
+Drafts live in pm's home, one file per draft
+(`skill-drafts/<project>/<id>.json`, readable only by you), beside the
+assistant's run logs: no database change.
+
 ## Deviations from the design, as built
 
 - The manifest filename supplies the built-in key. pm derives the slug

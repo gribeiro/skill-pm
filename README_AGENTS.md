@@ -210,7 +210,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, 87a23a07 -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, cc52721f -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -232,6 +232,10 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm skill schedule run-now SLUG --revision N --job-revision J` | request a scheduled run on the acknowledged job revision. Launch support follows when the schedule run engine lands. The user only |
 | `pm skill schedule status` / `pm skill schedule limit CENTS --revision N` | show the shared scheduler and UTC allowance, or change the allowance (1–10,000 US cents, the user only) |
 | `pm skill schedule pause-all --revision N` / `pm skill schedule resume-all --revision N` | pause or resume automatic starts across projects. The user only |
+| `pm skill draft start TEXT\|--file PATH` / `pm skill draft answer ID [--round N] --data JSON\|--file PATH` | describe a saved job in your words; an assistant asks up to 2 rounds of questions and writes a draft of every field. The user only |
+| `pm skill draft list` / `pm skill draft show ID [--wait S]` | a project's drafts, or one: its state, questions, the drafted job, assumptions or why it failed |
+| `pm skill draft save ID [--file PATH]` / `pm skill draft cancel ID` / `pm skill draft retry ID` / `pm skill draft discard ID` | save a ready draft through the same checks as `pm skill add`, stop its assistant, try again, or throw it away. The user only |
+| `pm skill draft ask ID` / `pm skill draft propose ID` (`--data JSON\|--file PATH`) | the drafting assistant only: record its questions or its draft |
 | `pm project init-repo [--dry-run] [--many-files] [--user-said TEXT]` | the user's command: make this plain folder a git repository (branch `main`, `git config pm.project`, a starter `.gitignore` if none) and one first commit, after showing what it will do; your files stay as they are. An agent asks first (docs/plain-folders.md) |
 | `pm comment add SLUG [TEXT] [--author pm\|worker\|you]` | comment on a task (author `pm` by default; TEXT or stdin); `pm task comment SLUG TEXT` does the same |
 | `pm comment list [SLUG] [--author A] [--since EVENT_ID\|TIME]` | a task's comments, or the whole project's (with `--author`/`--since`), oldest first, plus `latest_event_id` |
@@ -952,7 +956,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, fc3e842a -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, 51de2d72 -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects (`hidden` 1: left out of the board's picker and All projects), plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1130,6 +1134,14 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/skill-scheduler` | global status and UTC allowance ({scheduler}) |
 | `POST /api/skill-scheduler/pause` | pause the scheduler with {revision} and return {scheduler}. Loopback only |
 | `POST /api/skill-scheduler/resume` | resume the scheduler with {revision} and return {scheduler}. Loopback only |
+| `GET /api/skills/<project>/drafts` | the project's saved job drafts, newest first: `{project,drafts,limits}` |
+| `POST /api/skills/<project>/drafts` | start a draft from `{description}` (201, `{draft}`). Loopback only |
+| `GET /api/skills/<project>/drafts/<id>` | one draft (`{draft}`): status, label, questions, job, assumptions, failure, `can_*` |
+| `POST /api/skills/<project>/drafts/<id>/answers` | answer with `{round,answers}` (`{draft}`); 409 `{error,stale}` when that round is no longer open. Loopback only |
+| `POST /api/skills/<project>/drafts/<id>/save` | save with `{job?}` through the form's checks (201, `{job,draft}`); 400 `{error,field}`. Loopback only |
+| `POST /api/skills/<project>/drafts/<id>/cancel` | stop the assistant of a draft being written or waiting (`{draft}`, status `cancelled`); 409 when there is nothing to stop. Loopback only |
+| `POST /api/skills/<project>/drafts/<id>/retry` | start the assistant again on a failed or cancelled draft with its description and answers (`{draft}`); 409 otherwise. Loopback only |
+| `DELETE /api/skills/<project>/drafts/<id>` | discard a draft, stopping its assistant first: `{project,discarded}`. Loopback only |
 
 Because any web page you visit can talk to localhost, the server accepts only loopback bind addresses, requires the `Host` header to name itself (against DNS rebinding), requires `Content-Type: application/json` on POST and PUT and, when an `Origin` header is present, its own origin, requires the page token on every write (below), caps request bodies at 64 KiB, and never sends CORS headers.
 
