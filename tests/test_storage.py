@@ -431,10 +431,17 @@ class TestModels(DBCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.conn.execute("UPDATE models SET key_hint = 'sk-abcdef'"
                               " WHERE name = 'opus'")
+        # The scheduler has a SHA-256 digest column for its tick token.
+        for invalid_digest in ("abcd", "g" * 64):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.conn.execute("UPDATE skill_scheduler SET tick_token_hash = ?",
+                                  (invalid_digest,))
         # No column of any table is a key store (prefs.key is a pref name).
         for (table,) in self.conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table'"):
             for r in self.conn.execute("PRAGMA table_info(%s)" % table):
+                if (table, r["name"]) == ("skill_scheduler", "tick_token_hash"):
+                    continue
                 self.assertNotRegex(
                     r["name"], r"(?i)api_key$|secret|token|password")
 
