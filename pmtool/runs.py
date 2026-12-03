@@ -7,7 +7,8 @@ seconds}``. ``run`` numbers the starts of a task from 1. A task has at most
 one open run (a start with no finish). A ``run_transcript`` event ``{run,
 transcript}`` or ``{run, archive}`` records where a run's agent transcript
 is, or its compacted copy (:mod:`pmtool.transcripts`); a ``transcript``
-in the ``run_start`` data counts too. Its ``model_used`` (when the
+in the ``run_start`` data counts too. A ``run_verdict`` event ``{run,
+verdict}`` replaces the verdict on a closed run. Its ``model_used`` (when the
 transcript names a model, :mod:`pmtool.run_model`) is the model the run
 actually ran on. Standard library only.
 """
@@ -20,7 +21,9 @@ from pmtool import db  # text_mask: where a run's text is written
 START = "run_start"
 FINISH = "run_finish"
 TRANSCRIPT = "run_transcript"
+VERDICT = "run_verdict"
 OUTCOMES = ("ok", "failed", "abandoned")
+REWORK_OUTCOMES = ("failed", "abandoned")
 
 
 def _ts(text):
@@ -48,7 +51,7 @@ def _task(conn, project, slug):
 def _run_events(conn, tid):
     """The task's run events, oldest first."""
     return [e for e in db.list_events(conn, task_id=tid, since=0, limit=None)
-            if e["kind"] in (START, FINISH, TRANSCRIPT)]
+            if e["kind"] in (START, FINISH, TRANSCRIPT, VERDICT)]
 
 
 def _pair(events):
@@ -74,6 +77,12 @@ def _pair(events):
                 for k in ("transcript", "archive", "model_used"):
                     if d.get(k):
                         match[-1][k] = d[k]
+            continue
+        if e["kind"] == VERDICT:
+            for r in reversed(runs):
+                if r["run"] == d.get("run") and r["finished"] is not None:
+                    r["verdict"] = d.get("verdict")
+                    break
             continue
         # A finish closes the open run with its number, else the latest
         # open one; a finish with no open run is ignored.
@@ -115,14 +124,14 @@ def runs_by_task(conn, project, task_ids=None):
     run (or only ``task_ids``), in one statement: what ``pm stats`` and
     the sprint retro read, instead of :func:`list_runs` per task. A task
     with no run is absent: use ``.get(tid, [])``."""
-    kinds = (START, FINISH, TRANSCRIPT)
+    kinds = (START, FINISH, TRANSCRIPT, VERDICT)
     if task_ids is None:
         rows = conn.execute(
-            "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?)"
+            "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?, ?)"
             " AND task_id IS NOT NULL ORDER BY id", (project,) + kinds)
     else:
         rows = conn.execute(
-            "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?)"
+            "SELECT * FROM events WHERE project = ? AND kind IN (?, ?, ?, ?)"
             " AND task_id " + db.IN_IDS + " ORDER BY id",
             (project,) + kinds + (json.dumps(sorted(set(task_ids))),))
     by = {}
@@ -136,8 +145,14 @@ def runs_by_task(conn, project, task_ids=None):
     return {tid: _pair(evs) for tid, evs in by.items()}
 
 
+def rework_count(runs):
+    """Number of runs closed as failed or abandoned."""
+    return sum(r["finished"] is not None and r["outcome"] in REWORK_OUTCOMES
+               for r in runs)
+
+
 def _summary(runs):
-    return {"runs": len(runs), "rework": max(0, len(runs) - 1),
+    return {"runs": len(runs), "rework": rework_count(runs),
             "open": any(r["finished"] is None for r in runs),
             "total_seconds": sum(r["seconds"] or 0 for r in runs)}
 
@@ -194,6 +209,25 @@ def start_run(conn, project, slug, model=None, note=None, force=False,
     return {"run": n, "model": model, "note": note, "abandoned": abandoned}
 
 
+def replace_verdict(conn, project, slug, verdict):
+    """Replace the verdict of the latest closed run, logging the edit."""
+    from pmtool import text_mask
+    if verdict is None:
+        raise ValueError("--replace-verdict requires --verdict")
+    t = _task(conn, project, slug)
+    verdict = text_mask.prepare(conn, text_mask.AGENT, verdict)
+    with db.write_tx(conn):
+        runs = list_runs(conn, project, t["slug"])
+        if _open_run(runs) is not None:
+            raise ValueError("task %r has an open run; finish it before "
+                             "replacing a verdict" % t["slug"])
+        if not runs:
+            raise ValueError("task %r has no closed run" % t["slug"])
+        data = {"run": runs[-1]["run"], "verdict": verdict}
+        db.log_event(conn, project, VERDICT, t["id"], data)
+    return data
+
+
 def finish_run(conn, project, slug, outcome, verdict=None, archive=True):
     """Log a ``run_finish`` for the open run; returns its data. With
     ``archive`` (the default) a run with a transcript also gets a compacted
@@ -209,7 +243,8 @@ def finish_run(conn, project, slug, outcome, verdict=None, archive=True):
         open_run = _open_run(list_runs(conn, project, t["slug"]))
         if open_run is None:
             raise ValueError("task %r has no open run; start one with "
-                             "`pm run start`" % t["slug"])
+                             "`pm run start` or use --replace-verdict to edit "
+                             "the latest closed run" % t["slug"])
         data = _finish(conn, project, t, open_run, outcome, verdict)
         from pmtool import idle_slots  # its pm run alive mark ends too
         idle_slots.clear_alive(conn, project, t["slug"])

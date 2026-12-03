@@ -87,6 +87,39 @@ class RunsTest(CLITestCase):
         with self.assertRaises(ValueError):
             runs.finish_run(self.conn(), "demo", "a", "meh")
 
+    def test_replace_latest_verdict(self):
+        for outcome in ("ok", "failed"):
+            self.ok(*self.P, "run", "start", "a")
+            self.ok(*self.P, "run", "finish", "a", "--outcome", outcome,
+                    "--verdict", "original")
+        c = self.conn()
+        before = runs.list_runs(c, "demo", "a")
+        latest = db.latest_event_id(c)
+
+        args = (*self.P, "run", "finish", "a", "--replace-verdict", "--verdict")
+        self.assertEqual(self.j(*args, "corrected"),
+                         {"slug": "a", "run": 2, "verdict": "corrected"})
+        [event] = db.list_events(c, "demo", since=latest)
+        self.assertEqual(event["kind"], "run_verdict")
+        self.assertEqual(event["data"], {"run": 2, "verdict": "corrected"})
+        expected = [before[0], dict(before[1], verdict="corrected")]
+        self.assertEqual(runs.list_runs(c, "demo", "a"), expected)
+        self.assertEqual(runs.runs_by_task(c, "demo")[db.task_id("demo", "a")],
+                         expected)
+        self.assertEqual(self.ok(*args, "corrected again").strip(),
+                         "replaced verdict of run #2 on a")
+
+    def test_replace_verdict_requires_a_closed_run_and_no_open_run(self):
+        finish = (*self.P, "run", "finish", "a", "--replace-verdict")
+        self.assertIn("requires --verdict", self.pm_fail(*finish)[1])
+        self.assertIn("has no closed run",
+                      self.pm_fail(*finish, "--verdict", "why")[1])
+        self.ok(*self.P, "run", "start", "a")
+        self.ok(*self.P, "run", "finish", "a", "--outcome", "ok")
+        self.ok(*self.P, "run", "start", "a")
+        self.assertIn("has an open run",
+                      self.pm_fail(*finish, "--verdict", "why")[1])
+
     def test_rework_and_summary(self):
         s = runs.summary(self.conn(), "demo", "a")
         self.assertEqual(s, {"runs": 0, "rework": 0, "open": False,
