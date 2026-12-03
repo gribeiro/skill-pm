@@ -474,7 +474,8 @@ class TwoHostsOneDatabaseTest(StandaloneCase):
         self.assertIn("Do the task.", rec["brief"])
         self.assertEqual(rec["worker_task"], "t-ui")
         self.assertEqual(rec["markers"], [])  # the host's markers dropped
-        self.run_pm("claude", "run", "finish", "t-ui", "--outcome", "failed")
+        run, = self.j("claude", "run", "list", "t-ui")["runs"]
+        self.assertEqual(run["outcome"], "ok")
 
         # A model set on the task wins over the rule.
         self.run_pm("codex", "task", "update", "t-ui", "--model", "slow")

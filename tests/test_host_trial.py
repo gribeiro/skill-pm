@@ -534,7 +534,11 @@ class HostTrialReportTest(TrialCase):
                 break
             time.sleep(0.1)
         self.assertEqual(ps[0]["status"], "exited", ps)
-        # The user files a request while the runs are open; the PM answers.
+        launched, = json.loads(self.pm("run", "list", "textkit-cli",
+                                       "--json"))["runs"]
+        self.assertEqual(launched["outcome"], "ok")
+        # The user files a request while the sub-agent runs are open.
+        # The PM answers it before merging.
         self.pm("request", "add", "Add a usage line to README.md",
                 "--no-assistant", who="user")
         req = json.loads(self.pm("request", "list", "--json"))
@@ -543,8 +547,9 @@ class HostTrialReportTest(TrialCase):
         self.pm("request", "reply", rid, "Done after the merges.")
         self.pm("request", "close", rid, "--status", "answered")
         for slug in ("top-words-case", "reading-time", "textkit-cli"):
-            self.pm("run", "finish", slug, "--outcome", "ok", "--verdict",
-                    "meets the done definition")
+            if slug != "textkit-cli":
+                self.pm("run", "finish", slug, "--outcome", "ok", "--verdict",
+                        "meets the done definition")
             self.pm("merge", slug, "--json")
         close = self.pm("sprint", "close", "--json")
         # The trial's project has the Insights analyst off: its close

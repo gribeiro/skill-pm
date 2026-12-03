@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from pmtool import tui_board
 from pmtool import tui_roadmap
 from pmtool.tui_model import SCREENS
 
@@ -78,6 +79,8 @@ def render(state, width, height, colour):
         content += ["  ?   Toggle help", "  Esc Close help", "  q   Quit"]
         lines.extend(_line(text, width, heading if i == 0 else "plain")
                      for i, text in enumerate(content[:room]))
+    elif state.screen == "b" and state.board is not None:
+        lines.extend(tui_board.render_rows(state, width, room, _line))
     elif road is not None:
         lines.extend(tui_roadmap.render(road, width, room, _line, _ESCAPE))
     else:

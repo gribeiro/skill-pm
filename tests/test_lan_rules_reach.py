@@ -43,6 +43,19 @@ NEVER_STARTS = {
     ("POST", "squads/<project>/<name>/read"):
         "marks the thread read through _do(kick=False); only a message or "
         "an answer (kick=True) wakes the lead",
+    # Settings > Models' Codex parts (pmtool/routes/model_discover.py). They
+    # reach agent_guard.which only so that pm asks the binary the guard
+    # approves for its version, saved login and catalog: each call reads,
+    # runs no model and no session (never codex exec), and is killed at its
+    # timeout. No agent works or spends here. Being programs with the
+    # user's access, they are this computer's only (lan_rules.LOOPBACK_ONLY
+    # and LOOPBACK_ONLY_WHEN), not a device's agent action.
+    ("POST", "model-discover/codex"):
+        "runs codex --version and codex debug models only",
+    ("POST", "model-discover/codex/register"):
+        "runs codex --version and codex debug models only",
+    ("POST", "models/<name>/test"):
+        "for a codex model, codex --version, login status and debug models",
 }
 
 

@@ -109,6 +109,22 @@ class StatsTest(CLITestCase):
         self.assertEqual(data["reworked"], ["b"])
         self.assertEqual(data["totals"]["done"], 2)
 
+    def test_rework_uses_closed_outcomes(self):
+        for slug in ("recorded-again", "retried", "abandoned"):
+            self.ok(*self.P, "task", "add", slug, slug)
+            self.moves(slug, (10, "backlog", "done"))
+        self.add_run("recorded-again", 1, 0, 1, "ok")
+        self.add_run("recorded-again", 2, 2, 3, "ok")
+        self.add_run("retried", 1, 0, 1, "failed")
+        self.add_run("retried", 2, 2, 3, "ok")
+        self.add_run("abandoned", 1, 0, 1, "abandoned")
+        data = self.j(*self.P, "stats")
+        tasks = self.by_slug(data)
+        self.assertEqual({slug: t["rework"] for slug, t in tasks.items()},
+                         {"recorded-again": 0, "retried": 1, "abandoned": 1})
+        self.assertCountEqual(data["reworked"], ["retried", "abandoned"])
+        self.assertEqual(data["totals"]["rework_rate"], 0.6667)
+
     def test_all_scope(self):
         self.seed()
         data = self.j(*self.P, "stats", "--sprint", "all")
