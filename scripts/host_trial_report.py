@@ -184,6 +184,8 @@ def facts(trial):
                        " ORDER BY created", (p,))
     f["requests"] = _rows(conn, "SELECT * FROM requests WHERE project = ?"
                           " ORDER BY id", (p,))
+    proj = _rows(conn, "SELECT base FROM projects WHERE name = ?", (p,))
+    f["base"] = (proj[0].get("base") if proj else None) or "main"
     msgs = _rows(conn, "SELECT m.* FROM request_messages m JOIN requests r"
                  " ON r.id = m.request_id WHERE r.project = ?"
                  " ORDER BY m.id", (p,))
@@ -199,8 +201,10 @@ def facts(trial):
 
 def pair_runs(events):
     """``[{task_id, run, started, finished, outcome, verdict, model,
-    routed_model, model_used, note, runner, transcript, archive, host}]``
-    (``model_used``: the model the transcript names) from the run
+    routed_model, model_used, note, runner, transcript, archive, items,
+    argv, host}]`` (``model_used``: the model the transcript names;
+    ``items``: how many items pm's archive holds; ``argv``: the command
+    line ``pm worker launch`` recorded) from the run
     events (pmtool/runs.py keeps runs as events). ``host``: the host kind
     of the session that started the run (``events.host_session``, None in
     a database from before it existed or for the user)."""
@@ -216,7 +220,8 @@ def pair_runs(events):
                          "model_used": None,
                          "note": d.get("note"), "runner": d.get("runner"),
                          "transcript": d.get("transcript"),
-                         "archive": None,
+                         "archive": None, "items": None,
+                         "argv": d.get("argv"),
                          "host": (e.get("host_session") or "")
                          .partition(":")[0] or None})
         elif e["kind"] in ("run_transcript", "run_finish"):
@@ -227,7 +232,8 @@ def pair_runs(events):
             r = match[-1]
             if e["kind"] == "run_transcript":
                 r["transcript"] = d.get("transcript") or r["transcript"]
-                r["archive"] = d.get("archive") or r["archive"]
+                if d.get("archive"):
+                    r["archive"], r["items"] = d["archive"], d.get("items")
                 r["model_used"] = d.get("model_used") or r["model_used"]
             else:
                 r["finished"], r["outcome"] = e["ts"], d.get("outcome")
@@ -349,19 +355,66 @@ def o_claim(f, host):
     return NOT_TRIED
 
 
+def _pid_alive(pid):
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _served_request(home):
+    """True when the board's log (serve.log, pmtool/server.py) records a
+    request it answered; a board started with --json logs none."""
+    try:
+        with open(os.path.join(home, "serve.log"), "rb") as fh:
+            chunk = fh.read(COST_SCAN_BYTES)
+    except OSError:
+        return False
+    return any(b'"GET /' in ln and b" HTTP/1." in ln
+               for ln in chunk.splitlines())
+
+
 def o_board(f, host):
-    path = os.path.join(f["trial"]["pm_home"], "serve.json")
+    """Step 5: serve.json written after the trial was created, for the
+    trial's database, and its pid alive or a served request on record."""
+    home = f["trial"]["pm_home"]
+    path = os.path.join(home, "serve.json")
     try:
         with open(path) as fh:
             st = json.load(fh)
+        mtime = datetime.fromtimestamp(int(os.stat(path).st_mtime),
+                                       timezone.utc)
     except (OSError, ValueError):
         return NOT_TRIED
+    if not isinstance(st, dict):
+        return NOT_TRIED
     port = st.get("port")
+    text = "the trial's board was recorded on port %s" % port
     want = f["trial"].get("board_port")
     if want and port != want:
-        return L("the trial's board was recorded on port %s, not %s"
-                 % (port, want))
-    return W("the trial's board was recorded on port %s" % port)
+        text += ", not %s" % want
+    limits = []
+    created = _ts(f["trial"].get("created"))
+    if created and (_ts(st.get("started")) or mtime) < created:
+        limits.append("serve.json is from before the trial was created")
+    db = st.get("db")
+    if db and os.path.realpath(db) != os.path.realpath(f["trial"]["pm_db"]):
+        limits.append("it serves another database (%s)" % tilde(db))
+    alive, served = _pid_alive(st.get("pid")), _served_request(home)
+    if not (alive or served):
+        limits.append("its process (pid %s) is gone and no served request"
+                      " is on record" % st.get("pid"))
+    if limits or (want and port != want):
+        return L("; ".join([text] + limits))
+    return W(text + (", pid %s running" % st["pid"] if alive
+                     else ", serve.log records a served request"))
 
 
 def o_plan(f, host):
@@ -388,7 +441,78 @@ def _launch_runs(f):
     return [r for r in f["runs"] if r["runner"]]
 
 
+def _git(f, *args):
+    """``git -C <trial>/project ARGS``: its stdout, or None when git
+    fails (no repository, no such ref)."""
+    tdir = (f.get("trial") or {}).get("dir")
+    if not tdir:
+        return None
+    repo = os.path.join(tdir, "project")
+    try:
+        proc = subprocess.run(["git", "-C", repo] + list(args), text=True,
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _has_repo(f):
+    return _git(f, "rev-parse", "--git-dir") is not None
+
+
+def _branch(f, task_id):
+    t = next((t for t in f.get("tasks") or [] if t["id"] == task_id),
+             None) or {}
+    return t.get("branch") or "pm/" + (t.get("slug") or "?")
+
+
+def _branch_commits(f, task_id, branch, since):
+    """How many commits (merges left out) of the task's work in the trial
+    project were made at or after ``since`` (a run's start): those on
+    ``branch``, and, as ``pm merge`` deletes the branch, those its merge
+    commits brought in (pm's ``merge`` events). 0 when there are none,
+    None when the repository can't be read."""
+    if not _has_repo(f):
+        return None
+    ranges = []
+    if _git(f, "rev-parse", "--verify", "--quiet",
+            "refs/heads/" + branch) is not None:
+        ranges.append(["refs/heads/" + branch])
+    for e in f.get("events") or []:
+        sha = e["d"].get("merge_sha")
+        if e["kind"] == "merge" and e.get("task_id") == task_id and sha:
+            ranges.append(["%s^1..%s^2" % (sha, sha)])
+    start = _ts(since)
+    floor = start.timestamp() if start else 0
+    seen = set()
+    for rng in ranges:
+        out = _git(f, "log", "--no-merges", "--format=%H %ct", *rng) or ""
+        for ln in out.splitlines():
+            sha, _, ct = ln.partition(" ")
+            if ct.isdigit() and int(ct) >= floor:
+                seen.add(sha)
+    return len(seen)
+
+
+def _sub_wrote(f, host, run):
+    """True when a sub-agent session of ``host`` (``host:<pm>/<sub>`` in
+    events.host_session) wrote to ``run``'s task after it started."""
+    return any(e.get("task_id") == run["task_id"]
+               and (e.get("ts") or "") >= (run["started"] or "")
+               and (e.get("host_session") or "").partition(":")[0] == host
+               and "/" in (e.get("host_session") or "")
+               for e in f.get("events") or [])
+
+
+def _join(names):
+    return ", ".join(sorted(set(names)))
+
+
 def o_subagents(f, host):
+    """Step 7: works when, for each sub-agent run, a sub-agent session
+    wrote to the task and the task's branch has commits since the run
+    started."""
     runs = _agent_runs(f)
     if not runs:
         return NOT_TRIED
@@ -405,10 +529,29 @@ def o_subagents(f, host):
         text += ", started by " + " and ".join(LABELS.get(h, h) for h in by)
     if fell:
         text += "; not on the routed model: " + ", ".join(fell)
-    return W(text)
+    limits = []
+    if host == "claude-code":
+        limits.append("Claude Code's sub-agents share the PM's session id,"
+                      " so no write to a task shows it was a sub-agent's")
+    else:
+        quiet = [r["slug"] for r in runs if not _sub_wrote(f, host, r)]
+        if quiet:
+            limits.append("no sub-agent session wrote to " + _join(quiet))
+    commits = [(_branch(f, r["task_id"]),
+                _branch_commits(f, r["task_id"], _branch(f, r["task_id"]),
+                                r["started"])) for r in runs]
+    if any(n is None for _, n in commits):
+        limits.append("the trial project's git could not be read")
+    bare = [b for b, n in commits if n == 0]
+    if bare:
+        limits.append("no commit since the run started on %s in the trial"
+                      " project" % _join(bare))
+    return L("; ".join([text] + limits)) if limits else W(text)
 
 
 def o_parent(f, host):
+    """Step 8: works when every sub-agent session of the host is listed
+    under the PM (its id starts with the PM's id and a slash)."""
     if host == "claude-code":
         return None  # its sub-agents share the PM's id: nothing to record
     subs = _sub_sessions(f, host)
@@ -418,11 +561,19 @@ def o_parent(f, host):
     if subs:
         under = [s for s in subs if pm_id
                  and s["session_id"].startswith(pm_id + "/")]
-        text = "%d sub-agent(s) listed under the PM" % len(under or subs)
+        if not under:
+            return N("no sub-agent named the PM: %d sub-agent session(s)"
+                     " name another session as their PM (%s)"
+                     % (len(subs), _join(short(s["session_id"])
+                                         for s in subs)))
+        text = "%d sub-agent(s) listed under the PM" % len(under)
         if others:
             text += (" (%d other %s session(s) ran pm too: step 17's second"
                      " session, or a sub-agent without the line)"
                      % (len(others), LABELS[host]))
+        if len(under) < len(subs):
+            return L(text + "; %d other sub-agent session(s) name another"
+                     " session as their PM" % (len(subs) - len(under)))
         return W(text)
     if others:
         return N("no sub-agent named the PM; %d other %s session(s) ran pm"
@@ -431,15 +582,47 @@ def o_parent(f, host):
     return NOT_TRIED
 
 
-def _exit_code(run):
+def _exit_record(run):
+    """The worker wrapper's exit.json beside the run's log
+    (pmtool/worker_wrap.py: ``returncode``, ``deadline``), or {}."""
     if not run["transcript"]:
-        return None
+        return {}
     path = os.path.join(os.path.dirname(run["transcript"]), "exit.json")
     try:
         with open(path) as fh:
-            return json.load(fh).get("returncode")
-    except (OSError, ValueError, AttributeError):
+            ex = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return ex if isinstance(ex, dict) else {}
+
+
+def _worker_state(f, run):
+    """pm's record of the task's ``pm worker`` (<pm home>/workers/
+    <project>/<slug>.json: ``exit_code``, ``stop_reason``, ``branch``,
+    ``max_minutes``) when it is this run's, else {}."""
+    path = os.path.join(f["trial"]["pm_home"], "workers", f["project"],
+                        run["slug"] + ".json")
+    try:
+        with open(path) as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(st, dict) or (st.get("run") not in (None, run["run"])):
+        return {}
+    return st
+
+
+def _sandbox(run):
+    """The Codex sandbox named on the run's command line when it keeps
+    .git read-only (workspace-write, read-only), else None."""
+    argv = run.get("argv") or []
+    if not isinstance(argv, list):
         return None
+    for i, a in enumerate(argv[:-1]):
+        if a in ("--sandbox", "-s") and argv[i + 1] in ("workspace-write",
+                                                        "read-only"):
+            return argv[i + 1]
+    return None
 
 
 def o_launch(f, host):
@@ -455,33 +638,76 @@ def o_launch(f, host):
             return NO_OPT_IN
         return NOT_TRIED
     r = runs[-1]
-    code = _exit_code(r)
+    ex, st = _exit_record(r), _worker_state(f, r)
+    code = ex.get("returncode", st.get("exit_code"))
     text = "runner %s, model %s, exit %s" % (r["runner"], r["model"],
                                               "?" if code is None else code)
-    if r["outcome"] == "ok" or (code == 0 and r["outcome"] != "failed"):
-        return W(text)
+    if ex.get("deadline") or st.get("stop_reason") == "time_limit" or \
+            "stopped at the time limit" in (r["verdict"] or ""):
+        mins = st.get("max_minutes")
+        return N(text + ": the worker was stopped at the time limit%s"
+                 % (" (%s minutes)" % mins if mins else ""))
     if r["outcome"] in ("failed", "abandoned"):
         return N(text + ": " + (r["verdict"] or r["outcome"]))
-    return L(text + "; the run is still open")
+    if code not in (None, 0):
+        return N(text + ": the worker exited with an error")
+    branch = st.get("branch") or _branch(f, r["task_id"])
+    n = _branch_commits(f, r["task_id"], branch, r["started"])
+    if code is None:
+        if r["outcome"] == "ok":
+            return L(text + ": the run was finished ok, but pm has no exit"
+                     " record of the worker")
+        return L(text + "; the run is still open")
+    if n is None:
+        return L(text + ": the trial project's git could not be read, so"
+                 " no commit of the worker's on %s is shown" % branch)
+    if n == 0:
+        box = _sandbox(r)
+        return L(text + ": the worker ran and could not commit: no commit"
+                 " on %s since the run started%s" % (
+                     branch, " (Codex sandbox %s keeps .git read-only)" % box
+                     if box else ""))
+    return W(text + ", %d commit(s) on %s since the run started"
+             % (n, branch))
 
 
 def o_transcripts(f, host):
+    """Step 10: works when each run has pm's archive of its transcript
+    (a run_transcript event's ``archive``), the file is there and it
+    holds items."""
     runs = f["runs"]
     if not runs:
         return NOT_TRIED
-    have = [r for r in runs if r["transcript"] or r["archive"]]
+    kept = [r for r in runs if _archived(r)]
+    named = [r for r in runs if (r["transcript"] or r["archive"])
+             and not _archived(r)]
     miss = sorted({r["slug"] for r in runs
                    if not (r["transcript"] or r["archive"])})
     hint = ""
     if host == "codex" and miss:
         hint = ("; Codex sub-agent transcripts are attached with pm run"
                 " attach SLUG --codex-thread <its id> (~/.codex/sessions)")
-    if len(have) == len(runs):
-        return W("%d of %d runs" % (len(have), len(runs)))
-    if have:
-        return L("%d of %d runs; none for %s%s" % (len(have), len(runs),
-                                                   ", ".join(miss), hint))
+    if len(kept) == len(runs):
+        return W("%d of %d runs, each archived by pm with its items"
+                 % (len(kept), len(runs)))
+    if kept or named:
+        text = "%d of %d runs" % (len(kept) + len(named), len(runs))
+        if miss:
+            text += "; none for %s" % ", ".join(miss)
+        if named:
+            text += ("; no archive with items for %s (a transcript path"
+                     " only, or pm's archive missing or empty)"
+                     % _join(r["slug"] for r in named))
+        return L(text + hint)
     return N("no run has a transcript attached%s" % hint)
+
+
+def _archived(run):
+    """pm's archive of the run's transcript is there and holds items."""
+    path = run.get("archive")
+    items = run.get("items")
+    return bool(path and os.path.isfile(path) and isinstance(items, int)
+                and not isinstance(items, bool) and items > 0)
 
 
 def _has_cost(path):
@@ -690,31 +916,63 @@ def o_review(f, host):
              " finished with a verdict")
 
 
-def _git_merges(f):
-    repo = os.path.join(f["trial"]["dir"], "project")
-    try:
-        out = subprocess.run(["git", "-C", repo, "log", "--merges",
-                              "--format=%H", "main"], text=True,
-                             stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, timeout=30).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
+def _git_merges(f, base="main"):
+    out = _git(f, "log", "--merges", "--format=%H", base)
+    if out is None:
+        return None if not _has_repo(f) else 0
     return len([ln for ln in out.splitlines() if ln.strip()])
 
 
+def _merge_on_base(f, ev, base):
+    """True when pm's ``merge`` event names a merge commit that is on the
+    base branch (a merge commit: it has two parents)."""
+    sha = ev["d"].get("merge_sha")
+    if not sha or (ev["d"].get("into") or base) != base:
+        return False
+    if _git(f, "merge-base", "--is-ancestor", sha, base) is None:
+        return False
+    parents = (_git(f, "rev-list", "--parents", "-n", "1", sha) or "").split()
+    return len(parents) >= 3
+
+
 def o_merge(f, host):
+    """Step 15: works when every sprint task has pm's ``merge`` event and
+    its merge commit is on the base; a task that only says "Merged into"
+    in its notes is not enough."""
     tasks = _sprint_tasks(f)
     if not tasks:
         return NOT_TRIED
-    merged = [t for t in tasks if t["status"] == "done"
-              and "Merged into" in (t.get("notes") or "")]
-    n = _git_merges(f)
-    text = "%d of %d tasks merged; %s merge commit(s) on main" % (
-        len(merged), len(tasks), "?" if n is None else n)
-    if merged and len(merged) == len(tasks):
-        return W(text)
-    if merged:
-        return L(text)
+    base = f.get("base") or "main"
+    events = {}
+    for e in f["events"]:
+        if e["kind"] == "merge" and e.get("task_id"):
+            events.setdefault(e["task_id"], []).append(e)
+    git_ok = _has_repo(f)
+    merged, off, noted = [], [], []
+    for t in tasks:
+        evs = events.get(t["id"]) or []
+        if git_ok and any(_merge_on_base(f, e, base) for e in evs):
+            merged.append(t)
+        elif evs:
+            off.append(t["slug"])
+        elif t["status"] == "done" and "Merged into" in (t.get("notes")
+                                                         or ""):
+            noted.append(t["slug"])
+    n = _git_merges(f, base)
+    text = "%d of %d tasks merged; %s merge commit(s) on %s" % (
+        len(merged), len(tasks), "?" if n is None else n, base)
+    limits = []
+    if off:
+        limits.append("pm merge on record but %s for %s" % (
+            "the trial project's git could not be read" if not git_ok
+            else "no merge commit of it on %s" % base, _join(off)))
+    if noted:
+        limits.append("only the notes say merged, no pm merge on record,"
+                      " for %s" % _join(noted))
+    if len(merged) == len(tasks):
+        return W(text + " (pm merge on record for each)")
+    if merged or off or noted:
+        return L("; ".join([text] + limits))
     if any(r for r in f["runs"]):
         return N(text)
     return NOT_TRIED

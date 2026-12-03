@@ -169,7 +169,12 @@ the trial. The host itself uses `<trial>/bin/pm`.
   may have to run outside the terminal sandbox.
 - **See:** the session prints the board's address, port 8790 (the one you
   started), not 8765.
-- **Check from outside:** `PM serve --status`; `<trial>/pmhome/serve.json`.
+- **Check from outside:** `PM serve --status`; `<trial>/pmhome/serve.json`:
+  written after the trial was created (its `started`), for the trial's
+  database (`db`), and its `pid` still running or a served request in
+  `<trial>/pmhome/serve.log` (a board started with `--json` logs none). A
+  record whose process is gone and that shows no served request is "works
+  with limits".
 
 ### 6. Plan a three-task sprint
 
@@ -193,7 +198,15 @@ the trial. The host itself uses `<trial>/bin/pm`.
   once its transcript is attached, when the transcript names the model
   (Codex session files do). `PM route <slug> --json`, `hosts.<host>`,
   says what was expected (`session_model: true`: the session's own
-  model).
+  model). `PM log --json`: for each run, an event on the task after the
+  run started from a sub-agent session (`host_session` is
+  `<host>:<the PM's id>/<its id>`); `git -C <trial>/project log
+  pm/<slug>` (or the merge commit's second parent, once `pm merge`
+  deleted the branch): commits made since the run started. Without both,
+  the report says "works with limits" (the 2026-12-03 trial's sub-agents
+  worked in clones outside the trial project). One host can't show it:
+  Claude Code's sub-agents share the PM's id, so no write shows it was
+  a sub-agent's ("works with limits").
 
 ### 8. Sub-agents name their PM (PM_PARENT_SESSION)
 
@@ -206,7 +219,11 @@ the trial. The host itself uses `<trial>/bin/pm`.
   under the PM's row for each worker that ran pm (rows last 10 minutes in
   the list, 24 hours in the database); Settings > Project > Connected says
   "with N sub-agents". A worker that dropped the line shows as another
-  session of the host instead.
+  session of the host instead. The report reads the trial's database:
+  each sub-agent session's id must start with the PM's id and a slash
+  (`<the PM's id>/<its id>`, shown under the PM's row as `subagents` in
+  `PM host list --json`); one under another session is "works with
+  limits", none under the PM's "does not work".
 
 ### 9. A worker on another model (pm worker launch)
 
@@ -225,9 +242,16 @@ the trial. The host itself uses `<trial>/bin/pm`.
   stderr, then `launched worker <slug> on trial-cli`; later `pm worker ps`
   says `exited` (or `failed` with a `stop_reason`). Without the opt-in the
   report writes `not tried: the real-agent opt-in was not given`.
-- **Check from outside:** `PM worker ps --json`; `PM run list <slug>
-  --json` (a run whose note is `pm worker launch (codex)`); `PM worker logs
-  <slug>`.
+- **Check from outside:** `PM worker ps --json`: `exit_code` 0 and no
+  `stop_reason` (`time_limit` means it was stopped at the time limit:
+  "does not work"); `PM run list <slug> --json` (a run whose note is `pm
+  worker launch (codex)`); `git -C <trial>/project log pm/<slug>`:
+  commits made since the run started, by the launched worker. Exit 0
+  with no commit is "works with limits: the worker ran and could not
+  commit" (a Codex sandbox such as `workspace-write` keeps `.git`
+  read-only: the 2026-12-03 trial's worker did its task and committed
+  nothing). A run the PM finished `ok` with no exit record of the worker
+  is "works with limits" too. `PM worker logs <slug>`.
 
 ### 10. Transcripts attached to the runs
 
@@ -241,7 +265,11 @@ the trial. The host itself uses `<trial>/bin/pm`.
   shows messages and tool calls, not raw JSON lines.
 - **See:** the task sheet on the board shows the live transcript.
 - **Check from outside:** `PM run list <slug> --json`, `transcript`;
-  `PM run transcript <slug> --tail 20`.
+  `PM log --json`: a `run_transcript` event per run with `archive` (pm's
+  copy, under `<trial>/pmhome/transcripts/`) and `items` above 0, and the
+  archive file is there. A run with a transcript path only, or an empty
+  or missing archive, is "works with limits". `PM run transcript <slug>
+  --tail 20`.
 
 ### 11. The cost of the runs
 
@@ -300,9 +328,13 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **Do:** nothing: auto-merge is on.
 - **See:** `pm merge <slug> --json` succeeds for each task (or a batch
   with `pm merge --ready`).
-- **Check from outside:** `PM task list --json`: each task `done` with
-  notes `Merged into main (<sha>)`; `git -C <trial>/project log --merges
-  --oneline main` shows one merge per task; the tests pass on `main`.
+- **Check from outside:** `PM log --json`: a `merge` event per task
+  (what `pm merge` logs), whose `merge_sha` is a merge commit on `main`
+  (`git -C <trial>/project merge-base --is-ancestor <sha> main`); `git
+  -C <trial>/project log --merges --oneline main` shows one merge per
+  task; the tests pass on `main`. `PM task list --json`: each task `done`
+  with notes `Merged into main (<sha>)`, which alone (no `merge` event)
+  is "works with limits": the notes are free text.
 
 ### 16. Close the sprint
 
