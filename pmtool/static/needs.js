@@ -7,6 +7,7 @@ import { $, ALL, ago, el, isEscalation, needsYou, state, when } from "/core.js";
 import { syncChildren } from "/reconcile.js";
 import { data, freshFor, loadFull, onNeedsData, reload, stripRows } from "/needs-ask-data.js";
 import { askLine, badgeFor, doneLine, fillRow, receiptList } from "/needs-rows.js";
+import { focusAfter, focusMark, restoreFocus } from "/needs-focus.js";
 
 // db.NEEDS_YOU_RANK: blocked first, then review, then the rest.
 var RANK = { blocked: 0, review: 1, in_progress: 2, backlog: 3 };
@@ -165,15 +166,13 @@ function shell() {
 // squad leads' and the assistant's questions, then the answers you sent.
 // Empty: the strip has no children and stays hidden. Rows are reconciled
 // by task id (reconcile.js), so focus on a kept row stays; focus on a row
-// that was rebuilt goes to its new node, and on one that was hidden or
-// removed to the Tab stop.
+// or receipt that was rebuilt goes to its new node, and on one that was
+// hidden or removed to the Tab stop; after Send and Undo it goes where
+// needs-focus.js says.
 export function renderNeedsStrip(strip, tasks, open) {
   last = { strip: strip, tasks: tasks, open: open };
   bind(strip);
-  var active = document.activeElement;
-  var inside = !!active && strip.contains(active) && !!active.classList;
-  var focusedId = inside && active.classList.contains("needs-row") ? active.dataset.id : null;
-  var moreFocused = inside && active.classList.contains("needs-more");
+  var mark = focusMark(strip);
   var on = strip.id !== "needs-strip" || state.view === "board";
   var entries = on ? entriesFor(tasks) : [];
   var sent = on && data.loaded ? receipts(entries.length) : null;
@@ -182,6 +181,7 @@ export function renderNeedsStrip(strip, tasks, open) {
     strip.hidden = true;
     rows = {};
     syncChildren(strip, []);
+    restoreFocus(strip, mark, { rows: rows });
     return;
   }
   shell();
@@ -203,13 +203,7 @@ export function renderNeedsStrip(strip, tasks, open) {
   syncChildren(strip, want);
   strip.hidden = false;
   var stop = applyRoving(strip);
-  if (!inside) return;
-  var now = document.activeElement;
-  if (now && now !== document.body && strip.contains(now) && !now.closest("[hidden]")) return;
-  var again = focusedId && rows[focusedId] && !rows[focusedId].li.hidden ? rows[focusedId].b : null;
-  var target = again || (moreFocused && more.isConnected && more) || stop;
-  if (!target && sent) target = sent.querySelector("button");
-  if (target) target.focus({ preventScroll: true });
+  restoreFocus(strip, mark, { rows: rows, more: more, sent: sent, stop: stop, head: head });
 }
 
 // The tasks the strip lists, ranked, without the ones you answered or kept.
@@ -265,8 +259,8 @@ var ctx = {
     if (item.squad) import("/squad-thread.js").then(function (m) { m.openThread(item.squad, { from: from, question: true }); });
     else if (item.request) import("/ask.js").then(function (m) { m.openAsk({ id: item.request, project: item.project, from: from }); });
   },
-  afterSend: function () { rerender(); },
-  afterUndo: function () { rerender(); }
+  afterSend: function (item) { focusAfter("sent", item.task && item.task.id); rerender(); },
+  afterUndo: function (r) { focusAfter("undo", r.task.id); rerender(); }
 };
 
 onNeedsData(function () { rerender(); });

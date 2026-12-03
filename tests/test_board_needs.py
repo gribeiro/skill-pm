@@ -64,8 +64,13 @@ class TestNeedsCapScript(unittest.TestCase):
         self.assertIn("e.stopPropagation();", self.js)
 
     def test_focus_survives_a_rerender(self):
-        self.assertIn("var target = again || (moreFocused && more.isConnected && more) || stop;", self.js)
-        self.assertIn("rows[focusedId].b", self.js)
+        # needs-focus.js since needs-focus-after-send-and-undo: the kept or
+        # rebuilt row, the rebuilt receipt's Undo, "Show all", the Tab stop.
+        self.assertIn("var mark = focusMark(strip);", self.js)
+        self.assertIn("restoreFocus(strip, mark, {", self.js)
+        focus = read("needs-focus.js")
+        self.assertIn("var target = shownRow(p, mark.row) || undoOf(p, mark.receipt) ||", focus)
+        self.assertIn("(mark.more && p.more && p.more.isConnected && p.more) || p.stop", focus)
 
     def test_rows_are_reconciled_by_task_id(self):
         # Unchanged rows keep their nodes (focus, hover): syncChildren, a
@@ -137,7 +142,8 @@ class TestShownCount(unittest.TestCase):
         src = read("needs.js").replace('from "/core.js"', 'from "./core.mjs"') \
                               .replace('from "/reconcile.js"', 'from "./reconcile.mjs"') \
                               .replace('from "/needs-ask-data.js"', 'from "./data.mjs"') \
-                              .replace('from "/needs-rows.js"', 'from "./rows.mjs"')
+                              .replace('from "/needs-rows.js"', 'from "./rows.mjs"') \
+                              .replace('from "/needs-focus.js"', 'from "./focus.mjs"')
         data = ("export var data = {}; export function freshFor() { return true; }\n"
                 "export function onNeedsData() {} export function reload() {}\n"
                 "export function loadFull() {} export function stripRows() {}\n")
@@ -145,7 +151,9 @@ class TestShownCount(unittest.TestCase):
                 "export function fillRow() {} export function receiptList() {}\n")
         for name, text in (("needs.mjs", src), ("core.mjs", STUB), ("run.mjs", RUN),
                            ("reconcile.mjs", "export function syncChildren() { return false; }\n"),
-                           ("data.mjs", data), ("rows.mjs", rows)):
+                           ("data.mjs", data), ("rows.mjs", rows),
+                           ("focus.mjs", "export function focusAfter() {} export function focusMark() {}\n"
+                                         "export function restoreFocus() {}\n")):
             with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
                 f.write(text)
         res = subprocess.run([NODE, os.path.join(tmp, "run.mjs")], capture_output=True,
