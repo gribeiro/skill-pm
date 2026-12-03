@@ -202,10 +202,7 @@ class TuiBoardMockupTest(BoardTestCase):
         # The Board's tab carries its badge, the 12 questions (the drawing
         # left it off); the other screens' badges are theirs and 0 here.
         self.assertEqual(got[0], tab_row(80))
-        self.assertEqual(got[1:23], self.board80[1:23])
-        # "< > Move card" comes with the task sheet: not offered before.
-        self.assertEqual(got[23], bar(" ←→ Lane  ↑↓ Card  Enter Open  1-3 Answer  "
-                                      "[ ] Question  ? Keys"))
+        self.assertEqual(got[1:24], self.board80[1:24])  # the key bar too
         mono = lines(self.rows(80, 24, F.Theme(colour=False)))
         self.assertEqual(mono[1:23], self.board80[1:23])
         ascii_ = lines(self.rows(80, 24, F.Theme(colour=False, ascii=True)))
@@ -254,8 +251,10 @@ class TuiBoardMockupTest(BoardTestCase):
                 .replace("narrow screens without…       ", "narrow screens without overfl…")
                 for row in want]
         self.assertEqual(got[10:44], want[10:44])
-        self.assertEqual(got[44].rstrip(), " ←→ Lane  ↑↓ Card  Enter Open  1-3 Answer  "
-                                           "[ ] Question  ? All keys")
+        # "n Ask the PM" is the shell's (Everywhere), not offered here yet.
+        self.assertEqual(got[44].rstrip(), " ←→ Lane  ↑↓ Card  Enter Open  < > Move card to "
+                                           "the next lane  S P A Status, priority, owner  "
+                                           "1-3 Answer  [ ] Question  / Filter  ? All keys")
 
     def test_160x45_styles(self):
         rows = self.rows(160, 45)
@@ -548,7 +547,7 @@ class TuiBoardKeysTest(BoardTestCase):
         self.assertIn("needs your words", self.key("enter"))
         self.assertTrue(self.state.board.drafts)
 
-    def test_enter_opens_the_card_and_the_detail_scrolls(self):
+    def test_enter_opens_the_card_as_a_sheet_and_it_scrolls(self):
         self.sprint()
         self.task("long", title="Long title " + "界" * 64 + " title ending",
                   notes="Notes marker",
@@ -556,15 +555,18 @@ class TuiBoardKeysTest(BoardTestCase):
         self.state = refresh(self.conn, State("demo"))
         self.assertNotIn("title ending", self.show())
         detail = self.key("enter")
+        self.assertEqual(self.state.sheet.ref, "long")
         self.assertIn("title ending", detail)
         self.assertIn("Detail marker", detail)
-        self.assertIn("↑↓ Scroll  Esc Back", detail)
-        for _ in range(40):
+        self.assertIn("↑↓ Scroll", detail.split("\n")[23])
+        self.assertIn("Esc Close", detail.split("\n")[23])
+        for _ in range(60):
             detail = self.key("down")
         self.assertIn("Notes marker", detail)
         self.assertNotIn("forbidden", detail)
         self.assertIn("Long title", self.key("esc"))
-        self.assertEqual(self.state.board.detail, "")
+        self.assertIsNone(self.state.sheet)
+        self.assertEqual(tui_board.selected(self.state.board).slug, "long")
 
     def test_sprint_and_project_pickers(self):
         self.sprint()
@@ -595,17 +597,16 @@ class TuiBoardKeysTest(BoardTestCase):
         self.state = refresh(self.conn, self.state)
         self.assertEqual(tui_board.badge(self.state), 11)
 
-    def test_no_agent_or_card_action_is_offered(self):
+    def test_no_agent_action_is_offered(self):
         self.mockup()
         offered = " ".join(k + " " + w for k, w in tui_board.HELP)
         for width in (60, 80, 160):
             offered += " ".join(" ".join(map(str, e[:2]))
                                 for e in tui_board.SCREEN.key_bar(self.state, width))
-        for word in ("Move card", "Status", "Priority", "Owner", "Comment", "Take back",
-                     "Merge", "Start", "Stop", "Launch", "Close", "Filter"):
+        for word in ("Merge", "Start", "Stop", "Launch", "Run", "Worker", "Close the sprint"):
             self.assertNotIn(word, offered)
-        for key in ("<", ">", "S", "P", "A", "c", "z", "/"):
-            self.assertIsNone(tui_board.handle_key(self.state, key, 80, 24), key)
+        for word in ("Move card", "Status", "Filter"):
+            self.assertIn(word, offered)
 
     def test_200_task_scroll_stays_inside_a_frame_budget(self):
         self.sprint()

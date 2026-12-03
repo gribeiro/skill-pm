@@ -14,8 +14,9 @@
   the key of the one on show in the strip and `part` its sub-question;
   `drafts` the answers being written, by question key.
 
-Enter on a card opens today's task detail in the body (`detail`); the
-sheet task replaces that with `render_sheet`.
+Enter on a card opens it as a sheet over the lanes, and the keys acting
+on a card (`<` `>`, `S` `P` `A`, `c`, `z`, `/`) are `tui_board_sheet`'s.
+`Board.loaded` holds every card read; `cards` those the filter keeps.
 """
 
 from dataclasses import dataclass, field, replace
@@ -23,7 +24,8 @@ from functools import lru_cache
 import os
 import re
 
-from pmtool import archive, comments, db, needs_ask, ranking, runs, text_mask
+from pmtool import archive, db, needs_ask, ranking, runs, text_mask
+from pmtool import tui_board_sheet as sheet
 from pmtool import tui_board_view as view
 from pmtool import tui_frame, tui_keys
 
@@ -46,6 +48,7 @@ class Card:
     run: int | None = None  # the open run's number
     since: str = ""  # when that run started
     needs: bool = False  # a question about it waits on you
+    updated: str = ""  # the task's `updated` when read: a write checks it
 
 
 @dataclass(frozen=True)
@@ -82,9 +85,15 @@ class Board:
     drafts: dict = field(default_factory=dict)
     picker: str = ""
     pick: int = 0
-    detail: str = ""
-    detail_lines: tuple = ()
-    offset: int = 0
+    loaded: dict = field(default_factory=dict)  # every card read, unfiltered
+    answered: tuple = ()  # your answers that can still be taken back
+    opened: dict | None = None  # the open sheet's task, comments and runs
+    menu: str = ""  # the status, priority or owner menu on show
+    menu_pick: int = 0
+    menu_task: tuple = ()  # (slug, updated, title, value) it acts on
+    query: tui_keys.Draft = tui_keys.Draft()  # the filter's words
+    filtering: bool = False
+    comments: dict = field(default_factory=dict)  # comment drafts kept, by slug
     notice: str = ""
     size: tuple = (80, 24)  # the window at the last key, for the key bar
 
@@ -100,9 +109,10 @@ def _load(conn, project, scope):
     tasks, archived = archive.unarchived(conn, project)
     scoped = [t for t in tasks if scope is None or t["sprint"] == scope]
     ordered = ranking.order_for(conn, project, scoped)
-    items, _, _ = needs_ask.task_items(conn, project, hint=os.getcwd())
+    items, answered, _ = needs_ask.task_items(conn, project, hint=os.getcwd())
     ids = {t["id"] for t in scoped}
     items = sorted((i for i in items if i["task"]["id"] in ids), key=_needs_rank)
+    answered = tuple(a for a in answered if a["task"]["id"] in ids and a["can_undo"])
     needs = {i["task"]["slug"] for i in items}
     by_task = runs.runs_by_task(conn, project)
     open_runs, running = {}, 0
@@ -118,21 +128,9 @@ def _load(conn, project, scope):
             t["slug"], t["title"], t["status"], t["priority"] or "",
             t["owner"] or "", t.get("squad") or "",
             run["run"] if run else None, run["started"] if run else "",
-            t["slug"] in needs))
+            t["slug"] in needs, t["updated"]))
     cards = {lane: tuple(rows) for lane, rows in cards.items()}
-    return cards, db.count_tasks(scoped), tuple(items), running
-
-
-def _detail(conn, project, slug):
-    task = db.get_task(conn, project, slug)
-    if task is None:
-        return ("Task no longer exists.",)
-    thread = comments.list_comments(conn, project, slug)
-    return (task["title"], slug + " · " + LABELS[task["status"]],
-            "", "Detail", task["detail"] or "No detail.",
-            "", "Notes", task["notes"] or "No notes.", "", "Thread",
-            *((f"{c['author']} · {c['created']}\n{c['body']}" for c in thread)
-              if thread else ("No comments.",)))
+    return cards, db.count_tasks(scoped), tuple(items), running, answered
 
 
 def _index(board, lane):
@@ -191,7 +189,8 @@ def refresh(conn, state):
             sprints = db.list_sprints(conn, project)
             scope = board.sprint or next((s["name"] for s in sprints
                                           if s["status"] == "active"), None)
-            cards, counts, questions, running = _load(conn, project, scope)
+            loaded, counts, questions, running, answered = _load(conn, project, scope)
+            cards = sheet.filtered(loaded, board.query.text)
             same = board.scope == scope and board.event != -1
             cursors = _reselect(board, cards) if same else {}
             lane = board.lane
@@ -204,14 +203,16 @@ def refresh(conn, state):
                 ask = keys[min(at, len(keys) - 1)] if keys else ""
             part = board.part if ask == board.ask else 0
             drafts = {k: v for k, v in board.drafts.items() if k in keys}
-            detail = _detail(conn, project, board.detail) if board.detail else ()
+            opened = (sheet.load(conn, project, state.sheet.ref)
+                      if sheet.is_open(state) else None)
             slots = (db.get_project(conn, project) or {}).get("max_workers") or 0
             board = replace(board, event=event, scope=scope,
                             sprints=tuple(s["name"] for s in sprints),
-                            cards=cards, counts=counts, questions=questions,
+                            cards=cards, loaded=loaded, answered=answered,
+                            counts=counts, questions=questions,
                             running=running, slots=slots, lane=lane,
                             cursors=cursors, scrolls=board.scrolls if same else {},
-                            ask=ask, part=part, drafts=drafts, detail_lines=detail)
+                            ask=ask, part=part, drafts=drafts, opened=opened)
     return replace(state, board=board) if board is not state.board else state
 
 
@@ -244,14 +245,6 @@ def _new_draft(board):
     item, _ = current(board)
     size = len(item["questions"])
     return Answer(item, choices=((),) * size, words=("",) * size)
-
-
-def _open_detail(state, slug):
-    def load(conn, state):
-        with db.read_tx(conn):
-            lines = _detail(conn, state.project, slug)
-        return _update(state, detail_lines=lines)[0]
-    return _update(state, detail=slug, offset=0, notice="")[0], (load,)
 
 
 def _submit(state):
@@ -418,16 +411,6 @@ def select(state, slug, width, height):
     return state
 
 
-def _detail_key(state, key, dy, width, height):
-    board = state.board
-    if key == "esc":
-        return _update(state, detail="", detail_lines=(), offset=0)
-    if dy:
-        limit = view.detail_limit(board, width, height)
-        return _update(state, offset=max(0, min(limit, min(board.offset, limit) + dy)))
-    return None
-
-
 def handle_key(state, key, width, height):
     """Handle a Board key, or return None to pass it to the shell."""
     board = state.board
@@ -442,8 +425,12 @@ def handle_key(state, key, width, height):
     dy = {"up": -1, "k": -1, "down": 1, "j": 1}.get(key, 0)
     if board.picker:
         return _picker_key(state, key, dy)
-    if board.detail:
-        return _detail_key(state, key, dy, width, height)
+    if board.menu:
+        return sheet.menu_key(state, key, dy)
+    if board.filtering:
+        return sheet.filter_key(state, key)
+    if sheet.is_open(state):
+        return sheet.sheet_key(state, key, dy, width, height)
     form = _draft(board)
     if form is not None and form.editing:
         return _words_key(state, key)
@@ -467,6 +454,9 @@ def handle_key(state, key, width, height):
         return _with_draft(state, None, notice="")
     if key in ("[", "]"):
         return _step_question(state, -1 if key == "[" else 1)
+    acted = sheet.board_key(state, key)
+    if acted is not None:
+        return acted
     if dx:
         at = LANES.index(board.lane) if board.lane in LANES else 0
         return _update(state, lane=LANES[max(0, min(at + dx, len(LANES) - 1))],
@@ -491,15 +481,19 @@ def handle_key(state, key, width, height):
             board.sprints.index(board.sprint) + 1 if board.sprint in board.sprints else 0))
     card = selected(board)
     if card is not None and key == "enter":
-        return _open_detail(state, card.slug)
+        return sheet.open_sheet(state, card.slug)
     return None
 
 
 def modal(state):
-    """True while the words box takes every key."""
+    """True while a text box or a menu takes every key."""
     board = state.board
-    form = _draft(board) if board is not None else None
-    return bool(form and form.editing and not board.picker and not board.detail)
+    if board is None:
+        return False
+    if board.menu or board.filtering or (sheet.is_open(state) and state.sheet.draft is not None):
+        return True
+    form = _draft(board)
+    return bool(form and form.editing and not board.picker)
 
 
 def badge(state):
@@ -534,12 +528,14 @@ def wrap(paragraphs, width):
     return tuple(wrapped)
 
 
-HELP = (("←→ ↑↓", "Lane, card"), ("PgUp PgDn", "A page of cards"),
-        ("Enter", "Open the card"), ("1-9 e", "Answer, your words"),
-        ("[ ]", "Previous, next question"), ("y", "Confirm a merge or a drop"),
+HELP = (("←→ ↑↓", "Lane, card"), ("Enter", "Open the card"),
+        ("< >", "Move the card a lane"), ("1-9 e", "Answer, your words"),
+        ("[ ]", "Previous, next question"), ("S P A", "Status, priority, owner"),
+        ("c z", "Comment, take back"), ("/", "Filter the cards"),
+        ("PgUp PgDn", "A page of cards"), ("y", "Confirm a merge or a drop"),
         ("s p", "Sprint, project"))
 
 SCREEN = tui_frame.Screen(
-    key="b", name="Board", empty="No tasks.", render=view.render,
-    handle_key=handle_key, refresh=refresh, modal=modal, key_bar=view.key_bar,
-    badge=badge, help=HELP, framed=True)
+    key="b", name="Board", empty="No tasks.", render=sheet.render,
+    handle_key=handle_key, refresh=refresh, modal=modal, key_bar=sheet.key_bar,
+    badge=badge, help=HELP, render_sheet=sheet.render_sheet, framed=True)
