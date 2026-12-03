@@ -324,6 +324,91 @@ class RouteLaunchOneTask(RouteLaunchCLICase):
         self.assertIsNone(self.pj("route", "top-words")["launch"])
 
 
+class RunStartLaunchPlan(RouteLaunchCLICase):
+    def test_worker_launch_refuses_before_recording_a_run(self):
+        os.environ["CODEX_THREAD_ID"] = "t-1"
+        slug = "top-words"
+        plan = self.pj("route", slug)["launch"]
+        self.assertEqual(plan["how"], "worker_launch")
+        out, err = self.pm_fail(*self.P, "run", "start", slug)
+        self.assertEqual(out, "")
+        self.assertEqual(err, "pm: error: top-words is routed to opus: "
+                         "start it with pm worker launch top-words --runner "
+                         "claude --brief <file> --json\n")
+        self.assertEqual(self.pj("run", "list", slug)["runs"], [])
+
+    def test_none_refuses_before_recording_a_run(self):
+        os.environ["CLAUDECODE"] = "1"
+        os.environ["PATH"] = self.claude_only
+        slug = "parser-rewrite"
+        plan = self.pj("route", slug)["launch"]
+        self.assertEqual(plan["how"], "none")
+        out, err = self.pm_fail(*self.P, "run", "start", slug, "--force",
+                                "--json")
+        message = ("parser-rewrite is routed to gpt-6.2-sol, which can't "
+                   "start here: the codex program is not on PATH")
+        self.assertEqual(err, "pm: error: " + message + "\n")
+        self.assertEqual(json.loads(out), {"error": message})
+        self.assertEqual(self.pj("run", "list", slug)["runs"], [])
+
+    def test_explicit_model_can_override_worker_launch(self):
+        os.environ["CODEX_THREAD_ID"] = "t-1"
+        slug = "top-words"
+        self.assertEqual(self.pj("route", slug)["launch"]["how"],
+                         "worker_launch")
+        self.pj("run", "start", slug, "--model", "gpt-6.2-sol",
+                "--note", "user chose Sol")
+        run = self.pj("run", "list", slug)["runs"][0]
+        self.assertEqual((run["model"], run["routed_model"], run["runner"],
+                          run["host"], run["note"]),
+                         ("gpt-6.2-sol", "opus", "subagent", "codex",
+                          "user chose Sol"))
+
+    def test_session_model_can_override_none(self):
+        os.environ["ANTIGRAVITY_AGENT"] = "1"
+        os.environ["PATH"] = self.claude_only
+        slug = "parser-rewrite"
+        self.assertEqual(self.pj("route", slug)["launch"]["how"], "none")
+        self.pj("run", "start", slug, "--as-subagent")
+        run = self.pj("run", "list", slug)["runs"][0]
+        self.assertEqual((run["model"], run["routed_model"], run["runner"],
+                          run["host"], run["note"]),
+                         ("inherit", "gpt-6.2-sol", "subagent",
+                          "antigravity", "runs on the session's own model "
+                          "(routed to gpt-6.2-sol)"))
+
+    def test_session_model_in_claude_code_leaves_model_unset(self):
+        os.environ["CLAUDECODE"] = "1"
+        out = self.pj("run", "start", "parser-rewrite", "--as-subagent",
+                      "--note", "user chose their own model")
+        self.assertEqual((out["model"], out["routed_model"], out["note"]),
+                         (None, "gpt-6.2-sol", "user chose their own model"))
+
+    def test_model_and_session_model_are_mutually_exclusive(self):
+        _, err = self.pm_fail(*self.P, "run", "start", "top-words", "--model",
+                              "opus", "--as-subagent")
+        self.assertIn("--as-subagent: not allowed with argument --model", err)
+        self.assertEqual(self.pj("run", "list", "top-words")["runs"], [])
+
+    def test_without_a_host_defaults_to_the_routed_model(self):
+        os.environ["PATH"] = self.claude_only
+        out = self.pj("run", "start", "parser-rewrite")
+        self.assertEqual((out["model"], out["routed_model"], out["host"],
+                          out["note"]),
+                         ("gpt-6.2-sol", "gpt-6.2-sol", None, None))
+
+    def test_subagent_uses_the_planned_model_including_a_fallback(self):
+        os.environ["CODEX_THREAD_ID"] = "t-1"
+        out = self.pj("run", "start", "parser-rewrite")
+        self.assertEqual((out["model"], out["routed_model"], out["note"]),
+                         ("gpt-6.2-sol", "gpt-6.2-sol", None))
+        os.environ["PATH"] = os.path.join(self.tmp, "empty")
+        self.pm("model", "update", "opus", "--option", "fallback=gpt-6.2-sol")
+        out = self.pj("run", "start", "top-words")
+        self.assertEqual((out["model"], out["routed_model"], out["note"]),
+                         ("gpt-6.2-sol", "opus", None))
+
+
 class RouteLaunchNeverStarts(unittest.TestCase):
     def test_only_which(self):
         # The plan never runs anything: no subprocess, only shutil.which.
