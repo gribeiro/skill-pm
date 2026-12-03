@@ -1737,26 +1737,19 @@ class DocsVsBoard(unittest.TestCase):
         self.assertTrue(out and all(out))
 
     def test_bug_readme_roadmap_shot_predates_move(self):
-        """qa-bug-docs-readme-roadmap-shot-predates-move (fixed on main
-        2026-11-30; mark removed by qa-remove-expected-failure-marks): the README's
-        images show the board as it is: each was retaken after the last
-        change to what it shows. The Roadmap image (d394305) predates
-        roadmap-reorder-board (3e7f406), which gave every planned goal that
-        has not started a grip and a Move button: in the image "Front desk
-        calendar" (planned, not started) has neither (RoadmapMove shows
-        both on the board now)."""
-        need = {"docs/design/shots/readme/roadmap.gif": ("3e7f406", "roadmap-reorder-board")}
-        out = []
-        for img, (rev, why) in need.items():
-            if img not in self.readme_images():
-                continue
-            last = lib.last_commit(img)
-            if not last and (ROOT / img).is_file():
-                self.skipTest("no git history for the new recording yet")
-            ok = bool(last) and lib.git_ancestor(rev, last)
-            out.append(rec("readme-screenshots", "-", "-", "retaken after " + why, ok,
-                           "%s last changed in %s; %s %s" % (img, last[:7], rev, "is before it" if ok else "is not")))
-        self.assertTrue(all(out), [r["evidence"] for r in OUT["rows"] if not r["ok"] and r["task"] == "readme-screenshots"])
+        """The Roadmap recording shows the move controls on future sprints."""
+        img = "docs/design/shots/readme/roadmap.gif"
+        self.assertIn(img, self.readme_images())
+        last = lib.last_commit(img)
+        move = lib.last_commit("pmtool/static/roadmap-move-rows.js")
+        if not last or not move:
+            self.skipTest("recording or move controls have no git history here")
+        ok = lib.git_ancestor(move, last)
+        evidence = "%s last changed in %s; move controls changed in %s" % (
+            img, last[:7], move[:7])
+        rec("readme-screenshots", "-", "-", "retaken after roadmap-reorder-board",
+            ok, evidence)
+        self.assertTrue(ok, evidence)
 
     def test_readme_agents_says_how_to_retake(self):
         text = (ROOT / "README_AGENTS.md").read_text(encoding="utf-8")
