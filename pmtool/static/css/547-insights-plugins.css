@@ -1,0 +1,94 @@
+/* The Insights page's "Suggested plugins" section (insights-plugins.js and
+   its rows, insights-plugins-rows.js; Create it's confirmation,
+   insights-plugins-create.js), under the findings: the findings' head and
+   panel look (540-insights.css), one row per suggestion. Tokens only. */
+/* contrast: muted on card text: a suggestion's count label, hints and states */
+/* contrast: fg on card text: a suggestion's sentence and evidence links */
+/* contrast: muted on bg text: the section's sentence */
+/* contrast: fg on bg text: the section's one line (too little history, nothing found) */
+/* contrast: fg on lane text: code spans and the arrives-disabled box */
+
+.ins-plugins { margin-top: var(--space-12); }
+.ins-plugins[hidden] { display: none; }
+.psg-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3) var(--space-6); padding-top: var(--space-6); border-top: var(--border-width) solid var(--line); }
+.psg-head > div { min-width: 0; flex: 1 1 32rem; }
+.psg-head h2 { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); line-height: var(--leading-tight); color: var(--fg); }
+.psg-head h2:focus { outline: none; }
+.psg-head h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.psg-sub { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-md); max-width: 72ch; }
+.psg-all { flex: none; }
+.psg-all[hidden] { display: none; }
+.psg-status, .psg-away { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--muted); }
+.psg-status[hidden], .psg-away[hidden], .psg-note[hidden], .psg-list[hidden], .psg-answered[hidden] { display: none; }
+.psg-note { margin: var(--space-6) 0 0; font-size: var(--text-lg); color: var(--fg); max-width: 72ch; overflow-wrap: anywhere; }
+
+/* -- The list: one flat panel, a row per suggestion ---------------------- */
+.psg-list { list-style: none; margin: var(--space-6) 0 0; padding: 0; background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); min-width: 0; }
+.psg { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4) var(--space-5); min-width: 0; }
+.psg + .psg { border-top: var(--border-width) solid var(--line); }
+.psg:focus { outline: none; }
+.psg:focus-visible { outline: var(--focus-ring); outline-offset: calc(-1 * var(--focus-offset)); }
+.psg p { margin: 0; max-width: 72ch; overflow-wrap: anywhere; }
+.psg code { font-family: var(--font-mono); font-size: 0.92em; padding: 0 var(--space-0); border-radius: var(--radius-sm); background: var(--surface-sunken); overflow-wrap: anywhere; }
+.psg-sentence { font-size: var(--text-lg); line-height: 1.5; color: var(--fg); font-weight: var(--weight-medium); text-wrap: pretty; }
+.psg-what, .psg-back { font-size: var(--text-sm); color: var(--muted); }
+.psg-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); font-size: var(--text-sm); color: var(--muted); font-family: var(--font-figures); font-variant-numeric: tabular-nums; }
+.psg-count strong { font-weight: var(--weight-semibold); color: var(--fg); }
+.psg-ev { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); font-size: var(--text-sm); color: var(--muted); }
+.psg-group { min-width: 0; overflow-wrap: anywhere; }
+.psg-k { color: var(--muted); }
+.psg a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.psg a.mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.psg a:hover { color: var(--accent); text-decoration-color: currentColor; }
+.psg-more { min-height: 24px; padding: 0 var(--space-1); border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.psg-more:hover { color: var(--fg); }
+.psg-rest[hidden] { display: none; }
+
+/* -- The answers: each button with what it does beside it ---------------- */
+.psg-acts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-5); margin-top: var(--space-1); }
+.psg-choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); flex: 0 1 15rem; min-width: 0; }
+.psg-choice > button { min-height: 32px; }
+.psg-choice > button[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+.psg-hint { font-size: var(--text-xs); color: var(--muted); }
+.psg-error { font-size: var(--text-sm); }
+.psg-state { font-size: var(--text-md); color: var(--fg); }
+.psg-state .badge { vertical-align: 1px; }
+.psg-receipt .psg-state, .psg-old .psg-state { color: var(--muted); font-size: var(--text-sm); }
+.psg-made .psg-sentence, .psg-old .psg-sentence { font-size: var(--text-md); font-weight: var(--weight-regular); color: var(--muted); }
+
+/* -- Show answered -------------------------------------------------------- */
+.psg-answered { margin-top: var(--space-6); }
+.psg-answered > h3 { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-semibold); color: var(--fg); }
+.psg-ans-list { margin-top: var(--space-3); }
+.psg-empty { padding: var(--space-4) var(--space-5); font-size: var(--text-sm); color: var(--muted); }
+
+/* -- Create it's confirmation -------------------------------------------- */
+.psg-dialog-body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.psg-dialog-body p { margin: 0; max-width: 64ch; overflow-wrap: anywhere; }
+.psg-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--text-sm); }
+.psg-facts dt { color: var(--muted); }
+.psg-facts dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; min-width: 0; }
+.psg-facts dd.mono { font-family: var(--font-mono); font-size: var(--text-xs); }
+.psg-off { padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--surface-sunken); font-size: var(--text-sm); }
+.psg-off code, .psg-dialog-body code { font-family: var(--font-mono); font-size: 0.92em; overflow-wrap: anywhere; }
+.psg-page { margin: 0; max-height: 14rem; overflow: auto; padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--line); border-radius: var(--radius); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.psg-page:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.psg-dialog .row { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
+
+/* -- Phone: one column, full-width answers -------------------------------- */
+@media (max-width: 640px) {
+  .psg-head { align-items: stretch; flex-direction: column; }
+  .psg-head > div { flex: none; }
+  .psg { padding: var(--space-4); }
+  .psg-sentence { font-size: var(--text-md); }
+  .psg-acts { flex-direction: column; align-items: stretch; }
+  .psg-choice { flex: none; align-items: stretch; }
+  .psg-choice > button, .psg-all { width: 100%; }
+  .psg-facts { grid-template-columns: minmax(0, 1fr); }
+  .psg-facts dd + dt { margin-top: var(--space-1); }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .psg-choice > button, .psg-all, .psg-dialog .row > button { min-height: 44px; }
+  /* 44 px to touch, without growing its line: the margins take the extra back. */
+  .psg-more { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; margin-block: -12px; }
+}
