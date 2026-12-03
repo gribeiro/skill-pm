@@ -9,8 +9,9 @@ exit wakes the session. ``--timeout 0`` checks once: the cheap check the
 PM runs between its own steps.
 
 Idle worker slots (``needs_pm.idle_slots``) wake it only after a grace
-period and once per situation (:func:`pmtool.idle_slots.wake`, which
-:func:`_idle_gate` applies): the line in ``pm status`` shows at once, but a
+period and once per situation, per pool when models have slots of their
+own (:func:`pmtool.idle_slots.wake_pools`, which :func:`_idle_gate`
+applies): the line in ``pm status`` shows at once, but a
 PM mid-step is not woken for it, and a wait started again right after is
 not woken again for the same slots.
 
@@ -148,12 +149,13 @@ def _idle_gate(conn, project, n):
     counted = [i for i in items if i.get("counts") is not False]
     if not counted:
         return n, None, None
-    from pmtool import idle_slots
-    e, due_in = idle_slots.wake(conn, project)
-    if e is None:
+    from pmtool import idle_slots  # one entry per pool (model_slots)
+    es, due_in = idle_slots.wake_pools(conn, project)
+    if not es:
         return dict(n, count=n["count"] - len(counted), idle_slots=[
             i for i in items if i.get("counts") is False]), None, due_in
-    return dict(n, idle_slots=[idle_slots.public(e)]), e, None
+    return dict(n, count=n["count"] - len(counted) + len(es), idle_slots=[
+        idle_slots.public(e) for e in es]), es, None
 
 
 def _ended_gate(conn, project, n):
@@ -241,7 +243,7 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
             workers_ended.told(conn, project, ended_all)
         if idle is not None:  # told once: not again for the same slots
             from pmtool import idle_slots
-            idle_slots.told(conn, project, idle)
+            idle_slots.told_pools(conn, project, idle)
     return out
 
 
