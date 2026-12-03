@@ -1,6 +1,0 @@
-section: Changed
-- `pm tui`: the Board's key bar and its part of the keys page now come from one key table, as on Ask the PM and the Roadmap, and a test checks every Board state (the lanes, answering in the strip, your words, a confirm, the opened card, its question, the menus, the comment box, the filter and the pickers): every key on the bottom line works, and every key the Board acts on is on the keys page (Home and End, and Esc, were not).
-- On the Board a merge or a drop asks "`y` Send anyway  Esc Cancel" (it said "y Confirm  Esc Back"); while it asks, the other keys wait: `n` cancels instead of opening Ask the PM with the question still pending, and "? Keys" is not offered. A long warning wraps in the strip instead of pushing the keys off its row.
-- Arrows move and letters act, on every screen: `h` `j` `k` `l` no longer move on the Board or in its pickers, nor `j` `k` on the Roadmap (`h` is the Roadmap's Removed goals).
-- An opened card no longer swallows keys it does nothing with: `n` opens Ask the PM from it, as from the lanes.
-- The Board's menus and pickers read "Esc Cancel"; its filter box reads "Enter Filter  Esc Cancel", and Esc in it puts back the filter you had, as Ask the PM's and the Roadmap's do.

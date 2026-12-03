@@ -1,4 +1,0 @@
-section: Added
-- `pm skill schedule install` installs a per-login timer (a launchd LaunchAgent on macOS, a systemd user timer on Linux) that runs `pm skill schedule tick` once a minute, so scheduled saved jobs run with no board open and a missed minute runs once after a sleep. It shows what it installs and the access disclosure and asks "Install the scheduler for this login? [y/N]"; a blank answer cancels.
-- `pm skill schedule stop`, `start` and `uninstall` stop, restart and remove the timer. Uninstall removes exactly the files install wrote and keeps schedules, their history and the daily allowance.
-- Only the installed timer's tick (a per-install token whose digest pm keeps) and your own `pm skill schedule tick` start scheduled runs; a timer left behind after an uninstall does nothing. Agents, scripts without a terminal, checkouts and other data folders are refused.

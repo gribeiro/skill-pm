@@ -9,6 +9,235 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 In progress; nothing here is promised for a particular release.
 
+## [0.7.0] - 2026-12-03
+
+148 changes: 43 added, 55 changed, 47 fixed, 3 docs.
+
+### Added
+
+- Board cards say where a task will go when it is not the project's default
+  model: a route chip such as `gpt-6.2-sol · Codex`, `opus · Claude` or
+  `sonnet` (the PM host's own sub-agent), and `gpt-6.2-sol · can't start` in
+  the failed-chip style when no runner can start it. Default-routed cards
+  show nothing new. The chip's title and hidden text, and a line under the
+  task sheet's Model row ("How it starts: ...", "Can't start: ..."), give
+  the reason. It follows a change of the task's model or a routing rule
+  without a reload, from one request per project.
+- `GET /api/route-map/<project>?host=`: where each open task goes, for the
+  cards (`{project, host, host_from, default_model, tasks: {slug: {model,
+  by, why, default, launch}}}`).
+- `pm model discover codex [--register] [--all] [--json]`: Codex says which models to register. pm reads the catalog the installed Codex CLI chooses from (`codex debug models`, which runs no model; `--bundled` when the refresh fails) and lists each model as new, registered, taken or invalid, plus your `codex` models whose id it lacks. `--register` (the PM or you; refused to workers, leads and sub-agents) adds the new ones on runner `codex` with sandbox none, never changing a model you have.
+- A discovered model says "unverified: from Codex's catalog, no run yet" in `pm model list`, `pm model show` and Settings > Models until a `pm worker launch` run on it exits 0; `pm model test` on a `codex` model says whether its id is in Codex's catalog.
+- `scripts/host_trial.sh` no longer registers `gpt-5-codex` (which a ChatGPT login refuses): it registers Codex's models by discovery and files task 3 on the first one; with no list, on `claude` as before.
+- `pm worker launch` on the `codex` runner checks the login first (`codex login status`, no session) and refuses before any claim, worktree or run when Codex is not logged in, saying to run `codex login` or store a key.
+- Every launched worker has a time limit: `pm worker launch --max-minutes N`, else the model's `options.max_minutes`, else 90 minutes, counted on the monotonic clock so a sleeping machine does not count. At the limit the worker and everything it started are stopped and the run fails with stop reason `time_limit`.
+- A failed worker run says why in the runner's own words: its verdict and `pm worker ps` quote the transcript's last error line (for Codex, the `error` / `turn.failed` message), and a Codex model-id refusal adds the hint to run `pm model discover codex`.
+- `pm model test NAME` for a Codex model reports the `codex` program, its version and whether it is logged in, exiting 1 when not.
+- `pm worker logs` summarizes a Codex run's `--json` transcript (recorded as format `codex-json`).
+- Settings > Models offers "Codex (the codex program)": a model run by the codex program, with no API key, an optional model id, and the full-access sentence shown above Save (`static/settings-model-codex.js`).
+- "Find Codex's models" in the model form lists what `pm model discover codex` lists (new, registered, name taken, can't register, yours but not in the catalog) and registers the new ones after a confirm (`POST /api/model-discover/codex`, `.../register`).
+- Test on a Codex model checks the codex program, its version, the login and Codex's catalog, as `pm model test` does, instead of an HTTP call.
+- A device logged in over the network can't start the codex program or make a model run one: finding and registering Codex's models, and adding, changing or testing a model that runs the codex program or a command, stay on this computer (403), and the page doesn't offer them there.
+- Worker slots per model: `pm project slots gpt-6.2-sol 4` gives a model 4
+  worker slots of its own beside the project's `max_workers` (so Opus keeps
+  its 3 and sol runs 4 more); `pm project slots MODEL -` shares
+  `max_workers` again, and `pm project slots` lists the pools. A ready task
+  waits for its routed model's pool; `pm run start` and `pm worker launch`
+  refuse a run on a model whose own slots are full, before anything starts.
+  The idle-slots line and `pm request wait` speak per pool ("2 of 4
+  gpt-6.2-sol slots free, 3 tasks ready for it"), `pm next --json` adds
+  `slots` and each task's `pool`, and Settings > Project has "Slots per
+  model" (`pmtool/model_slots.py`, `GET`/`POST /api/model-slots/<project>`).
+  A project with no per-model slots works as before.
+- `pm insights plugins answer ID create|later|never|undo` (and `POST /api/plugin-suggestions/<project>/answer`) answers a plugin suggestion. Create it files one task for the PM to build the plugin (labels `from-user` and `plugin`, a ready brief; the plugin arrives disabled and only you enable it); a second Create returns the task already filed. Not now hides it for 5 sprints or until it is counted half as often again (3 more at least); Never suggest this again hides it for good; Undo takes the answer back.
+- Only you answer: an agent, the PM included, is refused on the CLI, and the board's write comes from this computer only. Answers are events, with no database change; the Activity feed says what you answered.
+- A plugin built from a plugin suggestion arrives disabled. `pm merge` of the task that Create it filed reads `.pm/plugins/NAME/pm-plugin.json` from the merge as JSON only (nothing in the plugin's folder is imported or run), records that the plugin arrived, with the digest `pm plugin enable` will pin, and says so on the merge line and in the Activity feed ("The plugin NAME arrived; it is not enabled"). Nothing turns it on: it shows as available in `pm plugin list` until you read it and run `pm plugin enable NAME` in a terminal, which agents are still refused. A merge without the manifest prints a warning and still merges.
+- Settings > Plugins from suggestions lists the arrived plugins you have not enabled yet, with the command that enables them, their task and the suggestion's evidence (`GET /api/plugin-suggestions/<project>/arrived`); `pm insights plugins` says "arrived (not enabled until you run pm plugin enable NAME)", then "enabled on DATE".
+- `pm insights plugins` (and `GET /api/plugin-suggestions/<project>`) finds work a project keeps repeating that a plugin could take over: a task filed again sprint after sprint, a step or a script written into brief after brief, a problem that keeps coming back, the same request asked again. It counts rows with no model; each suggestion says how often it happened and in which sprints, never hours.
+- A project needs 5 closed sprints and 30 done tasks before anything is suggested, and the command says so until then. What pm writes into briefs itself (QA briefs, task templates, the knowledge base brief), QA tasks, the test command, work older than the last 5 sprints and areas a knowledge base page tagged `frozen` names are left out.
+- The Insights page has a Suggested plugins section under the findings: work the project keeps repeating, each with its sentence, what was counted and in which sprints (never hours), its tasks and knowledge base entries, and three answers that say what they do: Create it (one confirmation that shows the task it files, or the convention page it adds, and that the plugin arrives disabled), Not now and Never suggest this again. Undo shows right after an answer, and Show answered lists every answer with Undo. A created suggestion shows its task and the task's state, then "Arrived, not enabled" with the command that turns it on; too little history, or nothing found, is one line. A device on the network sees the suggestions without the answer buttons.
+- `pm route --sprint [NAME]`: one row per open task of a sprint (default:
+  the active one) with its model, why, and how it starts from this host (or
+  `--host`): as the host's own sub-agent, through `pm worker launch` on the
+  model's runner, or "can't start" with the reason (the runner's program is
+  not on PATH, the model is turned off, no runner can run it here). Nothing
+  is started: programs are only looked up on PATH.
+- `pm route SLUG --json` gains `launch` (`{how, runner, command, sandbox,
+  why, model, host_model}`) under each host and for this host, and its text
+  a `launch:` line per host. An Opus task under a Codex or Antigravity PM
+  starts with `pm worker launch --runner claude` instead of the session's
+  own model; a routed model falls back to another only when you set
+  `options.fallback` on it, and the row says so (docs/routing.md, "How a
+  task starts").
+- Every run says how it ran: `pm run start` records `runner: "subagent"` and `host` (the PM's host: `claude-code`, `codex`, `antigravity`, or none), next to the `runner` that `pm worker launch` already recorded; `pm run list` shows both (`--json`: `runner`, `host`, null for older runs; text: `runner: codex`, `runner: sub-agent in claude-code`).
+- The task sheet's runs table says which model and runner each run was: `gpt-6.2-sol (codex)`, `opus (claude)`, `opus (sub-agent, Claude Code)`, with "routed to <model>" under it when routing chose another model and "ran on <model>" when the transcript names another one. Older runs show their model alone, as before (`static/runs.js`, `css/897-runs-runner.css`).
+- Scheduled and event-triggered saved job runs: `pm skill schedule tick` checks active schedules and starts at most one run per job, however many times were missed while the computer slept or was off. Every refusal (paused, busy, daily limit, a missing model, runner, login or folder) is kept in the schedule history and starts nothing.
+- Schedules on "When a sprint closes" and "When a new triage item arrives" start one run for the newest event of a burst, and never for events written by a saved job run, so a job cannot trigger itself or another job.
+- Scheduled runs reserve their spend limit from the shared daily allowance and are charged when they end; a schedule pauses after three failed attempts in a row and waits in Needs you as "Saved job schedule paused".
+- `pm skill schedule run-now` and the board's Run now route now start the run.
+- `pm skill schedule install` installs a per-login timer (a launchd LaunchAgent on macOS, a systemd user timer on Linux) that runs `pm skill schedule tick` once a minute, so scheduled saved jobs run with no board open and a missed minute runs once after a sleep. It shows what it installs and the access disclosure and asks "Install the scheduler for this login? [y/N]"; a blank answer cancels.
+- `pm skill schedule stop`, `start` and `uninstall` stop, restart and remove the timer. Uninstall removes exactly the files install wrote and keeps schedules, their history and the daily allowance.
+- Only the installed timer's tick (a per-install token whose digest pm keeps) and your own `pm skill schedule tick` start scheduled runs; a timer left behind after an uninstall does nothing. Agents, scripts without a terminal, checkouts and other data folders are refused.
+- Hide a project from the board: Settings > Projects on the board lists every project, hidden ones too, with a switch "Show NAME on the board". A hidden project is left out of the header's Project picker, the command menu, Settings > Project's "Project to change" and everything All projects adds up or lists (lanes, Needs you, inbox, activity); its tasks, sprints, runs and agents carry on, and every `pm` command still works on it. A link with `?project=NAME` still opens it, with a line saying it is hidden; with every project hidden the board says so and links to the list. Stored on the project (schema v22, `projects.hidden`), so every browser agrees.
+- `pm project set --hidden/--no-hidden` (the user's only: refused to agents and without a terminal), `pm project list` marks a hidden project `(hidden)`, `POST /api/projects/<name>` takes `hidden`, and `GET /api/events` takes `hidden=0`.
+- Settings now has ten sections: tests/qa/test_cli_sprint12.py `test_readme_settings_sections` reads the count from README's Settings line, which says ten.
+- On the Skill board, New saved job opens a window where you describe the job in your own words. An assistant asks what it still needs as choices, then shows the draft (with what it guessed and its run access) to save, edit in the form or discard. Fill in the form instead opens the form as before.
+- Draft a saved job from your words: `pm skill draft start "TEXT"` (and `POST /api/skills/<project>/drafts`) starts an assistant that asks up to two rounds of questions about what the job reads, writes and spends, then drafts every field of the saved job with its assumptions.
+- `pm skill draft answer`, `show`, `list`, `save`, `cancel`, `retry` and `discard` (and the matching board routes, loopback only for writes): only you save a draft, through the same checks as `pm skill add`; the assistant only writes the draft.
+- Run a Skill board saved job in the background with `pm skill run` (or the run routes): pm enforces its pm command allow-list, tags its writes, applies its time and spend limits, one run per job and the worker slots, and `pm skill stop` ends its whole process group.
+- `pm skill history`, `pm skill result` and `pm skill answer`: run history with usage and honest cost labels, links to what a run changed, and a run's one question in Needs you.
+- `pm request wait` returns when a worker started with `pm worker launch` ends and its run is still open, once per worker: `needs_pm.workers_ended` gives the task, run, model, runner, how it ended, the commits on its branch and the transcript, and the text says to run `pm worker ps --json` and review it (`pmtool/workers_ended.py`).
+- The wait only stats each running worker's exit file between checks (no `ps`, git only for an ended worker) and changes no run; `pm worker ps` closing a failed run, or `pm run finish`, clears the item.
+
+### Changed
+
+- The `codex` runner starts workers with no Codex sandbox (`--sandbox danger-full-access`), so a Codex worker commits on its branch like any other worker; under `workspace-write` Codex keeps `.git` read-only and the worker could not commit.
+- A model's `options.sandbox` (`none`, the default; `workspace-write`; `read-only`) sets the sandbox; with a sandbox the launch warns that the worker can't commit, and any other value is refused before a worktree, claim or run exists.
+- `pm worker launch --dry-run`, the launch and `pm model show` say that a Codex worker runs with your full file and network access; `--json` has `sandbox` and, when sandboxed, `warning`.
+- `--model` is left off the `codex` command line when the model has no model id, so Codex uses its own default.
+- New preset `pm model add NAME --preset codex [--model-id ID]`: provider `openai`, runner `codex`, sandbox `none`, and host alias `codex=<ID>` when an id is given.
+- Hide or show the answers you sent under Needs you. The board remembers your choice and keeps Undo available when you show the answers again.
+- Show three looping demos on the README: a request from submission to Done, an answer in Needs you, and planning and reordering future sprints on the Roadmap.
+- Review and manage saved-job schedules on the Skill board. The cards show the next run and latest attempt, and schedule history links to each run and its result.
+- The Skill board shows the shared schedule allowance and timer status. Pause or resume automatic schedules across projects, and open a failed schedule's history from Needs you.
+- Specify how saved-job schedules start without the board, catch up once after sleep, and enforce pause and spend limits.
+- Saved jobs can keep daily, weekly, elapsed-hour and project-event schedules. New rules start paused, with separate revision checks for the rule and the saved job.
+- The schedule CLI and API expose history and a shared daily allowance across projects.
+- Skill board cards highlight failures, pauses and review requests, with next runs and timestamped outcomes grouped above the actions.
+- The Skill board shows one shared access notice for Run. Save, Copy and schedule actions keep their access disclosures.
+- The PM skill starts each ready task the way `pm route --sprint --json` says (`launch.how`: its own sub-agent, `pm worker launch`, or not at all with the reason told to the user), with no fallback to another model unless the user set one, and learns that a launched worker ended from `pm request wait` (`workers_ended`).
+- The skill fills every worker pool (`pm project slots`), treats a full pool's refusal as the limit working, registers Codex models only with `pm model discover codex --register`, and reports a launched worker's login refusal, quoted error or time limit instead of working around it.
+- `pm route SLUG`'s line for a host now follows the launch plan: Opus under a Codex PM reads "run it with pm worker launch --runner claude", and a model nothing can start reads "the task stays ready", instead of "the task runs as a sub-agent on the session's own model".
+- docs/hosts.md has "Codex: launched workers" (the command line, no sandbox by default and what confines the worker, the sandbox option, login, time limit, discovery, tokens and slots) and says a Codex PM session runs with full access; docs/hosts-checklist.md and docs/routing.md agree with it.
+- Add the Skill board to the board menu. Create, edit, copy and delete project saved jobs, and see the latest run outcome on each card.
+- Run and stop Skill board saved jobs from their cards. See live status, answer a saved job in Needs you, and open run history with recorded changes and cost.
+- The Skill board now includes three ready-made jobs in every project. They sort new triage items, write the active sprint’s status and clarify knowledge base summaries. Each run links to the records it changed.
+- Document the Skill board design, including saved jobs on existing worker logins, pm command permissions, Needs you answers, results and the six implementation tasks.
+- Save and manage project-scoped Skill board job definitions with `pm skill`.
+- Document read-only sources for saved jobs, including connection grants, handling of outside text, provenance, run undo and the stand-up recipe.
+- No sentence puts a possessive on a squad name any more, on the board or in the CLI and agent prompts: "the lead of squad shots" (not "squad shots's lead"), "the thread of squad qa", "answered round 1 of questions from squad web", "type research of squad docs asks for web access", "outside the scope of squad web", "2 of 2 worker slots of squad web free". The asker label and image link names on the Needs-you strip, the Activity feed sentences and the docs that quote these lines say it the same way.
+- The check reports estimated machine sleep and up to three outside processes by CPU at completion, on a timeout, and beside flaky tests. Merge events keep these diagnostics.
+- In `pm tui`, write and send requests from Ask the PM, see how long they have waited, read replies, and answer the assistant's questions.
+- `pm tui` draws in the web board's palette: true colour where the terminal says so
+  and can, else the nearest of 256 colours, else the 8 basic colours as before. The
+  hues come from the board's tokens for the terminal's background (it asks the
+  terminal, or reads `PM_TUI_BACKGROUND` or `COLORFGBG`), the tab and lane you are on,
+  the selected row, keys and focused borders take the board's accent, other borders
+  and secondary text are quieter, and what lies under a sheet greys out.
+  `NO_COLOR=1` still turns colour off; `PM_TUI_COLOURS` picks a depth (docs/tui.md).
+- The terminal Board shows sprint lanes, questions that need you, and open runs. Pick a project or sprint, read task details and comments, and answer task questions from the keyboard.
+- pm tui draws in styled runs, so one row can hold several colours (a coloured status mark inside a row); the palette follows the web board's colour meanings over the terminal's own background, and `NO_COLOR`, terminals without colours and terminals without Unicode are decided in one place (`pmtool/tui_frame.py`'s `decide_theme`; `PM_TUI_ASCII=1` forces the ASCII stand-ins).
+- New pure frame pieces for the terminal redesign (design B, "Lanes"): fit with an ellipsis by display width, boxes, the tab bar, the sprint band, lane tabs, task cards, the key bar, the keys page, sheets over a dimmed screen, and "Window too small" (`pmtool/tui_frame.py`); each is checked cell for cell against the design's mockups.
+- One key decoder for every screen, with bracketed paste on everywhere: pasted text is never read as shortcuts (pasting a "q" no longer quits). Every text box follows one rule: Enter sends, Ctrl+O starts a new line, Esc leaves and keeps the draft, Ctrl+U empties it (`pmtool/tui_keys.py`).
+- Keys that changed: in Ask the PM, Enter sends a request or the answers (was Ctrl+G), Ctrl+O starts a new line (was Enter), and Esc keeps the draft for the next `n` (it threw it away); in an "Other" answer box, Enter and Esc keep your words. On the Roadmap, Esc keeps the message you were writing for the next `w`, and Esc in an "Other" box keeps your words. On the Board, `y` confirms a merge or a drop (was Enter).
+- The terminal Ask the PM screen shows a conversation and a persistent compose box, with a request list in wide windows. Answer questions in the thread, keep a draft with Esc, retry a failed request with R, or confirm dropping untouched tasks with z.
+- `pm tui` opens on a new Board, drawn as the web board is: a sprint band with a progress bar and its counts (done, running, blocked, and when wide the free worker slots and what is in review), the Needs-you strip you answer in without opening anything, lane tabs and one lane of cards at 80 columns, and the four lanes side by side from 120 columns with Blocked as a line above them. A card shows its status mark, priority and title (a long title wraps once, then ends with "…"), then its owner, squad, open run and "needs you".
+- Answering on the Board: `1`-`9` picks a choice (again takes it back), `e` writes your own words (Enter sends, Esc keeps them), Enter sends, Esc clears what you picked, `[` and `]` move between the questions waiting. A merge or a drop still asks first: `y` sends it anyway, Esc or `n` cancels; a question that changed meanwhile is not answered ("Question changed. Read it again.").
+- Moving on the Board: ←→ changes lane, ↑↓, PgUp, PgDn, Home and End move between cards, each lane keeping its own place and the selected card in view; Enter opens the card; `s` and `p` pick the sprint and the project. The Board's tab shows how many questions wait on you, on every screen.
+- In smaller windows: from 60 to 79 columns cards take one line and the question's choices move to the bottom line; below 60 columns the lane tabs become "◂ In progress 5 ▸"; below 20 rows the strip folds into "◉ 12" in the sprint band, and the answer keys wait for a taller window.
+- `pm tui` draws every screen in the Lanes frame: the tabs with what waits on you on each screen (kept current on every screen, the Roadmap's too) on the top row, the keys of where you are on the bottom row. The old title and status lines are gone.
+- `?` opens the keys page: Everywhere, then the screen you are on, then the others, side by side from 120 columns; ↑↓ scrolls a section at a time when it does not fit, and any other key closes it and acts. Each screen's key bar and keys page come from one key table, and a test checks that every key either shows is handled and every key a screen handles is listed.
+- `n` opens Ask the PM's compose box from any screen, with the draft you kept (it was a separate box on the Roadmap). In every text box Enter sends, Ctrl+O starts a new line and Esc leaves and keeps the draft; Ask the PM's hidden Ctrl+B and Ctrl+R and the Roadmap's Shift+Tab are gone (Esc, then `b` `a` `r`). Confirm prompts read "`y` <what it does>  Esc Cancel" on every screen, and `n` cancels them too.
+- Smaller windows: below 20 rows Ask the PM's compose box folds to one line (`n` opens it) and a question taller than the window opens at its top; the Roadmap's dialogue drawer folds to one line when the product owner asks you something. A resize keeps the selection, drafts and an open sheet.
+- A full frame at 160x45 draws in about 6 ms instead of about 20 (`tui_frame.compose` paints runs of one-column cells as slices and caches text measuring), with the same output.
+- `pm tui`: the Board's key bar and its part of the keys page now come from one key table, as on Ask the PM and the Roadmap, and a test checks every Board state (the lanes, answering in the strip, your words, a confirm, the opened card, its question, the menus, the comment box, the filter and the pickers): every key on the bottom line works, and every key the Board acts on is on the keys page (Home and End, and Esc, were not).
+- On the Board a merge or a drop asks "`y` Send anyway  Esc Cancel" (it said "y Confirm  Esc Back"); while it asks, the other keys wait: `n` cancels instead of opening Ask the PM with the question still pending, and "? Keys" is not offered. A long warning wraps in the strip instead of pushing the keys off its row.
+- Arrows move and letters act, on every screen: `h` `j` `k` `l` no longer move on the Board or in its pickers, nor `j` `k` on the Roadmap (`h` is the Roadmap's Removed goals).
+- An opened card no longer swallows keys it does nothing with: `n` opens Ask the PM from it, as from the lanes.
+- The Board's menus and pickers read "Esc Cancel"; its filter box reads "Enter Filter  Esc Cancel", and Esc in it puts back the filter you had, as Ask the PM's and the Roadmap's do.
+- Show Roadmap goals in columns or state tabs in `pm tui`, with a goal sheet and a product owner dialogue drawer.
+- Take back approvals, restore removed goals and edit the vision from the terminal Roadmap.
+- `pm tui`: Enter on a Board card opens it as a sheet over the dimmed lanes (from 120 columns the lanes stay in view on the left): its title, slug, status, priority, owner, sprint and squad, the question waiting on you about it with its choices, then its detail, notes, comment thread, runs and labels. ↑↓, PgUp, PgDn, Home and End scroll it ("Lines 1-20 of 21"); Esc closes it and the selection stays on the card. A question in the sheet is answered there, with the same keys as in the strip.
+- Acting on a card, on the Board or in its sheet: `<` and `>` move it to the previous or next lane; `S`, `P` and `A` open a menu of status, priority or owner (a number picks, or ↑↓ and Enter); `c` opens a comment box ("Comment as you": Enter posts, Ctrl+O starts a new line, Esc keeps the draft for later); `z` takes back an answer the PM or a lead has not read yet. Each does what the web board does, as you, and says so on the bottom line ("Moved Board favicon to Review", "Changed priority of … to P0", "Assigned … to you", "Comment posted.", "Took back your answer on … It waits on you again."), or why not: the board's own words, "Task changed. Look at it again." when the card changed since it was drawn, "Task no longer exists.", "Write a comment first.".
+- `/` on the Board filters the cards by title and slug as you type (the lane counts follow); Enter leaves the box and keeps the filter, Esc in the box puts back the filter you had, Esc on the Board clears it.
+- The Roadmap in `pm tui` shows the vision, ordered goals and sprint status. Approve or remove a goal with confirmation, move goals with their planned sprints and undo the last move, or talk with the product owner and answer its questions.
+- Open `pm tui` in a terminal to switch between live previews of the Board, Ask the PM and Roadmap.
+
+### Fixed
+
+- Card route chips stay visible without a jump in card height when you turn off Run badges in Display.
+- Isolate the Chrome watchdog test from unrelated browser processes on the host.
+- Activity says when a project was hidden from the board or shown again.
+- The terminal Board's project picker leaves out hidden projects.
+- `pm orient` says when the repository's git folder can't be written (a
+  host sandbox such as Codex's workspace-write keeps `.git` read-only), in
+  one line with the likely cause and the fix, and as `git_not_writable` in
+  `--json`; the check creates and removes one temporary file
+  (`pmtool/git_writable.py`).
+- The PM skill stops and reports when `.git` isn't writable or worktree
+  creation fails, instead of working in clones or copies; docs/hosts.md
+  ("Codex: a PM needs .git writable") and the hosts checklist say what
+  Codex's sandbox settings allow, what each costs, and a probe for the
+  open questions.
+- A run now records the model it really ran on when its transcript names it (a Codex session file's `turn_context`, a Claude Code `assistant` line): `model_used` in `pm run list --json` and `ran on: MODEL` in its text, read when the transcript is attached and again when it is archived at `pm run finish`.
+- In Codex and Antigravity, `pm route SLUG` says plainly that a task routed to a model with no name in that host "runs as a sub-agent on the session's own model", or names `pm worker launch` first when the model's runner can be launched (`session_model` in `--json`).
+- There, `pm run start SLUG` without `--model` records `inherit` with a note, not the routed model that never ran, and says pm will record the model the transcript names. The skill no longer asks a Codex PM for a model it cannot use.
+- docs/hosts.md says how routing behaves for sub-agents on each host.
+- Codex runs now show their token counts where pm shows a run's cost: the transcript (`pm run transcript`, the board's task sheet) gets a line such as "Used 20,000 input tokens (15,000 cached), 1,000 output tokens; cost not known for gpt-x", and `pm worker ps` shows the same for the `codex` runner (`tokens` in `--json`). Codex session files and `codex exec --json` logs record tokens, never a cost.
+- A cost is shown only when the model registry has a price for the model the run used: the new `options.price` (`{"input", "cached_input", "output"}`, US dollars per million tokens; `pm model update NAME --option 'price={...}'`). pm ships no price and never shows zero for an unknown cost.
+- The host trial report's step 11 says "works with limits: tokens recorded, cost not known for MODEL" for Codex runs instead of "none of the transcripts carries a cost".
+- Codex `token_usage_record` lines are no longer shown as raw output in a transcript.
+- The host trial's prompt no longer stops every run at `pm home status`: only its Data folder and its database must be inside the trial folder; its `Install:` and `pm runs from:` lines name the SkillPM checkout under test and are expected (`scripts/host_trial.sh`, docs/hosts-checklist.md).
+- Host trial report: six more steps say "works" only on evidence that pm
+  did the thing (`scripts/host_trial_report.py`, docs/hosts-checklist.md).
+  Step 15 needs pm's `merge` event per task with its merge commit on the
+  base (the "Merged into" notes alone are "works with limits"). Step 9
+  needs the launched worker's exit 0 and its commits on the task's branch:
+  exit 0 with no commit reads "works with limits: ... the worker ran and
+  could not commit", and the time limit (`time_limit`) "does not work".
+  Step 7 needs a sub-agent session's write to each task and commits on its
+  branch since the run started; step 8 needs each sub-agent's id under the
+  PM's; step 5 needs `serve.json` from after the trial was made, for the
+  trial's database, with its process running or a served request in
+  `serve.log`; step 10 needs pm's archive of each run's transcript with
+  items. On data shaped like the first real Codex trial, steps 5 and 7 no
+  longer read "works".
+- `scripts/host_trial_report.py` no longer reports "Review each branch: works" when the session reviewed the diffs by hand: the step is "works" only when each branch has a pm review on record (a `review`, `merge` or `merge_prepare` event after its run started); a run finished with a verdict without one reads "works with limits: reviewed outside pm (N of M branches have a pm review on record)".
+- A host trial can now run checklist step 9 (`pm worker launch` on the trial's `codex` or `claude` runner): prepare it yourself, at your own terminal, with `scripts/host_trial.sh --allow-real-agent`. That records `"allow_real_agent": true` in `trial.json`, and pm's agent guard lets that trial's host session start real, paid agents from the trial's own pm home only (`pmtool/agent_guard.py`, `host_trial`). The script refuses the flag from an agent session (`CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_AGENT`, `PM_AGENT`) or without a terminal, and its summary's `real agents:` line says which you chose.
+- A trial prepared without it still refuses the real agent, and the refusal now says how the trial's user gives it; `PM_ALLOW_REAL_AGENT=1` set by an agent session is still refused. The trial prompt tells the session to report a refusal, run task 3 as a sub-agent and go on, never to allow it itself; `scripts/host_trial_report.py` reads step 9 as `not tried: the real-agent opt-in was not given`.
+- With worker slots per model, the board's idle-slots line shows a line for each pool with free slots and ready work, the shared pool first ("1 of 3 shared worker slots free, ...", "2 of 4 gpt-6.2-sol worker slots free, 3 tasks ready for it (...)"), then each full pool tasks wait for. `GET /api/projects/<name>/slots` gains `pools` (every pool's entry) when the project has per-model slots.
+- `pm pm hold` shows every pool, one line each (and `pools` in `--json`), not only the first.
+- The text the PM reads (`pm status`, `pm next`, `pm request wait`) says "Start a worker on each free slot now ..." once, however many pools are idle.
+- A project with no per-model slots reads and shows exactly as before.
+- Opening a page such as Insights directly keeps the Board from flashing while the page loads.
+- Record briefed knowledge and worker-reported attempts when runs end, with unreviewed tags on new problems.
+- Record knowledge outcomes from checked merges, test failures, rework and abandonment while preserving manual outcomes.
+- `pm merge` now names the failed tests and their first error lines for each rejected branch, including in JSON and merge events. Tests that passed on retry appear separately.
+- With Show all on, the last row in Needs you can scroll fully into view, including its question and answer choices.
+- Plugin suggestions: the task Create files for a suggestion no longer counts as one more occurrence (after Create, "5 times" stayed 5, not 6), for that suggestion or any other; the suggestion's id is unchanged.
+- Plugin suggestions: a quoted step that already ends with a full stop no longer gets a second one after the closing quote; the sentence has one end mark, inside the quotes.
+- Plugin suggestions count briefs that ask workers to run a script and skip scripts already reached by the project's test command.
+- Require three sprints of recurring knowledge-base evidence, offer prevention conventions for problems with consistently successful fixes, and count done tasks in planned sprints by their finish time.
+- Suggest commands for recurring triage filings, keep plugin names at word boundaries, and name the required evidence in script-check task titles.
+- Plugin suggestions: once a plugin built from a suggestion arrived, `pm
+  insights plugins` and the Insights page told you to run `pm plugin
+  enable NAME-2` (its own folder made the name look taken); they now name
+  the plugin that arrived. The Insights row now says "Enabled on DATE"
+  once you enable it, instead of "Arrived, not enabled". New:
+  `docs/plugin-suggestions.md` for users, and
+  `docs/qa/plugin-suggestions-here.md`, what the suggestions found on this
+  project's own history and a plugin built from one, Create to enabled.
+- Suggest script checks when briefs use a script as a step, including in done definitions, browser checks, and imports. Skip bare mentions, direct script edits, and scripts already run by the test command.
+- Recognize recurring knowledge base problems with at least five attempts from five distinct tasks, even across fewer than three sprints. Offer a convention page when all counted attempts were recorded as worked.
+- Count a task as reworked in delivery stats and Insights only when it has a failed or abandoned run. Sent-back findings quote written failure verdicts.
+- Use `pm run finish SLUG --replace-verdict --verdict TEXT` to edit the latest closed run's verdict and record the edit in the event log.
+- `pm run start` follows the current host's launch plan and refuses before recording a run if it needs `pm worker launch` or cannot start here. Use `--model NAME` to record an explicit model or `--as-subagent` when the user asks for the session's model. A plain terminal still defaults to the routed model.
+- Concurrent `pm run start` and `pm worker launch` commands can no longer
+  take the same last slot in a model's worker pool.
+- Launched workers close their runs as soon as they exit. A successful worker with new commits hands its task to the PM in Review, even with the board and PM session closed.
+- A successful sub-agent finish moves its In progress task to Review unless the user owns it or the PM passes `--no-move`.
+- Host trial prompts follow the launch plans from `pm route --sprint --json`. Codex uses its discovered model for task 3 as a sub-agent, and the report checks the worker launch expected for each host.
+- Keep the terminal app open and retry quietly when a live refresh encounters a busy store.
+- Reserve `pm tui` for the user in the command gate and document its keys, SSH setup and colour settings.
+- Give workers a safe command to remove their temporary directories and provide a sweep for stale directories that live processes no longer name.
+- Keep all worker directories and report an incomplete process list when the stale sweep cannot read every live command line.
+
+### Docs
+
+- `docs/spikes/mixed-model-routing.md`: how one sprint sends some tasks to Opus and some to Codex models (decision: keep today's routing; a task runs as the PM host's own sub-agent only when that host can run its routed model, else through `pm worker launch` on the model's runner, else it stays ready with no silent fallback; the `codex` runner runs with no Codex sandbox by the user's decision, so its workers can commit), with worker slots per model, Codex models registered from Codex's own catalog (`pm model discover codex`), the guard's answer for the real setup, the real Codex runs of 2026-12-03, and ten build tasks.
+- Spike on plugin suggestions in Insights (`docs/spikes/plugin-suggestions.md`): five detectors that count repeated work without a model, a minimum-history rule, counted savings, the user's answers stored as events, what Create files, how a suggested plugin arrives disabled, and the goal's build tasks, tried on a read-only copy of this project's history.
+- Spike on the terminal app's design (`docs/spikes/tui-design-mockups.md`): what `pm tui` draws today, three designs (panes, lanes, a command table) as text mockups of every screen at 80x24 and 160x45 and without colour, the actions and keys per screen with the `pm` functions they would call, the cost of each, and a recommendation with the build tasks.
+
 ## [0.6.0] - 2026-12-02
 
 33 changes: 16 added, 6 changed, 9 fixed, 2 docs.
