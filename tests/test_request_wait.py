@@ -223,7 +223,7 @@ class WaitCLITest(Base):
         self.assertEqual(set(d["needs_pm"]), {"count", "answers", "requests",
                                               "from_user", "roadmap_to_plan",
                                               "roadmap_order", "squads",
-                                              "idle_slots"})
+                                              "idle_slots", "workers_ended"})
 
     def test_waits_then_times_out_in_text(self):
         rc, out, _ = self.rc("request", "wait", "--timeout", "0.3",

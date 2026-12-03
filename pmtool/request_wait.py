@@ -15,6 +15,13 @@ applies): the line in ``pm status`` shows at once, but a
 PM mid-step is not woken for it, and a wait started again right after is
 not woken again for the same slots.
 
+A launched worker that ended (``needs_pm.workers_ended``,
+:mod:`pmtool.workers_ended`) wakes it once: no database write tells of
+that end, so each interval it stats (``os.stat``) the exit file of each
+``pm worker`` state that said ``running`` at the last full check; one that
+appeared forces a full check; a wait started again is not woken again for
+a worker it already told of (:func:`_ended_gate`).
+
 Exit codes: 0 something waits (``needs_pm`` in ``--json``, one line per
 item in text); 1 nothing waited before the timeout (text: nothing with
 ``--timeout 0``, else one line); 3 it stopped because its parent session
@@ -151,6 +158,16 @@ def _idle_gate(conn, project, n):
         idle_slots.public(e) for e in es]), es, None
 
 
+def _ended_gate(conn, project, n):
+    """``(n, new)``: ``n`` without its ``workers_ended`` items when the PM
+    was told of each already (:func:`pmtool.workers_ended.gate`); ``new``
+    the keys it wasn't told of. Only reads."""
+    if not n.get("workers_ended"):
+        return n, []
+    from pmtool import workers_ended
+    return workers_ended.gate(conn, project, n)
+
+
 def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
          hint=None, watch=None, max_lifetime=MAX_LIFETIME,
          clock=time.monotonic, sleep=time.sleep, code_watch=None):
@@ -164,14 +181,17 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
     interval = min(MAX_INTERVAL, max(MIN_INTERVAL, float(interval)))
     start = clock()
     checks, last_full, version, live = 0, None, None, False
-    n = {"count": 0}
+    n, ended_all = {"count": 0}, []
     why = idle = idle_at = None
+    exits = []  # exit files of the workers running at the last full check
+    from pmtool import workers_ended
     while True:
         now = clock()
         v = _data_version(conn)
         full = last_full is None or v != version or live or v is None or \
             now - last_full >= FULL_EVERY or (idle_at is not None and
-                                              now >= idle_at)
+                                              now >= idle_at) or \
+            workers_ended.appeared(exits)
         if code_watch is not None and (full or code_watch.due(now)):
             why = code_watch.changed(now)
             if why:  # checked with the new code by cmd_wait, not this one
@@ -180,7 +200,10 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
         if full:
             try:
                 n = needs_pm.check(conn, project, hint=hint)
+                ended_all = n.get("workers_ended") or []
+                n, _ = _ended_gate(conn, project, n)
                 n, idle, due_in = _idle_gate(conn, project, n)
+                exits = workers_ended.watch_paths(project)
                 idle_at = None if due_in is None else now + due_in
                 live = _live_assistant(conn, project)
             except Exception:
@@ -210,7 +233,14 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
            "waited_seconds": round(clock() - start, 1), "checks": checks,
            "timeout": timeout, "capped": capped, "why": why}
     if code == WAITING:
+        if ended_all and not n.get("workers_ended"):
+            # Woken for something else: the ended workers it told of
+            # before are shown again (not counted: not why it woke).
+            n = dict(n, workers_ended=[dict(i, counts=False)
+                                       for i in ended_all])
         out["needs_pm"] = n
+        if n.get("workers_ended"):  # told once: not again for the same run
+            workers_ended.told(conn, project, ended_all)
         if idle is not None:  # told once: not again for the same slots
             from pmtool import idle_slots
             idle_slots.told_pools(conn, project, idle)
@@ -258,6 +288,9 @@ def fmt(out, project):
             lines.append(idle_slots.held_line(e, user=user) if e.get("hold")
                          else e["why"] if e.get("woke_for") == "stale_runs"
                          else idle_slots.facts(e))
+        from pmtool import workers_ended
+        for w in n.get("workers_ended", []):
+            lines.append(workers_ended.line(w, user=user))
         for kind, items in needs_pm.other_kinds(n):
             for item in items:
                 lines.append("%s: %s" % (needs_pm.kind_label(kind),
@@ -282,6 +315,9 @@ def fmt(out, project):
         for e in n.get("idle_slots", []):
             if not e.get("hold") and e.get("counts") is not False:
                 todo.append(idle_slots.todo(e))
+        if any(w.get("counts") is not False
+               for w in n.get("workers_ended", [])):
+            todo.append(workers_ended.TODO)
         for kind, _ in needs_pm.other_kinds(n):
             todo.append("handle each %s" % needs_pm.kind_label(kind))
         todo = "; ".join(todo) or "handle each"
