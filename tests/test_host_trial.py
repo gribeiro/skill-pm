@@ -8,7 +8,7 @@ also put stub ``mkdir``, ``ln``, ``mv``, ``git``, ``mktemp`` and ``rm``
 first (knowledge base ``conv-test-installers-with-stubs``): a broken guard
 records a call instead of writing anything. The report test plays a whole
 Codex trial through the trial's own ``bin/pm`` (a PM session, two
-sub-agents, a ``pm worker launch`` worker on a fake ``codex``, a request,
+sub-agents, a ``pm worker launch`` worker on a fake ``claude``, a request,
 reviews, merges, the sprint's close, a second session), then fills the
 checklist from it.
 """
@@ -39,21 +39,13 @@ CATALOG = os.path.join(ROOT, "tests", "fixtures", "codex-debug-models.json")
 FIRST_SLUG = "gpt-6.2-sol"
 WRITERS = ("mkdir", "ln", "mv", "git", "mktemp", "rm")
 
-FAKE_CODEX = r'''#!/bin/sh
-# Fake `codex exec`: reads the brief, writes the CLI task, commits it.
-[ "$1 $2" = "login status" ] && exit 0   # the login check: logged in
-cat > /dev/null
-cat > textkit/__main__.py <<'EOF'
-import sys
-
-from textkit import count_words, top_words
-
-text = open(sys.argv[1]).read()
-print(count_words(text), top_words(text))
-EOF
-git add textkit/__main__.py
-git commit -q -m "textkit: a command line"
-echo '{"type": "turn.completed"}'
+FAKE_CLAUDE = r'''#!/bin/sh
+# Fake `claude -p`: commits on task 1's branch.
+[ "$1" = "-p" ] || exit 2
+echo "# top words tests" > tests/test_case.py
+git add tests/test_case.py
+git commit -q -m "textkit: top words tests"
+echo '{"type": "result", "subtype": "success"}'
 '''
 
 
@@ -227,7 +219,7 @@ class HostTrialScriptTest(TrialCase):
         self.assertTrue(prompt.startswith("$pm Make textkit"))
         self.assertIn(prompt.strip().splitlines()[-1], out)
         self.assertIn("PM_PARENT_SESSION=codex:", prompt)
-        self.assertIn("--model %s:" % FIRST_SLUG, prompt)
+        self.assertIn("File task 3 with `--model %s`." % FIRST_SLUG, prompt)
         self.assertNotIn("gpt-5-codex", prompt + out)
         self.assertIn("pm request add", out)
         self.assertIn("host_trial_report.py --trial %s" % trial, out)
@@ -273,15 +265,68 @@ class HostTrialScriptTest(TrialCase):
 
     def test_every_host_gets_its_prompt(self):
         trial = os.path.join(self.tmp, "trial")
-        self.script("--dir", trial, "--cli-runner", "none")
-        with open(os.path.join(trial, "prompt-antigravity.txt")) as f:
-            agy = f.read()
-        self.assertTrue(agy.startswith("/pm Make textkit"))
-        self.assertIn("PM_PARENT_SESSION=antigravity:", agy)
-        self.assertIn("as a sub-agent too", agy)
-        with open(os.path.join(trial, "prompt-claude-code.txt")) as f:
-            cc = f.read()
-        self.assertNotIn("PM_PARENT_SESSION", cc)
+        self.script("--dir", trial)
+        with open(os.path.join(trial, "trial.json")) as f:
+            t = json.load(f)
+        self.assertEqual(t["step9"], {
+            "codex": {"runner": "claude", "model": "opus"},
+            "claude-code": {"runner": "codex", "model": FIRST_SLUG},
+            "antigravity": {"runner": "codex", "model": FIRST_SLUG},
+        })
+        for host in t["hosts"]:
+            with self.subTest(host=host):
+                with open(os.path.join(trial, "prompt-%s.txt" % host)) as f:
+                    prompt = f.read()
+                lines = prompt.splitlines()
+                self.assertTrue(prompt.startswith(
+                    ("$pm" if host == "codex" else "/pm") + " Make textkit"))
+                self.assertIn("- File task 3 with `--model %s`." % FIRST_SLUG,
+                              lines)
+                self.assertIn(
+                    "- Before starting workers, run `%s/bin/pm route --sprint "
+                    "--json` and start each task as its launch plan says. Use "
+                    "the trial's pm path for `launch.command`." % trial, lines)
+                self.assertIn(
+                    "- Report every task whose `launch.how` was `none`, "
+                    "including its slug and `launch.why`, and leave it ready.",
+                    lines)
+                if host == "codex":
+                    self.assertIn(
+                        "- In Codex, expect task 3 to start as a sub-agent on "
+                        "the discovered model `%s`. File task 2 with "
+                        "`--model %s` as well." % (FIRST_SLUG, FIRST_SLUG),
+                        lines)
+                    self.assertIn(
+                        "- File task 1 with `--model opus`. With `claude` on "
+                        "PATH, expect it to start through `%s/bin/pm worker "
+                        "launch` with `--runner claude`." % trial, lines)
+                    self.assertNotIn("Expect task 3 to start through", prompt)
+                else:
+                    self.assertIn(
+                        "- Expect task 3 to start through `%s/bin/pm worker "
+                        "launch` on the codex runner." % trial, lines)
+                if host == "claude-code":
+                    self.assertNotIn("PM_PARENT_SESSION", prompt)
+                else:
+                    self.assertIn("PM_PARENT_SESSION=%s:" % host, prompt)
+        self.assert_no_host_started()
+
+    def test_codex_without_claude_expects_no_worker_launch(self):
+        os.remove(os.path.join(self.stubs, "claude"))
+        trial = os.path.join(self.tmp, "trial")
+        self.script("--dir", trial, "--host", "codex")
+        with open(os.path.join(trial, "trial.json")) as f:
+            t = json.load(f)
+        self.assertIsNone(t["step9"]["codex"])
+        with open(os.path.join(trial, "prompt-codex.txt")) as f:
+            prompt = f.read()
+        self.assertIn(
+            "- File task 1 with `--model %s` as well, since `claude` was "
+            "missing from PATH when the trial was made." % FIRST_SLUG,
+            prompt.splitlines())
+        self.assertNotIn("--runner claude", prompt)
+        self.assertEqual(report.o_launch({"trial": t, "runs": []}, "codex"),
+                         "not tried: no worker launch was expected for this host")
         self.assert_no_host_started()
 
     def test_home_status_rule_stops_only_on_the_data(self):
@@ -395,11 +440,11 @@ class HostTrialReportTest(TrialCase):
 
     def setUp(self):
         super().setUp()
-        fake = os.path.join(self.tmp, "fake-codex")
+        fake = os.path.join(self.tmp, "fake-claude")
         with open(fake, "w") as f:
-            f.write(FAKE_CODEX)
+            f.write(FAKE_CLAUDE)
         os.chmod(fake, 0o755)
-        self.fake_codex = fake
+        self.fake_claude = fake
         self.trial = os.path.join(self.tmp, "trial")
         self.script("--dir", self.trial, "--host", "codex")
         with open(os.path.join(self.trial, "trial.json")) as f:
@@ -408,7 +453,7 @@ class HostTrialReportTest(TrialCase):
         self.pm_id = str(uuid.uuid4())
 
     def pm(self, *argv, who="pm", rc=0):
-        extra = {"PM_CODEX_BIN": self.fake_codex}
+        extra = {"PM_CLAUDE_BIN": self.fake_claude}
         if who == "pm":
             extra["CODEX_THREAD_ID"] = self.pm_id
         elif who.startswith("sub"):
@@ -442,20 +487,34 @@ class HostTrialReportTest(TrialCase):
         self.pm("sprint", "add", "Sprint 1", "--goal", "textkit")
         self.pm("sprint", "start", "Sprint 1")
         for slug, title, extra in (
-                ("top-words-case", "top_words ignores case", []),
-                ("reading-time", "reading_time()", []),
+                ("top-words-case", "top_words ignores case", ["--model", "opus"]),
+                ("reading-time", "reading_time()",
+                 ["--model", self.t["cli_model_name"]]),
                 ("textkit-cli", "A command line",
                  ["--model", self.t["cli_model_name"]])):
             self.pm("task", "add", slug, title, "--sprint", "Sprint 1",
                     "--priority", "P1", "--detail",
                     "%s. Done when the tests pass." % title, *extra)
+        for host, task3 in (("codex", "subagent"),
+                            ("claude-code", "worker_launch")):
+            routes = json.loads(self.pm("route", "--sprint", "--json",
+                                        "--host", host))
+            plans = {row["slug"]: row["launch"] for row in routes["tasks"]}
+            self.assertEqual(plans["textkit-cli"]["how"], task3)
+            if host == "codex":
+                self.assertEqual(plans["textkit-cli"]["host_model"], FIRST_SLUG)
+                self.assertEqual(plans["reading-time"]["how"], "subagent")
+                self.assertIn("--runner claude",
+                              plans["top-words-case"]["command"])
+            else:
+                self.assertEqual(plans["textkit-cli"]["runner"], "codex")
         transcript = os.path.join(self.tmp, "agent-1.jsonl")
         with open(transcript, "w") as f:
             f.write(json.dumps({"type": "result", "subtype": "success",
                                 "total_cost_usd": 0.12, "num_turns": 3})
                     + "\n")
         for n, (slug, rel) in enumerate((
-                ("top-words-case", "tests/test_case.py"),
+                ("textkit-cli", "textkit/__main__.py"),
                 ("reading-time", "textkit/timing.py")), 1):
             self.pm("task", "move", slug, "in_progress", "--owner",
                     "worker", "--branch", "pm/" + slug)
@@ -463,12 +522,12 @@ class HostTrialReportTest(TrialCase):
             self.worker_commit(slug, rel, "# %s\n" % slug)
             self.pm("comment", "add", slug, "--author", "worker", "started",
                     who="sub%d" % n)
-        self.pm("run", "attach", "top-words-case", "--transcript", transcript)
+        self.pm("run", "attach", "textkit-cli", "--transcript", transcript)
         brief = os.path.join(self.tmp, "brief.md")
         with open(brief, "w") as f:
-            f.write("Add the command line. Done when the tests pass.\n")
-        self.pm("worker", "launch", "textkit-cli", "--brief", brief,
-                "--json")
+            f.write("Fix top words. Done when the tests pass.\n")
+        self.pm("worker", "launch", "top-words-case", "--runner", "claude",
+                "--brief", brief, "--json")
         for _ in range(100):
             ps = json.loads(self.pm("worker", "ps", "--json"))["workers"]
             if ps and ps[0]["status"] != "running":
@@ -530,11 +589,14 @@ class HostTrialReportTest(TrialCase):
             self.assertFalse(res[key].startswith("works with limits"),
                              (key, res[key]))
         self.assertIn("2 sub-agent(s) listed under the PM", res["parent"])
-        self.assertIn("runner codex, model %s, exit 0" % FIRST_SLUG,
-                      res["launch"])
+        self.assertIn("runner claude, model opus, exit 0", res["launch"])
+        cc = json.loads(self.report("--host", "claude-code", "--json").stdout)
+        self.assertEqual(cc["steps"][8]["result"],
+                         "does not work: expected runner codex, model %s; "
+                         "no matching worker launch is on record" % FIRST_SLUG)
         self.assertIn("3 of 3 tasks merged; 3 merge commit(s)", res["merge"])
         self.assertIn("first reply", res["wait"])
-        # The fake codex log has no cost; the claude -p result line has.
+        # Only the attached result line has a cost.
         self.assertTrue(res["cost"].startswith(
             "works with limits: a cost in 1 of 2 transcripts"), res["cost"])
         self.assertTrue(res["transcripts"].startswith(
@@ -561,7 +623,7 @@ class HostTrialReportTest(TrialCase):
             if cells and cells[0].isdigit():
                 rows[int(cells[0])] = cells
         self.assertTrue(rows[4][3].startswith("works: "), rows[4])
-        self.assertTrue(rows[9][3].startswith("works: runner codex"))
+        self.assertTrue(rows[9][3].startswith("works: runner claude"))
         # Not observed: the checklist's text stays.
         self.assertTrue(rows[19][3].startswith("Claude-only today"))
         self.assertEqual(rows[22][3], "not tried")
