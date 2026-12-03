@@ -1,0 +1,18 @@
+/* The route chip on a card (card-route.js): where the task will go when
+   that is not the project's default model. One of the run chips (the
+   neutral tone of the chip family; "can't start" takes the failed chip's
+   colours from 002-chips.css). "gpt-6.2-sol · Codex" fits one line on a
+   card at 1024 px; on a narrower card "· Codex" moves under the model as
+   a whole, and a very long model name ends in an ellipsis (the chip's
+   title, its hidden text and the task sheet give it in full). */
+/* contrast: fg on lane text: route chip */
+/* contrast: blocked on error-soft text: route chip that can't start */
+.run-chip.route-chip { position: relative; flex-wrap: wrap; column-gap: var(--space-1); row-gap: 0; min-width: 0; max-width: 100%; }
+.route-chip .route-model,
+.route-chip .route-how { white-space: nowrap; }
+.route-chip .route-model { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* The task sheet's line under the Model row (task-model.js's section). */
+#detail-route .route-start { margin: var(--space-1) 0 0; font-size: var(--text-xs); color: var(--muted); }
+#detail-route .route-start.cant { color: var(--blocked); }
+/* contrast: muted on card text: how the task starts, on the sheet */
+/* contrast: blocked on card text: the task can't start, on the sheet */

@@ -255,9 +255,14 @@ class ModelTestCodexTest(PreflightCase):
         self.assertEqual(out.strip().splitlines(), [
             "gpt-6.2-sol: ok",
             "  codex: %s (codex-cli 0.0.0-fake)" % self.codex,
-            "  login: logged in"])
-        self.assertEqual(self.codex_calls(), [["--version"],
-                                              ["login", "status"]])
+            "  login: logged in",
+            # This fake has no catalog (tests/test_codex_models.py has).
+            "  catalog: Codex did not give a model list (`codex debug "
+            "models` gave no model list; `codex debug models --bundled` "
+            "gave no model list)"])
+        self.assertEqual(self.codex_calls(), [
+            ["--version"], ["login", "status"], ["debug", "models"],
+            ["debug", "models", "--bundled"]])
         r = self.pj("model", "test", "gpt-6.2-sol")
         self.assertEqual((r["ok"], r["codex"], r["version"], r["login"]),
                          (True, self.codex, "codex-cli 0.0.0-fake",
