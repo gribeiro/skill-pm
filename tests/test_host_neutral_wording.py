@@ -52,8 +52,6 @@ CODEX_LIKE_CLAUDE = ("compares a Codex worker with a claude-runner or Claude "
 ALLOWED = [
     # skills/pm/SKILL.md
     ("skills/pm/SKILL.md", '`claude -p "/pm squad-lead NAME: <goal>"`', LEADS),
-    ("skills/pm/SKILL.md", "(null in Claude Code: leave the Agent tool's",
-     CC),
     ("skills/pm/SKILL.md", "- **Claude Code:** call the `Agent` tool", CC),
     ("skills/pm/SKILL.md", "because its `claude -p` session ends when its "
      "turn ends", LEADS),
@@ -191,6 +189,16 @@ ALLOWED = [
     ("docs/routing.md", "runs it (`claude`, `codex`, `command`", RUNNER),
     ("docs/routing.md", "or `--runner claude` to run it headless", RUNNER),
     ("docs/routing.md", "There is one convention: in Claude Code", SEEDED),
+    ("docs/routing.md", "pm worker launch --runner claude", RUNNER),
+    ("docs/routing.md", "on `runner`, the model's own (`claude`, `codex`,",
+     RUNNER),
+    ("docs/routing.md", "not Claude Code (Opus under a Codex PM) runs "
+     "headless", SEEDED),
+    ("docs/routing.md", "claude`. `sandbox` is the model's", RUNNER),
+    ("docs/routing.md", "The runner's program is the claude or codex "
+     "program", RUNNER),
+    ("reference/route-launch-plan.md", "(an Opus task outside Claude Code: "
+     "`--runner claude`)", SEEDED),
     ("docs/squad-messages.md", "and this is a Claude Code",
      "an example message: the host's name comes from the session"),
     ("docs/squad-messages.md", "A lead is a headless `claude -p` session",
@@ -230,6 +238,7 @@ ALLOWED = [
     ("docs/paper/notes/review.md", None, RECORD),
     ("docs/paper/notes/verification.md", None, RECORD),
     ("docs/spikes/squad-types.md", None, RECORD),
+    ("docs/spikes/mixed-model-routing.md", None, RECORD),
     ("docs/spikes/tech-stack.md", None, RECORD),
     ("docs/squad-live-dogfood.md", None, RECORD),
     ("docs/squad-skill-dry-run.md", None, RECORD),
@@ -260,6 +269,8 @@ ALLOWED = [
     ("pmtool/roadmap_run.py", "Couldn't start the product owner: it runs "
      "through Claude Code's claude command", OWNER),
     ("pmtool/routing.py", "pm worker launch needs --runner claude", RUNNER),
+    ("pmtool/routing.py", "own sub-agent: pm worker launch runs it headless",
+     RUNNER),
     ("pmtool/squad_actions.py", "claude executable", LEADS),
     ("pmtool/squad_actions.py", "The claude command is not installed on "
      "this computer", LEADS),

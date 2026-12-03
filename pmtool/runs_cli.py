@@ -16,6 +16,8 @@ def fmt_run(r):
     bits = ["#%d" % r["run"], r["started"], state]
     if r.get("model"):
         bits.append("model: " + r["model"])
+    if r.get("model_used") and r["model_used"] != r.get("model"):
+        bits.append("ran on: " + r["model_used"])
     if r.get("verdict"):  # the reviewer's line: quoted for an agent
         from pmtool import ref_fence
         bits.append("verdict: " + ref_fence.quote(r["verdict"], 200))
@@ -39,11 +41,42 @@ def routed_extra(ctx, t):
     return r, extra
 
 
+def session_model(ctx, t, routed):
+    """``(host, its sub-agent choice)`` when the host pm runs in (Codex,
+    Antigravity) can't run the routed model as a sub-agent and runs it on
+    the session's own model (``inherit``); else ``(host, None)``."""
+    from pmtool import plugin_trust, routing
+    host = plugin_trust.host_kind()
+    if host not in routing.HOSTS:
+        return host, None
+    r = routing.route_task(ctx.conn, ctx.project, t, host=host)
+    c = r["hosts"][host]
+    if c["available"] or not c.get("session_model") or \
+            not c.get("fallback_model"):
+        return host, None
+    return host, c
+
+
+SESSION_NOTE = ("routed to %s, not available in %s: runs on the session's "
+                "own model")
+SESSION_TEXT = ("%s is not available in %s: this run is on the session's own "
+                "model (%s); pm records the model its transcript names "
+                "(pm run attach)")
+
+
 def cmd_run_start(ctx, args):
     t = cli._get_task(ctx, args.slug)
     routed, extra = routed_extra(ctx, t)
-    if args.model is None:  # the routed model (pm route SLUG says why)
+    host, own = (None, None) if args.model is not None else \
+        session_model(ctx, t, routed)
+    if own is not None:  # Codex or Antigravity: the session's own model
+        args.model = own["fallback_model"]
+        if args.note is None:
+            args.note = SESSION_NOTE % (routed["model"], host)
+    elif args.model is None:  # the routed model (pm route SLUG says why)
         args.model = routed["model"]
+    from pmtool import model_slots  # a model's own slots: refused when full
+    model_slots.check(ctx.conn, ctx.project, args.model, t["slug"])
     from pmtool.plugins import boot
     boot.before_run_start(ctx, t, args)  # PMError on a plugin veto
     out = runs.start_run(ctx.conn, ctx.project, t["slug"], model=args.model,
@@ -57,6 +90,8 @@ def cmd_run_start(ctx, args):
     else:
         text += ", %s" % routed["why"]
     text += ")"
+    if own is not None:
+        text += "\n" + SESSION_TEXT % (routed["model"], host, args.model)
     for w in routed["warnings"]:
         text += "\nwarning: " + w
     if out["abandoned"]:
@@ -64,9 +99,15 @@ def cmd_run_start(ctx, args):
     if args.transcript:
         rec = transcripts.record(ctx.conn, ctx.project, t["slug"],
                                  args.transcript, run=out["run"])
-        out = dict(out, transcript=rec["transcript"])
-        text += "\ntranscript: " + rec["transcript"]
+        out = dict(out, transcript=rec["transcript"],
+                   model_used=rec["model_used"])
+        text += "\ntranscript: " + rec["transcript"] + _used_line(rec)
     return dict(out, slug=t["slug"]), text
+
+
+def _used_line(rec):
+    return ("\nran on: %s (named by the transcript)" % rec["model_used"]
+            if rec.get("model_used") else "")
 
 
 def cmd_run_finish(ctx, args):
@@ -94,7 +135,8 @@ def _archive_line(a):
         return "\nwarning: transcript not archived: " + a["error"]
     return ("\ntranscript archived: %s (%d items%s)" % (
         a["path"], a["items"],
-        ", %d oldest dropped" % a["dropped"] if a["dropped"] else ""))
+        ", %d oldest dropped" % a["dropped"] if a["dropped"] else "")) + \
+        _used_line(a)
 
 
 def cmd_run_attach(ctx, args):
@@ -109,7 +151,7 @@ def cmd_run_attach(ctx, args):
                                                  out["transcript"])
     if not out["exists"]:
         text += " (the file doesn't exist yet)"
-    return dict(out, slug=t["slug"]), text
+    return dict(out, slug=t["slug"]), text + _used_line(out)
 
 
 def cmd_run_archive(ctx, args):
@@ -229,7 +271,9 @@ def register(subparsers):
                         "record that a worker started on a task")
     s.add_argument("slug")
     s.add_argument("--model", help="the model the worker runs on (default: "
-                   "the task's routed model, see pm route SLUG)")
+                   "the task's routed model, see pm route SLUG; in Codex or "
+                   "Antigravity, inherit when the host can't run it as a "
+                   "sub-agent)")
     s.add_argument("--note", help="free text, e.g. what the run is for")
     s.add_argument("--force", action="store_true",
                    help="abandon an unfinished run first")

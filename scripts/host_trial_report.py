@@ -199,7 +199,8 @@ def facts(trial):
 
 def pair_runs(events):
     """``[{task_id, run, started, finished, outcome, verdict, model,
-    routed_model, note, runner, transcript, archive, host}]`` from the run
+    routed_model, model_used, note, runner, transcript, archive, host}]``
+    (``model_used``: the model the transcript names) from the run
     events (pmtool/runs.py keeps runs as events). ``host``: the host kind
     of the session that started the run (``events.host_session``, None in
     a database from before it existed or for the user)."""
@@ -212,6 +213,7 @@ def pair_runs(events):
                          "outcome": None, "verdict": None,
                          "model": d.get("model"),
                          "routed_model": d.get("routed_model"),
+                         "model_used": None,
                          "note": d.get("note"), "runner": d.get("runner"),
                          "transcript": d.get("transcript"),
                          "archive": None,
@@ -226,6 +228,7 @@ def pair_runs(events):
             if e["kind"] == "run_transcript":
                 r["transcript"] = d.get("transcript") or r["transcript"]
                 r["archive"] = d.get("archive") or r["archive"]
+                r["model_used"] = d.get("model_used") or r["model_used"]
             else:
                 r["finished"], r["outcome"] = e["ts"], d.get("outcome")
                 r["verdict"] = d.get("verdict")
@@ -393,6 +396,10 @@ def o_subagents(f, host):
     fell = [r["slug"] for r in runs
             if r["routed_model"] and r["model"] != r["routed_model"]]
     text = "%d run(s) on %s" % (len(runs), ", ".join(models))
+    used = sorted({r["model_used"] for r in runs
+                   if r.get("model_used") and r["model_used"] != r["model"]})
+    if used:
+        text += " (ran on %s, named by the transcripts)" % ", ".join(used)
     by = sorted({r["host"] for r in runs if r["host"]})
     if by:
         text += ", started by " + " and ".join(LABELS.get(h, h) for h in by)
@@ -634,18 +641,53 @@ def o_request(f, host):
              % (req["id"], req["status"]))
 
 
+# What pm leaves on record when it reviews a branch: `pm review` logs a
+# ``review`` event (a refused one, such as a branch missing from the
+# project, logs nothing); `pm merge` checks the merge and runs the tests
+# before its ``merge`` event; `pm merge --prepare` logs ``merge_prepare``.
+PM_REVIEW_KINDS = ("review", "merge", "merge_prepare")
+
+
+def _pm_reviewed(f, runs):
+    """``(branches, reviewed)``: the task ids of ``runs`` in order, and
+    those with a pm review on record (:data:`PM_REVIEW_KINDS`) at or after
+    the task's last run started, so a review of an earlier run's branch
+    doesn't count for a rework."""
+    last = {}
+    for r in runs:
+        last[r["task_id"]] = max(last.get(r["task_id"]) or "", r["started"]
+                                 or "")
+    reviewed = {e["task_id"] for e in f["events"]
+                if e["kind"] in PM_REVIEW_KINDS and e.get("task_id") in last
+                and (e.get("ts") or "") >= last[e["task_id"]]}
+    return list(last), reviewed
+
+
 def o_review(f, host):
     ids = {t["id"] for t in _sprint_tasks(f)}
     runs = [r for r in f["runs"] if r["task_id"] in ids]
     if not runs:
         return NOT_TRIED
+    branches, reviewed = _pm_reviewed(f, runs)
+    n, m = len(reviewed), len(branches)
     done = [r for r in runs if r["finished"] and r["verdict"]]
-    if len(done) == len(runs):
-        return W("%d run(s) finished with a verdict" % len(done))
+    verdicts = ("; %d of %d runs finished with a verdict"
+                % (len(done), len(runs)) if len(done) != len(runs) else "")
+    if n == m:
+        text = ("pm reviewed %d of %d branches (pm review or pm merge on"
+                " record)" % (n, m))
+        return L(text + verdicts) if verdicts else W(text)
+    slugs = {r["task_id"]: r["slug"] for r in runs}
+    missing = "; no pm review for " + ", ".join(
+        slugs[t] for t in branches if t not in reviewed)
     if done:
-        return L("%d of %d runs finished with a verdict"
-                 % (len(done), len(runs)))
-    return N("no run was finished with a verdict")
+        return L("reviewed outside pm (%d of %d branches have a pm review"
+                 " on record)%s%s" % (n, m, missing, verdicts))
+    if n:
+        return L("%d of %d branches have a pm review on record%s; no run"
+                 " finished with a verdict" % (n, m, missing))
+    return N("no branch was reviewed: no pm review on record and no run"
+             " finished with a verdict")
 
 
 def _git_merges(f):

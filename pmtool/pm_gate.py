@@ -64,6 +64,10 @@ PM_ONLY = {
     # the PM runs it only when the user asks. --check only reads.
     "pmtool.update_cli.cmd_update": (PM, "pm update", "!check"),
     "pmtool.stale_run_cli.cmd_alive": (PM_OR_LEAD, "pm run alive", None),
+    # Worker slots per model are project settings (pmtool/model_slots.py);
+    # listing them (no count given) is for anyone.
+    "pmtool.model_slots_cli.cmd_slots": (PM, "pm project slots MODEL N|-",
+                                         "count"),
 }
 
 # PM-only commands that belong to no project: `pm update` moves the install

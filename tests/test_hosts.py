@@ -494,11 +494,13 @@ COMMANDS = [
     # HOME is a temp folder: the agent guard refuses a real codex (exit 2,
     # no event) where the gate lets it through.
     (["model", "discover", "codex", "--register"], "AARRRR"),
+    (["project", "slots", "opus", "2"], "AARRRR"),
     # Not installed in this temp home: refused by pm update itself (exit 1).
     (["update"], "AARRRR"),
     (["update", "--check"], "AAAAAA"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
+    (["project", "slots"], "AAAAAA"),
     (["recover"], "AAAAAA"),
     (["squad", "launch", "api", "--dry-run"], "AAAAAA"),
     (["status"], "AAAAAA"),
