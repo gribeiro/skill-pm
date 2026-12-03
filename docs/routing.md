@@ -185,13 +185,13 @@ and size are task fields, so anyone who may edit the task may set them.
 
 - `pm next --json` and `pm task show --json` carry `routed_model`,
   `routed_by` (`task`, `rule`, `squad`, `project`) and `routed_rule`.
-- `pm run start` (a sub-agent's run) defaults `--model` to the routed
-  model. The run records `routed_model` and `routed_by` next to `model`
-  (the model it actually used). They differ after a fallback the user set
-  (`options.fallback`), or when the user had a task run on the session's
-  own model (`inherit`, hosts.md); Insights' per-model figures can later
-  be read as "did the rule help". `pm run start` does not read the launch
-  plan: the skill is what keeps the PM to it.
+- `pm run start` follows the current host's launch plan. It records the
+  plan's model for a sub-agent, directs you to the launch command for
+  `worker_launch`, and gives the reason for `none`. A plain terminal
+  defaults to the routed model. Pass `--model NAME` to record a specific
+  model or `--as-subagent` when the user asks to use the session's model.
+  The run records `routed_model` and `routed_by` alongside `model`, so
+  Insights can show the effects of overrides and user-configured fallbacks.
 - `pm worker launch` uses the routed model and its runner (unless
   `--model`), and records the same two fields.
 - Squad leads' system prompt lists each open task's routed model.

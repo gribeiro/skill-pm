@@ -116,7 +116,7 @@ class EventHostSessionTest(HostEventCase):
 
     def test_run_start_names_its_host(self):
         self.run_as("user", "task", "add", "t1", "T")
-        self.run_as("codex", "run", "start", "t1")
+        self.run_as("codex", "run", "start", "t1", "--as-subagent")
         self.assertEqual(self.last("run_start")[0], "codex:cx-threa")
         rows = db.list_events(self.conn, "demo", limit=1)
         self.assertEqual(rows[0]["host_session"], "codex:cx-threa")

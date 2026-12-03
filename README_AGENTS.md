@@ -394,7 +394,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 
 ### Runs and stats
 
-<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, ce2b6fa3 -->
+<!-- generated: runs-and-stats.commands from reference/ by scripts/reference.py, 2259ea15 -->
 | command | does |
 |---|---|
 | `pm insights [--window sprint\|N\|all] [--all]` | findings to act on, one sentence each: what keeps going wrong, where the work gets stuck, what it cost (default: the last 3 sprints; at most 5 per question, `--all`: every one; `--json`: as `GET /api/insights/findings`) |
@@ -413,7 +413,7 @@ Problems a worker (or the PM, or QA) finds outside its task's scope go to a tria
 | `pm insights undo INSIGHT` | you only: show a dismissed or wrong insight again (a "wrong" one's section leaves `analyst-corrections`); what was done from it, a filed task, stays |
 | `pm insights write [--wait S] [--sprint NAME]` | you or the PM: start the Insights analyst, an AI session that reads the project and writes three to five checked conclusions (also started by `pm sprint close` when `insights.auto` is on, and by the board's Look again); one run at a time; prints the run and its log |
 | `pm insights wrong INSIGHT REASON` | you only: mark an insight wrong; your reason is appended to the knowledge base page `analyst-corrections` (created on first use), which every analyst run is given, and the insight folds as "You marked this wrong" |
-| `pm run start SLUG [--model M] [--note TEXT] [--force] [--transcript PATH]` | record that a worker started on a task (`--model` defaults to its [routed model](#model-routing)) |
+| `pm run start SLUG [--model NAME \| --as-subagent] [--note TEXT] [--force] [--transcript PATH]` | record a sub-agent run if the [launch plan](#model-routing) allows it, or use an explicit model or the session model with the matching flag |
 | `pm run finish SLUG --outcome ok\|failed\|abandoned [--verdict TEXT] [--no-archive]` | record the reviewed outcome of the task's open run |
 | `pm run alive SLUG [--minutes N] [--note TEXT]` | the PM (or a lead, or you): the task's run, open for hours, is alive; for N minutes (default 60, at most 240) `pm request wait` doesn't wake the PM for it as a stale run, and `pm status --json` shows `seen_alive_until` on it. `pm run finish` ends the mark. Logged as `run_alive` |
 | `pm run list SLUG` | a task's runs and their summary |
