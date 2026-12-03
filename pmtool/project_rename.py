@@ -110,6 +110,8 @@ TABLES = {
     "roadmap_items": {"project": PROJECT},
     "request_messages": {"request_id": KEEP},
     "models": {"model_id": KEEP},
+    "skill_jobs": {"project": PROJECT, "id": KEEP},
+    "skill_runs": {"project": PROJECT, "id": KEEP, "job_id": KEEP},
     "sqlite_sequence": {},
 }
 # Tables whose foreign keys point at a project or a task.
@@ -318,6 +320,7 @@ def rename_rows(conn, old, new, paths=(), exact=()):
     conn.execute("BEGIN IMMEDIATE")
     try:
         conn.execute("PRAGMA defer_foreign_keys = ON")
+        _check_skill_runs(conn, old)
         _check_free(conn, schema, old, new)
         ids = old_task_ids(conn, schema, old)
         counts = count_rows(conn, schema, old, ids)
@@ -392,12 +395,22 @@ def _verify(conn, schema, old):
 
 # ---------------------------------------------------------------- blockers
 
+def _check_skill_runs(conn, project):
+    from pmtool import skills
+    if skills.has_open_run(conn, project):
+        raise PMError("This project has an open saved job run.")
+
+
 def blockers(conn, old):
     """What makes a rename unsafe right now (``--force`` overrides):
     ``[text]``."""
     from pmtool import (assistant, merge_train, requests_store, runs,
                         squads, worker_runtime)
     out = []
+    try:
+        _check_skill_runs(conn, old)
+    except PMError as e:
+        out.append(str(e))
     for sq in squads.list_squads(conn, old):
         if squads.lead_running(sq):
             out.append("the lead of squad %s is running (pid %s): stop it "
@@ -795,6 +808,7 @@ def rename(conn, old, new, hint=None, force=False, db_only=False):
     """Do the rename (see the module docstring). Returns the result dict;
     ``ok`` is false when a filesystem step failed (the DB part is done)."""
     p = plan(conn, old, new, hint, db_only=db_only)
+    _check_skill_runs(conn, old)
     if p["blockers"] and not force:
         raise PMError("not renaming %s while: %s. Pass --force to rename "
                       "anyway" % (old, "; ".join(p["blockers"])))

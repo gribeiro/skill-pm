@@ -50,6 +50,34 @@ _PROV = {
 }
 
 COLUMNS = {
+    "skill_jobs": {
+        "id": _ID, "project": _PROJECT,
+        "slug": (IDENT, "saved job slug (skills validation)"),
+        "title": (TEXT, "db.log_event (definition text prepared for its writer)"),
+        "description": (TEXT, "db.log_event (definition text prepared for its writer)"),
+        "instructions": (TEXT, "db.log_event (definition text prepared for its writer)"),
+        "commands_json": (TEXT, "JSON array (always from a fixed capability list)"),
+        "read_folders_json": (TEXT, "JSON array (paths always identifier-checked)"),
+        "write_folders_json": (TEXT, "JSON array (paths always identifier-checked)"),
+        "model": (IDENT, "registry name (skills validation)"),
+        "max_minutes": (OPAQUE, "integer limit"),
+        "budget_cents": (OPAQUE, "integer limit"),
+        "revision": (OPAQUE, "revision counter"),
+        "builtin_key": (IDENT, "shipped preset identifier"),
+        "builtin_version": (OPAQUE, "version counter"),
+        "builtin_hash": (OPAQUE, "SHA-256 of the shipped recipe"),
+        "created": _TS, "updated": _TS, "deleted": _TS},
+    "skill_runs": {
+        "id": _ID, "project": _PROJECT, "job_id": _ID,
+        "job_revision": (OPAQUE, "revision counter"),
+        "state": (OPAQUE, "run state enum"),
+        "reason": (OPAQUE, "run reason enum"),
+        "started": _TS, "updated": _TS, "ended": _TS,
+        "segment": (OPAQUE, "segment counter"),
+        # No production path writes run rows before the run engine lands.
+        **{c: (TEXT, "JSON (always unwritten until the run engine)") for c in
+           ("snapshot_json", "runtime_json", "question_json", "answer_json",
+            "result_json", "usage_json")}},
     "comments": {
         "id": _ID, "task_id": _TASK,
         "author": (OPAQUE, "enum (comments.AUTHORS)"),
@@ -373,7 +401,12 @@ JSON = {("events", "data"), ("request_messages", "body"),
         ("route_rules", "priorities"), ("route_rules", "sizes"),
         ("route_rules", "squads"), ("roadmap_messages", "body"),
         ("squad_messages", "body"), ("insights", "trend"),
-        ("insights", "actions"), ("insights", "receipts")}
+        ("insights", "actions"), ("insights", "receipts"),
+        ("skill_jobs", "commands_json"), ("skill_jobs", "read_folders_json"),
+        ("skill_jobs", "write_folders_json"), ("skill_runs", "snapshot_json"),
+        ("skill_runs", "runtime_json"), ("skill_runs", "question_json"),
+        ("skill_runs", "answer_json"), ("skill_runs", "result_json"),
+        ("skill_runs", "usage_json")}
 
 # Read from git, shown on the board and in pm output: masked on read.
 EXTERNAL = {

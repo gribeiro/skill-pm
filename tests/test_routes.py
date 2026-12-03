@@ -48,7 +48,8 @@ class TestTable(ServerTestCase):
         resp, _ = self.request("GET", "/api/zz-test/a")
         self.assertEqual(resp.status, 405)
         self.assertEqual(resp.getheader("Allow"), "DELETE")
-        # The server now handles DELETE, so a path with no route says so.
-        resp, _ = self.request("PATCH", "/api/nothing")
+        # An unsupported method on an unknown path advertises all methods.
+        resp, _ = self.request("OPTIONS", "/api/nothing")
         self.assertEqual(resp.status, 405)
-        self.assertEqual(resp.getheader("Allow"), "GET, HEAD, DELETE, POST, PUT")
+        self.assertEqual(resp.getheader("Allow"),
+                         "GET, HEAD, DELETE, PATCH, POST, PUT")
