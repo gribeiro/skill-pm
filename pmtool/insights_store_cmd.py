@@ -372,3 +372,7 @@ def add_to(p):
     # checked answer (pmtool.insights_ask_cmd, insights-dialogue).
     from pmtool import insights_ask_cmd
     insights_ask_cmd.add_to(sub)
+    # pm insights plugins: repeated work a plugin could take over
+    # (pmtool.plugin_suggest_cmd, docs/spikes/plugin-suggestions.md).
+    from pmtool import plugin_suggest_cmd
+    plugin_suggest_cmd.add_to(sub)
