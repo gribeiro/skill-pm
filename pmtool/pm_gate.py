@@ -28,7 +28,9 @@ SKILL_RUN_CMD = "pmtool.skill_run_cmd."
 SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
 SKILL_DRAFT_CMD = "pmtool.skill_draft_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
+TUI_HANDLER = "pmtool.tui_cli.cmd_tui"
 USER_ONLY = frozenset(
+    [TUI_HANDLER] +
     [SKILL_CLI + "cmd_" + command
      for command in ("add", "edit", "copy", "delete")] +
     [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")] +
@@ -41,6 +43,7 @@ USER_ONLY = frozenset(
     [SKILL_DRAFT_CMD + "cmd_" + command for command in
      ("start", "answer", "save", "cancel", "retry", "discard")])
 USER_ONLY_TEXT = "Only you can change saved jobs."
+TUI_USER_ONLY_TEXT = "Only you can run pm tui."
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.
 SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
@@ -266,7 +269,7 @@ def check(ctx, args, force=False, environ=None):
         # (check_skill); one that got here anyway gets nothing.
         raise Refused(SKILL_INACTIVE)
     if name in USER_ONLY and role != "user":
-        raise Refused(USER_ONLY_TEXT)
+        raise Refused(TUI_USER_ONLY_TEXT if name == TUI_HANDLER else USER_ONLY_TEXT)
     if role == "user":
         return None  # the user is never recorded, never refused
     if role == "owner":

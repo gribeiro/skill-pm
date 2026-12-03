@@ -500,6 +500,7 @@ COMMANDS = [
     # Not installed in this temp home: refused by pm update itself (exit 1).
     (["update"], "AARRRR"),
     (["update", "--check"], "AAAAAA"),
+    (["tui"], "ARRRRR"),
     (["skill", "add", "--file", "missing.json"], "ARRRRR"),
     (["skill", "edit", "missing", "--revision", "1", "--file", "missing.json"],
      "ARRRRR"),
@@ -549,7 +550,7 @@ COMMANDS = [
 ]
 WHO = ("user", "pm", "other", "lead", "worker", "assistant")
 GATE_WORDS = ("is for the PM", "merges only into", "into the base branch is "
-              "for the PM", pm_gate.USER_ONLY_TEXT)
+              "for the PM", pm_gate.USER_ONLY_TEXT, pm_gate.TUI_USER_ONLY_TEXT)
 
 
 class WhoMayRun(Base):

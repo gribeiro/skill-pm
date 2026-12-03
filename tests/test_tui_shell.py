@@ -5,6 +5,7 @@ from dataclasses import replace
 import os
 import signal
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -178,11 +179,38 @@ class TuiStoreAndCliTest(unittest.TestCase):
                 self.assertIs(refresh(reader, updated), updated)
                 self.assertFalse(reader.in_transaction)
 
+    @unittest.skipUnless(curses is not None, "requires curses")
+    def test_a_busy_poll_preserves_state_and_reads_the_next_commit(self):
+        from pmtool import tui_terminal
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "test.db"
+            with closing(db.connect(path)) as conn:
+                db.upsert_project(conn, "demo")
+                conn.execute("PRAGMA journal_mode = DELETE")
+            # In rollback journal mode an exclusive writer blocks readers.
+            # The production WAL store usually lets a poll read straight through.
+            with closing(sqlite3.connect(path)) as reader, \
+                    closing(sqlite3.connect(path)) as writer:
+                reader.row_factory = sqlite3.Row
+                state = refresh(reader, State("demo"))
+                writer.row_factory = sqlite3.Row
+                writer.execute("BEGIN EXCLUSIVE")
+                self.assertIs(tui_terminal._poll(reader, state), state)
+                self.assertFalse(reader.in_transaction)
+                self.assertEqual(reader.execute("PRAGMA busy_timeout").fetchone()[0],
+                                 5000)
+                db.add_task(writer, "demo", "new-card", "Released after busy")
+                updated = tui_terminal._poll(reader, state)
+                self.assertEqual(updated.board.cards["backlog"][0].title,
+                                 "Released after busy")
+                self.assertFalse(reader.in_transaction)
+
     def test_piped_refusal_and_agent_refusal(self):
         for agent, message in (
             ({}, "pm tui needs an interactive terminal, so use pm status."),
-            ({"PM_AGENT": "1"}, "Only the user can run pm tui"),
-            ({"CODEX_THREAD_ID": "test"}, "Only the user can run pm tui"),
+            ({"PM_AGENT": "1"}, "Only you can run pm tui."),
+            ({"CODEX_THREAD_ID": "test"}, "Only you can run pm tui."),
         ):
             with self.subTest(agent=agent):
                 run = subprocess.run(
@@ -190,8 +218,7 @@ class TuiStoreAndCliTest(unittest.TestCase):
                     text=True, env=dict(user_env(), **agent), timeout=15)
                 self.assertEqual(run.returncode, 2)
                 self.assertEqual(run.stdout, "")
-                self.assertEqual(len(run.stderr.splitlines()), 1)
-                self.assertIn(message, run.stderr)
+                self.assertEqual(run.stderr, f"pm: error: {message}\n")
 
     def test_windows_refusal(self):
         with mock.patch.object(sys, "platform", "win32"), \

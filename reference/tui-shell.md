@@ -1,3 +1,3 @@
 ## board-server.commands
 
-50 | `pm tui` | open your terminal app (only you; no board server needed): the Board's lanes with a Needs-you strip you answer in, Ask the PM and the Roadmap. `b` `a` `r` switch screens, `n` asks the PM from any screen, `?` shows every key, `q` quits. In a text box Enter sends, Ctrl+O starts a new line |
+50 | `pm tui` | open your terminal app against the local store (user only). `b` `a` `r` switch Board, Ask and Roadmap, `n` writes a request, `?` lists keys, `q` quits. See [keys, SSH and colour](docs/tui.md) |
