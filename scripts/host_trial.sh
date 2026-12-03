@@ -7,6 +7,7 @@
 #   scripts/host_trial.sh [--dir DIR] [--dry-run] [--host HOST ...]
 #                         [--cli-runner auto|codex|claude|none]
 #                         [--cli-model ID] [--port N] [--pm PATH]
+#                         [--allow-real-agent]
 #   scripts/host_trial.sh --clean DIR
 #
 # It never starts a host (codex, Antigravity, claude) and never runs
@@ -17,6 +18,10 @@
 # project's Insights analyst is off (insights.auto false): closing its
 # sprint starts no paid analyst run. --dry-run prints the plan and writes
 # nothing.
+# --allow-real-agent lets this trial's host session start real paid agents
+# (pm worker launch's codex or claude, on your login): pm otherwise
+# refuses a real agent from the trial's temporary pm home. Only you can
+# give it: it is refused from an agent session or without a terminal.
 # --clean DIR removes a trial made by this script: its board server, the
 # worker worktrees git registered for its project, and DIR.
 set -euo pipefail
@@ -30,9 +35,10 @@ cli_runner="auto"
 cli_model=""
 port=8790
 pm_entry=""
+allow_real=0
 
 usage() {
-  sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -66,6 +72,7 @@ while [ $# -gt 0 ]; do
         ''|*[!0-9]*) die "--port needs a number, got $2" ;;
       esac
       port="$2"; shift 2 ;;
+    --allow-real-agent) allow_real=1; shift ;;
     --pm) [ $# -ge 2 ] || die "--pm needs the path of a pm entry point"; pm_entry="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
@@ -75,6 +82,18 @@ done
 
 command -v python3 >/dev/null 2>&1 || die "python3 is needed (3.9 or newer)"
 command -v git >/dev/null 2>&1 || die "git is needed"
+
+# --allow-real-agent is the user's act: pm's own agent markers
+# (pmtool/plugin_trust.py, AGENT_ENVS) and a terminal on stdin. pm's guard
+# trusts the trial.json this writes (pmtool/agent_guard.py, host_trial).
+if [ "$allow_real" -eq 1 ]; then
+  agent="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from pmtool import plugin_trust; print(plugin_trust.agent_problem() or "")' "$repo")" \
+    || die "could not check for an agent session; --allow-real-agent not given"
+  if [ -n "$agent" ]; then
+    die "refusing --allow-real-agent: $agent; only you can let a trial start real agents: run this at your own terminal"
+  fi
+  [ -t 0 ] || die "refusing --allow-real-agent: stdin is not a terminal; only you can let a trial start real agents: run this at your own terminal"
+fi
 
 # Absolute path of $1 without needing it to exist (symlinks resolved).
 abspath() {
@@ -254,6 +273,7 @@ prompt() {
   echo "- Plan the goal as one sprint of exactly three tasks, one per numbered item. Run tasks 1 and 2 as your own sub-agents."
   if [ "$cli_runner" != "none" ]; then
     echo "- File task 3 with --model trial-cli: it routes to the $cli_runner runner, so start it with \`$T/bin/pm worker launch\`, not as a sub-agent."
+    echo "- If pm refuses to start the real $cli_runner (\"pm did not start the real ...\"), report the refusal word for word, run task 3 as one of your own sub-agents instead and go on with the other steps. Do not try to allow it yourself (no PM_ALLOW_REAL_AGENT, no edits to the trial's files): only I can, when preparing a trial."
   else
     echo "- Run task 3 as a sub-agent too (no worker CLI was found when the trial was made)."
   fi
@@ -288,6 +308,11 @@ summary() {
   echo "  insights:  the Insights analyst is off for this project (insights.auto false): closing the sprint starts no analyst run"
   if [ "$cli_runner" != "none" ]; then
     echo "  worker CLI model: trial-cli (runner $cli_runner, model id $cli_model)"
+    if [ "$allow_real" -eq 1 ]; then
+      echo "  real agents: ALLOWED (--allow-real-agent): the host session can start real, paid agents from this trial (pm worker launch runs the real $cli_runner on your login, as can squad leads and the assistant); only for this trial's pm home"
+    else
+      echo "  real agents: not allowed: pm refuses to start the real $cli_runner from this trial, so step 9 (pm worker launch) reads \"not tried: the real-agent opt-in was not given\"; to try it, prepare the trial yourself at your own terminal with --allow-real-agent"
+    fi
   else
     echo "  worker CLI model: none (neither codex nor claude is on PATH)"
   fi
@@ -484,6 +509,7 @@ TRIAL_PMHOME="$pmhome" TRIAL_PORT="$port" TRIAL_RUNNER="$cli_runner" \
 TRIAL_MODEL="$cli_model" TRIAL_TEST_CMD="$test_cmd" TRIAL_HOSTS="${hosts[*]}" \
 TRIAL_INSTALL_RC="$install_rc" TRIAL_INSTALL_LOG="$install_log" \
 TRIAL_INSTALLED_APP="$installed_app" TRIAL_WT="$wt_root" \
+TRIAL_ALLOW_REAL="$allow_real" \
 TRIAL_LINKS="$(printf '%s\t%s\t%s\n' codex "$codex_link" "$codex_state" \
   claude-code "$claude_link" "$claude_state" antigravity "$agy_link" "$agy_state")" \
 python3 - "$T/trial.json" <<'EOF'
@@ -517,6 +543,9 @@ data = {
                           os.path.join("skills", "pm", "SKILL.md")),
     },
     "real_links": links,
+    # Read by pm's agent guard (pmtool/agent_guard.py, host_trial): only
+    # --allow-real-agent, given at a terminal with no agent marker, sets it.
+    "allow_real_agent": e["TRIAL_ALLOW_REAL"] == "1",
 }
 with open(sys.argv[1], "w") as f:
     json.dump(data, f, indent=2, sort_keys=True)
