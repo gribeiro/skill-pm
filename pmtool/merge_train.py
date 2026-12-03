@@ -914,6 +914,7 @@ def _batch(ctx, args, root, base, tasks):
                    if key in tests}
     import uuid
     batch_id = uuid.uuid4().hex[:12]
+    from pmtool import kb_run_records
     warnings, merged, lines = [], [], []
     for m in r["merged"]:
         t = by_slug[m["key"]]
@@ -931,7 +932,9 @@ def _batch(ctx, args, root, base, tasks):
         entry = {"slug": t["slug"], "branch": m["branch"], "sha": m["sha"],
                  "worktree_removed": removed, "branch_deleted": deleted}
         close_lines = []
-        cli._close_run_after_merge(ctx, t, entry, close_lines)
+        tested_sha = r["head_after"] if test_cmd and tests["runs"] else None
+        cli._close_run_after_merge(ctx, t, entry, close_lines,
+                                   tested_sha=tested_sha)
         warnings += [l[len("warning: "):] for l in close_lines
                      if l.startswith("warning: ")]
         merged.append(entry)
@@ -945,6 +948,11 @@ def _batch(ctx, args, root, base, tasks):
         d = dict(d, slug=d.pop("key"))
         dropped.append(d)
         lines.append("  dropped " + _drop_line(d))
+        if d["reason"] == "tests_failed":
+            d["kb_reminder"] = kb_run_records.merge_failure(
+                ctx, by_slug[d["slug"]], d["branch"], base, d)
+            if d["kb_reminder"]:
+                lines.append("    " + d["kb_reminder"]["text"])
     if merged or dropped:
         db.log_event(ctx.conn, ctx.project, "merge_batch", None, {
             "batch": batch_id, "base": base, "mode": mode,

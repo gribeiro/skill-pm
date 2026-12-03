@@ -466,7 +466,7 @@ class TestEndToEnd(WorkerCase):
         # squad lead's session: an inherited PM_AGENT/PM_SQUAD makes
         # --author pm a lead's claim, which pm refuses.
         from tests.test_roadmap import MARKERS
-        for var in MARKERS:
+        for var in (*MARKERS, "PM_WORKER_MODEL"):
             os.environ.pop(var, None)
         agent = os.path.join(self.tmp, "bin", "fake-agent")
         with open(agent, "w") as f:
@@ -507,9 +507,8 @@ class TestEndToEnd(WorkerCase):
         # The wrapper closed the run. Its attempt still needs an outcome.
         run, = self.pj("run", "list", "t1")["runs"]
         self.assertEqual(run["outcome"], "ok")
-        reminder = kb_brief.reminder(conn, "demo", "t1", run=run["run"])
-        self.assertEqual([(p["entry"], p["attempt"])
-                          for p in reminder["pending"]],
+        pending = kb_brief.pending(conn, "demo", "t1", run=run["run"])
+        self.assertEqual([(p["entry"], p["attempt"]) for p in pending],
                          [("merge-lock", 2)])
         # The PM reviews and records the outcome with the run's provenance.
         self.pj("kb", "outcome", "merge-lock", "2", "worked", "--author",
