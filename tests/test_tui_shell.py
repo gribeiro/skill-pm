@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest import mock
 
-from pmtool import cli, db, plugin_trust, requests_store, roadmap, text_mask
+from pmtool import cli, db, plugin_trust, prefs, requests_store, roadmap, text_mask
 from pmtool import tui_cli
 from pmtool.tui_model import Snapshot, State, handle_key, refresh
 from pmtool.tui_render import Cell, render
@@ -41,7 +41,7 @@ def row_text(row):
 class TuiRenderAndKeysTest(unittest.TestCase):
     def setUp(self):
         self.state = State("demo", snapshot=Snapshot(
-            1, (HOSTILE,), (HOSTILE,), (HOSTILE,)))
+            1, (HOSTILE,), (), (HOSTILE,)))
 
     def test_each_screen_at_both_sizes_in_colour_and_mono(self):
         for width, height in ((80, 24), (120, 40)):
@@ -58,10 +58,13 @@ class TuiRenderAndKeysTest(unittest.TestCase):
                                             for row in lines))
                         self.assertEqual(row_text(lines[0]),
                                          f"SkillPM | {name} | demo")
-                        self.assertEqual(row_text(lines[2]), "Visible 界é")
-                        self.assertEqual(lines[2][-2:],
-                                         (Cell("界", 2, "plain"),
-                                          Cell("é", 1, "plain")))
+                        if key == "a":
+                            self.assertIn("No requests.", map(row_text, lines))
+                        else:
+                            self.assertEqual(row_text(lines[2]), "Visible 界é")
+                            self.assertEqual(lines[2][-2:],
+                                             (Cell("界", 2, "plain"),
+                                              Cell("é", 1, "plain")))
                         self.assertEqual(row_text(lines[-1]),
                                          "Live   ? Help   q Quit")
                         self.assertEqual(lines[0][0].style,
@@ -130,7 +133,7 @@ class TuiStoreAndCliTest(unittest.TestCase):
                 self.assertGreater(updated.snapshot.event_id,
                                    state.snapshot.event_id)
                 self.assertEqual(updated.snapshot.tasks, ("backlog  " + HOSTILE,))
-                self.assertEqual(updated.snapshot.requests, ("#1  A request",))
+                self.assertEqual(updated.snapshot.requests[0]["body"], "A request")
                 self.assertEqual(updated.snapshot.goals, ("A goal  Its detail",))
                 self.assertIs(refresh(reader, updated), updated)
                 self.assertFalse(reader.in_transaction)
@@ -196,12 +199,17 @@ class TuiPtyTest(unittest.TestCase):
         pm_home = home / "pmhome"
         pm_home.mkdir(parents=True)
         self.path = pm_home / "pm.db"
+        fake = home / "fake-claude"
+        fake.write_text("#!/bin/sh\nexit 91\n")
+        fake.chmod(0o700)
         self.env = dict(user_env(), HOME=str(home), PM_HOME=str(pm_home),
                         PM_DB=str(self.path), TERM="xterm-256color",
+                        PM_CLAUDE_BIN=str(fake), PM_INSIGHTS_AUTO="0",
                         LC_ALL="C.UTF-8", PYTHON_COLORS="0")
         with closing(db.connect(self.path)) as conn:
             db.upsert_project(conn, "demo")
             db.add_task(conn, "demo", "task", HOSTILE, writer=text_mask.USER)
+            prefs.set_pref(conn, "project", "assistant.enabled", False, "demo")
             requests_store.add_request(conn, "demo", "Request preview",
                                        writer=text_mask.USER)
             roadmap.add_item(conn, "demo", "Goal preview")
@@ -289,6 +297,32 @@ class TuiPtyTest(unittest.TestCase):
             self.read_until(master, b"Live task added")
             os.write(master, b"q")
             self.read_until(master, b"\x1b[?1049l")
+            self.assertEqual(self.wait_for_exit(child, master), 0)
+
+    def test_ask_pastes_edits_and_sends_a_request(self):
+        with self.session(NO_COLOR="") as (child, master, _):
+            self.read_until(master, b"Live")
+            os.write(master, b"an")
+            self.read_until(master, b"Ctrl+G Send")
+            os.write(master, b"\x1b[200~" + "Ask 界\nKeep qra?".encode() + b"\x1b[201~")
+            self.read_until(master, b"Keep qra?")
+            os.write(master, b"\x1bOD!\r")  # xterm Left, then Enter
+            self.read_until(master, "│?".encode())
+            with closing(db.connect(self.path)) as conn:
+                self.assertEqual(len(requests_store.list_requests(conn, "demo")), 1)
+            os.write(master, b"\x07")
+            self.read_until(master, b"Request #2 sent.")
+            with closing(db.connect(self.path)) as conn:
+                self.assertEqual(requests_store.get_request(conn, "demo", 2)["body"],
+                                 "Ask 界\nKeep qra!\n?")
+            os.write(master, b"\r")
+            self.read_until(master, b"You asked")
+            with closing(db.connect(self.path)) as conn:
+                requests_store.add_message(conn, "demo", 2, "A live PM reply",
+                                           author="pm", writer=text_mask.USER)
+            self.read_until(master, b"A live PM reply")
+            os.write(master, b"q")
+            self.read_until(master, b"\x1b[?2004l")
             self.assertEqual(self.wait_for_exit(child, master), 0)
 
     def test_colour_terminal_uses_the_palette(self):

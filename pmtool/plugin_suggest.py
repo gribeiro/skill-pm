@@ -905,6 +905,11 @@ def suggest(conn, project, now=None, all=False, repo=None, taken=None):
         if a["answer"] != "create" and not all:
             continue
         s = current.get(sid) or _stub(sid, a)
+        if a.get("arrived"):
+            # Whether the user enabled it since (pmtool.plugin_suggest_arrive).
+            from pmtool import plugin_suggest_arrive
+            a["arrived"]["enabled"] = plugin_suggest_arrive.enabled_info(
+                conn, a.get("plugin"))
         s["answer"] = a
         out["answered"].append(s)
     out["suggestions"].sort(key=lambda c: (-c["saving"]["occurrences"],
@@ -954,7 +959,10 @@ def fmt_text(data, user=None):
                                        _day(a["at"]))
             if a.get("task"):
                 line += ", filed as %s" % a["task"]
-            if a.get("arrived"):
+            if a.get("arrived") and a["arrived"].get("enabled"):
+                line += ", arrived, enabled on %s" % _day(
+                    a["arrived"]["enabled"].get("at"))
+            elif a.get("arrived"):
                 line += ", arrived (not enabled until you run pm plugin " \
                         "enable %s)" % (s.get("plugin") or "NAME")
             body.append(line)
