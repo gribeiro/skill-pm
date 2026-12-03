@@ -181,6 +181,15 @@ class TuiSheetKeysTest(SheetTestCase):
         for key in ("s", "p", "/", "j"):  # the board's keys stay under the sheet
             self.key(key)
         self.assertEqual(self.state.board.picker, "")
+        self.assertFalse(self.state.board.filtering)
+        # A key the sheet does nothing with is not taken: the shell's n
+        # opens Ask the PM over it, and b comes back to the sheet.
+        self.assertIsNone(tui_board.handle_key(self.state, "x", 80, 24))
+        self.key("n")
+        self.assertEqual(self.state.screen, "a")
+        self.key("esc")
+        self.key("b")
+        self.assertEqual(self.state.sheet, F.Sheet("b", "task", "t17-board-favicon"))
         self.key("esc")
         self.assertIsNone(self.state.sheet)
         self.assertEqual(tui_board.selected(self.state.board).slug, "t17-board-favicon")
@@ -193,7 +202,8 @@ class TuiSheetKeysTest(SheetTestCase):
         self.assertIn("Lines 2-21 of 21", self.keys("down", "down", "down"))
         self.assertIn("Lines 1-20 of 21", self.keys("home"))
         self.assertIn("Lines 2-21 of 21", self.keys("pgdn"))
-        self.assertIn("Lines 1-20 of 21", self.keys("k"))
+        self.assertIn("Lines 1-20 of 21", self.keys("up"))
+        self.assertIn("Lines 1-20 of 21", self.keys("k"))  # arrows scroll, letters act
 
     def test_a_question_in_the_sheet_is_answered_there(self):
         self.drawn()
@@ -357,11 +367,21 @@ class TuiSheetKeysTest(SheetTestCase):
         self.assertFalse(tui_board.modal(self.state))
         self.assertIn('/ "squad"', shown.split("\n")[23])
         self.assertIn('No card here matches "squad".', self.key("right"))
+
         self.key("left")
         shown = self.key("esc")
         self.assertIn("│▌In progress 5▐│", shown)
         self.assertIn("Board favicon", shown)
-        self.keys("/", *"t17-board", "esc")  # the slug matches too; Esc keeps it
+        # Typed in a lane with no match, the filter shows the first lane with one.
+        self.keys("right", "right", "right")
+        self.assertEqual(self.state.board.lane, "blocked")
+        self.keys("/", *"squad", "esc")
+        self.assertEqual(self.state.board.lane, "backlog")  # "Worker model per squad"
+        self.key("right")
+        self.keys("/", *"t17-board", "enter")  # the slug matches too; Enter keeps it
+        self.assertEqual(tui_board.selected(self.state.board).slug, "t17-board-favicon")
+        # Esc in the box puts back the filter you had, as on every screen.
+        self.assertIn('/ "t17-board"', self.keys("/", *"zzz", "esc").split("\n")[23])
         self.assertEqual(tui_board.selected(self.state.board).slug, "t17-board-favicon")
         self.state = refresh(self.conn, replace_event(self.state))  # a poll keeps it
         self.assertEqual(self.state.board.cards["in_progress"][0].slug, "t17-board-favicon")

@@ -264,16 +264,31 @@ def _words_row(form, part, width):
     return F.fit(head + F.row(shown, ("│", "cursor"), after), width)
 
 
-def _confirm_row(form, width):
-    return F.fit(F.row("   ", (form.confirm, "warn bold"), "   ", ("y", "bold"),
-                       " Confirm  ", ("Esc", "bold"), " Back"), width)
+def confirm_rows(form, width, rows):
+    """The warning and "y Send anyway  Esc Cancel" in at most `rows` rows:
+    the warning wraps; when it is longer still its end is cut, never the
+    keys."""
+    keys = F.row("   ", ("y", "bold"), " " + _b().KEYS["y"].bar + "  ", ("Esc", "bold"),
+                 " Cancel")
+    words = list(_b().wrap((form.confirm,), max(2, width - 3)))
+    out = [F.row("   ", (text, "warn bold")) for text in words]
+    if F.width_of(out[-1] + keys) <= width and len(out) <= rows:
+        out[-1] += keys
+    elif len(out) < rows:
+        out.append(keys)
+    else:
+        out = out[:rows]
+        room = width - F.width_of(keys)
+        out[-1] = F.clip(out[-1] + F.row((" " + " ".join(words[rows:]), "warn bold")),
+                         room, ellipsis=True) + keys
+    return [F.fit(value, width) for value in out]
 
 
 def _action_row(board, width):
     item, part = _b().current(board)
     form = board.drafts.get(item["key"])
     if form and form.confirm:
-        return _confirm_row(form, width)
+        return confirm_rows(form, width, 1)[0]
     if form and form.editing:
         return _words_row(form, part, width)
     return _choice_row(item["questions"][part], form, part, width)
@@ -308,7 +323,9 @@ def _strip(board, width, height):
             content.append(F.fit(F.fit(left, room) + F.row("  ", (age, "dim")), inner))
         content += [(), _action_row(board, inner)]
     elif width >= CARDS:
-        content = [_question_text(item, part), _action_row(board, inner)]
+        form = board.drafts.get(item["key"])
+        content = (confirm_rows(form, inner, 2) if form and form.confirm
+                   else [_question_text(item, part), _action_row(board, inner)])
     else:
         form = board.drafts.get(item["key"])
         content = [_action_row(board, inner) if form and (form.confirm or form.editing)
@@ -456,42 +473,56 @@ def render(state, width, height, theme=None):
 
 # The key bar ---------------------------------------------------------------------
 
+def confirm_bar(form, notice, shown):
+    """The key bar while an answer asks to be confirmed: "y Send anyway
+    Esc Cancel", as every screen's confirm reads; the warning too when
+    it is not on show above."""
+    key = _b().bar_key
+    words = [] if shown else [("", form.confirm, 2)]
+    return notice + words + [key("y", rank=0), key("Esc", "Cancel", 1)]
+
+
+def words_bar():
+    """The key bar while "Your words" is being written."""
+    key = _b().bar_key
+    return [key("Enter", "Send"), key("Esc", "Keep the draft"), key("Ctrl+U")]
+
+
 def key_bar(state, width):
     board = state.board
     if board is None:
         return []
+    data = _b()
+    key = data.bar_key
     notice = [("", board.notice, 0)] if board.notice else []
     if board.picker:
-        return notice + [("↑↓", "Move"), ("Enter", "Pick"), ("Esc", "Back")]
-    data = _b()
+        return notice + [key("↑↓", "Move"), key("Enter", "Pick"), key("Esc", "Cancel")]
     item, part = data.current(board)
     form = board.drafts.get(item["key"]) if item else None
-    if form and form.editing:
-        return [("Enter", "Send"), ("Esc", "Keep the draft"), ("Ctrl+U", "Clear")]
-    if form and form.confirm:
-        return notice + [("y", "Confirm"), ("Esc", "Back")]
     answering = item is not None and can_answer(board, width, board.size[1])
+    if form and form.editing:
+        return words_bar()
+    if form and form.confirm:
+        return confirm_bar(form, notice, answering)
     places = sum(len(i["questions"]) for i in board.questions)
     lane = board.cards.get(board.lane, ())
-    moves = [("←→", "Lane", 3)] + ([("↑↓", "Card", 3)] if len(lane) > 1 else [])
+    moves = [key("←→", rank=3)] + ([key("↑↓", rank=3)] if len(lane) > 1 else [])
     sending = has_answer(form)
-    open_ = [("Enter", "Open", 4)] if lane and not sending else []
+    open_ = [key("Enter", rank=4)] if lane and not sending else []
     if lane:  # the actions on a card (tui_board_sheet)
-        open_ += [("< >", "Move card to the next lane" if width >= WIDE else "Move card", 5),
-                  ("S P A", "Status, priority, owner", 6)]
-    later = [("/", "Filter", 7)] + ([("z", "Take back", 4)] if board.answered else [])
-    step = [("[ ]", "Question", 2)] if places > 1 else []
+        open_ += [key("< >", "Move card to the next lane" if width >= WIDE else None, 5),
+                  key("S P A", rank=6)]
+    later = [key("/", rank=7)] + ([key("z", rank=4)] if board.answered else [])
+    step = [key("[ ]", rank=2)] if places > 1 else []
     if not answering:
         taller = [("", "A taller window shows the questions", 4)] if item else []
         return notice + moves + open_ + taller + later
     options = data._options(item["questions"][part])
+    send = [key("Enter", "Send", 1), key("Esc", "Clear", 2)] if sending else []
     if width < CARDS:
         choices = [(str(i), o["label"], 1) for i, o in enumerate(options[:9], 1)]
-        choices += [("e", "Words", 1)]
-        send = [("Enter", "Send", 1), ("Esc", "Clear", 2)] if sending else []
+        choices += [key("e", "Words", 1)]
         return notice + choices + send + step + moves + open_ + later
     count = min(9, len(options))
-    answer = [(f"1-{count}" if count > 1 else "1", "Answer", 2)] if count else []
-    if sending:
-        answer += [("Enter", "Send", 1), ("Esc", "Clear", 2)]
-    return notice + moves + open_ + answer + step + later
+    answer = [(f"1-{count}" if count > 1 else "1", data.KEYS["1-9"].bar, 2)] if count else []
+    return notice + moves + open_ + answer + send + step + later

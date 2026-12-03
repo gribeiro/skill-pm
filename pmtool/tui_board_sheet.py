@@ -18,7 +18,8 @@ web board's route calls, as the user:
 - `z`: take back an answer its reader has not read. `needs_ask.undo`, as
   `POST /api/needs/<project>/undo`, without waking a squad's lead (as
   `pm task answer --undo`: starting an agent is not the terminal's);
-- `/`: filter the cards by title and slug, in the cards already loaded.
+- `/`: filter the cards by title and slug, in the cards already loaded
+  (Enter keeps the filter, Esc puts back the one you had).
 
 Text you type is stored as yours (`writer=text_mask.USER`). Each write
 reads the task again inside its write transaction and refuses when the
@@ -40,7 +41,6 @@ MENUS = {"status": ("Status", STATUSES), "priority": ("Priority", ("P0", "P1", "
 MENU_KEYS = {"S": "status", "P": "priority", "A": "owner"}
 STALE = "Task changed. Look at it again."
 GONE = "Task no longer exists."
-SHELL_KEYS = ("q", "?", "b", "a", "r")
 BOX_ROWS = 6  # the comment box: its border, three lines of text and its keys
 MENU_WIDTH = 26
 
@@ -123,7 +123,7 @@ def _question(board, item, width):
         rows.append(F.fit(F.row(" ", (str(i), "bold"), " ", (mark, "bold" if on else "plain"),
                                 " ", label, (option.get("description") or "", "dim")), width))
     if form and form.confirm:
-        rows.append(view._confirm_row(form, width))
+        rows += view.confirm_rows(form, width, 4)
     elif form and form.editing:
         rows.append(view._words_row(form, part, width))
     elif form and form.words[part].strip():
@@ -307,6 +307,8 @@ def key_bar(state, width):
     board = state.board
     if board is None:
         return []
+    B = _b()
+    key = B.bar_key
     if F.width_of(board.notice) > width - 3:  # a long notice must not empty the bar
         cut = F.clip(board.notice, width - 3, ellipsis=True)
         state = _update(state, notice="".join(r.text for r in cut).rstrip())
@@ -314,42 +316,44 @@ def key_bar(state, width):
     notice = [("", board.notice, 0)] if board.notice else []
     if board.menu:
         count = len(MENUS[board.menu][1])
-        return [("1-" + str(count), "Pick"), ("↑↓", "Move"), ("Enter", "Choose"),
-                ("Esc", "Back")]
+        return [("1-" + str(count), "Pick"), key("↑↓", "Move"), key("Enter", "Pick"),
+                key("Esc", "Cancel")]
     if board.filtering:
         return [("/", board.query.text[:board.query.cursor] + "│"
-                 + board.query.text[board.query.cursor:], 0), ("Enter", "Done"),
-                ("Ctrl+U", "Clear")]
+                 + board.query.text[board.query.cursor:], 0), key("Enter", "Filter"),
+                key("Esc", "Cancel"), key("Ctrl+U")]
     if not is_open(state):
-        filter_ = ([("/", f'"{board.query.text}"', 0), ("Esc", "Clear", 1)]
-                   if board.query.text else [])
+        filter_ = []
+        if board.query.text:
+            filter_ = [("/", f'"{board.query.text}"', 0)]
+            if B._draft(board) is None:  # else Esc clears the answer first
+                filter_.append(key("Esc", "Clear", 1))
         rest = view.key_bar(state, width)  # it starts with the notice
         return rest[:len(notice)] + filter_ + rest[len(notice):]
     sheet = state.sheet
     if sheet.draft is not None:
-        return notice + [("Enter", "Post"), ("Ctrl+O", "New line"),
-                         ("Esc", "Keep the draft")]
+        return notice + [key("Enter", "Post"), key("Ctrl+O"), key("Esc", "Keep the draft")]
     item = question(board, sheet.ref)
     form = board.drafts.get(item["key"]) if item else None
     if form and form.editing:
-        return [("Enter", "Send"), ("Esc", "Keep the draft"), ("Ctrl+U", "Clear")]
+        return view.words_bar()
     if form and form.confirm:
-        return notice + [("y", "Confirm"), ("Esc", "Back")]
-    keys = notice + [("↑↓", "Scroll", 1)]
+        return view.confirm_bar(form, notice, True)
+    keys = notice + [key("↑↓", "Scroll", 1)]
     if item:
         part = min(board.part, len(item["questions"]) - 1) if board.ask == item["key"] else 0
         count = min(9, len(_b()._options(item["questions"][part])))
         if count:
             keys.append((f"1-{count}" if count > 1 else "1", "Choose", 2))
-        keys.append(("e", "Your words", 9))
+        keys.append(key("e", rank=9))
         if view.has_answer(form):
-            keys.append(("Enter", "Send", 1))
+            keys.append(key("Enter", "Send", 1))
     if board.opened and board.opened["task"]:
-        keys += [("S", "Status", 3), ("P", "Priority", 4), ("A", "Owner", 8),
-                 ("c", "Your draft" if sheet.ref in board.comments else "Comment", 5)]
+        keys += [key("S", rank=3), key("P", rank=4), key("A", rank=8),
+                 key("c", "Your draft" if sheet.ref in board.comments else None, 5)]
         if any(r["task"]["slug"] == sheet.ref for r in board.answered):
-            keys.append(("z", "Take back", 7))
-    keys.append(("Esc", "Close the sheet" if width >= F.WIDE else "Close", 1))
+            keys.append(key("z", rank=7))
+    keys.append(key("Esc", "Close the sheet" if width >= F.WIDE else "Close", 1))
     return keys
 
 
@@ -554,16 +558,23 @@ def filter_key(state, key):
     """Keys while the filter box is open: it narrows the lanes as you type."""
     board = state.board
     draft, outcome = tui_keys.box_key(board.query, key, multiline=False, limit=200)
+    if outcome == "close":  # Esc puts back the filter you had, as on every screen
+        return refilter(_update(state, filtering=False), board.query_before), ()
     if outcome:
         return _update(state, filtering=False), ()
     return refilter(state, draft), ()
 
 
 def refilter(state, draft):
+    """The lanes narrowed to `draft`; when the lane on show has no card
+    left, the first lane that has one."""
     board = state.board
     cards = filtered(board.loaded, draft.text)
+    lane = board.lane
+    if not cards.get(lane):
+        lane = next((key for key in view.LANES if cards.get(key)), lane)
     return _update(state, query=draft, cards=cards, cursors=_b()._reselect(board, cards),
-                   scrolls={})
+                   scrolls={}, lane=lane)
 
 
 def _compose_key(state, key):
@@ -580,7 +591,7 @@ def _compose_key(state, key):
 
 
 def sheet_key(state, key, dy, width, height):
-    """Keys while the task sheet is open; None only for the shell's keys."""
+    """Keys while the task sheet is open; None for a key it does nothing with."""
     B = _b()
     board, sheet = state.board, state.sheet
     if sheet.draft is not None:
@@ -596,11 +607,7 @@ def sheet_key(state, key, dy, width, height):
     if form is not None and form.editing:
         return B._words_key(state, key)
     if form is not None and form.confirm:
-        if key == "y":
-            return B._submit(state)
-        if key == "esc":
-            return B._with_draft(state, replace(form, confirm=""))
-        return state, ()
+        return B.confirm_key(state, form, key)
     page = max(1, height // 2)
     steps = {"pgup": -page, "pgdn": page, "home": -(1 << 30), "end": 1 << 30}
     if dy or key in steps:
@@ -619,12 +626,9 @@ def sheet_key(state, key, dy, width, height):
     if key in ("[", "]") and item is not None and len(item["questions"]) > 1:
         part = max(0, min(len(item["questions"]) - 1, board.part + (1 if key == "]" else -1)))
         return _update(state, part=part), ()
-    acted = _card_key(state, key)
-    if acted is not None:
-        return acted
-    if key in SHELL_KEYS:
-        return None
-    return state, ()
+    # Keys the sheet does nothing with go to the shell: b a r n ? q work
+    # here as on the lanes, and the rest do nothing.
+    return _card_key(state, key)
 
 
 def _card_key(state, key):
@@ -652,7 +656,7 @@ def board_key(state, key):
     """The card actions and the filter on the board; None for other keys."""
     board = state.board
     if key == "/":
-        return _update(state, filtering=True, notice=""), ()
+        return _update(state, filtering=True, query_before=board.query, notice=""), ()
     if key == "esc" and board.query.text:
         return refilter(_update(state, notice=""), tui_keys.Draft()), ()
     return _card_key(state, key)

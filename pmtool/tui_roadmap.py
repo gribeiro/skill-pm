@@ -9,8 +9,8 @@ from pmtool import tui_frame as frame, tui_keys
 from pmtool.sprint_label import sprint_label
 
 
-UP = ("up", "k")
-DOWN = ("down", "j")
+UP = ("up",)
+DOWN = ("down",)  # arrows move; letters act, on every screen
 SCROLL = (*UP, *DOWN, "home", "end", "pgup", "pgdn")
 MOVES = {"u": ("by_step", -1), "d": ("by_step", 1), "t": ("top", True)}
 LIMITS = {"write": roadmap.MAX_BODY, "vision_edit": roadmap.MAX_BODY,
@@ -39,7 +39,6 @@ KEYS = frame.key_table(
     Key("d", "Dialogue", "Open the dialogue"),
     Key("Tab", "Next pane", "Next pane"),
     Key("/", "Filter", "Filter goals"),
-    Key("j k", "", "Down, up"),
     Key("PgUp PgDn", "Page", "A page"),
     Key("Home End", "", "First, last"),
     Key("Esc", "Back", "Back; clear the filter"),
@@ -871,6 +870,6 @@ def _refresh(conn, state):
 
 
 SCREEN = frame.Screen(
-    key="r", name="Roadmap", empty="No goals.", render=render,
+    key="r", name="Roadmap", render=render,
     handle_key=handle_key, refresh=_refresh, modal=modal, key_bar=key_bar,
     badge=badge, help=HELP, render_sheet=render_sheet)

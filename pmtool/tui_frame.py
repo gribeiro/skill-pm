@@ -178,7 +178,6 @@ class Screen:
 
     key: str
     name: str
-    empty: str
     render: object
     handle_key: object
     refresh: object = None
@@ -189,9 +188,6 @@ class Screen:
     help: tuple = ()
     render_sheet: object = _none
     shared: tuple = ()
-    # No longer read: every screen is framed and the shell shows
-    # "Loading…" before a screen has loaded. tui_board still passes both.
-    framed: bool = True
 
 
 @dataclass(frozen=True)

@@ -251,6 +251,8 @@ def _edit(ask, key):
     if ask.draft is not None:
         draft, outcome = tui_keys.box_key(ask.draft, key)
         if outcome == "close":
+            if not draft.text.strip():  # nothing written: nothing to keep
+                return replace(ask, draft=None, kept=None, focus="thread", notice=""), ()
             return replace(ask, draft=None, kept=draft, focus="thread",
                            notice="Draft kept. Press n to go back to it."), ()
         if outcome == "send":
@@ -703,7 +705,7 @@ def key_bar(state, width):
 
 
 SCREEN = tui_frame.Screen(
-    key="a", name="Ask the PM", empty="No requests.", render=render,
+    key="a", name="Ask the PM", render=render,
     handle_key=handle_key, refresh=refresh, after_snapshot=True,
     modal=lambda state: _modal(state.ask), key_bar=key_bar,
     badge=lambda state: sum(r.phase in ("waiting", "failed") for r in state.ask.rows),

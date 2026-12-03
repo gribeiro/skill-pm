@@ -87,6 +87,9 @@ class TuiAskTest(unittest.TestCase):
         self.assertIn("Waiting <1 min | No PM check yet", self.show())
 
     def test_escape_keeps_the_draft_without_sending(self):
+        self.press("n", "\x1b")  # nothing written: nothing is said to be kept
+        self.assertNotIn("Draft kept", self.show())
+        self.assertIsNone(self.state.ask.kept)
         self.press("n", tui_ask.Paste("Keep this\nsecond line"), "\x1b")
         self.assertIn("Draft kept. Press n to go back to it.", self.show())
         self.assertFalse(requests_store.list_requests(self.conn, "demo"))

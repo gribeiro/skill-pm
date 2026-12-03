@@ -24,11 +24,6 @@ NAMED = ("up", "down", "left", "right", "home", "end", "pgup", "pgdn", "insert",
          "shift+right", "f1", "f5", "f12", *(f"ctrl+{c}" for c in string.ascii_lowercase))
 UNIVERSE = (*string.printable.strip(), " ", *NAMED)
 
-# The Board handles these without listing them. They belong to the task
-# sheet's branch, which owns tui_board.HELP and its key bar: h and
-# l move between lanes (h is "Removed goals" on the Roadmap), j k Home
-# End move the selection and Esc clears an answer or closes the detail.
-BOARD_UNLISTED = {"h", "l", "j", "k", "home", "end", "esc"}
 
 
 def bar_keys(entries):
@@ -56,8 +51,22 @@ class TuiKeysAgreeTest(DemoStore, unittest.TestCase):
                          ["label"],),))))
         out.append(("b", "words box", board_with_draft(s, editing=True)))
         out.append(("b", "confirm", board_with_draft(s, confirm="Merge it?")))
-        out.append(("b", "opened card", handle_key(s, "enter")[0]))
+        opened = self.run_keys(s, "enter")
+        out.append(("b", "opened card", opened))
+        out.append(("b", "comment box", self.run_keys(opened, "c")))
+        out.append(("b", "sheet menu", self.run_keys(opened, "S")))
+        out.append(("b", "lanes menu", self.run_keys(s, "P")))
+        out.append(("b", "filter box", self.run_keys(s, "/")))
+        out.append(("b", "filtered", self.run_keys(s, "/", "a", "enter")))
         out.append(("b", "sprint picker", handle_key(s, "s")[0]))
+        out.append(("b", "project picker", self.run_keys(s, "p")))
+        asked = tui_board.current(board)[0]["task"]["slug"]
+        sheet = self.run_keys(tui_board.select(s, asked, 80, 24), "enter")
+        out.append(("b", "sheet question", sheet))
+        out.append(("b", "sheet words box", self.run_keys(sheet, "e")))
+        out.append(("b", "sheet confirm", board_with_draft(
+            replace(sheet, board=replace(sheet.board, ask=tui_board.current(board)[0]["key"])),
+            confirm="Merge it?")))
         a = replace(s, screen="a")
         a = tui_model.refresh(self.conn, a)
         out.append(("a", "question", a))
@@ -87,6 +96,14 @@ class TuiKeysAgreeTest(DemoStore, unittest.TestCase):
             out.append(("r", name, state))
         return out
 
+    def run_keys(self, state, *keys):
+        """The state after `keys`, their actions run."""
+        for key in keys:
+            state, actions = handle_key(state, key, 80, 24)
+            for action in actions:
+                state = action(self.conn, state)
+        return state
+
     def handled(self, state, key, width=80, height=24):
         """True when the key does something here: the screen takes it, or
         the shell does something with it."""
@@ -106,8 +123,7 @@ class TuiKeysAgreeTest(DemoStore, unittest.TestCase):
                     for key in bar_keys(bar):
                         self.assertTrue(self.handled(state, key, width, 45), key)
                         if not modal:
-                            self.assertIn(key, listed(spec) | BOARD_UNLISTED
-                                          if screen == "b" else listed(spec))
+                            self.assertIn(key, listed(spec))
 
     def test_every_key_handled_outside_a_prompt_is_listed(self):
         seen = set()
@@ -116,7 +132,7 @@ class TuiKeysAgreeTest(DemoStore, unittest.TestCase):
             if spec.modal(state):
                 continue
             seen.add(screen)
-            allowed = listed(spec) | (BOARD_UNLISTED if screen == "b" else set())
+            allowed = listed(spec)
             for width, height in ((80, 24), (160, 45)):
                 for key in UNIVERSE:
                     if spec.handle_key(state, key, width, height) is None:
@@ -142,8 +158,27 @@ class TuiKeysAgreeTest(DemoStore, unittest.TestCase):
                 with self.subTest(screen=spec.key, everywhere=key):
                     self.assertTrue(self.handled(mine[0], key))
 
-    def test_ask_and_roadmap_draw_bar_and_page_from_one_table(self):
-        for module in (tui_ask, tui_roadmap):
+    def test_every_confirm_reads_y_verb_esc_cancel_and_n_cancels_it(self):
+        confirms = {(screen, name): state for screen, name, state in self.states()
+                    if name in ("confirm", "sheet confirm", "drop prompt")}
+        self.assertEqual(len(confirms), 4, list(confirms))
+        for (screen, name), state in confirms.items():
+            spec = tui_model.screen_for(state)
+            with self.subTest(screen=screen, state=name):
+                self.assertTrue(spec.modal(state))
+                bar = [entry[:2] for entry in spec.key_bar(state, 80)]
+                keys = [key for key, _ in bar]
+                at = keys.index("y")
+                self.assertNotIn(bar[at][1], ("", "Confirm", "Yes"))  # a verb
+                self.assertEqual(bar[at + 1], ("Esc", "Cancel"))
+                drawn = "".join(r.text for r in render(state, 80, 24, False)[-1])
+                self.assertNotIn("? Keys", drawn)
+                after = handle_key(state, "n", 80, 24)[0]
+                self.assertEqual(after.screen, screen)  # n cancels; no jump to Ask
+                self.assertFalse(spec.modal(after))
+
+    def test_every_screen_draws_bar_and_page_from_one_table(self):
+        for module in (tui_board, tui_ask, tui_roadmap):
             self.assertEqual(module.SCREEN.help, tui_frame.help_rows(module.KEYS))
             for key in module.KEYS.values():
                 tui_keys.names(key.keys)  # every entry names real keys
@@ -339,6 +374,10 @@ class TuiFrameCostTest(DemoStore, unittest.TestCase):
                   "Roadmap": tui_model.refresh(self.conn, replace(s, screen="r")),
                   "keys page": handle_key(s, "?")[0]}
         states["Roadmap goal sheet"] = handle_key(states["Roadmap"], "enter")[0]
+        board_sheet, actions = handle_key(s, "enter")
+        for action in actions:
+            board_sheet = action(self.conn, board_sheet)
+        states["Board task sheet"] = board_sheet
         for name, state in states.items():
             # CPU time, so other suites running at once do not count.
             durations = []

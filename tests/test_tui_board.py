@@ -396,13 +396,16 @@ class TuiBoardKeysTest(BoardTestCase):
         self.assertEqual(board.lane, "in_progress")
         self.assertEqual(tui_board.selected(board).slug, "t37-validate-squad-scopes-2")
         self.key("down")
-        shown = self.key("j")
+        shown = self.key("down")
         self.assertIn("› ▶ P1 Phone layout for lanes (2)", shown)
         self.assertIn("› ◆ P0 Migrate legacy sprint notes", self.key("right"))
         self.assertEqual(self.state.board.lane, "review")
-        self.assertIn("› ▶ P1 Phone layout for lanes (2)", self.key("h"))
+        self.assertIn("› ▶ P1 Phone layout for lanes (2)", self.key("left"))
+        # Arrows move; letters act: h j k l are not lane or card keys.
+        for letter in "hjkl":
+            self.assertIsNone(tui_board.handle_key(self.state, letter, 80, 24))
         for _ in range(4):
-            self.key("l")
+            self.key("right")
         self.assertEqual(self.state.board.lane, "blocked")
         self.key("right")  # the last lane stays
         self.assertEqual(self.state.board.lane, "blocked")
@@ -519,9 +522,17 @@ class TuiBoardKeysTest(BoardTestCase):
                 self.key(choice)
                 shown = self.key("enter")
                 self.assertIn(warning, shown)
-                self.assertIn(" y Confirm  Esc Back", shown.split("\n")[23])
+                # The warning wraps in the strip; its keys are never cut.
+                self.assertIn("y Send anyway  Esc Cancel", "".join(shown.split("\n")[3:5]))
+                self.assertEqual(" y Send anyway  Esc Cancel", shown.split("\n")[23].rstrip())
+                self.assertTrue(tui_board.modal(self.state))  # no "? Keys"; n cancels
+                self.assertEqual(tui_board.handle_key(self.state, "enter", 80, 24),
+                                 (self.state, ()))
+                self.key("n")
+                self.assertEqual(self.state.screen, "b")
+                self.assertNotIn(warning, self.show())
+                self.assertIn(warning, self.key("enter"))
                 self.assertEqual(db.get_task(self.conn, "demo", slug)["owner"], "you")
-                self.assertIsNone(tui_board.handle_key(self.state, "enter", 80, 24))
                 self.key("esc")
                 self.assertNotIn(warning, self.show())
                 self.assertIn(warning, self.key("enter"))
@@ -573,8 +584,8 @@ class TuiBoardKeysTest(BoardTestCase):
         self.task("first")
         self.state = refresh(self.conn, State("demo"))
         self.assertIn("Pick a sprint", self.key("s"))
-        self.key("j")
-        self.key("j")
+        self.key("down")
+        self.key("down")
         empty = self.key("enter")
         self.assertIn(" Empty sprint ", empty)
         self.assertNotIn("first", empty)
@@ -614,9 +625,7 @@ class TuiBoardKeysTest(BoardTestCase):
             self.task(f"item-{i:03}", title=f"Task {i:03}")
         initial = refresh(self.conn, State("demo"))
         # Measure CPU time so concurrent suites don't inflate frame costs.
-        # 160x45 is left out: the shared compose alone takes about 12 ms
-        # there (tui_frame.compose paints cell by cell).
-        for width, height in ((80, 24), (120, 30)):
+        for width, height in ((80, 24), (120, 30), (160, 45)):
             self.state = initial
             durations = []
             for i in range(200):
@@ -629,6 +638,17 @@ class TuiBoardKeysTest(BoardTestCase):
             self.assertIn("Task 199", "\n".join(map(shell.row_text, rows)))
             p95 = sorted(durations)[189] * 1000
             self.assertLess(p95, 16.7, f"{width} columns p95 was {p95:.2f} ms")
+            # The last card opened as a sheet over the lanes, scrolled.
+            self.key("enter", (width, height))
+            durations = []
+            for i in range(40):
+                start = time.process_time()
+                self.state, _ = handle_key(self.state, "down" if i % 2 else "up", width, height)
+                rows = render(self.state, width, height, True)
+                durations.append(time.process_time() - start)
+            self.assertIn("Task 199", "\n".join(map(shell.row_text, rows)))
+            p95 = sorted(durations)[37] * 1000
+            self.assertLess(p95, 16.7, f"{width} columns, sheet open: p95 was {p95:.2f} ms")
 
 
 @unittest.skipUnless(shell.curses is not None, "requires curses and a Unix pty")

@@ -93,6 +93,7 @@ class Board:
     menu_task: tuple = ()  # (slug, updated, title, value) it acts on
     query: tui_keys.Draft = tui_keys.Draft()  # the filter's words
     filtering: bool = False
+    query_before: tui_keys.Draft = tui_keys.Draft()  # the filter when `/` was pressed
     comments: dict = field(default_factory=dict)  # comment drafts kept, by slug
     notice: str = ""
     size: tuple = (80, 24)  # the window at the last key, for the key bar
@@ -217,6 +218,41 @@ def refresh(conn, state):
 
 
 # Keys ----------------------------------------------------------------------
+
+Key = tui_frame.Key
+_CARD = ("S P A", "Status, priority, owner")
+_ANSWER = ("1-9 e", "Answer, your words")
+# The Board's one key table: its key bar (tui_board_view, tui_board_sheet)
+# and its section of the keys page are both drawn from it. Arrows move;
+# letters act, so h j k l are not keys here (h is the Roadmap's Removed).
+KEYS = tui_frame.key_table(
+    Key("←→", "Lane", group=("←→ ↑↓", "Lane, card")),
+    Key("↑↓", "Card", group=("←→ ↑↓", "Lane, card")),
+    Key("Enter", "Open", "Open the card, send an answer"),
+    Key("< >", "Move card", "Move the card a lane"),
+    Key("S P A", _CARD[1], group=_CARD),
+    Key("S", "Status", group=_CARD), Key("P", "Priority", group=_CARD),
+    Key("A", "Owner", group=_CARD),
+    Key("1-9", "Answer", group=_ANSWER),
+    Key("e", "Your words", group=_ANSWER),
+    Key("[ ]", "Question", "Previous, next question"),
+    Key("c", "Comment", group=("c z /", "Comment, take back, filter")),
+    Key("z", "Take back", group=("c z /", "Comment, take back, filter")),
+    Key("/", "Filter", group=("c z /", "Comment, take back, filter")),
+    Key("PgUp PgDn", "Page", "A page of cards"),
+    Key("Home End", "", "First, last card"),
+    Key("Esc", "Back", "Back; clear answer, filter"),
+    Key("s", "Sprint", group=("s p", "Sprint, project")),
+    Key("p", "Project", group=("s p", "Sprint, project")),
+    # Keys only a prompt or a box shows (its key bar says what they do).
+    Key("y", "Send anyway"), Key("Ctrl+O", "New line"), Key("Ctrl+U", "Clear"),
+)
+
+
+def bar_key(keys, label=None, rank=None):
+    """A key bar entry from the Board's key table."""
+    return tui_frame.bar_entry(KEYS, keys, rank, label)
+
 
 def _update(state, **fields):
     return replace(state, board=replace(state.board, **fields)), ()
@@ -421,8 +457,8 @@ def handle_key(state, key, width, height):
         board = state.board
     if key == "resize":
         return state, ()
-    dx = {"left": -1, "h": -1, "right": 1, "l": 1}.get(key, 0)
-    dy = {"up": -1, "k": -1, "down": 1, "j": 1}.get(key, 0)
+    dx = {"left": -1, "right": 1}.get(key, 0)
+    dy = {"up": -1, "down": 1}.get(key, 0)
     if board.picker:
         return _picker_key(state, key, dy)
     if board.menu:
@@ -435,11 +471,7 @@ def handle_key(state, key, width, height):
     if form is not None and form.editing:
         return _words_key(state, key)
     if form is not None and form.confirm:
-        if key == "y":
-            return _submit(state)
-        if key == "esc":
-            return _with_draft(state, replace(form, confirm=""))
-        return None
+        return confirm_key(state, form, key)
     answering = view.can_answer(board, width, height)
     if answering and isinstance(key, str) and key in "123456789" and len(key) == 1:
         return _pick(state, int(key))
@@ -462,7 +494,7 @@ def handle_key(state, key, width, height):
         return _update(state, lane=LANES[max(0, min(at + dx, len(LANES) - 1))],
                        notice="")
     page = max(1, view.lane_room(board, width, height) // 3)
-    moves = {"up": -1, "k": -1, "down": 1, "j": 1, "pgup": -page, "pgdn": page}
+    moves = {"up": -1, "down": 1, "pgup": -page, "pgdn": page}
     cursor = _index(board, board.lane)
     if key in moves:
         return _move_card(state, cursor + moves[key], width, height)
@@ -485,15 +517,35 @@ def handle_key(state, key, width, height):
     return None
 
 
-def modal(state):
-    """True while a text box or a menu takes every key."""
+def confirm_key(state, form, key):
+    """Keys while "y Send anyway  Esc Cancel" asks: it takes every key, and
+    `n` cancels as Esc does, as every screen's confirm does."""
+    if key == "y":
+        return _submit(state)
+    if key in ("esc", "n"):
+        return _with_draft(state, replace(form, confirm=""))
+    return state, ()
+
+
+def active_form(state):
+    """The answer the keys act on: the open sheet's question's, else the
+    strip's."""
     board = state.board
-    if board is None:
+    if sheet.is_open(state):
+        item = sheet.question(board, state.sheet.ref)
+        return board.drafts.get(item["key"]) if item else None
+    return _draft(board)
+
+
+def modal(state):
+    """True while a text box, a menu or a confirm takes every key."""
+    board = state.board
+    if board is None or board.picker:
         return False
     if board.menu or board.filtering or (sheet.is_open(state) and state.sheet.draft is not None):
         return True
-    form = _draft(board)
-    return bool(form and form.editing and not board.picker)
+    form = active_form(state)
+    return bool(form and (form.editing or form.confirm))
 
 
 def badge(state):
@@ -528,14 +580,9 @@ def wrap(paragraphs, width):
     return tuple(wrapped)
 
 
-HELP = (("←→ ↑↓", "Lane, card"), ("Enter", "Open the card"),
-        ("< >", "Move the card a lane"), ("1-9 e", "Answer, your words"),
-        ("[ ]", "Previous, next question"), ("S P A", "Status, priority, owner"),
-        ("c z", "Comment, take back"), ("/", "Filter the cards"),
-        ("PgUp PgDn", "A page of cards"), ("y", "Confirm a merge or a drop"),
-        ("s p", "Sprint, project"))
+HELP = tui_frame.help_rows(KEYS)
 
 SCREEN = tui_frame.Screen(
-    key="b", name="Board", empty="No tasks.", render=sheet.render,
-    handle_key=handle_key, refresh=refresh, modal=modal, key_bar=sheet.key_bar,
-    badge=badge, help=HELP, render_sheet=sheet.render_sheet, framed=True)
+    key="b", name="Board", render=sheet.render, handle_key=handle_key,
+    refresh=refresh, modal=modal, key_bar=sheet.key_bar, badge=badge, help=HELP,
+    render_sheet=sheet.render_sheet)
