@@ -1,9 +1,6 @@
 """Local-only source management for Settings."""
 
-import importlib
-import re
-
-from pmtool import hosts, lan_rules, skill_sources, skills
+from pmtool import hosts, lan_rules, skill_sources, skills, source_approve
 from pmtool.routes import HTTPError, route
 
 NETWORK_REFUSAL = "Use the board on this computer to manage sources."
@@ -80,22 +77,14 @@ def remove(req):
 
 
 @route("POST", "sources/<name>/approve", guard=_local,
-       doc="Approve a reviewed proposal with {digest,acks}.")
+       doc="Approve a reviewed proposal with {digest,acks}, returning {source,counts}.")
 def approve(req):
     if req.body.keys() != {"digest", "acks"}:
         raise HTTPError(400, "Use digest and acks.", field="body")
-    digest, acks = req.body["digest"], req.body["acks"]
-    if not isinstance(digest, str) or not re.fullmatch(r"(?:sha256:)?[0-9a-f]{12,64}", digest):
-        raise HTTPError(400, "Use the digest from the proposal.", field="digest")
-    if not isinstance(acks, list) or any(type(n) is not int or not 0 < n <= 65536 for n in acks):
-        raise HTTPError(400, "Use the review flag numbers.", field="acks")
-    if len(acks) != len(set(acks)):
-        raise HTTPError(400, "Use distinct review flag numbers.", field="acks")
-    try:
-        approvals = importlib.import_module("pmtool.source_approve")
-    except ModuleNotFoundError as error:
-        if error.name != "pmtool.source_approve":
-            raise
-        raise HTTPError(409, "Source approval is not available yet.") from None
-    return _call(req, approvals.approve, req.params["name"], digest, acks=acks,
-                 approver="user")
+    return _call(req, _approve_as_user, req.params["name"], req.body["digest"],
+                 acks=req.body["acks"])
+
+
+def _approve_as_user(conn, name, digest, *, acks):
+    result, _ = source_approve.approve(conn, name, digest, acks=acks, approver="user")
+    return result

@@ -24,7 +24,7 @@
 
 1835 | `DELETE /api/sources/<name>` | remove a source and revoke its open runs, returning `{source,stops_requested}`. Loopback only |
 
-1836 | `POST /api/sources/<name>/approve` | approve using `{digest,acks}`. Loopback only |
+1836 | `POST /api/sources/<name>/approve` | approve using `{digest,acks}`. Returns `{source,counts}`. Loopback only |
 
 ## settings.list
 

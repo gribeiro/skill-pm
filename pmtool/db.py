@@ -923,6 +923,9 @@ MIGRATIONS = [
       state TEXT NOT NULL CHECK(state IN
         ('proposed','ready','changed','needs_secret','failed','removed')),
       proposed_digest TEXT,
+      proposal_project TEXT,
+      proposer_task TEXT,
+      proposer TEXT,
       approved_digest TEXT,
       paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0,1)),
       checks_json TEXT,

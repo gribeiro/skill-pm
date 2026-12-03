@@ -1,6 +1,11 @@
 """Command-line source management."""
 
-from pmtool import cli, ref_fence, skill_sources, skills
+import json
+import os
+import sys
+
+from pmtool import cli, hosts, pm_gate, ref_fence, skill_sources, skills
+from pmtool import source_approve, source_secrets
 
 STATES = {
     "proposed": "Proposed", "ready": "Ready", "changed": "Changed",
@@ -94,12 +99,106 @@ def cmd_remove(ctx, args):
                  lambda out: _label(out["source"]))
 
 
+def _terminal():
+    return (hosts.role_of() == "user" and "PM_AGENT" not in os.environ
+            and sys.stdin.isatty() and sys.stdout.isatty())
+
+
+def _counts(counts):
+    return ("Read twice in the same window: identical. %d items, %d records, "
+            "%.1f KiB, %d clipped, %.1f s." %
+            (counts["items"], counts["records"], counts["bytes"] / 1024,
+             counts["clipped"], counts["seconds"]))
+
+
+def _record_text(records):
+    return "".join("\n" + json.dumps(record, ensure_ascii=True) for record in records)
+
+
+def _check_error(error):
+    if _terminal():
+        detail = error.error
+        if detail.diagnostic:
+            print("Source stderr: " + json.dumps(detail.diagnostic), file=sys.stderr)
+        if detail.reason == "input_changed":
+            return error.changed_input(detail.locator)
+        if detail.meaning:
+            return "%s. %s" % (error, detail.meaning)
+        if detail.locator:
+            return "%s (record %s)" % (error, detail.locator)
+    return str(error)
+
+
+def cmd_propose(ctx, args):
+    project = pm_gate._project(ctx) or ""
+
+    def propose():
+        try:
+            return source_approve.propose(ctx.conn, args.name, args.folder, project=project)
+        except source_approve.CheckFailed as error:
+            raise cli.PMError(_check_error(error)) from None
+
+    def describe(out):
+        lines = ["Sample: conforms, twice identical.", "Listing"]
+        for item in out["listing"]:
+            lines.append("%d. Line %d %s: %s %s" %
+                         (item["n"], item["line"], item["level"], item["flag"],
+                          ref_fence.quote(item["detail"])))
+        return "\n".join([*lines, "Proposed %s, version %s." % (args.name, out["digest"])])
+
+    return _call(ctx, propose, describe)
+
+
+def cmd_approve(ctx, args):
+    try:
+        out, records = source_approve.approve(ctx.conn, args.name, args.digest, acks=args.ack)
+    except source_approve.CheckFailed as error:
+        raise cli.PMError(_check_error(error)) from None
+    except KeyError as error:
+        raise cli.PMError(error.args[0]) from None
+    approval = out["source"]["approval"]
+    digest = approval["digest"].removeprefix("sha256:")[:12]
+    data = dict(name=args.name, digest=approval["digest"], checks=approval["checks"],
+                acknowledged=len(approval["acks"]), counts=out["counts"])
+    flags = "%d %s acknowledged." % (data["acknowledged"],
+                                       "flag" if data["acknowledged"] == 1 else "flags")
+    text = ("Sample: conforms, twice identical. Listing: %s\n"
+            "%s\nApproved %s, version %s." % (flags, _counts(out["counts"]), args.name, digest))
+    if _terminal():
+        data["records"] = records
+        text += _record_text(records)
+    return data, text
+
+
+def cmd_try(ctx, args):
+    if hosts.role_of() != "user" or "PM_AGENT" in os.environ:
+        raise cli.PMError(pm_gate.SOURCE_TRY_ONLY_TEXT)
+    if not _terminal():
+        raise cli.PMError("Use a terminal to try sources.")
+    try:
+        counts, records = source_approve.try_source(ctx.conn, args.name)
+    except source_approve.CheckFailed as error:
+        raise cli.PMError(_check_error(error)) from None
+    except (KeyError, source_secrets.MissingSecret) as error:
+        raise cli.PMError(error.args[0]) from None
+    return dict(counts=counts, records=records), _counts(counts) + _record_text(records)
+
+
 def register(subparsers):
-    if "source" in subparsers.choices:
-        commands = cli.subcommands(subparsers, "source")
-    else:
-        root = cli.add_command(subparsers, "source", None, "Manage saved-job sources")
-        commands = root.add_subparsers(dest="source_cmd", required=True)
+    from pmtool import source_tools_cmd
+    root = cli.add_command(subparsers, "source", None, "Manage saved-job sources")
+    commands = root.add_subparsers(dest="source_cmd", required=True)
+    source_tools_cmd.register(commands)
+    propose = cli.add_command(commands, "propose", cmd_propose, "Check and propose a source program")
+    propose.add_argument("name", metavar="NAME")
+    propose.add_argument("--from", dest="folder", metavar="FOLDER", required=True)
+    approve = cli.add_command(commands, "approve", cmd_approve, "Approve a reviewed source proposal")
+    approve.add_argument("name", metavar="NAME")
+    approve.add_argument("digest", metavar="DIGEST")
+    approve.add_argument("--ack", action="append", default=[], type=int, metavar="FLAG",
+                         help="Acknowledge a numbered review flag (repeat as needed)")
+    cli.add_command(commands, "try", cmd_try, "Read an approved source twice").add_argument(
+        "name", metavar="NAME")
     cli.add_command(commands, "list", cmd_list, "List sources")
     show = cli.add_command(commands, "show", cmd_show, "Read a source protocol and code")
     show.add_argument("name", metavar="NAME")

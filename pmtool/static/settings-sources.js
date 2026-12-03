@@ -122,7 +122,7 @@ function approvalText(approval) {
   const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(date);
   const digest = approval.digest.replace(/^sha256:/, "").slice(0, 12);
   return "Approved by " + (approval.approver === "pm" ? "the PM" : "you") +
-    " on " + day + " at " + time + ", version " + digest + ".";
+    " on " + day + " at " + time + ", version " + digest + ". Read the protocol.";
 }
 
 function setText(node, text) {
@@ -138,7 +138,8 @@ function paint(sources) {
     const row = rows.get(source.id) || makeRow(source);
     rows.set(source.id, row);
     row.source = source;
-    const pending = source.proposed_digest && source.proposed_digest !== source.approved_digest;
+    const pending = source.proposed_digest &&
+      (source.proposed_digest !== source.approved_digest || source.state === "changed");
     const details = [source.content, sourceStatus(source)];
     if (pending && source.approved_digest) details.push("A new version is waiting");
     setText(row.details, details.join(", "));
@@ -331,7 +332,15 @@ async function openReview(row, approve) {
   }
 }
 
-eventKind("skill_source_change", { quiet: true });
+eventKind("skill_source_change", {
+  feed: data => data.action === "approved",
+  sentence(data) {
+    const who = data.approver === "pm" ? "The PM" : "You";
+    const version = data.digest.replace(/^sha256:/, "").slice(0, 12);
+    return [who + " approved the source " + data.name +
+      " (version " + version + "). Read its protocol."];
+  },
+});
 settingsSection({ id: "sources", title: "Sources", order: 46, keywords: "folder program protocol",
   build, show: refreshSources });
 

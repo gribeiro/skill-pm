@@ -28,6 +28,9 @@ SKILL_RUN_CMD = "pmtool.skill_run_cmd."
 SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
 USER_ONLY_TEXT = "Only you can change saved jobs."
+SOURCE_TRY_ONLY_TEXT = "Only you can try sources."
+SOURCE_APPROVE_ONLY_TEXT = "The writer proposes; the PM approves."
+SOURCE_SECRET_ONLY_TEXT = "Only you can manage source secrets."
 SOURCE_PM_ONLY_TEXT = "Changing sources is for the PM or you."
 _USER_ONLY_REFUSALS = {
     prefix + "cmd_" + command: message
@@ -38,8 +41,11 @@ _USER_ONLY_REFUSALS = {
                               "remove", "pause_all", "resume_all", "limit"), USER_ONLY_TEXT))
     for command in commands
 }
+_USER_ONLY_REFUSALS["pmtool.source_cli.cmd_try"] = SOURCE_TRY_ONLY_TEXT
+_USER_ONLY_REFUSALS["pmtool.source_tools_cmd.cmd_secret"] = SOURCE_SECRET_ONLY_TEXT
 USER_ONLY = frozenset(_USER_ONLY_REFUSALS)
 USER_ONLY_TEXTS = tuple(dict.fromkeys(_USER_ONLY_REFUSALS.values()))
+FIXED_REFUSALS = (*USER_ONLY_TEXTS, SOURCE_PM_ONLY_TEXT, SOURCE_APPROVE_ONLY_TEXT)
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.
 SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
@@ -54,6 +60,7 @@ MERGE = "merge"            # leads: only --into squad/<their squad>
 # handler -> (rule, the command as people type it, only when ...): "only
 # when" names an option that must be given, or with "!" one that must not.
 PM_ONLY = {
+    "pmtool.source_cli.cmd_approve": (SOURCE_PM, "pm source approve", None),
     "pmtool.source_cli.cmd_add_folder": (SOURCE_PM, "pm source add-folder", None),
     "pmtool.source_cli.cmd_pause": (SOURCE_PM, "pm source pause", None),
     "pmtool.source_cli.cmd_resume": (SOURCE_PM, "pm source resume", None),
@@ -249,9 +256,11 @@ def check(ctx, args, force=False, environ=None):
     here lets the command run (it must not stop work)."""
     rule = rule_for(args)
     if rule and rule[0] == SOURCE_PM:
+        refusal = (SOURCE_APPROVE_ONLY_TEXT if rule[1] == "pm source approve"
+                   else SOURCE_PM_ONLY_TEXT)
         if force:
-            raise Refused(SOURCE_PM_ONLY_TEXT)
-        return require_source_pm(ctx.conn, environ=environ)
+            raise Refused(refusal)
+        return require_source_pm(ctx.conn, refusal=refusal, environ=environ)
     if force and rule is None:
         raise Refused("%s only applies to PM-only commands (%s)"
                       % (FORCE_FLAG, pm_only_text()))

@@ -27,7 +27,6 @@ def _read_files(path):
         if set(os.listdir(fd)) != set(FILES):
             raise ValueError
         remaining = LIMIT
-        digest = hashlib.sha256()
         files = {}
         for name in FILES:
             handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
@@ -40,9 +39,16 @@ def _read_files(path):
             if remaining < 0:
                 raise ValueError
             files[name] = content.decode("utf-8")
-            # The same encoding and ordering as plugins.state.digest.
-            digest.update(name.encode() + b"\0" + str(len(content)).encode() + b"\0" + content)
-        return files, "sha256:" + digest.hexdigest()
+        return files, digest_files({name: value.encode("utf-8") for name, value in files.items()})
+
+
+def digest_files(files):
+    """Use the same framing and path order as plugins.state.digest."""
+    digest = hashlib.sha256()
+    for name in FILES:
+        content = files[name]
+        digest.update(name.encode() + b"\0" + str(len(content)).encode() + b"\0" + content)
+    return "sha256:" + digest.hexdigest()
 
 
 @contextmanager
@@ -111,21 +117,3 @@ def recorded_secret_names(conn, row):
         except (skills.Conflict, skills.Invalid):
             continue
     return sorted(key for key in keys if isinstance(key, str) and SECRET_NAME.fullmatch(key))
-
-
-def folder_protocol(config):
-    root = config["root"]
-    template = Path(__file__).parent / "templates" / "sources" / "folder-protocol.md"
-    if template.is_file():
-        return template.read_text(encoding="utf-8").replace(
-            "{{PATH}}", root).replace("{{DEVICE}}", str(config["device"])).replace(
-            "{{INODE}}", str(config["inode"]))
-    return (
-        "## Input\nTop-level .md and .txt files in " + root + ", pinned by device and inode.\n\n"
-        "## How it is reached\nRead-only, with no links, hidden files, subfolders or mount crossings.\n\n"
-        "## One item\nFile name, modification time and UTF-8 text.\n\n"
-        "## Records\nName without extension as title, modification time as date, normalized text.\n\n"
-        "## Selection\nModification time in the window, newest first then name.\n\n"
-        "## Never\nWrite, rename, delete or read other folders.\n\n"
-        "## Secrets\nNone.\n\n## Failures\nFolder missing or moved.\n"
-    )
