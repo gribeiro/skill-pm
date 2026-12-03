@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from pmtool import tui_ask
 from pmtool import tui_board
 from pmtool import tui_roadmap
 from pmtool.tui_model import SCREENS
@@ -59,13 +60,15 @@ def render(state, width, height, colour):
     width -= 1  # avoid writing the lower-right cell, where curses scrolls
     heading = "heading" if colour else "plain"
     status = "status" if colour else "plain"
+    composing = state.screen == "a" and not state.help_open and tui_ask.composing(state.ask)
     road = state.roadmap if state.screen == "r" and not state.help_open else None
-    modal = road is not None and tui_roadmap.captures_shell_keys(road)
+    modal = composing or (road is not None and tui_roadmap.captures_shell_keys(road))
     if width < 39 or height < 10:
         lines = [_line("Window too small", width)]
         if height > 1:
             lines.extend([()] * (height - 2))
-            lines.append(_line("Esc Cancel" if modal else "q Quit", width, status))
+            footer = "Esc Back" if composing else "Esc Cancel"
+            lines.append(_line(footer if modal else "q Quit", width, status))
         return tuple(lines)
 
     index = next(i for i, (key, _, _) in enumerate(SCREENS)
@@ -79,14 +82,15 @@ def render(state, width, height, colour):
         content += ["  ?   Toggle help", "  Esc Close help", "  q   Quit"]
         lines.extend(_line(text, width, heading if i == 0 else "plain")
                      for i, text in enumerate(content[:room]))
+    elif state.screen == "a":
+        lines.extend(tui_ask.render(state, width, room))
     elif state.screen == "b" and state.board is not None:
         lines.extend(tui_board.render_rows(state, width, room, _line))
     elif road is not None:
         lines.extend(tui_roadmap.render(road, width, room, _line, _ESCAPE))
     else:
         snapshot = state.snapshot
-        previews = (snapshot.tasks, snapshot.requests, snapshot.goals
-                    )[index] if snapshot is not None else ()
+        previews = (snapshot.tasks, (), snapshot.goals)[index] if snapshot is not None else ()
         visible = previews or (empty,)
         if len(visible) > room:
             visible = (*visible[:room - 1], f"… {len(visible) - room + 1} more")

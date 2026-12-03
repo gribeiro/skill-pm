@@ -111,6 +111,12 @@ returns suggestions in the shape of section 5.
   and of the roadmap hand-off line (`roadmap_handoff`); tasks labelled
   `qa` (QA tasks and QA bugs are written from pm's QA template and quote
   other tasks' done definitions, which would count each sentence twice).
+- **The task filed for a suggestion is the answer, not one more
+  occurrence.** A task whose `task_add` names a suggestion (section 6)
+  names the script or quotes the step in its own brief; no detector counts
+  it (its text, its slug, the knowledge base attempts recorded on it), for
+  its own suggestion or any other, so Create never turns "5 times" into
+  "6 times". The suggestion's id does not depend on it.
 - **What pm already automates is not suggested.** The project's
   `test_cmd` (pm runs it at review and merge), a task family pm files
   itself (`pm qa plan`), and a repetition whose suggestion is already
@@ -136,7 +142,9 @@ people's words for agent readers):
 - `repeated_task`: "A task shaped like `board-leftovers-#` was filed in 5
   sprints (5 tasks, 15 sub-tasks). A command could file or do it."
 - `brief_step`: "This step was written into 13 briefs over 3 sprints:
-  “…”. A convention page would put it in every brief."
+  “….” A convention page would put it in every brief." One end mark,
+  inside the closing quote: the step's own `.`, `?`, `!` or `…`, else a
+  full stop in place of a trailing `;`, `,` or `:`.
 - `named_script`: "Briefs told workers to run `scripts/board_shots.py` 12
   times over 9 sprints. A check could ask for its result before a merge."
 - `problem_returns`: "The problem “…” needed 11 attempts from 11 tasks,
