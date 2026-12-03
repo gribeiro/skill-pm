@@ -168,6 +168,21 @@ def _ended_gate(conn, project, n):
     return workers_ended.gate(conn, project, n)
 
 
+def _settle_skill_runs(conn, project):
+    """A saved job segment's exit stamp woke this check: settle what ended
+    (pmtool/skill_runtime.py; reads only start nothing)."""
+    try:
+        if conn.execute(
+                "SELECT 1 FROM skill_runs WHERE project = ? AND state IN"
+                " ('starting', 'running', 'waiting', 'stopping') LIMIT 1",
+                (project,)).fetchone() is None:
+            return  # nothing open: no import, no work
+        from pmtool import skill_runtime
+        skill_runtime.reconcile(conn, project)
+    except Exception:  # noqa: BLE001 - the board and CLI settle it too
+        pass
+
+
 def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
          hint=None, watch=None, max_lifetime=MAX_LIFETIME,
          clock=time.monotonic, sleep=time.sleep, code_watch=None):
@@ -203,6 +218,7 @@ def wait(conn, project, timeout=DEFAULT_TIMEOUT, interval=DEFAULT_INTERVAL,
                 ended_all = n.get("workers_ended") or []
                 n, _ = _ended_gate(conn, project, n)
                 n, idle, due_in = _idle_gate(conn, project, n)
+                _settle_skill_runs(conn, project)
                 exits = workers_ended.watch_paths(project)
                 idle_at = None if due_in is None else now + due_in
                 live = _live_assistant(conn, project)

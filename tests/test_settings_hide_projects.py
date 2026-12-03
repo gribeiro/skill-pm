@@ -49,7 +49,10 @@ class TestHiddenFlagStore(unittest.TestCase):
         self.addCleanup(env.stop)
 
     def test_migration_adds_the_column_and_keeps_rows(self):
-        with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:-1]):
+        hidden = next(i for i, step in enumerate(db.MIGRATIONS)
+                      if "ALTER TABLE projects ADD COLUMN hidden" in
+                      (step if isinstance(step, str) else step[0]))
+        with mock.patch.object(db, "MIGRATIONS", db.MIGRATIONS[:hidden]):
             old = db.connect(self.path)
             db.upsert_project(old, "legacy", goal="g")
             db.add_task(old, "legacy", "t1", "Task one")

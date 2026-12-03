@@ -518,6 +518,11 @@ def items(conn, project, hint=None, db_path=None):
         rest += squad_setup.needs_items(conn, project)
     except Exception:  # noqa: BLE001 - the questions still show
         pass
+    try:  # a Skill board saved job run's question (key skill:RUN)
+        from pmtool import skill_runtime
+        rest += skill_runtime.needs_items(conn, project)
+    except Exception:  # noqa: BLE001 - the other questions still show
+        pass
     out = tasks + rest
     # Each item's question images (``images``, the board's shape).
     from pmtool import question_images
@@ -840,6 +845,9 @@ def answer(conn, project, key, answers, writer=_USER,
     answer; :class:`pmtool.images.Refused` for an image that isn't one of
     the item's drafts) or :class:`NeedsConfirm`."""
     from pmtool import text_mask
+    if isinstance(key, str) and key.startswith(SKILL_PREFIX):
+        return _answer_skill(conn, project, key, answers, writer, confirm,
+                             hint, seen, files, images)
     item = find(conn, project, key, hint, db_path)
     if item.get("read_only"):
         from pmtool import squad_setup
@@ -875,6 +883,49 @@ def answer(conn, project, key, answers, writer=_USER,
                        files=files, image_ids=images)
     out.update(key=key, kind=item["kind"])
     return out
+
+
+SKILL_PREFIX = "skill:"
+SKILL_STALE = "This question has changed."
+
+
+def _answer_skill(conn, project, key, answers, writer, confirm, hint, seen,
+                  files, images):
+    """A saved job run's question (docs/skill-board.md, section 6): one
+    written answer of 1 to 1,000 UTF-8 bytes, no choice, image or
+    confirmation; it goes through the run's own validator and starts the
+    run's second segment. A stale or repeated answer is :class:`Stale`."""
+    from pmtool import skill_runtime, skills
+    run = key[len(SKILL_PREFIX):]
+    if not run.isdigit() or run.startswith("0"):
+        raise KeyError("nothing waits on you as %r in %s" % (key, project))
+    if images or files:
+        raise ValueError("A saved job's question takes no images.")
+    if confirm:
+        raise ValueError("A saved job's question needs no confirmation.")
+    if isinstance(answers, dict) and "answers" in answers:
+        answers = answers["answers"]
+    if isinstance(answers, dict):
+        answers = [answers]
+    if not (isinstance(answers, list) and len(answers) == 1 and
+            isinstance(answers[0], dict) and
+            not answers[0].get("selected")):
+        raise ValueError("Write your answer in the box.")
+    ask = (seen or {}).get("ask_id")
+    if type(ask) is not int:
+        raise Stale(SKILL_STALE)
+    try:
+        out = skill_runtime.answer(conn, project, int(run), {
+            "ask_id": ask, "text": answers[0].get("other")}, writer, hint)
+    except skill_runtime.Stale:
+        raise Stale(SKILL_STALE) from None
+    except KeyError:
+        raise Stale(SKILL_STALE) from None
+    except skills.Invalid as e:
+        raise ValueError(str(e)) from None
+    return {"key": key, "kind": "skill", "said": skill_runtime.ANSWER_SAID,
+            "reader": "skill", "choice": None, "images": 0,
+            "run": out["id"]}
 
 
 def clean_for(clean):

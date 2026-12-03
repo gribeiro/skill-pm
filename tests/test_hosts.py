@@ -498,6 +498,18 @@ COMMANDS = [
     # Not installed in this temp home: refused by pm update itself (exit 1).
     (["update"], "AARRRR"),
     (["update", "--check"], "AAAAAA"),
+    (["skill", "add", "--file", "missing.json"], "ARRRRR"),
+    (["skill", "edit", "missing", "--revision", "1", "--file", "missing.json"],
+     "ARRRRR"),
+    (["skill", "copy", "missing", "--slug", "new"], "ARRRRR"),
+    (["skill", "delete", "missing", "--revision", "1"], "ARRRRR"),
+    (["skill", "list"], "AAAAAA"),
+    (["skill", "show", "missing"], "AAAAAA"),
+    (["skill", "run", "missing", "--revision", "1"], "ARRRRR"),
+    (["skill", "stop", "1"], "ARRRRR"),
+    (["skill", "answer", "1", "--file", "missing.json"], "ARRRRR"),
+    (["skill", "history"], "AAAAAA"),
+    (["skill", "result", "1"], "AAAAAA"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["project", "slots"], "AAAAAA"),
@@ -509,7 +521,7 @@ COMMANDS = [
 ]
 WHO = ("user", "pm", "other", "lead", "worker", "assistant")
 GATE_WORDS = ("is for the PM", "merges only into", "into the base branch is "
-              "for the PM")
+              "for the PM", pm_gate.USER_ONLY_TEXT)
 
 
 class WhoMayRun(Base):
@@ -541,11 +553,13 @@ class WhoMayRun(Base):
         parser = cli.build_parser([], plugins=False)
         found = set()
         for argv, rule in COMMANDS:
-            r = pm_gate.rule_for(parser.parse_args(argv))
-            if r:
-                found.add(pm_gate.handler_name(parser.parse_args(argv).func))
-            self.assertEqual(r is not None, "R" in rule, argv)
-        self.assertEqual(found, set(pm_gate.PM_ONLY))
+            args = parser.parse_args(argv)
+            name = pm_gate.handler_name(args.func)
+            restricted = pm_gate.rule_for(args) is not None or name in pm_gate.USER_ONLY
+            if restricted:
+                found.add(name)
+            self.assertEqual(restricted, "R" in rule, argv)
+        self.assertEqual(found, set(pm_gate.PM_ONLY) | pm_gate.USER_ONLY)
 
     def test_force_pm_for_a_host_session_is_logged(self):
         rc, _, err = self.run_as("other", "sprint", "close", "--force-pm")
