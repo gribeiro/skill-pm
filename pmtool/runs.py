@@ -216,35 +216,39 @@ def start_run(conn, project, slug, model=None, note=None, force=False,
 
 
 def replace_verdict(conn, project, slug, verdict):
-    """Replace the verdict of the latest closed run, logging the edit."""
-    from pmtool import text_mask
+    """Replace the verdict of the latest closed run, logging the edit
+    (:func:`finish_run` with ``replace``: the one place a verdict is
+    masked and written)."""
     if verdict is None:
         raise ValueError("--replace-verdict requires --verdict")
-    t = _task(conn, project, slug)
-    verdict = text_mask.prepare(conn, text_mask.AGENT, verdict)
-    with db.write_tx(conn):
-        runs = list_runs(conn, project, t["slug"])
-        if _open_run(runs) is not None:
-            raise ValueError("task %r has an open run; finish it before "
-                             "replacing a verdict" % t["slug"])
-        if not runs:
-            raise ValueError("task %r has no closed run" % t["slug"])
-        data = {"run": runs[-1]["run"], "verdict": verdict}
-        db.log_event(conn, project, VERDICT, t["id"], data)
-    return data
+    return finish_run(conn, project, slug, None, verdict, replace=True)
 
 
-def finish_run(conn, project, slug, outcome, verdict=None, archive=True):
+def finish_run(conn, project, slug, outcome, verdict=None, archive=True,
+               replace=False):
     """Log a ``run_finish`` for the open run; returns its data. With
     ``archive`` (the default) a run with a transcript also gets a compacted
     copy next to the DB (``transcripts.archive_run``); the result's
-    ``archive`` says what happened (None: no transcript)."""
+    ``archive`` says what happened (None: no transcript). ``replace``:
+    instead, replace the verdict of the latest closed run (no run may be
+    open), logged as a ``run_verdict`` event; returns ``{run, verdict}``."""
     from pmtool import text_mask
-    if outcome not in OUTCOMES:
+    if not replace and outcome not in OUTCOMES:
         raise ValueError("invalid outcome %r; expected one of: %s"
                          % (outcome, ", ".join(OUTCOMES)))
     t = _task(conn, project, slug)
     verdict = text_mask.prepare(conn, text_mask.AGENT, verdict)  # agents
+    if replace:
+        with db.write_tx(conn):
+            runs = list_runs(conn, project, t["slug"])
+            if _open_run(runs) is not None:
+                raise ValueError("task %r has an open run; finish it before "
+                                 "replacing a verdict" % t["slug"])
+            if not runs:
+                raise ValueError("task %r has no closed run" % t["slug"])
+            data = {"run": runs[-1]["run"], "verdict": verdict}
+            db.log_event(conn, project, VERDICT, t["id"], data)
+        return data
     with db.write_tx(conn):  # one finish per run, even when two race
         open_run = _open_run(list_runs(conn, project, t["slug"]))
         if open_run is None:
