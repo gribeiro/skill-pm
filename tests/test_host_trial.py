@@ -57,6 +57,34 @@ def _stub(path, record):
     os.chmod(path, 0o755)
 
 
+def home_status_labels():
+    """The labels ``pm home status`` prints for the data folder, the
+    database, the install link and where pm runs from, read from
+    ``pmtool.home_cli.status_text`` itself so a relabel fails the tests."""
+    sys.path.insert(0, ROOT)
+    from pmtool import home_cli
+    marks = {"data": "/x-data-home", "database": "/x-data-home/x-db",
+             "install": "/x-app-link", "runs_from": "/x-running-from"}
+    text = home_cli.status_text({
+        "db_bytes": 0, "db_exists": False, "home": marks["data"],
+        "state": "override", "db": marks["database"], "why": "test",
+        "history": None, "rollback_available": False, "migrated": None,
+        "journal": None, "migration_available": False,
+        "install": {"app": marks["install"], "app_target": "/x-target",
+                    "hosts_via_old_app": None,
+                    "running_from": marks["runs_from"]},
+        "last_update": None, "warnings": []})
+    labels = {}
+    for line in text.splitlines():
+        for key, mark in marks.items():
+            if mark + " " in line + " " and key not in labels:
+                head = line.split(mark)[0].strip()
+                if head.endswith(":"):
+                    labels[key] = head
+    assert set(labels) == set(marks), (labels, text)
+    return labels
+
+
 def _real_home():
     import pwd
     return pwd.getpwuid(os.getuid()).pw_dir
@@ -227,6 +255,41 @@ class HostTrialScriptTest(TrialCase):
             cc = f.read()
         self.assertNotIn("PM_PARENT_SESSION", cc)
         self.assert_no_host_started()
+
+    def test_home_status_rule_stops_only_on_the_data(self):
+        # A real Codex trial (2026-12-03) stopped at once on "if a path it
+        # prints is outside the trial": Install: and pm runs from: always
+        # name the checkout under test. Every host gets the narrower rule.
+        trial = os.path.join(self.tmp, "trial")
+        self.script("--dir", trial, "--cli-runner", "none")
+        rule = ("- First run `%s/bin/pm home status`. Its Data folder and "
+                "its database must be inside %s; if either is outside, stop "
+                "and tell me. Its `Install:` and `pm runs from:` lines name "
+                "the SkillPM checkout under test (outside the trial folder): "
+                "that is expected, go on." % (trial, trial))
+        for host in ("codex", "claude-code", "antigravity"):
+            with open(os.path.join(trial, "prompt-%s.txt" % host)) as f:
+                prompt = f.read()
+            self.assertIn(rule + "\n", prompt, host)
+            self.assertNotIn("If a path it prints is outside", prompt, host)
+        # The rule names the lines by the labels pm home status prints.
+        labels = home_status_labels()
+        for key in ("install", "runs_from"):
+            self.assertIn("`%s`" % labels[key], rule, labels)
+        for key in ("data", "database"):
+            self.assertIn(" %s " % labels[key].rstrip(":"), rule, labels)
+        self.assert_no_host_started()
+
+    def test_checklist_states_the_same_rule(self):
+        with open(CHECKLIST) as f:
+            text = " ".join(f.read().split())
+        labels = home_status_labels()
+        self.assertIn(
+            "check `pm home status` first (its Data folder and its database "
+            "must be inside `<trial>`, else stop; its `%s` and `%s` lines "
+            "name the SkillPM checkout under test, outside the trial folder, "
+            "and that is expected)" % (labels["install"],
+                                       labels["runs_from"]), text)
 
     def test_dry_run_writes_nothing(self):
         trial = os.path.join(self.tmp, "trial")
