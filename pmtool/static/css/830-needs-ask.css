@@ -47,6 +47,11 @@
 .needs-confirm-text { margin: 0; font-weight: var(--weight-semibold); color: var(--fg); overflow-wrap: anywhere; }
 /* Rows are two lines now: "Show all" scrolls after about six of them. */
 .needs-list { max-height: 26rem; }
+/* Leave room after the last row for fractional row heights at the scroll limit. */
+.needs-list:has(+ .needs-more[aria-expanded="true"]):not(:has(> li.is-open)) {
+  padding-block-end: var(--space-1);
+  scroll-padding-block-end: var(--space-1);
+}
 /* An open row: the list grows instead of scrolling the form inside it. */
 .needs-list:has(> li.is-open) { max-height: none; overflow: visible; }
 
