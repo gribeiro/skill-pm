@@ -249,7 +249,10 @@ prompt() {
   echo
   echo "This is a SkillPM host trial (the checklist is $repo/docs/hosts-checklist.md). Rules for this session:"
   echo "- In this trial \`pm\` means $T/bin/pm. Run every pm command as $T/bin/pm, never a bare \`pm\`, and put the same rule in every worker's brief."
-  echo "- First run \`$T/bin/pm home status\`. If a path it prints is outside $T, stop and tell me."
+  # Only the data must be the trial's: the Install: and pm runs from: lines
+  # always name the checkout under test, so a rule over every path stops
+  # every run (a Codex trial, 2026-12-03).
+  echo "- First run \`$T/bin/pm home status\`. Its Data folder and its database must be inside $T; if either is outside, stop and tell me. Its \`Install:\` and \`pm runs from:\` lines name the SkillPM checkout under test (outside the trial folder): that is expected, go on."
   echo "- Then tell me which of these variables are set in your shell, names only: CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATION_ID, ANTIGRAVITY_AGENT, CLAUDE_CODE_SESSION_ID, CLAUDECODE."
   echo "- Plan the goal as one sprint of exactly three tasks, one per numbered item. Run tasks 1 and 2 as your own sub-agents."
   if [ "$cli_runner" != "none" ]; then
