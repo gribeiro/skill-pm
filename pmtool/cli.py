@@ -2846,6 +2846,9 @@ def _flush_plugin_events(argv):
 
 
 def main(argv=None):
+    if "PM_SOURCE_RUN" in os.environ:
+        args = sys.argv[1:] if argv is None else argv
+        return _fail("A source program cannot run pm commands.", "--json" in args)
     if argv is None:
         argv = sys.argv[1:]
     argv = list(argv)

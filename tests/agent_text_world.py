@@ -23,6 +23,7 @@ import contextlib
 import io
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -326,6 +327,10 @@ def build(root):
                    "instructions": soft(hostile("MKJOBBODY"))}, f)
     with open(os.path.join(w.live, "skill-edit.json"), "w", encoding="utf-8") as f:
         json.dump({"description": soft(hostile("MKJOBDESC", True))}, f)
+    from tests.test_source_protocol import ITEM, write_version
+    write_version(Path(w.live) / "source")
+    with open(os.path.join(w.live, "source-items.json"), "w", encoding="utf-8") as f:
+        json.dump({"items": [dict(ITEM, body=hostile("MKSOURCE"))]}, f)
     w.must("user", "skill", "add", "--file", skill_add)
     schedule_file = os.path.join(w.live, "skill-schedule.json")
     with open(schedule_file, "w", encoding="utf-8") as f:

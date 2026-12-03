@@ -525,6 +525,9 @@ COMMANDS = [
     (["skill", "schedule", "pause-all", "--revision", "1"], "ARRRRR"),
     (["skill", "schedule", "resume-all", "--revision", "1"], "ARRRRR"),
     (["skill", "schedule", "limit", "501", "--revision", "1"], "ARRRRR"),
+    (["source", "check-output", "--from", "missing", "--mode", "fetch",
+      "--file", "missing.json"], "AAAAAA"),
+    (["source", "secret", "fixture", "password"], "ARRRRR"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["project", "slots"], "AAAAAA"),
@@ -536,7 +539,7 @@ COMMANDS = [
 ]
 WHO = ("user", "pm", "other", "lead", "worker", "assistant")
 GATE_WORDS = ("is for the PM", "merges only into", "into the base branch is "
-              "for the PM", pm_gate.USER_ONLY_TEXT)
+              "for the PM") + pm_gate.USER_ONLY_TEXTS
 
 
 class WhoMayRun(Base):

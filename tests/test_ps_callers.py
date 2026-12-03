@@ -46,8 +46,10 @@ PS_RUNS = {
         "the ancestors (fewer pids watched), it never ends a wait",
 }
 
-# The source helper uses its own Popen handle for cleanup and never calls ps.
-SOURCE_HELPER_START = ("source_readers.py", "fixed_process")
+# Source calls close a lifeline to a supervisor that owns the source group.
+SOURCE_PROCESS_CALLS = {("source_run.py", "fixed_process"),
+                        ("source_process.py", "_supervise"),
+                        ("source_process.py", "_signal")}
 
 # The functions that read ps's answer, by module, and the names other
 # modules import that module under.
@@ -377,14 +379,14 @@ class PsCallerWalk(unittest.TestCase):
                          "there in CALLERS")
         self.assertEqual(sorted(set(CALLERS) - found), [], "stale CALLERS")
 
-    def test_source_helper_uses_no_ps_or_pid_probe(self):
+    def test_source_process_uses_no_ps_or_pid_probe(self):
         found = [(rel, fn, call) for rel, tree in modules() for fn, call in calls(tree)
-                 if (rel, fn) == SOURCE_HELPER_START]
+                 if (rel, fn) in SOURCE_PROCESS_CALLS]
         self.assertTrue(found)
         self.assertFalse(any(runs_ps(call) for _, _, call in found))
-        self.assertFalse(any(isinstance(call.func, ast.Attribute)
-                             and call.func.attr in {"killpg", "getpgid"}
-                             for _, _, call in found))
+        group_calls = {(rel, fn) for rel, fn, call in found
+                       if isinstance(call.func, ast.Attribute) and call.func.attr == "killpg"}
+        self.assertEqual(group_calls, {("source_process.py", "_signal")})
 
     def test_every_pid_only_check_is_listed(self):
         found = set()

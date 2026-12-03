@@ -27,14 +27,17 @@ SKILL_CLI = "pmtool.skill_cli."
 SKILL_RUN_CMD = "pmtool.skill_run_cmd."
 SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
+SOURCE_SECRET_HANDLER = "pmtool.source_tools_cli.cmd_secret"
 USER_ONLY = frozenset(
     [SKILL_CLI + "cmd_" + command
      for command in ("add", "edit", "copy", "delete")] +
     [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")] +
     [SKILL_SCHEDULE_CMD + "cmd_" + command for command in
      ("set", "pause", "resume", "skip_next", "run_now", "remove",
-      "pause_all", "resume_all", "limit")])
+      "pause_all", "resume_all", "limit")] + [SOURCE_SECRET_HANDLER])
 USER_ONLY_TEXT = "Only you can change saved jobs."
+SOURCE_SECRET_ONLY_TEXT = "Only you can manage source secrets."
+USER_ONLY_TEXTS = (USER_ONLY_TEXT, SOURCE_SECRET_ONLY_TEXT)
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.
 SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
@@ -247,7 +250,8 @@ def check(ctx, args, force=False, environ=None):
         # (check_skill); one that got here anyway gets nothing.
         raise Refused(SKILL_INACTIVE)
     if name in USER_ONLY and role != "user":
-        raise Refused(USER_ONLY_TEXT)
+        raise Refused(SOURCE_SECRET_ONLY_TEXT if name == SOURCE_SECRET_HANDLER
+                      else USER_ONLY_TEXT)
     if role == "user":
         return None  # the user is never recorded, never refused
     if role == "owner":

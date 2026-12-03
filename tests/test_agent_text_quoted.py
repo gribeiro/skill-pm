@@ -288,6 +288,9 @@ COMMANDS = {
     ("run", "archive-transcript"): ["run", "archive-transcript", "t-ready"],
     ("run", "list"): [["run", "list", "t-done"], ["run", "list", "t-ready"]],
     ("serve",): ["serve", "--status"],
+    ("source", "check-output"): ["source", "check-output", "--from", "{world}/source",
+                                 "--mode", "fetch", "--file", "{world}/source-items.json"],
+    ("source", "secret"): SKIP,
     ("skill", "list"): ["skill", "list"],
     ("skill", "show"): ["skill", "show", "fixture-job"],
     ("skill", "add"): ("user", ["skill", "add", "--file", "{world}/skill-add.json"]),
@@ -407,6 +410,7 @@ COMMANDS = {
 SKIPPED = {
     ("lan", "passcode"): "reads a passcode from a terminal or stdin and "
                          "prints only its own text (tests/test_lan.py)",
+    ("source", "secret"): "requires the user's terminal to enter a source secret",
     ("model", "set-key"): "stores a key in the macOS Keychain",
     ("model", "clear-key"): "removes a key from the macOS Keychain",
     ("model", "test"): "calls the model provider over the network",
