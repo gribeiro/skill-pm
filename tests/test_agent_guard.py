@@ -235,6 +235,7 @@ NOT_AGENTS = {
     ("insights_check.py", "Repo._git"): "git",
     ("insights_run.py", "_git"): "git",
     ("kb_cli.py", "_commit"): "git",
+    ("plugin_suggest_arrive.py", "_git"): "git (ls-tree and cat-file)",
     ("plugins/builtin/hooks-bridge/bridge.py", "run_command"):
         "a hook command the user wrote in hooks.json",
     ("request_wait.py", "_ppid_of"): "ps",

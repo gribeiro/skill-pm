@@ -901,9 +901,9 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 
 ### Settings
 
-`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has ten sections, each also at `/settings/<section>`:
+`/settings` (the gear in the header, "Go to Settings" in the command menu, or `G` then `S`) has eleven sections, each also at `/settings/<section>`:
 
-<!-- generated: settings.list from reference/ by scripts/reference.py, 1f22db05 -->
+<!-- generated: settings.list from reference/ by scripts/reference.py, 18129f4b -->
 - **Project:** every `pm project set` field for the project picked in the header, in four groups: *What the PM works from* (goal, conventions), *Branches and merging* (base branch, test command, [QA at sprint end](#qa-at-sprint-end), Insights at sprint end, the QA budget in USD (empty: no cap), the test time limit in seconds (empty goes back to 900), merge without asking, push after each merge, pull requests), *Workers and the PM* (workers at once, worker model, the Preferred PM with who is the PM now and the connected hosts ([Hosts and the PM role](#hosts-and-the-pm-role))) and *Archive* (how many days done tasks stay before they are archived), under a read-only line with the project id and the `pm project rename` command that changes it. Each field saves on its own when it changes or loses focus, says "Saved" or shows the error under it; Esc puts a text field back. Changes are logged as `project` events with source `local-board`, and the PM treats them as instructions. A read-only *Repository* line under the conventions shows the repository pm's own knowledge base page names, or, for a project set up from the board alone, that it is not known yet and that `pm project set`, `pm kb setup` or a worker's `pm kb brief` run inside the repository records it. The QA switch runs the code of `pm project set --qa/--no-qa` (turning it on creates the QA squad or adopts an existing one, and says so); the squad's name and scope are shown read-only and change with `--qa-squad`/`--qa-scope`. The QA budget runs the code of `pm project set --qa-budget` (`PUT /api/projects/<name>/qa-budget`, from this computer only): it is the user's to change, so no agent, the PM included, sets it any other way.
 - **Projects on the board:** every project, hidden ones too, each with a switch "Show NAME on the board" that saves on its own (`POST /api/projects/<name>` `{hidden}`; Saved or the error). A hidden project is left out of the picker and All projects only: nothing else changes.
 - **Milestones:** the project's milestones, open first, each with its progress, target, goal and sprints; add one (name, optional target date and goal), edit its name, target or goal, close it (with sprints still open it says which and asks first) or reopen it. Put a sprint in an open milestone with its Add a sprint picker (a sprint in another milestone moves) and take one out with Remove, as `pm sprint set NAME --milestone M` does; `pm sprint add NAME --milestone M` works too. Move up and Move down change a milestone's place among those of its status (open ones stay first), as `pm milestone move NAME` does.
@@ -917,6 +917,7 @@ The page polls `/api/events` every 2 seconds while the tab is visible (it pauses
 - **Network:** whether the board is reachable from your network (`GET /api/lan`): the address, the devices logged in and what plain HTTP means, with **Log out this device** (on a device that logged in), **Log out every device** and **Stop network access**. Opening it is only from a terminal: `pm lan passcode`, then `pm serve --ensure --lan`.
 - **Data:** where pm keeps its data (`GET /api/home`, as `pm home status`): the data folder, the database, why that one (one line, "Set by PM_DB in the server's environment.", when the user's `PM_DB` or `PM_HOME` chose it; under `pm serve --ensure`, the environment it was run from, not the `PM_DB` it gives its server), and warnings; while the data is still in an older home (`~/.servicepm` or `~/.claude/pm`) it says a move to `~/.skillpm` is available and gives the commands (there is no button: `pm home migrate` needs the board stopped).
 - **Plugins:** the installed [plugins](#plugins) with their status; turn one on or off (installing stays `pm plugin add`), and the settings sections plugins add.
+- **Plugins from suggestions:** the plugins built from the project's plugin suggestions that arrived through `pm merge` (`GET /api/plugin-suggestions/<project>/arrived`), each not enabled yet marked "Built from a suggestion, not enabled yet" with the command `pm plugin enable NAME`, its task and a link to the suggestion's evidence on the Insights page; no switch: only you enable a project plugin, in a terminal.
 
 ### Triage page
 
@@ -934,7 +935,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 2aaaf4bc -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, fdbeb93e -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects (`hidden` 1: left out of the board's picker and All projects), plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1039,6 +1040,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `POST /api/insights/<project>/run` / `GET /api/insights/<project>/run` | `{}`: start the analyst as you: 202 + `{run, launch: {session, log, max_turns, budget_usd, model}}`; 409 while one runs, 400 when the assistant is off / the latest run, settled first: `{latest, launch}` ([docs/insights-store.md](docs/insights-store.md), 13) |
 | `GET /api/insights/<project>/runs?limit=` / `GET /api/insights/<project>/runs/<run>` | the analyst's runs, newest first (`pm insights runs --json`) / one run's conclusions (the payload of `current`) |
 | `GET /api/plugin-suggestions/<project>?all=` | as `pm insights plugins --json`: `{project, generated, history: {closed_sprints, done_tasks, enough}, suggestions: [{id, detector, kind, plugin, sentence, subject, evidence, saving, answer}], answered, note}`; `all=1` adds declined ones |
+| `GET /api/plugin-suggestions/<project>/arrived` | plugins built from the project's suggestions that `pm merge` recorded as arrived, newest first: `{project, plugins: [{id, plugin, task, version, digest, arrived_at, kind, detector, enabled}]}`; `enabled` is null until you run `pm plugin enable NAME`, then `{at, digest}`; 404 unknown project |
 | `POST /api/plugin-suggestions/<project>/answer` | `{id, answer: create\|later\|never\|undo, dry_run}` as `pm insights plugins answer`, loopback only: `{suggestion, made}`; 201 when create made a task or page, 200 otherwise (a second create returns the first task); 400 bad field or id not suggested now, 409 already answered |
 | `GET /api/needs?project=` | Needs you as questions ([docs/needs-you.md](docs/needs-you.md), section 5): `{project, items, answered, kept, count}`; each item has `key` (`task:SLUG`, `squad:NAME`, `request:ID`), `kind`, `asker`, `question` and `questions` with their choices; no `project`: every project not hidden |
 | `GET /api/needs?project=&rows=` | the board strip's read: `rows` (task ids, comma separated, may be empty) names the tasks whose questions to send; `items` holds those and the items not about a task, `waiting` is `{task id: updated}` for every waiting task, `brief` is true; `count`, `answered`, `kept` as the full read |
@@ -1347,7 +1349,7 @@ Retake the three README demos with `python3 scripts/board_gifs.py`. Recording us
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, 5286cd8c -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, 447355b9 -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1375,7 +1377,7 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/squad-messages.md`: a squad's message thread: the decisions, the data model, the thread's JSON, read marks and unread for whom, who may do what, every command and API route, the events, masking, and the fenced text a lead's prompt gets: the contract the lead's side and the squad page build on (current).
 - `docs/routing.md`: model routing: the decision order, what a model is in each host (`options.host_alias`), task size, the `route_rules` table and where routing takes effect (current).
 - `docs/kb/design.md`: the knowledge base (`pm kb`): what the Self-Improvement Memory paper found, the data model, provenance and masking, what is not done and how to evaluate it (current).
-- `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points), `authoring.md` (how to write one) and `core-wiring.md` (the plugin board's core wiring).
+- `docs/plugins/`: the plugin system: `design.md` (kernel, manifest, trust model, extension points), `authoring.md` (how to write one, and how a plugin built from a plugin suggestion arrives disabled) and `core-wiring.md` (the plugin board's core wiring).
 - `docs/design/`: the board's visual direction: `direction.md` (what the design is and why, the token system, component rules) and `shots/` (before and after screenshots and the README demos in `shots/readme/`).
 - `docs/design/insights.md`: the design note for the rebuilt Insights page (findings under three questions, the trace, the states, every string, the decisions for the user); its static mock is `docs/design/mocks/insights/` (open `index.html` from a checkout; it links the board's own stylesheets).
 - `docs/design/insights-2.md`: the second Insights design: an AI analyst's three to five conclusions above the first design's findings, every figure linked to a receipt that `pm` checks, trends only beside a claim, dismiss and "this is wrong" remembered in the knowledge base, the analyst run and its build tasks; its static mock is `docs/design/mocks/insights-2/` (open `index.html` from a checkout).
