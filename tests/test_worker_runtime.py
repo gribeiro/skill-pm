@@ -13,9 +13,10 @@ import signal
 import sqlite3
 import sys
 import time
+from contextlib import closing
 from unittest import mock
 
-from pmtool import db, model_registry, squad_runtime
+from pmtool import db, model_registry, runs, squad_runtime, text_mask
 from tests.test_cli import CLITestCase, git
 from tests.test_model_registry import PLANTED, safe
 
@@ -44,6 +45,15 @@ if mode == "ignore_int":
 else:
     signal.signal(signal.SIGINT, lambda s, f: sys.exit(130))
 print("fake runner started", flush=True)
+release = os.environ.get("FAKE_RELEASE")
+if release:
+    deadline = time.monotonic() + 15
+    while not os.path.exists(release) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if not os.path.exists(release):
+        sys.exit(4)
+if mode == "no_commit":
+    sys.exit(0)
 if mode == "commit":
     with open("work.txt", "w") as f:
         f.write("done\n")
@@ -176,18 +186,41 @@ class WorkerCase(CLITestCase):
         finally:
             conn.close()
 
+    def worker_finished(self, run=1):
+        """Read the database directly, without a PM command observing the exit."""
+        def finished():
+            with closing(db.connect()) as conn:
+                rs = runs.list_runs(conn, "demo", "t1")
+                if len(rs) >= run and rs[run - 1]["finished"]:
+                    return db.get_task(conn, "demo", "t1"), rs[run - 1]
+        return self.wait_for(finished)
+
+    def handoffs(self):
+        return [e for e in self.events() if e["kind"] in ("status", "update")
+                and "run" in e["data"]]
+
     def wt(self):
         return os.path.join(self.home, "projects", ".pm-worktrees", "demo",
                             "t1")
 
 
 class WorkerLaunchTest(WorkerCase):
-    def test_command_runner_commits_and_awaits_review(self):
+    def test_command_runner_moves_to_review_without_a_pm_command(self):
         d = self.launch()
         wt = self.wt()
         self.assertEqual((d["runner"], d["model"], d["run"], d["cwd"]),
                          ("command", "local", 1, wt))
         self.assertTrue(d["created_worktree"] and d["created_branch"])
+        task, finished = self.worker_finished()
+        note = "worker ended (exit 0, 1 commit): ready for review"
+        self.assertEqual((task["status"], task["owner"], task["notes"]),
+                         ("review", "pm", note))
+        self.assertEqual(finished["outcome"], "ok")
+        move, = self.handoffs()
+        self.assertEqual((move["kind"], move["data"]["from"],
+                          move["data"]["to"], move["data"]["run"]),
+                         ("status", "in_progress", "review", 1))
+        self.assertEqual(move["data"]["changes"]["notes"]["new"], note)
         r = self.wait_ended()
         self.assertEqual((r["status"], r["exit_code"], r["stop_reason"]),
                          ("exited", 0, None))
@@ -208,33 +241,73 @@ class WorkerLaunchTest(WorkerCase):
         self.assertEqual(git(wt, "log", "-1", "--format=%s"), "worker commit")
         self.assertEqual(git(wt, "rev-parse", "--abbrev-ref", "HEAD"),
                          "pm/t1")
-        task = self.pj("task", "show", "t1")
-        self.assertEqual((task["status"], task["owner"], task["branch"]),
-                         ("in_progress", "worker", "pm/t1"))
-        # The run stays open for the PM's review; its event has the
-        # transcript path, pid and runner.
-        runs = self.pj("run", "list", "t1")
-        self.assertTrue(runs["run_summary"]["open"])
+        self.assertEqual(task["branch"], "pm/t1")
         start = self.events("run_start")[0]["data"]
         self.assertEqual((start["model"], start["runner"], start["pid"],
                           start["transcript"]),
                          ("local", "command", d["pid"], d["transcript"]))
-        self.assertEqual(self.events("run_finish"), [])
-        self.assertIsNone(r["run_closed"])
-        rc = self.pj("recover")["tasks"][0]
-        self.assertEqual(rc["action"], "needs_review")
-        self.assertEqual(rc["worker"]["status"], "exited")
-        self.assertIn("pm worker run #1 exited 0", self.pm("recover"))
+        self.assertEqual(len(self.events("run_finish")), 1)
+        self.assertEqual(r["run_closed"], 1)
         logs = self.pj("worker", "logs", "t1")
         self.assertIn("committed", logs["lines"])
         self.assertIn("fake runner started", self.pm("worker", "logs", "t1"))
-        # Follow-up launch reuses the worktree once the run is finished.
-        self.pfail("worker", "launch", "t1", "--brief", self.brief)
-        self.pm("run", "finish", "t1", "--outcome", "failed")
-        d2 = self.launch()
-        self.assertEqual((d2["run"], d2["created_worktree"], d2["cwd"]),
-                         (2, False, wt))
-        self.wait_ended()
+        # A later ps does not redo the handoff or undo a user move.
+        self.pm("task", "move", "t1", "blocked", "--owner", "you")
+        self.row()
+        self.assertEqual(self.handoffs(), [move])
+        self.assertEqual(self.pj("task", "show", "t1")["status"], "blocked")
+
+    def test_no_new_commit_hands_back_the_card_in_progress(self):
+        self.launch()
+        self.worker_finished()
+        os.environ["FAKE_MODE"] = "no_commit"
+        d = self.launch()
+        self.assertEqual((d["run"], d["created_worktree"], d["cwd"]),
+                         (2, False, self.wt()))
+        task, finished = self.worker_finished(run=2)
+        self.assertEqual(finished["outcome"], "ok")
+        self.assertEqual((task["status"], task["owner"], task["notes"]),
+                         ("in_progress", "pm", "worker ended without a "
+                          "commit: look at its worktree"))
+        self.row()
+        self.assertEqual([(e["kind"], e["data"]["run"]) for e in
+                          self.handoffs()], [("update", 2), ("status", 1)])
+        self.assertEqual(len(self.events("run_finish")), 2)
+
+    def test_automatic_handoff_does_not_override_a_board_move(self):
+        release = os.path.join(self.tmp, "release")
+        os.environ["FAKE_RELEASE"] = release
+        self.launch()
+        self.wait_for(self.records)
+        with closing(db.connect()) as conn:
+            db.update_task(conn, "demo", "t1", status="blocked", owner="pm",
+                           notes="user moved this", writer=text_mask.USER)
+            db.update_task(conn, "demo", "t1", status="in_progress",
+                           writer=text_mask.USER)
+        with open(release, "w"):
+            pass
+        task, finished = self.worker_finished()
+        self.assertEqual(finished["outcome"], "ok")
+        self.assertEqual((task["status"], task["owner"], task["notes"]),
+                         ("in_progress", "pm", "user moved this"))
+        self.row()
+        self.assertEqual(self.handoffs(), [])
+
+    def test_automatic_handoff_leaves_a_user_owned_card_alone(self):
+        release = os.path.join(self.tmp, "release")
+        os.environ["FAKE_RELEASE"] = release
+        self.launch()
+        self.wait_for(self.records)
+        with closing(db.connect()) as conn:
+            db.update_task(conn, "demo", "t1", owner="you", notes="hold",
+                           writer=text_mask.USER)
+        with open(release, "w"):
+            pass
+        task, finished = self.worker_finished()
+        self.assertEqual(finished["outcome"], "ok")
+        self.assertEqual((task["status"], task["owner"], task["notes"]),
+                         ("in_progress", "you", "hold"))
+        self.assertEqual(self.handoffs(), [])
 
     def test_brief_on_stdin(self):
         os.environ["FAKE_MODE"] = "fail"
@@ -248,7 +321,15 @@ class WorkerLaunchTest(WorkerCase):
     def test_failure_is_recorded_and_reported(self):
         os.environ["FAKE_MODE"] = "fail"
         self.launch()
+        task, finished = self.worker_finished()
+        self.assertEqual(finished["outcome"], "failed")
+        self.assertEqual((task["status"], task["owner"], task["notes"]),
+                         ("in_progress", "pm", 'pm worker: exited with an '
+                          'error (exit 3): "something broke"'))
         r = self.wait_ended()
+        handoff, = self.handoffs()
+        self.assertEqual((handoff["kind"], handoff["data"]["run"]),
+                         ("update", 1))
         self.assertEqual((r["status"], r["exit_code"], r["stop_reason"]),
                          ("failed", 3, "error"))
         self.assertIn("exited with an error",

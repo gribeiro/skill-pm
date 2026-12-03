@@ -461,7 +461,7 @@ class TestWorkerLaunch(WorkerCase):
         self.assertIn(kb_brief.EMPTY_LINE, self.brief_text(d))
         self.assertIn("--task t1 --run 1 --author worker", self.brief_text(d))
         self.wait_ended()
-        self.pm("run", "finish", "t1", "--outcome", "ok")
+        os.environ["FAKE_MODE"] = "no_commit"
         conn = db.connect()
         self.addCleanup(conn.close)
         add_entry(conn, "merge-lock", link="t1")
