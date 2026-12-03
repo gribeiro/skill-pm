@@ -8,6 +8,7 @@ Usage:
   scripts/run_tests.py --qa                # also the QA squad's tests/qa suites
   scripts/run_tests.py test_cli            # one module (or Class, or Class.test_name)
   scripts/run_tests.py test_cli.CLITest.test_version -v
+  scripts/run_tests.py test_cli test_db --jobs 4   # their classes, 4 at a time
   scripts/run_tests.py --retry-failed 1   # rerun a failed class once, alone
   scripts/run_tests.py --flaky             # the tests that passed on a retry
   scripts/run_tests.py --list              # the test ids a full run runs
@@ -16,7 +17,11 @@ Each test class runs in its own child process with its own TMPDIR, PM_DB,
 PM_HOME and working directory, so tests can't share temp paths, the
 database or cwd. The slowest classes start first (times are remembered in
 the system temp directory). Failures are printed in full with the test id;
-the last line is the summary with the number of tests run. Exits non-zero
+the last line is the summary with the number of tests run. Named modules,
+classes or tests run in one process writing straight to the terminal,
+unless --jobs is given: then their classes are planned and run exactly as
+a full run's (same leftover checks, output and exit codes), and the times
+file is only read, as for every named run. Exits non-zero
 on any failure, error or crashed worker, and when a test process leaves
 a process running: a ``pm serve`` or anything else naming its temp folder
 (tests/serve_procs.py), or a helper its watchdog had to stop
@@ -301,24 +306,78 @@ def discover_units(qa=False):
     setup_path()
     units = []
     for mod_name in test_modules(qa):
+        units += _module_units(mod_name)
+    return units
+
+
+def _module_units(mod_name):
+    """discover_units()'s units of one module."""
+    try:
+        mod = importlib.import_module(mod_name)
+    except Exception:
+        return [(mod_name, [], False)]
+    if hasattr(mod, "load_tests"):
+        return [(mod_name, [], False)]
+    units = []
+    for name in dir(mod):
+        obj = getattr(mod, name)
+        if (isinstance(obj, type) and issubclass(obj, unittest.TestCase)
+                and test_names(obj)):
+            units.append(_class_unit(f"{mod_name}.{name}", mod, obj))
+    return units
+
+
+def _class_unit(name, mod, cls):
+    module_fixture = (hasattr(mod, "setUpModule")
+                      or hasattr(mod, "tearDownModule"))
+    return (name, list(test_names(cls)),
+            not module_fixture and not _own_class_fixture(cls))
+
+
+def named_units(names):
+    """The units of a named run with --jobs, as discover_units() makes
+    them for the whole suite: a module is its classes, a class is itself,
+    a single test is a unit of its own (its time is its test's time). A
+    name that does not resolve to one of those (a typo, a module that
+    fails to import or has its own load_tests) is one unit on its own, so
+    its child reports it. Each unit once, in the order named."""
+    setup_path()
+    units, seen = [], set()
+    for n in names:
+        found = _resolve(n)
+        for unit in found or [(n, [], False)]:
+            if unit[0] not in seen:
+                seen.add(unit[0])
+                units.append(unit)
+    return units
+
+
+def _resolve(name):
+    """The units ``name`` (module, module.Class or module.Class.test)
+    stands for, or None when it is none of those."""
+    parts = name.split(".")
+    for i in range(len(parts), 0, -1):
+        mod_name = ".".join(parts[:i])
         try:
             mod = importlib.import_module(mod_name)
+        except ImportError as e:
+            if e.name and mod_name.startswith(e.name):
+                continue   # not a module: try a shorter prefix
+            return None    # the module itself fails to import
         except Exception:
-            units.append((mod_name, [], False))
-            continue
-        if hasattr(mod, "load_tests"):
-            units.append((mod_name, [], False))
-            continue
-        module_fixture = (hasattr(mod, "setUpModule")
-                          or hasattr(mod, "tearDownModule"))
-        for name in dir(mod):
-            obj = getattr(mod, name)
-            if (isinstance(obj, type) and issubclass(obj, unittest.TestCase)
-                    and test_names(obj)):
-                units.append((f"{mod_name}.{name}", list(test_names(obj)),
-                              not module_fixture
-                              and not _own_class_fixture(obj)))
-    return units
+            return None
+        rest = parts[i:]
+        if not rest:
+            return _module_units(mod_name)
+        cls = getattr(mod, rest[0], None)
+        if not (isinstance(cls, type) and issubclass(cls, unittest.TestCase)):
+            return None
+        if len(rest) == 1:
+            return [_class_unit(name, mod, cls)]
+        if len(rest) == 2 and rest[1] in test_names(cls):
+            return [(name, [], False)]
+        return None
+    return None
 
 
 CLASS_PREFIX = "class:"   # a class's own time in the times file
@@ -1056,8 +1115,11 @@ def main(argv=None):
     ap.add_argument("names", nargs="*",
                     help="test module, class or test to run (e.g. test_cli, "
                          "test_cli.CLITest.test_version); default: all")
-    ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1,
-                    help="worker processes (default: core count, %(default)s)")
+    ap.add_argument("-j", "--jobs", type=int, default=None,
+                    help="worker processes (default: core count, "
+                         f"{os.cpu_count() or 1}); with NAMEs, given --jobs "
+                         "runs their classes in that many processes as a "
+                         "full run does, and without it they run in one")
     ap.add_argument("--serial", action="store_true",
                     help="run everything in one process, one test at a time")
     ap.add_argument("--qa", action="store_true",
@@ -1122,7 +1184,13 @@ def run_all(args, names, verbosity, t0, progress):
     base_tmp = tempfile.mkdtemp(prefix="pm-tests-")
     pool = None
     try:
-        if names:
+        if names and (args.jobs is None or args.serial):
+            # Named without --jobs: one quiet process writing straight to
+            # the terminal, as scripts and workers expect.
+            if args.jobs is not None:
+                print(f"[run_tests] runs the named tests serially, in one "
+                      f"process: --serial was given, so --jobs {args.jobs} "
+                      "is not used", flush=True)
             jobs = 1
             units = [(" ".join(names), names)]
         elif args.serial:
@@ -1130,9 +1198,12 @@ def run_all(args, names, verbosity, t0, progress):
             jobs = 1
             units = [("all", test_modules(args.qa))]
         else:
-            jobs = max(1, args.jobs)
+            # Named with --jobs: their classes, scheduled as a full run's.
+            jobs = max(1, args.jobs if args.jobs is not None
+                       else os.cpu_count() or 1)
             units = [(label, unit_names) for label, unit_names, _ in
-                     plan(discover_units(args.qa), load_times(), jobs)]
+                     plan(named_units(names) if names
+                          else discover_units(args.qa), load_times(), jobs)]
         progress[:] = [len(units), 0]
         results = []
         global _FORK

@@ -90,6 +90,10 @@ The whole suite runs at every landing, so a slow class costs every merge.
 and CPU time and its slowest classes on every run; `scripts/run_tests.py
 test_<feature>` shows yours. A class over 60 s on a quiet machine is
 marked "over budget" (reported, not enforced: times double under load).
+Named modules run in one process unless you pass `--jobs N`: then
+their classes run in N processes as in a full run, so measure "at N
+jobs" with `scripts/run_tests.py test_a test_b --jobs N`, not one
+runner per class.
 
 - **Process starts are the cost.** On macOS a `pm` subprocess costs about
   a quarter of a CPU-second, a `git` call 10 to 20 ms, a `ps` 0.1 s. Call
