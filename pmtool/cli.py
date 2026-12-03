@@ -2232,6 +2232,10 @@ def _close_run_after_merge(ctx, t, data, lines):
     from pmtool import kb_spike
     kb_spike.after_finish(ctx, t, [data.get("merge_sha") or data.get("sha")],
                           data, lines)
+    # A plugin built from a plugin suggestion: recorded as arrived, never
+    # enabled (pmtool.plugin_suggest_arrive; never refuses the merge).
+    from pmtool import plugin_suggest_arrive
+    plugin_suggest_arrive.note(ctx, t, data, lines)
 
 
 def cmd_merge(ctx, args):
@@ -2240,7 +2244,8 @@ def cmd_merge(ctx, args):
     # the new code over the old modules already loaded (that ended the
     # roadmap-store merge in an AttributeError; pmtool/board_refresh.py).
     from pmtool import (board_refresh, flaky, kb_brief,  # noqa: F401
-                        kb_spike, merge_train, runs, squad_checks)
+                        kb_spike, merge_train, plugin_suggest_arrive, runs,
+                        squad_checks)
     args.wait_s, leftover = merge_train.parse_wait(getattr(args, "wait",
                                                            None))
     if leftover is not None:  # `pm merge --wait SLUG`
