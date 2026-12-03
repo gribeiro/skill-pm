@@ -365,10 +365,11 @@ def _conflict_text(name, conflicts):
     bits = []
     for c in conflicts:
         if c["glob"] == c["theirs"]:
-            bits.append("%s is also squad %s's" % (c["glob"], c["squad"]))
+            bits.append("%s is also owned by squad %s"
+                        % (c["glob"], c["squad"]))
         else:
-            bits.append("%s and squad %s's %s tie on %s"
-                        % (c["glob"], c["squad"], c["theirs"], c["path"]))
+            bits.append("%s and %s of squad %s tie on %s"
+                        % (c["glob"], c["theirs"], c["squad"], c["path"]))
     return ("squad %s was not restored: another squad took its paths while "
             "it was archived: %s. Change one of the scopes first (pm squad "
             "update NAME --scope GLOB ...; an archived squad's too), then "
@@ -402,6 +403,6 @@ def restore(conn, project, name, caller=None):
 
 
 def overlap_text(overlaps):
-    return ["warning: %s shares paths with squad %s's %s (the longest "
-            "match owns each path)" % (o["glob"], o["squad"], o["theirs"])
+    return ["warning: %s shares paths with %s of squad %s (the longest "
+            "match owns each path)" % (o["glob"], o["theirs"], o["squad"])
             for o in overlaps]

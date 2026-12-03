@@ -355,7 +355,7 @@ class Lead(Slots):
             out = self.ok(*self.P, "next")
             d = self.pj("next")
         self.assertEqual(out.splitlines()[0], "Worker slots idle: 2 of 2 "
-                         "squad web's worker slots free, 2 tasks ready (in "
+                         "worker slots of squad web free, 2 tasks ready (in "
                          "the active sprint: w1, w2). Start a worker on each "
                          "free slot now (pm next), pulling your squad's "
                          "ready tasks of planned sprints in, then go on.")

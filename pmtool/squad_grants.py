@@ -191,9 +191,9 @@ def missing_sentence(squad, type_name, missing):
     cmds = " and ".join("`pm squad grant %s %s`" % (squad, m)
                         for m in missing)
     adds = ", ".join(x for m in missing for x in TOOLS.get(m, ()))
-    return ("squad %s's type %s asks for %s access (%s), which you haven't "
+    return ("type %s of squad %s asks for %s access (%s), which you haven't "
             "granted to this squad: run %s yourself in a terminal to grant "
-            "it, or give the squad another type" % (squad, type_name, tools,
+            "it, or give the squad another type" % (type_name, squad, tools,
                                                      adds, cmds))
 
 

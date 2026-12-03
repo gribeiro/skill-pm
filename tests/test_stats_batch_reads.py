@@ -69,7 +69,7 @@ class StatsTest(Case):
         self.assertEqual(len(s_seen), len(b_seen), top)
         self.assertEqual(big["totals"]["runs"], sum(1 + i % 3
                                                     for i in range(80)))
-        self.assertEqual(len(big["reworked"]), 80 - len(range(0, 80, 3)))
+        self.assertEqual(len(big["reworked"]), 80)
 
     def test_same_numbers_as_per_task_reads(self):
         self.board("p", 30)

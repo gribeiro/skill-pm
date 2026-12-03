@@ -711,10 +711,10 @@ def facts(e):
     if e["ready_in_planned_count"]:
         bits.append("in planned sprints: " + _slugs(
             e["ready_in_planned_sprints"], e["ready_in_planned_count"]))
-    who = "squad %s's " % e["squad"] if e.get("squad") else ""
-    s = "%d of %d %sworker slot%s free, %d task%s ready (%s)" % (
-        e["free"], e["max_workers"], who,
-        "" if e["max_workers"] == 1 else "s", e["ready"],
+    who = " of squad %s" % e["squad"] if e.get("squad") else ""
+    s = "%d of %d worker slot%s%s free, %d task%s ready (%s)" % (
+        e["free"], e["max_workers"],
+        "" if e["max_workers"] == 1 else "s", who, e["ready"],
         "" if e["ready"] == 1 else "s", "; ".join(bits))
     return s + _stale_facts(e)
 

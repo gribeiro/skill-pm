@@ -1,0 +1,20 @@
+/* Projects hidden from the board (settings-hide-projects): Settings >
+   Projects on the board (settings-projects-hidden.js) and the board's line
+   while the project shown is hidden (projects-shown.js). The switches are
+   the Settings switches (210-settings.css: 24 px, 44 px on touch). */
+/* contrast: fg on card text: a project's name and its switch label */
+/* contrast: muted on card text: the Hidden note under a switch */
+/* contrast: fg on lane text: the line over a hidden project's board */
+/* contrast: accent on lane text: its link to the Settings list */
+.ph-summary { margin: 0 0 var(--space-3); color: var(--fg); }
+.ph-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
+.ph-row { padding-block: var(--space-3); border-top: var(--border-width) solid var(--line); }
+.ph-row:last-child { border-bottom: var(--border-width) solid var(--line); }
+.ph-row label { min-width: 0; }
+.ph-words { min-width: 0; }
+.ph-name { font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
+.ph-note { padding-left: calc(16px + var(--space-2)); }
+.ph-row .field-error { margin: 0; padding-left: calc(16px + var(--space-2)); }
+.ph-note[hidden], .ph-row .field-error[hidden], .ph-line[hidden] { display: none; }
+.ph-line { margin: var(--space-3) 0 0; padding: var(--space-2) var(--space-3); background: var(--lane); border-radius: var(--radius); font-size: var(--text-sm); color: var(--fg); overflow-wrap: anywhere; }
+.ph-line a { color: var(--accent); }

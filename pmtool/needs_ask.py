@@ -85,10 +85,10 @@ class Refused(ValueError):
 # ---------------------------------------------------------------- who
 
 def asker_label(by, squad=None, short=False):
-    """``The PM`` / ``Squad web's lead`` (``short``: ``the PM`` /
+    """``The PM`` / ``The lead of squad web`` (``short``: ``the PM`` /
     ``the lead``, inside a sentence)."""
     if by == LEAD:
-        return "the lead" if short else "Squad %s's lead" % squad
+        return "the lead" if short else "The lead of squad %s" % squad
     return "the PM" if short else "The PM"
 
 
@@ -455,7 +455,7 @@ def squad_items(conn, project):
     out = []
     for q in sm.needs_you(conn, project):
         qs = q.get("questions") or []
-        who = "Squad %s's lead" % q["squad"]
+        who = "The lead of squad %s" % q["squad"]
         said = "%s reads it in the squad's thread." % who
         out.append({
             "key": "squad:" + q["squad"], "kind": "squad",

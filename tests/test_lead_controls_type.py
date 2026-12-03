@@ -131,7 +131,7 @@ class TypeRefusedFromTheBoardTest(BoardActionCase):
         self.assertEqual(row["lead"]["state"], "unreachable")
         self.assertEqual(
             row["wake_failed"]["why"],
-            "squad api's type research asks for web access (WebFetch, "
+            "type research of squad api asks for web access (WebFetch, "
             "WebSearch), which you haven't granted to this squad")
         self.assertEqual(row["lead_controls"]["type_refusal"]["reason"],
                          "grant")

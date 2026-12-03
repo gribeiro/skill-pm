@@ -332,8 +332,8 @@ class QuestionImageAcceptance(QuestionImagesBase):
         p = self.put(self.wt, "s.png")
         out = self.ok("lead", "squad", "ask", "web", "--data", QJ,
                       "--image", p, "--image", p)
-        self.assertRegex(out, r"asked round 1 of questions in squad web's "
-                         r"thread \(message \d+\) with 2 images; go on")
+        self.assertRegex(out, r"asked round 1 of questions in the thread of "
+                         r"squad web \(message \d+\) with 2 images; go on")
         m = sm.view(self.conn, P, "web")["messages"][-1]
         rows = self.rows()
         self.assertEqual([(r["owner"], r["author"], r["squad_message_id"])

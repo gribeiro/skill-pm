@@ -308,6 +308,8 @@ ALLOWED = [
      "through the claude program", RUNNER),
     ("pmtool/codex_sandbox.py", "between it and the rest of your machine, "
      "as for a Claude", CODEX_LIKE_CLAUDE),
+    ("pmtool/static/settings-model-codex.js", "between it and the rest of "
+     "your machine, as for a Claude", CODEX_LIKE_CLAUDE),
     ("README_AGENTS.md", "- `codex`: `codex exec [--model <model_id>] --cd",
      CODEX_LIKE_CLAUDE),
 ]

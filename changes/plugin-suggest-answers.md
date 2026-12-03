@@ -1,0 +1,3 @@
+section: Added
+- `pm insights plugins answer ID create|later|never|undo` (and `POST /api/plugin-suggestions/<project>/answer`) answers a plugin suggestion. Create it files one task for the PM to build the plugin (labels `from-user` and `plugin`, a ready brief; the plugin arrives disabled and only you enable it); a second Create returns the task already filed. Not now hides it for 5 sprints or until it is counted half as often again (3 more at least); Never suggest this again hides it for good; Undo takes the answer back.
+- Only you answer: an agent, the PM included, is refused on the CLI, and the board's write comes from this computer only. Answers are events, with no database change; the Activity feed says what you answered.

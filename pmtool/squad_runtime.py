@@ -1509,7 +1509,7 @@ def cmd_logs(ctx, args):
     from pmtool import ref_fence  # the lead's words: fenced for an agent
     return {"squad": sq["name"], "log": log, "raw": bool(args.raw),
             "lines": lines}, (ref_fence.block(
-                "Squad %s's lead log, last %d line(s)" % (sq["name"],
+                "Lead log of squad %s, last %d line(s)" % (sq["name"],
                                                           len(lines)),
                 "\n".join(lines), "what the lead and its tools wrote")
                 if lines else "(log is empty)")

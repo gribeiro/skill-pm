@@ -151,6 +151,11 @@ COMMANDS = {
                                          json.dumps(
         {"text": H("MKARGIANSWER")})]),
     ("insights", "write"): ["insights", "write"],
+    ("insights", "plugins"): ["insights", "plugins", "--all"],
+    ("insights", "plugins", "answer"): [
+        ("user", ["insights", "plugins", "answer", "repeated_task:x-#",
+                  "later"]),
+        ["insights", "plugins", "answer", "repeated_task:x-#", "never"]],
     ("kb", "add"): ("worker", ["kb", "add", "kb-new", H("MKARGKBT", True),
                                "--summary", H("MKARGKBSUM")]),
     ("kb", "attempt"): ("worker", ["kb", "attempt", "kb-x", "--change",
@@ -283,6 +288,7 @@ COMMANDS = {
     ("run", "archive-transcript"): ["run", "archive-transcript", "t-ready"],
     ("run", "list"): [["run", "list", "t-done"], ["run", "list", "t-ready"]],
     ("serve",): ["serve", "--status"],
+    ("tui",): ["tui"],
     ("squad", "add"): ["squad", "add", "api", "--goal", H("MKARGSQGOAL")],
     ("squad", "list"): ["squad", "list"],
     ("squad", "show"): [["squad", "show", "web"], ["squad", "show", "ops"]],

@@ -47,12 +47,20 @@
 .needs-confirm-text { margin: 0; font-weight: var(--weight-semibold); color: var(--fg); overflow-wrap: anywhere; }
 /* Rows are two lines now: "Show all" scrolls after about six of them. */
 .needs-list { max-height: 26rem; }
+/* Leave room after the last row for fractional row heights at the scroll limit. */
+.needs-list:has(+ .needs-more[aria-expanded="true"]):not(:has(> li.is-open)) {
+  padding-block-end: var(--space-1);
+  scroll-padding-block-end: var(--space-1);
+}
 /* An open row: the list grows instead of scrolling the form inside it. */
 .needs-list:has(> li.is-open) { max-height: none; overflow: visible; }
 
 /* Done, and the answers you sent. */
 .needs-done { margin: 0 0 var(--space-1); font-size: var(--text-sm); color: var(--muted); }
 .needs-sent { margin: var(--space-1-5) 0 0; padding-top: var(--space-1-5); border-top: var(--border-width) solid var(--line); }
+.needs-sent-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-2); }
+.needs-sent-label { font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--text); }
+.needs-sent-toggle { min-height: 24px; min-width: 24px; }
 .needs-sent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-0); }
 .needs-sent-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0) var(--space-2); min-height: 28px; }
 .needs-sent-text { margin: 0; flex: 1 1 18em; min-width: 0; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
@@ -73,4 +81,8 @@
 @media (max-width: 640px) {
   .needs-ask { margin-left: 0; margin-right: 0; padding: var(--space-2); }
   .needs-hint { display: none; }
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .needs-sent-toggle { min-height: 44px; min-width: 44px; }
 }

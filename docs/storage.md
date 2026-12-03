@@ -720,6 +720,7 @@ insert and commit, measured on the 10× copy).
 | insight questions (v19) | `insight_questions` | `pmtool/insights_ask.py` (`add_question`, `can_ask`, `set_session`, `record`, `fail_question`, `clean_answer`, `verify`, `refuse_answer`, `store_answer`, `answer`, `read_shape`, `earlier`, `thread`, `running`, `get_question`; the session: `pmtool/insights_ask_run.py`; the contract in `docs/insights-store.md`, section 14) |
 | event host sessions (v20) | `events.host_session` | `pmtool/event_host.py` (`writer`, filled by `db._log` for every event: `<host>:<id>` with ids cut to 8 characters, `<host>:<parent>/<id>` for a sub-agent, NULL for the user, the board and pm's own agents; `parse`; design in `docs/hosts.md`, "Events name their host session") |
 | images on Needs-you questions and answers (v21) | `images` (+ files `<pm home>/images/<id>.<ext>`) | `pmtool/images.py` (see below; design in `docs/spikes/needs-you-images.md`) |
+| hidden projects (v22) | `projects.hidden` | `db.upsert_project(conn, name, hidden=True)`, `db.hidden_projects`; the rules in `pmtool/project_hidden.py` (see "Hidden projects" below) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
@@ -882,6 +883,21 @@ the row stays). No free text.
 - `db.delete_task` deletes the task's rows (`task_delete` counts them as `images`); a squad, request, squad message or project deleted takes its rows by cascade; the sweep takes the files. `pm project rename` rewrites `project` and `task_id` only (no file moves). pm's database backups hold the rows, not the files.
 - Events: `image_add` `{id, type, bytes, key}`, `image_remove` `{id, key}`, `image_prune` `{count, bytes, older_than}`; `gc` gains `images: {orphans, drafts, bytes, removed, checked}`; `task_ask`, `task_answer` and the squad and request message events gain `images: [id]` when they carry some, `task_answer_undo` `images: N`.
 - Built on it: `pmtool/question_images.py` (`--image` on the three ask commands, the path rules), `pmtool/answer_images.py` (an answer's images: board drafts and terminal files, tied to a task answer's event, a squad answer message or a request answers message), `pmtool/image_delivery.py` (the agent shape with absolute paths, the lines and the sentence agents read). The user-facing rules: `docs/needs-you.md`, section 6.
+
+### Hidden projects: `projects.hidden` (v22)
+
+`0` (shown, the default) or `1`: the project is left out of the board's
+Project picker and of what All projects adds up or lists (lanes, Needs
+you, inbox, activity). Display only: its tasks, sprints, runs and knowledge
+base are untouched, its PM and workers keep running and every `pm` command
+works on it by name; `pm project list` marks it `(hidden)`. It is a field
+of `pm project set` (`--hidden/--no-hidden`) and `POST /api/projects/<name>`
+(`{hidden}`), logged as a `project` event like the others. Only the user
+changes it: the CLI refuses agents and a process without a terminal
+(`pmtool/project_hidden.py`), and the board's write needs the page token.
+On the page, `static/projects-shown.js` is the one filter; on the server,
+`GET /api/needs` without a project and `GET /api/events?hidden=0` leave
+hidden projects out.
 
 ### `milestones`: `pmtool/milestones.py` (v11)
 

@@ -55,9 +55,9 @@ roadmap_to_plan}``, empty (``count`` 0) when nothing waits.
   per situation (:func:`pmtool.idle_slots.wake`).
 
 * ``workers_ended``: workers started with ``pm worker launch`` that ended
-  while their run is still open (:func:`pmtool.workers_ended.for_needs_pm`):
-  ``{slug, run, model, runner, status, exit_code, commits, transcript}``.
-  ``pm worker ps`` closing a failed one, or ``pm run finish``, clears it;
+  with work or a failure for the PM (:func:`pmtool.workers_ended.for_needs_pm`):
+  ``{slug, run, model, runner, status, exit_code, commits, transcript,
+  task_status}`` (older open runs omit ``task_status``).
   ``pm request wait`` returns once per ended worker
   (:func:`pmtool.workers_ended.gate`).
 
@@ -262,8 +262,9 @@ TEXT_DECISIONS = {
     "squads": ((), "the squad's name (a checked slug) and message ids"),
     "idle_slots": (("hold",), "counts, checked task slugs and times; the "
                    "hold's reason is quoted (idle_slots.held_line)"),
-    "workers_ended": ((), "the task's slug (checked), run, status, exit "
-                      "code, commit count and transcript path are pm's; "
+    "workers_ended": ((), "the task's slug (checked), run, worker and task "
+                      "status, exit code, commit count and transcript path "
+                      "are pm's; "
                       "the model and runner, read from the worker's state "
                       "file, go through ref_fence.ident (workers_ended."
                       "line)"),
@@ -333,7 +334,7 @@ def summary_line(n, user=None):
         from pmtool import roadmap_order_pm
         bits.append(roadmap_order_pm.text(o, user=user))
     for s in n.get("squads", []):
-        bits.append("squad %s's lead wrote %d message%s you haven't read"
+        bits.append("the lead of squad %s wrote %d message%s you haven't read"
                     % (s["squad"], s["unread"],
                        "" if s["unread"] == 1 else "s"))
     for e in idle:

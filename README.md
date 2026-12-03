@@ -4,7 +4,7 @@ SkillPM (`pm`) is an autonomous project manager for Claude Code, OpenAI Codex an
 
 **Agents and contributors:** the full reference (every `pm` command, the board's JSON API, squad operations, storage and development) is in [README_AGENTS.md](README_AGENTS.md).
 
-![The SkillPM board: the active sprint with its progress band, the Needs you list, the task lanes and the activity feed](docs/design/shots/readme/board-desk-light.png)
+![A request for a cancellation link is typed into Ask the PM. The PM files two cards, which move from Backlog through In progress and Review to Done.](docs/design/shots/readme/request-to-done.gif)
 
 ## Set it up with your agent
 
@@ -27,6 +27,9 @@ If a step fails, show me the exact error and stop. Do not use sudo.
 - **The `pm` CLI:** a standard-library Python tool that holds every project, sprint, task and run in one local database and does the git work (review, test, merge, recover, clean up).
 - **The board** (`pm serve`): a local kanban page over the same data. Move a card, change a priority or set the owner to `you`, and the PM treats it as an instruction.
   - **Needs you:** what waits on you, at the top of the board, each as a question with its choices ("Merge this?", then Merge it, Send it back or Drop the work); you answer in place and the PM, or the squad lead that asked, is told.
+
+    ![In Needs you, the PM asks how long to hold a waitlist offer. The user selects 30 minutes and sends the answer.](docs/design/shots/readme/needs-you.gif)
+
   - **Screenshots in Needs you:** paste, drop or choose up to 6 images on your answer, and see the ones the PM or a lead attached to its question; they stay in pm's data folder on this computer and aren't checked for secrets ([docs/needs-you.md](docs/needs-you.md), section 6).
   - **Ask the PM:** write a request in your own words; an assistant files it as tasks or asks you a few multiple-choice questions first.
   - **Planner mode:** a request too big for one task is handed to the PM to plan as a sprint of its own.
@@ -42,6 +45,8 @@ If a step fails, show me the exact error and stop. Do not use sudo.
   - **Simple view:** `M` strips every card to its title, priority, sprint and labels and hides the extras (an Ask the PM button stays in the header); press it again to get the full board back.
   - **Themes:** 22 looks for the whole board (colours, and some change fonts and corners), each with a light and a dark version. Open Settings > Board: rest the pointer on a card, or arrow to it, to try it on the page; click it or press `Enter` to keep it, `Esc` to go back. The **mode** (System / Light / Dark) is separate: it picks the theme's light or dark version. It is in Settings > Board and the command menu ("Mode: Dark"), and at the right of the header on a wide screen when there is room. The command menu has "Theme: next" and "Theme: <name>". Adding one is a single CSS file: see [Themes](README_AGENTS.md#themes-and-browser-requirements).
   - **From your phone:** `pm lan passcode`, then `pm serve --ensure --lan`, opens the board to your home network behind a passcode login; plain HTTP, so only on a network you trust ([docs/lan.md](docs/lan.md)).
+  - **Hide a project:** Settings > Projects on the board takes a project off the board's picker and All projects; its tasks and agents carry on, and you can show it again there.
+  - **Terminal app** (`pm tui`): switch between live previews of the Board, Ask the PM and Roadmap.
   <!-- Board features: add one line here (and the full description in README_AGENTS.md, "The board"). -->
 - **Squads:** a large goal can be split into squads, each with its own lead agent, workers and branch, under one supervisor. A finished squad can be archived from its card on the Squads page (or `pm squad archive`): it leaves the lists with its history kept, Show archived lists it again, and Restore brings it back.
 - **Workers on other models:** register OpenAI, Ollama, LM Studio or any command-line agent and run workers on it.
@@ -91,7 +96,7 @@ When the goal is done, or nothing is ready, the PM gives a final report. Run `/p
 
 The board's Roadmap (`/roadmap`, or `G` then `R`) is where you plan the next few sprints with an AI product owner. Use **Ask the PM** for one thing you want now ("add a CSV export"); use the Roadmap for where the project should go over the next months ("offline, then phones, then teams"). The product owner only proposes: nothing becomes a sprint until you approve it, and the PM plans only what you approved. To change priority later, move any goal that hasn't started, planned ones too: its sprint moves with it, and the board tells you first when that would put a sprint ahead of work it depends on.
 
-![The Roadmap view: the vision, the future sprints in order (planned, waiting for the PM, proposed) and the dialogue with the product owner](docs/design/shots/roadmap/roadmap-desk-light.png)
+![On the Roadmap, the PM plans the approved first-visit deposits goal into a sprint. The user moves it up so it runs next.](docs/design/shots/readme/roadmap.gif)
 
 1. **Write the vision:** a few sentences on where the project should be in a few months, in your own words.
 2. **Click Plan future sprints:** the product owner reads the vision and the project, and proposes a goal for each future sprint, each with why (from your vision, or its own suggestion). It may ask you a few multiple-choice questions first.
@@ -123,7 +128,7 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has nine sections, each also at `/settings/<section>`: Project, Milestones, Board, Models, Server, Network, Updates, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has ten sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data and Plugins. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 

@@ -913,7 +913,7 @@ spec = importlib.util.spec_from_file_location("run_tests", sys.argv[1])
 rt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rt)
 seen = {}
-def fake_run_unit(names, verbosity, base_tmp, label, live=False):
+def fake_run_unit(names, verbosity, base_tmp, label, live=False, machine=None):
     seen.setdefault(MODE, []).append(list(names))
     return label, {"run": 0, "failures": [], "errors": [], "unexpected": [],
                    "skipped": 0, "times": {}, "seconds": 0, "wall": 0}, ""

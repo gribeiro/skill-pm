@@ -64,6 +64,11 @@ import time
 import unittest
 from pathlib import Path
 
+try:
+    from scripts import check_machine
+except ModuleNotFoundError:
+    import check_machine
+
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 TIMES = Path(tempfile.gettempdir()) / "claude-pm-test-times.json"
@@ -593,7 +598,8 @@ def quiet_git(env):
     env["GIT_CONFIG_COUNT"] = str(n)
 
 
-def run_unit(names, verbosity, base_tmp, label, live=False):
+def run_unit(names, verbosity, base_tmp, label, live=False,
+             machine=None):
     """Run `names` in a fresh child process; return (label, data, output).
     With `live`, the child writes straight to this terminal. While a
     :class:`ForkServer` is running (the parallel pass), the child is forked
@@ -610,16 +616,28 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
     cmd = [sys.executable, str(Path(__file__).resolve()), "--child", str(out),
            "--verbosity", str(verbosity), *names]
     timeout = unit_timeout(names)
+    evidence = None
+
+    def on_timeout():
+        nonlocal evidence
+        evidence = machine() if machine else None
+        line = f"[run_tests] timed out after {timeout}s ({label})"
+        if evidence is not None:
+            line += "\n" + check_machine.format_snapshot("timeout", evidence)
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+
     t0 = time.monotonic()
     with _PROCS_LOCK:
         _RUNNING[label] = t0
     try:
         forked = None if live or _FORK is None else _FORK.run(
-            cmd[1:], str(work), env, str(work / "output.log"), timeout)
+            cmd[1:], str(work), env, str(work / "output.log"), timeout,
+            on_timeout)
         if forked is not None:
             output, rc = forked
         else:
-            output, rc = _spawn_unit(cmd, work, env, live, timeout)
+            output, rc = _spawn_unit(cmd, work, env, live, timeout, on_timeout)
     finally:
         with _PROCS_LOCK:
             _RUNNING.pop(label, None)
@@ -636,6 +654,8 @@ def run_unit(names, verbosity, base_tmp, label, live=False):
                 "errors": [(label, f"worker exited with rc {rc} and no "
                                    f"result\n{output[-8000:]}")]}
     data["wall"] = elapsed
+    if evidence is not None:
+        data["machine"] = evidence
     if not _STOP.is_set():   # when stopping, the runner stops it all
         data["errors"] = list(data["errors"]) + leftover_errors(label, work)
     shutil.rmtree(work, ignore_errors=True)
@@ -722,7 +742,7 @@ def leftover_errors(label, work):
     return errors
 
 
-def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):
+def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT, on_timeout=None):
     """Run the child command ``cmd`` as a new process: (output, rc). It
     gets the runner's lifeline (it ends when the runner is gone) and,
     unless ``live`` (writing to this terminal), a session and so a process
@@ -742,18 +762,19 @@ def _spawn_unit(cmd, work, env, live, timeout=UNIT_TIMEOUT):
                                 start_new_session=group)
         _SPAWNED[proc.pid] = (proc, group)
     try:
-        return _wait_unit(proc, group, timeout)
+        return _wait_unit(proc, group, timeout, on_timeout)
     finally:
         with _PROCS_LOCK:
             _SPAWNED.pop(proc.pid, None)
 
 
-def _wait_unit(proc, group, timeout):
+def _wait_unit(proc, group, timeout, on_timeout):
     try:
         out, _ = proc.communicate(timeout=timeout)
         return out or "", proc.returncode
     except subprocess.TimeoutExpired:
-        pass
+        if on_timeout is not None:
+            on_timeout()
     except BaseException:
         _kill_proc(proc, group)
         raise
@@ -771,7 +792,9 @@ def _wait_unit(proc, group, timeout):
         proc.kill()
         out, _ = proc.communicate()
     output = out or ""
-    return output + f"\n[run_tests] timed out after {timeout}s", -1
+    if on_timeout is None:
+        output += f"\n[run_tests] timed out after {timeout}s"
+    return output, -1
 
 
 # --- fork server -----------------------------------------------------------
@@ -858,7 +881,7 @@ class ForkServer:
         except (OSError, ValueError):
             return False
 
-    def run(self, argv, cwd, env, log, timeout=UNIT_TIMEOUT):
+    def run(self, argv, cwd, env, log, timeout, on_timeout):
         """Run the child command line ``argv`` (run_tests.py's own
         arguments) forked from the server: (output, rc), or None if the
         server isn't available (the caller spawns the child instead)."""
@@ -879,6 +902,7 @@ class ForkServer:
             return None
         timed_out = not w[0].wait(timeout)
         if timed_out:
+            on_timeout()
             with self.lock:
                 self._send({"kill": uid})
             w[0].wait(30)
@@ -891,9 +915,7 @@ class ForkServer:
                 output = f.read()
         except OSError:
             output = ""
-        if timed_out:
-            return output + f"\n[run_tests] timed out after {timeout}s", -1
-        return output, w[1]
+        return output, -1 if timed_out else w[1]
 
     def close(self):
         with self.lock:
@@ -1163,14 +1185,24 @@ def main(argv=None):
              for n in (Path(n).stem if n.endswith(".py") else n
                        for n in args.names)]
     verbosity = 2 if args.verbose else 1
-    t0 = time.monotonic()
+    start = check_machine.sample()
+    check_start = os.environ.pop("PM_CHECK_MACHINE_START", "")
+    check_pid = os.environ.pop("PM_CHECK_MACHINE_PID", "")
+    in_check = bool(check_start) and check_pid == str(os.getppid())
+    root = int(check_pid) if in_check else os.getpid()
+    incident_start = tuple(map(float, check_start.split())) if in_check else start
+
+    def machine():
+        return check_machine.snapshot(incident_start, root)
+
+    t0 = start[1]
     progress = []   # [work items, finished]
     old = {}
     if threading.current_thread() is threading.main_thread():
         old = {s: signal.signal(s, _on_stop_signal) for s in STOP_SIGNALS}
         _watch_parent()
     try:
-        return run_all(args, names, verbosity, t0, progress)
+        return run_all(args, names, verbosity, t0, progress, machine, in_check)
     except Interrupted as e:
         _stop_children()
         _interrupted(e.signum, t0, progress)   # never returns
@@ -1179,7 +1211,7 @@ def main(argv=None):
             signal.signal(s, h)
 
 
-def run_all(args, names, verbosity, t0, progress):
+def run_all(args, names, verbosity, t0, progress, machine, in_check):
     """The run proper (main()'s): plan, run every work item, retry, report."""
     base_tmp = tempfile.mkdtemp(prefix="pm-tests-")
     pool = None
@@ -1213,13 +1245,16 @@ def run_all(args, names, verbosity, t0, progress):
         # running work item.
         pool = cf.ThreadPoolExecutor(max_workers=jobs)
         futs = [pool.submit(run_unit, unit_names, verbosity, base_tmp,
-                            label, len(units) == 1)
+                            label, len(units) == 1, machine)
                 for label, unit_names in units]
         for fut in cf.as_completed(futs):
             label, data, output = fut.result()
             results.append((label, data, output))
             progress[1] += 1
-            bad = data["failures"] or data["errors"] or data["unexpected"]
+            bad = is_bad(data)
+            if bad and args.retry_failed and "machine" not in data:
+                # If it passes on retry, report conditions from the failure.
+                data["machine"] = machine()
             if args.verbose or bad:
                 sys.stdout.write(f"{'FAIL' if bad else 'ok  '} {label} "
                                  f"({data['run']} tests, "
@@ -1230,7 +1265,7 @@ def run_all(args, names, verbosity, t0, progress):
             _FORK.close()
             _FORK = None
         flaky = retry_failed(results, dict(units), args.retry_failed,
-                             verbosity, base_tmp)
+                             verbosity, base_tmp, machine)
     except Interrupted:
         _stop_children()   # first, so nothing below waits on a test
         raise
@@ -1245,7 +1280,8 @@ def run_all(args, names, verbosity, t0, progress):
         if not stopping:
             sweep_chrome()
     wall = time.monotonic() - t0
-    return report(results, wall, jobs, args, names, flaky)
+    return report(results, wall, jobs, args, names, flaky,
+                  finished=None if in_check else machine())
 
 
 def list_ids(qa=False):
@@ -1260,7 +1296,7 @@ def is_bad(data):
     return bool(data["failures"] or data["errors"] or data["unexpected"])
 
 
-def retry_failed(results, names_of, tries, verbosity, base_tmp):
+def retry_failed(results, names_of, tries, verbosity, base_tmp, machine):
     """Rerun each failed item of ``results`` on its own, up to ``tries``
     times; an item that then passes replaces its result in ``results``.
     Returns [(label, first data, tries it took)] for those (the flaky)."""
@@ -1272,7 +1308,7 @@ def retry_failed(results, names_of, tries, verbosity, base_tmp):
             sys.stdout.write(f"retry {n}/{tries} {label} (on its own)\n")
             sys.stdout.flush()
             _, again, out = run_unit(names_of[label], verbosity, base_tmp,
-                                     label)
+                                     label, machine=machine)
             if not is_bad(again) and again["run"] > 0:
                 results[i] = (label, again, out)
                 flaky.append((label, data, n))
@@ -1427,7 +1463,7 @@ def print_slowest_classes(classes, n, wall, jobs):
         print(f"  {sec:6.1f}s  {name}{over}")
 
 
-def report(results, wall, jobs, args, names, flaky=()):
+def report(results, wall, jobs, args, names, flaky=(), finished=None):
     run = skipped = 0
     failures, errors, unexpected, times = [], [], [], {}
     classes = {}
@@ -1457,21 +1493,18 @@ def report(results, wall, jobs, args, names, flaky=()):
         write_flaky_log(entries)
         bar = "!" * 70
         print(bar)
-        print(f"FLAKY: {len(entries)} test(s) failed in the parallel run and "
+        print(f"{len(entries)} test(s) failed in the parallel run and "
               "passed when rerun on their own.")
-        print("Not counted as failures, but each is a timing or isolation bug:"
-              " file it in triage.")
-        for test_id, err, _ in entries:
-            print(f"  FLAKY {test_id}")
-            print(f"        {err}")
-            print(f"        {triage_line(test_id, err)}")
         print(f"Logged to {FLAKY_LOG} (scripts/run_tests.py --flaky).")
-        # Machine-readable, one per test (pmtool/flaky.py's convention;
-        # pm merge files them in triage). Inside the banner, which is what
-        # scripts/check.sh prints of a passing run.
-        for test_id, err, _ in entries:
-            print(f"FLAKY: {' '.join(test_id.split())} :: "
-                  f"{' '.join(err.split())}")
+        # pm merge reads the FLAKY lines. check.sh prints this banner.
+        for item in flaky:
+            for test_id, err, _ in flaky_entries([item]):
+                print(f"FLAKY: {' '.join(test_id.split())} :: "
+                      f"{' '.join(err.split())}")
+                evidence = item[1].get("machine")
+                if evidence is not None:
+                    print(check_machine.format_snapshot("flaky", evidence))
+                print(f"        {triage_line(test_id, err)}")
         print(bar)
 
     if not names and not args.serial:
@@ -1487,6 +1520,8 @@ def report(results, wall, jobs, args, names, flaky=()):
             print(f"  {sec:6.2f}s  {test_id}")
     print_slowest_classes(classes, getattr(args, "slowest_classes", 5),
                           wall, jobs)
+    if finished is not None:
+        print(check_machine.format_snapshot("test-run-end", finished))
     print("-" * 70)
     ok = not (failures or errors or unexpected)
     bits = []

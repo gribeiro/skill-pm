@@ -310,9 +310,9 @@ class TestDocs(unittest.TestCase):
         self.assertIn("pm roadmap ack <id>", waits)
         readme = read("README.md")
         self.assertIn("## Plan future sprints", readme)
-        self.assertIn("](docs/design/shots/roadmap/roadmap-desk-light.png)", readme)
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "design", "shots", "roadmap",
-                                                    "roadmap-desk-light.png")))
+        self.assertIn("](docs/design/shots/readme/roadmap.gif)", readme)
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "design", "shots", "readme",
+                                                    "roadmap.gif")))
 
     def test_the_board_shows_the_acknowledgement(self):
         from tests import board_files
