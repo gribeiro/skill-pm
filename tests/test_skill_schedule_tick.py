@@ -271,6 +271,19 @@ if mode == "crash":
         original(*a, **k)
         os._exit(9)  # dies inside the claim's transaction
     skill_runtime.insert_run = crash
+if mode.startswith("race"):
+    # Every racer has its candidate and preflight before any decides, so
+    # all of them contend for the same occurrence on the write lock.
+    racers, decide = int(mode[4:]), ticks._decide
+    def meet(*a, **k):
+        open(go + "." + str(os.getpid()), "w").close()
+        end = time.monotonic() + 30
+        folder = os.path.dirname(go)
+        while time.monotonic() < end and len([n for n in os.listdir(folder)
+                if n.startswith(os.path.basename(go) + ".")]) < racers:
+            time.sleep(0.002)
+        return decide(*a, **k)
+    ticks._decide = meet
 end = time.monotonic() + 30
 while go != "-" and not os.path.exists(go) and time.monotonic() < end:
     time.sleep(0.002)
@@ -351,42 +364,62 @@ print(json.dumps(ticks.tick(conn)))
             skill_runtime.settle(self.conn, "demo", run_id)
         self.assertEqual(self.run_row(run_id)["reason"], "launch_lost")
 
-    def test_racing_ticks_and_a_manual_run_start_one_run(self):
+    def collect(self, procs):
+        outs = []
+        for proc in procs:
+            out, err = proc.communicate(timeout=90)
+            self.assertEqual(proc.returncode, 0, err)
+            outs.append(json.loads(out))
+        return outs
+
+    def test_three_racing_tick_processes_claim_once(self):
+        self.job()
+        self.schedule()
+        self.pm_lines(DONE)
+        self.due_in_real_time()
+        go = os.path.join(self.tmp, "go")
+        # Separate PM_HOMEs: the file lock does not serialize them, only
+        # the database claim does. Each waits for the others after its
+        # preflight, so all three contend for the same occurrence.
+        procs = [self.child("race3", go, os.path.join(self.tmp, "state%d" % n))
+                 for n in range(3)]
+        Path(go).write_text("go")
+        outs = self.collect(procs)
+        self.assertEqual([(o["due"], o["error"]) for o in outs], [(1, None)] * 3)
+        claimed = [r for o in outs for r in o["claimed"]]
+        (run,) = self.runs()
+        self.assertEqual(claimed, [run["id"]])
+        (attempt,) = self.attempts()
+        self.assertEqual((attempt["outcome"], attempt["run_id"]), ("claimed", run["id"]))
+        self.wait_db_state(run["id"], ("succeeded", "failed"))
+        self.assertNoLeftovers()
+
+    def test_a_tick_racing_a_manual_run_starts_one_run(self):
         self.job()
         self.schedule()
         revision = skills.show(self.conn, "demo", "weekly")["job"]["revision"]
         self.pm_lines(DONE)
         self.due_in_real_time()
         go = os.path.join(self.tmp, "go")
-        # Separate PM_HOMEs: the file lock does not serialize them, only
-        # the database claim does.
-        procs = [self.child("tick", go, os.path.join(self.tmp, "state%d" % n))
-                 for n in range(3)]
+        tick = self.child("tick", go, os.path.join(self.tmp, "state-tick"))
         manual = subprocess.Popen(
             [sys.executable, os.path.join(ROOT, "bin", "pm"), "--json", *self.P, "skill",
              "run", "weekly", "--revision", str(revision)],
             env=dict(os.environ, PM_HOME=os.path.join(self.tmp, "state-manual")),
             cwd=self.plain, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        time.sleep(0.3)
         Path(go).write_text("go")
-        outs = []
-        for proc in procs:
-            out, err = proc.communicate(timeout=90)
-            self.assertEqual(proc.returncode, 0, err)
-            outs.append(json.loads(out))
+        (out,) = self.collect([tick])
         _, manual_err = manual.communicate(timeout=90)
-        runs = self.runs()
-        self.assertEqual(len(runs), 1, (outs, manual_err))
-        claimed = [r for o in outs for r in o["claimed"]]
-        attempts = self.attempts()
-        self.assertEqual(len(attempts), 1, attempts)
-        if claimed:
-            self.assertEqual((claimed, attempts[0]["outcome"]), ([runs[0]["id"]], "claimed"))
+        self.assertIsNone(out["error"])
+        (run,) = self.runs()
+        (attempt,) = self.attempts()
+        if out["claimed"]:
+            self.assertEqual((out["claimed"], attempt["outcome"]), ([run["id"]], "claimed"))
             self.assertIn(skills.OPEN_JOB, manual_err)
         else:
             self.assertEqual(manual.returncode, 0, manual_err)
-            self.assertEqual(attempts[0]["outcome"], "busy")
-        self.wait_db_state(runs[0]["id"], ("succeeded", "failed"))
+            self.assertEqual((attempt["outcome"], attempt["reason"]), ("busy", "open_run"))
+        self.wait_db_state(run["id"], ("succeeded", "failed"))
         self.assertNoLeftovers()
 
 

@@ -486,7 +486,9 @@ def trigger_text(trigger):
     """The brief's sentence for what started a scheduled run."""
     event = trigger.get("event") or {}
     if event.get("kind") == "sprint_close":
-        return "This job was triggered when sprint %s closed." % event.get("sprint")
+        from pmtool import sprint_text
+        return "This job was triggered when sprint %s closed." % sprint_text.named(
+            str(event.get("sprint")), quoted=False)
     if event.get("kind") == "triage_add":
         return "This job was triggered when triage item #%s arrived." % event.get("item")
     if trigger.get("source") == "now":

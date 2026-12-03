@@ -329,6 +329,7 @@ COMMANDS = {
         ["skill", "schedule", "resume-all", "--revision", "1"]),
     ("skill", "schedule", "limit"): ("user",
         ["skill", "schedule", "limit", "501", "--revision", "1"]),
+    ("skill", "schedule", "tick"): ("user", ["skill", "schedule", "tick"]),
     ("tui",): ["tui"],
     ("squad", "add"): ["squad", "add", "api", "--goal", H("MKARGSQGOAL")],
     ("squad", "list"): ["squad", "list"],

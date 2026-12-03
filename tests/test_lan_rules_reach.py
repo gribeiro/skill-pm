@@ -65,6 +65,8 @@ NEVER_STARTS = {
         "loopback only: a device can never start a saved job run",
     ("POST", "skills/<project>/runs/<id>/answer"):
         "loopback only: a device can never resume a saved job run",
+    ("POST", "skills/<project>/jobs/<slug>/schedule/run-now"):
+        "loopback only: a device can never start a scheduled run",
 }
 
 
