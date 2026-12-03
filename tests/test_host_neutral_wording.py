@@ -198,6 +198,8 @@ ALLOWED = [
      "program", RUNNER),
     ("reference/route-launch-plan.md", "(an Opus task outside Claude Code: "
      "`--runner claude`)", SEEDED),
+    ("reference/card-route-chip.md", "`opus · Claude`", RUNNER),
+    ("pmtool/static/card-route.js", 'claude: "Claude"', RUNNER),
     ("docs/squad-messages.md", "and this is a Claude Code",
      "an example message: the host's name comes from the session"),
     ("docs/squad-messages.md", "A lead is a headless `claude -p` session",

@@ -7,6 +7,7 @@
 // counts changed (routes/task_runs.py), cached until the counts change.
 // It imports only core.js; board.js and detail.js call the render helpers.
 import { ALL, SPRINT_PREFIX, api, el, enc, feature, state, ui, when } from "/core.js";
+import { routeChip, routeKey } from "/card-route.js";
 
 var STATS_MS = 30000;
 var CHUNK = 200;   // slugs per /api/runs request (task_runs.MAX_SLUGS)
@@ -175,9 +176,11 @@ function info(t) {
 
 // What the chips and the card's description show, minus the elapsed time
 // (board.js's card key: a running chip's "12m" moves in place, tickRuns()).
+// The route chip's key (card-route.js) comes last, so [0] stays "running".
 export function runKey(t) {
-  var i = info(t);
-  return i ? [i.open, i.run, i.started, i.rework, i.lastFailed] : null;
+  var i = info(t), r = routeKey(t);
+  if (!i) return r ? [null, null, null, null, null, r] : null;
+  return [i.open, i.run, i.started, i.rework, i.lastFailed, r];
 }
 
 // An elapsed-time label ("12m") that tickRuns() keeps current; `chip`
@@ -197,9 +200,10 @@ export function sinceWords(iso, chip) {
 }
 
 // The chips for a card (maybe none). An open run replaces "last run failed".
+// The route chip (card-route.js: where the task will go, when it isn't the
+// project's default model) comes after them.
 export function runChips(t) {
-  var i = info(t);
-  if (!i) return null;
+  var i = info(t) || {};
   var chips = [];
   if (i.open) {
     // One inline box inside the flex chip, so the space before "12m" stays.
@@ -223,6 +227,8 @@ export function runChips(t) {
     chips.push(el("span", "run-chip failed", "Last run failed"));
   }
   if (i.rework) chips.push(el("span", "run-chip rework", "Rework " + i.rework));
+  var route = routeChip(t);
+  if (route) chips.push(route);
   if (!chips.length) return null;
   var row = el("div", "runs");
   row.append.apply(row, chips);
