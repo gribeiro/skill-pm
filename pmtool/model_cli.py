@@ -32,6 +32,7 @@ def fmt_model(m):
         lines.append("  options: %s" % json.dumps(m["options"],
                                                   sort_keys=True))
     lines.extend("  " + x for x in sandbox_lines(m))
+    lines.extend("  " + x for x in discovered_lines(m))
     lines.append("  sub-agent in: %s" % hosts_text(m))
     lines.append("  stored key: %s" % _hint(m))
     users = m.get("users") or {}
@@ -51,6 +52,19 @@ def runs_on_codex(m):
                                  "codex"}.get(m.get("provider"))
     return runner == "codex" and \
         (m.get("options") or {}).get("command") is None
+
+
+def discovered_lines(m):
+    """A model Codex's catalog gave (``pm model discover codex``):
+    "unverified: from Codex's catalog, no run yet" until a run on it exits
+    0 (pmtool/codex_models.py); none for other models."""
+    from pmtool import codex_models
+    text = codex_models.verified_text(m)
+    if text is None:
+        return []
+    d = codex_models.discovered(m)
+    when = d.get("verified_at") if text == codex_models.VERIFIED else None
+    return [text + (" (%s)" % when if isinstance(when, str) else "")]
 
 
 def sandbox_lines(m):
@@ -142,7 +156,9 @@ def cmd_model_list(ctx, args):
         lines.append("%-16s %-17s %-28s %-8s %-12s%s" % (
             m["name"], m["provider"], m["model_id"] or "-",
             "enabled" if m["enabled"] else "disabled", _hint(m),
-            "  used by %d" % n if n else ""))
+            "  used by %d" % n if n else "") + "".join(
+                "  " + x for x in discovered_lines(m)
+                if not x.startswith("verified")))
     backend = model_registry.store(ctx.conn).backend_name
     return ({"models": rows, "key_backend": backend},
             "\n".join(lines) or "no models")
@@ -253,11 +269,20 @@ def _test_codex(ctx, m):
     """``pm model test`` for a model on the ``codex`` runner: the codex
     program and its login, no session and no network
     (pmtool/codex_preflight.py); exit 1 when either is missing."""
-    from pmtool import codex_preflight
+    from pmtool import codex_models, codex_preflight
     r = codex_preflight.test_codex(ctx.conn, m)
     if not r["ok"]:
         ctx.exit_code = 1
-    return r, "\n".join(codex_preflight.test_lines(r))
+    lines = codex_preflight.test_lines(r)
+    if r["codex"] and m.get("model_id"):
+        # Is its model id one Codex lists (codex debug models: no session)?
+        found, why = codex_models.in_catalog(m["model_id"])
+        r["in_catalog"] = found
+        lines.append("  catalog: model id %s %s" % (
+            m["model_id"], codex_models.IN if found else codex_models.NOT_IN)
+            if found is not None else "  catalog: %s (%s)" % (
+                codex_models.NO_LIST, why))
+    return r, "\n".join(lines)
 
 
 def _field_args(p, add):

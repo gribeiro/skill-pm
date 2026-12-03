@@ -201,6 +201,7 @@ COMMANDS = {
     ("model", "set-key"): SKIP,
     ("model", "clear-key"): SKIP,
     ("model", "test"): SKIP,
+    ("model", "discover"): SKIP,
     ("plugin", "list"): ["plugin", "list", "--all"],
     ("plugin", "info"): ["plugin", "info", "nope"],
     ("plugin", "add"): SKIP,
@@ -360,6 +361,8 @@ SKIPPED = {
     ("model", "set-key"): "stores a key in the macOS Keychain",
     ("model", "clear-key"): "removes a key from the macOS Keychain",
     ("model", "test"): "calls the model provider over the network",
+    ("model", "discover"): "runs the codex program (codex debug models; "
+                           "tests/test_codex_models.py fakes it)",
     ("plugin", "add"): "installs code; a plugin's text is code the user "
                        "chose to run, not someone else's words",
     ("update",): "fetches from the install's origin and moves its checkout "

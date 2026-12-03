@@ -1,8 +1,9 @@
 // PM local board: Settings > Models. The worker-model registry (GET
 // /api/models): one row per model with its provider, model id, whether it is
 // on, its key state ("Key saved, ends in abcd", "No key", "Uses $VAR"), the
-// hosts whose sub-agent tool runs it ("Claude Code as opus") and the last
-// Test result of this page; actions to turn it on or off, Test,
+// hosts whose sub-agent tool runs it ("Claude Code as opus"), the last
+// Test result of this page and, for a model Codex's catalog gave, "unverified:
+// from Codex's catalog, no run yet" until a run on it succeeds; actions to turn it on or off, Test,
 // Edit, "Use for workers" (the project's worker model) and Remove (the
 // server's reason is shown when it refuses, e.g. a model in use). Add and
 // Edit open the form in settings-model-form.js. The list is rebuilt only
@@ -63,6 +64,14 @@ export function hostsText(m) {
     return n ? h[1] + " as " + n : null;
   }).filter(Boolean);
   return out.join(", ") || "No host (pm worker launch only)";
+}
+
+// A model `pm model discover codex` registered (options.discovered), as
+// pm model show says it: unverified until a run on it exits 0.
+export function verifiedText(m) {
+  var d = m.options && m.options.discovered;
+  if (!d || typeof d !== "object") return "";
+  return d.verified === true ? "verified: a run succeeded" : "unverified: from Codex's catalog, no run yet";
 }
 
 // One line for a test result (POST /api/models/<name>/test).
@@ -163,9 +172,10 @@ function modelRow(m, worker) {
   head.append(h, el("span", "model-provider", PROVIDER_LABEL[m.provider] || m.provider));
   if (m.name === worker) head.append(el("span", "model-badge", "Workers use this"));
   li.append(head);
-  var facts = el("dl", "model-facts");
+  var facts = el("dl", "model-facts"), seen = verifiedText(m);
   [["Model id", m.model_id || "none", "mono"], ["Key", keyState(m)], ["Sub-agent in", hostsText(m)],
    ["Last test", t ? t.text : "Not tested yet", t ? (t.ok ? "test-ok" : "test-bad") : "muted"]]
+    .concat(seen ? [["Verified", seen, seen.charAt(0) === "u" ? "muted" : null]] : [])
     .forEach(function (f) { facts.append(el("dt", null, f[0]), el("dd", f[2] || null, f[1])); });
   li.append(facts);
 

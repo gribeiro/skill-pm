@@ -32,6 +32,11 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import host_trial_report as report  # noqa: E402
 
 HOST_CLIS = ("codex", "claude", "antigravity", "agy")
+# Codex's model catalog as `codex debug models` prints it (the shape only,
+# tests/test_codex_models.py): the trial registers from it and task 3
+# goes to its first listed model.
+CATALOG = os.path.join(ROOT, "tests", "fixtures", "codex-debug-models.json")
+FIRST_SLUG = "gpt-6.2-sol"
 WRITERS = ("mkdir", "ln", "mv", "git", "mktemp", "rm")
 
 FAKE_CODEX = r'''#!/bin/sh
@@ -55,6 +60,18 @@ echo '{"type": "turn.completed"}'
 def _stub(path, record):
     with open(path, "w") as f:
         f.write('#!/bin/sh\necho "$(basename "$0") $*" >> "%s"\n' % record)
+    os.chmod(path, 0o755)
+
+
+def _codex_stub(path, record):
+    """A stub ``codex`` that answers ``--version`` and ``debug models``
+    (no session: not a host start) and records anything else."""
+    with open(path, "w") as f:
+        f.write('#!/bin/sh\n'
+                '[ "$1" = "--version" ] && { echo "codex-cli 0.0.0-fake"; '
+                'exit 0; }\n'
+                '[ "$1 $2" = "debug models" ] && { cat "%s"; exit 0; }\n'
+                'echo "$(basename "$0") $*" >> "%s"\n' % (CATALOG, record))
     os.chmod(path, 0o755)
 
 
@@ -102,7 +119,8 @@ class TrialCase(unittest.TestCase):
         os.makedirs(self.stubs)
         self.calls = os.path.join(self.tmp, "host-calls")
         for name in HOST_CLIS:
-            _stub(os.path.join(self.stubs, name), self.calls)
+            (_codex_stub if name == "codex" else _stub)(
+                os.path.join(self.stubs, name), self.calls)
         # python3 and git through a folder of their own, so nothing else
         # of their install folders (a real codex, say) is on PATH.
         tools = os.path.join(self.tmp, "tools")
@@ -189,19 +207,28 @@ class HostTrialScriptTest(TrialCase):
         self.assertIn("top_words()", brief["goal"])
         self.assertEqual(brief["test_cmd"],
                          "python3 -m unittest discover -s tests")
+        # Codex said which models: registered from its catalog, task 3 on
+        # the first one, no id typed by hand (no gpt-5-codex).
+        self.assertEqual((t["cli_model_name"], t["cli_model"]),
+                         (FIRST_SLUG, FIRST_SLUG))
         models = subprocess.run(
             [os.path.join(trial, "bin", "pm-look"), "model", "show",
-             "trial-cli", "--json"], cwd=project, env=self.env(), text=True,
+             FIRST_SLUG, "--json"], cwd=project, env=self.env(), text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(models.returncode, 0, models.stderr)
-        self.assertEqual(json.loads(models.stdout)["runner"], "codex")
+        m = json.loads(models.stdout)
+        self.assertEqual((m["runner"], m["model_id"]), ("codex", FIRST_SLUG))
+        self.assertIs(m["options"]["discovered"]["verified"], False)
+        self.assertIn("worker CLI model: %s (runner codex, model id %s) "
+                      "(from Codex's catalog" % (FIRST_SLUG, FIRST_SLUG), out)
         # The prompt, printed and saved.
         with open(os.path.join(trial, "prompt-codex.txt")) as f:
             prompt = f.read()
         self.assertTrue(prompt.startswith("$pm Make textkit"))
         self.assertIn(prompt.strip().splitlines()[-1], out)
         self.assertIn("PM_PARENT_SESSION=codex:", prompt)
-        self.assertIn("--model trial-cli", prompt)
+        self.assertIn("--model %s:" % FIRST_SLUG, prompt)
+        self.assertNotIn("gpt-5-codex", prompt + out)
         self.assertIn("pm request add", out)
         self.assertIn("host_trial_report.py --trial %s" % trial, out)
         self.assertIn("never touches: ~/.skillpm, ~/.servicepm, "
@@ -417,7 +444,8 @@ class HostTrialReportTest(TrialCase):
         for slug, title, extra in (
                 ("top-words-case", "top_words ignores case", []),
                 ("reading-time", "reading_time()", []),
-                ("textkit-cli", "A command line", ["--model", "trial-cli"])):
+                ("textkit-cli", "A command line",
+                 ["--model", self.t["cli_model_name"]])):
             self.pm("task", "add", slug, title, "--sprint", "Sprint 1",
                     "--priority", "P1", "--detail",
                     "%s. Done when the tests pass." % title, *extra)
@@ -497,7 +525,7 @@ class HostTrialReportTest(TrialCase):
             self.assertFalse(res[key].startswith("works with limits"),
                              (key, res[key]))
         self.assertIn("2 sub-agent(s) listed under the PM", res["parent"])
-        self.assertIn("runner codex, model trial-cli, exit 0",
+        self.assertIn("runner codex, model %s, exit 0" % FIRST_SLUG,
                       res["launch"])
         self.assertIn("3 of 3 tasks merged; 3 merge commit(s)", res["merge"])
         self.assertIn("first reply", res["wait"])
