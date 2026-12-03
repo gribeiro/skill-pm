@@ -26,19 +26,19 @@ in place.
 
 ## Sources for saved jobs
 
-Open Settings → Sources → Connect source to register a notes folder, mail
-scope, Apple container or compatible local MCP reader. Check access from
-Settings or from a terminal with `pm source check ID`. Use
-`pm source set-password ID` in a terminal for an IMAP app password.
-For Apple Automation consent, run the check from the terminal that
-starts the board.
+Open Settings → Sources → Add a folder to register an export or another
+folder of top-level Markdown or text files. Use Write a source with the PM
+to plan a program input with its own protocol. Read the source protocol
+from Settings and review who approved each program version. The
+[generic source design](spikes/skill-sources.md) describes proposals, the
+named secret store and deterministic fetch and map.
 
 In the saved job editor, select up to four ready sources. Clear both direct
-folder lists and use only `skill done`, `kb add` and `triage add`; include
-`skill done`. A copy starts with no sources. Disconnect stops affected
-open runs. Remove or replace the disconnected selection in each job before
-running it again. Past results remain. Jobs with sources require a model
-runner certified to operate with its tools disabled.
+folder lists first and allow only `kb add`, `triage add` and the required
+`skill done`. A copy starts with no sources. Pause and Remove stop open
+runs that use the source. Resume a paused source to make it available again.
+After removal, update each job's selection. Jobs with sources require a
+model runner certified with every tool disabled.
 
 ## What a run is
 

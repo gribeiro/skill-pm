@@ -159,8 +159,8 @@ export function openSkillEditor({ action, base, job, models, builtinVersion, sav
     if (!/^[0-9]+$/.test(minutes) || Number(minutes) < 1 || Number(minutes) > 60) {
       throw { field: "max_minutes", message: "Use an integer from 1 to 60." };
     }
-    if (sources.disconnected()) {
-      throw { field: "source_ids", message: "This source was disconnected." };
+    if (sources.removed()) {
+      throw { field: "source_ids", message: "This source was removed." };
     }
     return {
       source_ids: sources.values(),

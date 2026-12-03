@@ -1,25 +1,31 @@
 ## project-and-tasks.commands
 
-54 | `pm source list` | list local source connections. The user only |
+54 | `pm source list` | list live folder and program sources |
 
-55 | `pm source connect --file PATH` | connect a source from 8 KiB of UTF-8 JSON at most, with `kind`, `name` and `config`. The user only |
+55 | `pm source status NAME` / `pm source show NAME [--proposed]` | read source status and secret presence, or the protocol, checks, listing, digest and code |
 
-56 | `pm source targets apple_notes` / `pm source targets apple_calendar` | list accessible Apple container IDs and names from a foreground terminal. The user only |
+56 | `pm source add-folder NAME PATH --content TYPE` | add a folder as the PM or user, with content `mail`, `notes`, `calendar` or `other` |
 
-57 | `pm source set-password ID` | read the IMAP app password without echo in a terminal and replace its Keychain item. The user only |
+57 | `pm source pause NAME` / `pm source resume NAME` | pause or resume a source as the PM or user |
 
-58 | `pm source check ID` / `pm source disconnect ID` | check a source in the foreground or revoke access and clear its credentials. The user only |
+58 | `pm source remove NAME` | revoke a source and remove its secrets as the PM or user |
 
 ## json-api.routes
 
-1830 | `GET /api/sources` | list connected sources as `{sources}`. Loopback only |
+1830 | `GET /api/sources` | list live sources as `{sources}`. Loopback only |
 
-1831 | `POST /api/sources` | connect with `{kind,name,config}` (201, `{source}`). Loopback only |
+1831 | `POST /api/sources` | add a folder with `{name,path,content}` (201, `{source}`). Loopback only |
 
-1832 | `POST /api/sources/<id>/check` | check access with `{}` and return `{source}`. Loopback only |
+1832 | `GET /api/sources/<name>` | read source status, approval and secret presence. Loopback only |
 
-1833 | `DELETE /api/sources/<id>` | disconnect and return `{source,stops_requested,credential_removed}`. Loopback only |
+1833 | `GET /api/sources/<name>/show?proposed=` | read `{protocol,checks,listing,digest,code}`. Loopback only |
+
+1834 | `POST /api/sources/<name>/pause` / `POST /api/sources/<name>/resume` | send `{}` and get `{source,stops_requested}`. Loopback only |
+
+1835 | `DELETE /api/sources/<name>` | remove a source and revoke its open runs, returning `{source,stops_requested}`. Loopback only |
+
+1836 | `POST /api/sources/<name>/approve` | approve using `{digest,acks}`. Loopback only |
 
 ## settings.list
 
-75 - **Sources:** connect once, check access and disconnect. Select sources per saved job in the Skill board editor. IMAP app passwords are entered in a terminal and stored in Keychain. Source management stays on this computer.
+75 - **Sources:** add a folder or write a program with the PM. Read the protocol, see approval details, pause or remove a source. Select sources per saved job in the Skill board editor. Source management stays on this computer.

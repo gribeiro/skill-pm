@@ -73,7 +73,7 @@ class Subagents(Base):
                 refused = any(w in err for w in GATE_WORDS)
                 self.assertEqual(refused, rule[worker] == "R", err)
                 # User-only commands are refused without naming the session.
-                if refused and not any(text in err for text in pm_gate.USER_ONLY_TEXTS):
+                if refused and not any(text in err for text in (*pm_gate.USER_ONLY_TEXTS, pm_gate.SOURCE_PM_ONLY_TEXT)):
                     self.assertIn("a sub-agent of Codex session cx-pm-00", err)
         # --force-pm gives it nothing; it never claims.
         rc, _, err = self.run_as(SUB, "sprint", "close", "--force-pm")

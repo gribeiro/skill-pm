@@ -446,7 +446,7 @@ class ScheduleMigrationTest(unittest.TestCase):
                 old.close()
             conn = db.connect(path)
             self.addCleanup(conn.close)
-            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], 25)
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], len(db.MIGRATIONS))
             for snap in before:
                 self.assertEqual(migration_rows.now(conn, snap), snap.rows)
             self.assertEqual(schedules.show(conn, "alpha", "weekly"), {"schedule": None})

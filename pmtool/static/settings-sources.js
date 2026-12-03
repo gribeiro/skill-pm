@@ -1,32 +1,34 @@
-// PM local board: connect, check and disconnect sources from Settings.
-import { api, el, eventKind, feature, state } from "/core.js";
+// PM local board: manage folder and program sources from Settings.
+import { api, el, enc, eventKind, feature, state } from "/core.js";
+import { openAsk } from "/ask.js";
 import { announce } from "/keys.js";
 import { settingsSection } from "/settings.js";
 
 export const SOURCE_STATUS = {
-  unchecked: "Check access", ready: "Ready", needs_access: "Needs access",
-  unavailable: "Unavailable", disconnected: "Disconnected",
+  proposed: "Proposed", ready: "Ready", changed: "Changed",
+  needs_secret: "Needs a secret", failed: "Last try failed", removed: "Removed",
 };
-const HOST_ONLY = "This connection is available in its host. Choose a compatible local reader to use it in SkillPM.";
-const KEYCHAIN_ERROR = "Could not remove the Keychain item. Disconnect again to retry.";
-const TYPES = [
-  ["folder", "Folder"], ["imap", "IMAP"], ["apple_notes", "Apple Notes"],
-  ["apple_calendar", "Apple Calendar"], ["mcp", "MCP"],
-];
-const FIELDS = {
-  folder: [["root", "Folder path"]],
-  imap: [["host", "IMAP server"], ["account", "Account"], ["mailbox", "Mailbox"]],
-  apple_notes: [["container_id", "Folder ID"]],
-  apple_calendar: [["container_id", "Calendar ID"]],
-  mcp: [["port", "Port"], ["server", "Server name"], ["version", "Server version"],
-    ["kind", "Content type", ["mail", "notes", "calendar"]], ["scope_id", "Scope ID"]],
-};
+
+const CONTENTS = [["notes", "Notes"], ["mail", "Mail"], ["calendar", "Calendar"], ["other", "Other"]];
+const PROTOCOL_NOTE = "pm checked the sample and the item fields. It cannot check that the program " +
+  "reads only this place, read-only, or that the fields hold what their names say.";
+const LISTING_NOTE = "This list helps you read the code. It cannot prove what the code does.";
+
+export function sourceStatus(source) {
+  return source.paused ? "Paused" : SOURCE_STATUS[source.state];
+}
+
+export function writeSource(from) {
+  openAsk({ from, text: "Help me write a source for saved jobs. It should read: ",
+    composeHint: "Never type a password here. You will enter it in your terminal." });
+}
+
+function sourceURL(source) { return "/api/sources/" + enc(source.name); }
 
 const subscribers = new Set();
 let pending, repeat = false;
-let list, connect, status, dialog;
+let list, connect, write, status, dialog;
 const rows = new Map();
-const retries = new Map();
 
 export function watchSources(listener) {
   subscribers.add(listener);
@@ -49,7 +51,7 @@ function refreshSources() {
     if (repeat) return;
     if (visible()) {
       status.textContent = error.message;
-      connect.hidden = error.status === 403;
+      connect.hidden = write.hidden = error.status === 403;
     }
     for (const listener of subscribers) listener(null, error);
   }).finally(() => {
@@ -68,84 +70,97 @@ function button(text, cls) {
 }
 
 function build(box) {
-  connect = button("Connect source", "primary");
-  connect.hidden = true;
-  connect.onclick = openConnect;
+  const actions = el("div", "row source-actions");
+  connect = button("Add a folder", "primary");
+  write = button("Write a source with the PM");
+  connect.hidden = write.hidden = true;
+  connect.onclick = openFolder;
+  write.onclick = () => writeSource(write);
+  actions.append(write, connect);
   status = el("p", "muted");
   status.setAttribute("role", "status");
   list = el("ul", "source-list");
-  box.append(connect, status, list);
-}
-
-function setup(source) {
-  if (source.kind === "imap") {
-    return "In your terminal, run pm source set-password " + source.id + ", then check access.";
-  }
-  if (["apple_notes", "apple_calendar"].includes(source.kind)) {
-    return "In the terminal that starts the board, run pm source check " + source.id + " and allow Automation if asked.";
-  }
-  return "";
+  box.append(actions, status, list);
 }
 
 function makeRow(source) {
   const node = el("li", "source-row");
-  const heading = el("h4");
-  const details = el("p", "muted");
-  const help = el("p", "muted");
+  const heading = el("h4", null, source.name);
+  const details = el("p", "muted"), approval = el("p");
   const controls = el("div", "row");
-  const check = button("Check access");
-  const remove = button("Disconnect");
-  const row = { node, heading, details, help, check, remove, source };
-  check.onclick = async () => {
-    if (check.getAttribute("aria-disabled") === "true") return;
-    check.setAttribute("aria-disabled", "true");
+  const protocol = button("Read the protocol");
+  const approve = button("Approve");
+  const toggle = button("Pause");
+  const remove = button("Remove");
+  const row = { node, details, approval, protocol, approve, toggle, remove, source };
+  protocol.onclick = () => openReview(row, false);
+  approve.onclick = () => openReview(row, true);
+  toggle.onclick = async () => {
+    if (toggle.getAttribute("aria-disabled") === "true") return;
+    toggle.setAttribute("aria-disabled", "true");
     try {
-      const { source: checked } = await api("POST", "/api/sources/" + row.source.id + "/check", {});
-      announce(SOURCE_STATUS[checked.state]);
+      const path = row.source.paused ? "/resume" : "/pause";
+      const { source } = await api("POST", sourceURL(row.source) + path, {});
+      announce(sourceStatus(source));
       refreshSources();
     } catch (error) {
       status.textContent = error.message;
       announce(error.message);
     } finally {
-      check.removeAttribute("aria-disabled");
+      toggle.removeAttribute("aria-disabled");
     }
   };
-  remove.onclick = () => openDisconnect(row);
-  controls.append(check, remove);
-  node.append(heading, details, help, controls);
+  remove.onclick = () => openRemove(row);
+  controls.append(protocol, approve, toggle, remove);
+  node.append(heading, details, approval, controls);
   return row;
 }
 
+function approvalText(approval) {
+  const date = new Date(approval.created);
+  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(date);
+  const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(date);
+  const digest = approval.digest.replace(/^sha256:/, "").slice(0, 12);
+  return "Approved by " + (approval.approver === "pm" ? "the PM" : "you") +
+    " on " + day + " at " + time + ", version " + digest + ".";
+}
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
 function paint(sources) {
-  connect.hidden = false;
+  connect.hidden = write.hidden = false;
   const active = document.activeElement;
-  const entries = [...sources, ...retries.values()];
-  const ids = new Set(entries.map(source => source.id));
-  let index = 0;
-  for (const source of entries) {
+  const ownedFocus = list.contains(active);
+  const ids = new Set(sources.map(source => source.id));
+  sources.forEach((source, index) => {
     const row = rows.get(source.id) || makeRow(source);
     rows.set(source.id, row);
     row.source = source;
-    row.heading.textContent = source.name;
-    row.details.textContent = [source.content_kind, SOURCE_STATUS[source.state]].filter(Boolean).join(", ");
-    row.help.textContent = source.disconnected ? KEYCHAIN_ERROR : source.state === "ready" ? "" : setup(source);
-    row.help.hidden = !row.help.textContent;
-    row.check.hidden = !!source.disconnected;
-    row.check.setAttribute("aria-label", "Check access to " + source.name);
-    row.remove.setAttribute("aria-label", "Disconnect " + source.name);
+    const pending = source.proposed_digest && source.proposed_digest !== source.approved_digest;
+    const details = [source.content, sourceStatus(source)];
+    if (pending && source.approved_digest) details.push("A new version is waiting");
+    setText(row.details, details.join(", "));
+    row.approval.hidden = !source.approval;
+    if (source.approval) setText(row.approval, approvalText(source.approval));
+    row.approve.hidden = !pending;
+    setText(row.toggle, source.paused ? "Resume" : "Pause");
+    for (const control of [row.protocol, row.approve, row.toggle, row.remove]) {
+      control.setAttribute("aria-label", control.textContent + " for " + source.name);
+    }
     if (list.children[index] !== row.node) list.insertBefore(row.node, list.children[index] || null);
-    index++;
-  }
+  });
   for (const [id, row] of rows) {
     if (!ids.has(id)) {
       row.node.remove();
       rows.delete(id);
     }
   }
-  status.textContent = entries.length ? "" : "No sources connected.";
-  if (active !== document.body && document.activeElement === document.body) {
-    (active.isConnected ? active : connect).focus({ preventScroll: true });
+  if (ownedFocus && (document.activeElement !== active || active.hidden)) {
+    (active.isConnected && !active.hidden ? active : connect).focus({ preventScroll: true });
   }
+  status.textContent = sources.length ? "" : "No sources yet.";
 }
 
 function openDialog(title, action, trigger, submitWork) {
@@ -190,7 +205,7 @@ function openDialog(title, action, trigger, submitWork) {
       const message = await submitWork();
       node.close();
       refreshSources();
-      announce(message);
+      if (message) announce(message);
     } catch (err) {
       error.textContent = err.message;
       error.hidden = false;
@@ -203,7 +218,7 @@ function openDialog(title, action, trigger, submitWork) {
     }
   });
   document.body.append(node);
-  return { node, content, cancel };
+  return { node, content, cancel, submit };
 }
 
 function field(container, label, options) {
@@ -220,57 +235,104 @@ function field(container, label, options) {
   return control;
 }
 
-function openConnect() {
-  let name, type, inputs;
-  const modal = openDialog("Connect source", "Connect source", connect, async () => {
-    const config = Object.fromEntries(inputs.map(([key, input]) =>
-      [key, key === "port" ? Number(input.value) : input.value]));
-    const { source } = await api("POST", "/api/sources", { name: name.value, kind: type.value, config });
-    return SOURCE_STATUS[source.state];
+function openFolder() {
+  let name, path, content;
+  const modal = openDialog("Add a folder", "Add a folder", connect, async () => {
+    const { source } = await api("POST", "/api/sources",
+      { name: name.value, path: path.value, content: content.value });
+    return sourceStatus(source);
   });
   if (!modal) return;
   name = field(modal.content, "Name");
-  type = field(modal.content, "Type", TYPES);
-  const fields = el("div", "source-fields");
-  modal.content.append(fields);
-  function paintFields() {
-    fields.replaceChildren();
-    inputs = FIELDS[type.value].map(([key, label, options]) =>
-      [key, field(fields, label, options?.map(value => [value, value]))]);
-    if (type.value === "mcp") {
-      fields.prepend(el("p", "muted", HOST_ONLY));
-      inputs[0][1].inputMode = "numeric";
-    }
-  }
-  type.addEventListener("change", paintFields);
-  paintFields();
+  name.pattern = "[a-z][a-z0-9\\-]{0,39}";
   name.autofocus = true;
+  path = field(modal.content, "Folder path");
+  content = field(modal.content, "Content type", CONTENTS);
   modal.node.showModal();
 }
 
-function openDisconnect(row) {
+function openRemove(row) {
   const source = row.source;
-  const modal = openDialog("Disconnect", "Disconnect", row.remove, async () => {
-    const out = await api("DELETE", "/api/sources/" + source.id);
-    if (out.credential_removed === false) {
-      retries.set(source.id, out.source);
-      return KEYCHAIN_ERROR;
-    }
-    retries.delete(source.id);
-    return SOURCE_STATUS[out.source.state];
+  const modal = openDialog("Remove source", "Remove", row.remove, async () => {
+    const out = await api("DELETE", sourceURL(source));
+    return sourceStatus(out.source);
   });
   if (!modal) return;
-  const question = el("p", null, "Disconnect " + source.name +
-    "? Jobs using it will stop and cannot run until their sources are updated. Past results remain.");
-  question.id = "source-disconnect-question";
+  const question = el("p", null, "Remove " + source.name +
+    "? Jobs using it will stop and need their source selections updated.");
+  question.id = "source-remove-question";
   modal.node.setAttribute("aria-describedby", question.id);
   modal.content.append(question);
   modal.cancel.autofocus = true;
   modal.node.showModal();
 }
 
+function appendListing(content, listing) {
+  content.append(el("h3", null, "Listing"));
+  const checks = [];
+  const list = el("ol");
+  for (const item of listing) {
+    const row = el("li");
+    row.value = item.n;
+    const description = "Line " + item.line + " " + item.flag +
+      (item.detail ? " (" + item.detail + ")" : "");
+    if (item.level === "ack") {
+      const label = el("label", "skills-check");
+      const box = el("input");
+      box.type = "checkbox";
+      box.required = true;
+      label.append(box, el("span", null, "Acknowledge flag " + item.n + " — " + description));
+      row.append(label);
+      checks.push([item.n, box]);
+    } else {
+      row.textContent = item.level === "hard" ? "Approval blocked. " + description : description;
+    }
+    list.append(row);
+  }
+  content.append(list, el("p", "muted", LISTING_NOTE));
+  return checks;
+}
+
+async function openReview(row, approve) {
+  const source = row.source;
+  const trigger = approve ? row.approve : row.protocol;
+  let digest, checks;
+  const modal = openDialog(approve ? "Approve source" : "Source protocol",
+    approve ? "Approve" : "Close", trigger, async () => {
+      if (!approve) return "";
+      await api("POST", sourceURL(source) + "/approve",
+        { digest, acks: checks.filter(([, box]) => box.checked).map(([n]) => n) });
+      return "Source approved.";
+    });
+  if (!modal) return;
+  modal.submit.disabled = approve;
+  modal.cancel.autofocus = true;
+  if (!approve) modal.cancel.hidden = true;
+  const loading = el("p", "muted", "Loading…");
+  loading.setAttribute("role", "status");
+  modal.content.append(loading);
+  modal.node.showModal();
+  try {
+    const data = await api("GET", sourceURL(source) + "/show" + (approve ? "?proposed=1" : ""));
+    if (!modal.node.open) return;
+    digest = data.digest;
+    modal.content.replaceChildren(el("h3", null, "Protocol"), el("pre", null, data.protocol));
+    if (data.code === null) return;
+    modal.content.append(el("p", "muted", PROTOCOL_NOTE), el("h3", null, "Checks"),
+      data.checks === null ? el("p", "muted", "No checks recorded.") :
+        el("pre", null, JSON.stringify(data.checks, null, 2)));
+    checks = appendListing(modal.content, data.listing);
+    if (!approve) checks.forEach(([, box]) => { box.disabled = true; box.required = false; });
+    modal.content.append(el("h3", null, "Digest"), el("p", null, digest),
+      el("h3", null, "Code"), el("pre", null, data.code));
+    modal.submit.disabled = approve && data.listing.some(item => item.level === "hard");
+  } catch (error) {
+    loading.textContent = error.message;
+  }
+}
+
 eventKind("skill_source_change", { quiet: true });
-settingsSection({ id: "sources", title: "Sources", order: 46, keywords: "mail notes calendar imap mcp",
+settingsSection({ id: "sources", title: "Sources", order: 46, keywords: "folder program protocol",
   build, show: refreshSources });
 
 feature({ name: "settings-sources", order: 217, onEvents(events) {

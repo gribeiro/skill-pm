@@ -128,7 +128,9 @@ TABLES = {
     "skill_schedule_deleted_spend": dict.fromkeys((
          "day", "charged_cents",), KEEP),
     "skill_sources": {"id": KEEP},
-    "skill_source_approvals": {"source_id": KEEP},
+    "skill_source_approvals": {"id": KEEP, "source_id": KEEP, "project": PROJECT,
+                               "proposer_task": KEEP, "digest": KEEP, "approver": KEEP,
+                               "acks_json": KEEP, "checks_json": KEEP, "created": KEEP},
     "skill_job_sources": {"project": PROJECT, "job_id": KEEP, "source_id": KEEP},
     "skill_source_outputs": {"event_id": KEEP, "run_id": KEEP, "object_id": KEEP},
     "skill_source_undos": {"run_id": KEEP},

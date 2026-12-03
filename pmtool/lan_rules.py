@@ -62,10 +62,14 @@ ACTIONS = {
 # What stays on this computer: (method, route path, what it is). A path
 # ending in "..." covers every depth below it (a plugin's own routes).
 LOOPBACK_ONLY = (
-    ("GET", "sources", "listing source connections"),
-    ("POST", "sources", "connecting a source"),
-    ("POST", "sources/<id>/check", "checking source access"),
-    ("DELETE", "sources/<id>", "disconnecting a source"),
+    ("GET", "sources", "listing sources"),
+    ("GET", "sources/<name>", "reading source status"),
+    ("GET", "sources/<name>/show", "reading source protocols"),
+    ("POST", "sources", "adding a folder source"),
+    ("POST", "sources/<name>/pause", "pausing a source"),
+    ("POST", "sources/<name>/resume", "resuming a source"),
+    ("POST", "sources/<name>/approve", "approving a source"),
+    ("DELETE", "sources/<name>", "removing a source"),
     ("POST", "skills/<project>", "adding saved jobs"),
     ("PATCH", "skills/<project>/jobs/<slug>", "editing saved jobs"),
     ("POST", "skills/<project>/jobs/<slug>/copy", "copying saved jobs"),

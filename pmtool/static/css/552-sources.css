@@ -1,4 +1,4 @@
-.source-list, .source-choices, .source-fields {
+.source-list, .source-choices, .source-actions {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
@@ -18,7 +18,11 @@
 .source-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .source-choice .skills-check { min-width: 0; overflow-wrap: anywhere; }
 .source-dialog .field :is(input, select) { min-width: 0; width: 100%; }
-.source-row button, .source-choice button, #settings-sources > button { min-height: 24px; }
+.source-row button, .source-choice button, .source-actions button { min-height: 24px; }
 @media (pointer: coarse), (max-width: 640px) {
-  .source-row button, .source-choice button, #settings-sources > button { min-height: 44px; }
+  .source-row button, .source-choice button, .source-actions button { min-height: 44px; }
 }
+
+.source-actions { display: flex; flex-wrap: wrap; }
+.source-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.source-dialog li { overflow-wrap: anywhere; }

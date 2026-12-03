@@ -4,7 +4,9 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -13,13 +15,13 @@ from tests.test_board_leftovers_3 import BROWSER
 from tests.test_header_pin import Browser, shot
 from tests.test_server import ServerTestCase
 from tests.test_skill_sources_store import (
-    JOB, MAIL, PUBLIC, connect, copied_mail, fake_reader, folder, guard_keychain,
+    JOB, PUBLIC, connect, folder, guard_keychain, program,
 )
 
 SOURCES = "/api/sources"
 EDITOR = ".skills-dialog[open]"
 SUBMIT = EDITOR + " button[type=submit]"
-CONNECT = "#settings-sources > button"
+CONNECT = "#settings-sources .source-actions button.primary"
 CHOICE = ".source-choice input"
 PROFILE = skill_sources.PROFILE_UNAVAILABLE
 
@@ -33,80 +35,79 @@ class SkillSourceRoutes(ServerTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             choice = folder(Path(tmp).resolve())
             response, raw = self.request("POST", SOURCES, choice)
+            self.assertEqual(response.status, 201, raw)
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            source = json.loads(raw)["source"]
+            self.assertEqual(set(source), PUBLIC)
+            self.assertEqual(source["content"], "notes")
             self.assertEqual(self.post(SOURCES, choice, status=409),
                              {"error": "A source already uses this name."})
-        self.assertEqual(response.status, 201, raw)
-        self.assertEqual(response.getheader("Cache-Control"), "no-store")
-        source = json.loads(raw)["source"]
-        self.assertEqual(set(source), PUBLIC)
-        self.assertEqual(source["content_kind"], "notes")
-        response, raw = self.request("GET", SOURCES)
-        self.assertEqual(response.getheader("Cache-Control"), "no-store")
-        self.assertEqual(json.loads(raw), {"sources": [source]})
-        item = SOURCES + "/" + str(source["id"])
-        checked = self.post(item + "/check", {})["source"]
-        self.assertEqual(checked["state"], "unavailable")
-        self.assertEqual(self.post(item + "/check", {"password": "never"}, status=400),
-                         {"error": "Send an empty object.", "field": "body"})
-        response, raw = self.request("DELETE", item)
-        self.assertEqual(response.status, 200, raw)
-        self.assertEqual(response.getheader("Cache-Control"), "no-store")
-        body = json.loads(raw)
-        self.assertEqual(set(body), {"source", "stops_requested", "credential_removed"})
-        self.assertEqual(body["source"]["state"], "disconnected")
-        self.assertEqual(body["stops_requested"], 0)
-        self.assertIsNone(body["credential_removed"])
-        self.assertEqual(self.get(SOURCES), {"sources": []})
-        self.assertEqual(self.post(item + "/check", {}, status=409),
-                         {"error": skill_sources.DISCONNECTED})
-        response, raw = self.request("DELETE", SOURCES + "/999")
+            self.assertEqual(self.post(SOURCES, dict(choice, password="unused"), status=400)["field"],
+                             "body")
+            self.assertEqual(self.get(SOURCES), {"sources": [source]})
+            item = SOURCES + "/" + source["name"]
+            self.assertEqual(self.get(item), dict(source, secrets={}))
+            self.assertIn("## Input", self.get(item + "/show")["protocol"])
+            self.assertEqual(self.post(item + "/pause", {})["source"]["paused"], True)
+            self.assertEqual(self.post(item + "/resume", {})["source"]["paused"], False)
+            self.assertEqual(self.post(item + "/pause", {"extra": True}, status=400)["field"], "body")
+            response, raw = self.request("DELETE", item)
+            self.assertEqual(response.status, 200, raw)
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            body = json.loads(raw)
+            self.assertEqual(set(body), {"source", "stops_requested"})
+            self.assertEqual(body["source"]["state"], "removed")
+            self.assertEqual(body["stops_requested"], 0)
+            self.assertEqual(self.get(SOURCES), {"sources": []})
+            self.assertEqual(self.post(item + "/resume", {}, status=409),
+                             {"error": skill_sources.REMOVED})
+        response, raw = self.request("DELETE", SOURCES + "/missing")
         self.assertEqual((response.status, json.loads(raw)), (404, {"error": "Unknown source."}))
-        self.assertEqual(self.post(SOURCES, dict(MAIL, config={}), status=400)["field"], "config")
-        self.assertEqual(self.post(SOURCES, MAIL, status=409),
-                         {"error": "Passwords are stored only for the real data folder."})
 
-    def test_disconnect_copied_mail(self):
+    def test_review_routes(self):
         with closing(db.connect(self.dbfile)) as conn:
-            source = copied_mail(conn)
-        response, raw = self.request("DELETE", SOURCES + "/" + str(source["id"]))
-        self.assertEqual(response.status, 200, raw)
-        body = json.loads(raw)
-        self.assertEqual(body["source"]["state"], "disconnected")
-        self.assertEqual(body["stops_requested"], 0)
-        self.assertIsNone(body["credential_removed"])
+            source = program(conn)
+        item = SOURCES + "/" + source["name"]
+        show = self.get(item + "/show?proposed=1")
+        self.assertEqual(set(show), {"protocol", "checks", "listing", "digest", "code"})
+        self.assertEqual(show["digest"], source["proposed_digest"])
+        self.assertIsNone(self.get(item)["approval"])
+        for data, field in (({"digest": "bad", "acks": []}, "digest"),
+                            ({"digest": show["digest"], "acks": [True]}, "acks"),
+                            ({"digest": show["digest"], "acks": [1, 1]}, "acks")):
+            self.assertEqual(self.post(item + "/approve", data, status=400)["field"], field)
+        approved = mock.Mock(return_value={"source": dict(source, state="ready")})
+        request = {"digest": show["digest"], "acks": []}
+        with mock.patch.dict(sys.modules, {"pmtool.source_approve": None}):
+            self.assertEqual(self.post(item + "/approve", request, status=409),
+                             {"error": "Source approval is not available yet."})
+        with mock.patch.dict(sys.modules, {"pmtool.source_approve": types.SimpleNamespace(
+                approve=approved)}):
+            self.assertEqual(self.post(item + "/approve", request)["source"]["state"], "ready")
+        _, name, digest = approved.call_args.args
+        self.assertEqual((name, digest, approved.call_args.kwargs),
+                         (source["name"], request["digest"], {"acks": [], "approver": "user"}))
+        self.assertEqual(self.get(item)["state"], "proposed")
 
     def test_lan_origin_write_token_and_saved_job_role(self):
-        methods = [("GET", SOURCES, None), ("POST", SOURCES, MAIL),
-                   ("POST", SOURCES + "/1/check", {}), ("DELETE", SOURCES + "/1", None)]
+        choice = folder("/fixture")
+        methods = [("GET", SOURCES, None), ("POST", SOURCES, choice),
+                   ("GET", SOURCES + "/x", None), ("GET", SOURCES + "/x/show", None),
+                   ("POST", SOURCES + "/x/pause", {}), ("POST", SOURCES + "/x/resume", {}),
+                   ("POST", SOURCES + "/x/approve", {}), ("DELETE", SOURCES + "/x", None)]
         with mock.patch.object(lan_rules, "on_network", return_value=True):
             for method, path, body in methods:
                 response, _ = self.request(method, path, body)
                 self.assertEqual(response.status, 403)
         for method, path, body in methods:
-            response, _ = self.request(method, path, body, {"X-PM-Skill-Run": "1"})
-            self.assertEqual(response.status, 403)
-        response, _ = self.request("POST", SOURCES, MAIL, {server.TOKEN_HEADER: None})
+            for header in ("X-PM-Skill-Run", "X-PM-Source-Run"):
+                response, _ = self.request(method, path, body, {header: "1"})
+                self.assertEqual(response.status, 403)
+        response, _ = self.request("POST", SOURCES, choice, {server.TOKEN_HEADER: None})
         self.assertEqual(response.status, 403)
-        response, _ = self.request("POST", SOURCES, MAIL, {"Origin": "https://invalid.test"})
+        response, _ = self.request("POST", SOURCES, choice, {"Origin": "https://invalid.test"})
         self.assertEqual(response.status, 403)
         self.assertEqual(self.get(SOURCES), {"sources": []})
-
-    def test_background_check_and_mcp_tombstone(self):
-        body = {"kind": "mcp", "name": "Fixture MCP", "config": {
-            "port": 43123, "server": "fixture", "version": "1", "kind": "calendar",
-            "scope_id": "fixture-calendar"}}
-        source = self.post(SOURCES, body, status=201)["source"]
-        item = SOURCES + "/" + str(source["id"])
-        checker = mock.Mock(return_value="ready")
-        with fake_reader(check=checker):
-            result = self.post(item + "/check", {})["source"]
-        checker.assert_called_once_with("mcp", body["config"],
-                                        source_id=source["id"], foreground=False)
-        self.assertEqual(result["state"], "ready")
-        for expected in ("calendar", None):
-            response, raw = self.request("DELETE", item)
-            self.assertEqual(response.status, 200, raw)
-            self.assertEqual(json.loads(raw)["source"]["content_kind"], expected)
 
     def test_grant_views_hide_source_metadata_on_lan(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -114,7 +115,7 @@ class SkillSourceRoutes(ServerTestCase):
         job = self.post("/api/skills/alpha", dict(JOB, source_ids=[source["id"]]),
                         status=201)["job"]
         self.assertEqual(job["source_ids"], [source["id"]])
-        self.assertEqual(job["sources"], [source])
+        self.assertEqual(job["sources"][0]["name"], source["name"])
         route = "/api/skills/alpha/jobs/review"
         self.assertEqual(self.get(route)["job"], job)
         with mock.patch.object(lan_rules, "this_computer", return_value=False):
@@ -193,35 +194,15 @@ class SkillSourcesInChrome(unittest.TestCase):
         self.wait("!!document.querySelector(%r)" % EDITOR)
         return trigger
 
-    def test_imap_connect_refusal(self):
-        self.enter("/settings/sources", 390, "light")
-        self.wait("!!document.querySelector(%r)" % (CONNECT + ":not([hidden])"))
-        self.tap(CONNECT)
-        self.type(MAIL["name"])
-        self.b.key("Tab")
-        for event in ("rawKeyDown", "keyUp"):
-            self.b.cdp.call("Input.dispatchKeyEvent", type=event, key="ArrowDown",
-                            code="ArrowDown", windowsVirtualKeyCode=40)
-        for field in ("host", "account", "mailbox"):
-            self.b.key("Tab")
-            self.type(MAIL["config"][field])
-        self.b.key("Enter")
-        self.wait("document.querySelector('.source-dialog .field-error:not([hidden])')"
-                  "?.textContent === 'Passwords are stored only for the real data folder.'")
-        self.assert_focus(".source-dialog .field-error")
-        self.save_shot("imap-refused-390-light")
-        self.b.key("Escape")
-        self.wait("!document.querySelector('.source-dialog[open]')")
-
-    def test_connect_choose_and_disconnect_at_all_widths_and_themes(self):
+    def test_add_choose_and_remove_at_all_widths_and_themes(self):
         b = self.b
         for width in (390, 1024, 1440):
             for theme in ("light", "dark"):
                 with self.subTest(width=width, theme=theme):
-                    name = "Fixture notes %s %s" % (width, theme)
+                    name = "fixture-notes-%s-%s" % (width, theme)
                     self.enter("/settings/sources", width, theme)
                     self.wait("!!document.querySelector(%r)" % (CONNECT + ":not([hidden])"))
-                    self.assertIn("No sources connected.", b.js("document.querySelector('#settings-sources').textContent"))
+                    self.assertIn("No sources yet.", b.js("document.querySelector('#settings-sources').textContent"))
                     self.assert_fit(width)
                     self.focus(CONNECT)
                     b.key("Enter")
@@ -229,15 +210,17 @@ class SkillSourcesInChrome(unittest.TestCase):
                     self.assert_fit(width)
                     self.type(name)
                     b.key("Tab")
-                    self.assert_focus(".source-dialog select")
-                    b.key("Tab")
+                    self.assert_focus(".source-dialog label:nth-child(2) input")
                     self.type(str(self.notes))
-                    self.save_shot("connect-%d-%s" % (width, theme))
+                    self.save_shot("add-folder-%d-%s" % (width, theme))
                     b.key("Enter")
                     self.wait("document.querySelector('.source-row')?.textContent.includes('Ready')")
                     self.assert_focus(CONNECT)
                     self.tap(".source-row button")
-                    self.wait("document.querySelector('.source-row')?.textContent.includes('Ready')")
+                    self.wait("document.querySelector('.source-dialog pre')?.textContent.includes('## Input')")
+                    self.assert_fit(width)
+                    self.tap(".source-dialog button[type=submit]")
+                    self.wait("!document.querySelector('.source-dialog[open]')")
                     self.assert_focus(".source-row button")
                     self.save_shot("settings-%d-%s" % (width, theme))
                     self.enter("/skills", width, theme)
@@ -259,8 +242,8 @@ class SkillSourcesInChrome(unittest.TestCase):
                     remove = ".source-row button:last-child"
                     self.tap(remove)
                     self.assert_focus(".source-dialog button:first-of-type")
-                    self.assertEqual(b.js("document.querySelector('#source-disconnect-question').textContent"),
-                                     "Disconnect " + name + "? Jobs using it will stop and cannot run until their sources are updated. Past results remain.")
+                    self.assertEqual(b.js("document.querySelector('#source-remove-question').textContent"),
+                                     "Remove " + name + "? Jobs using it will stop and need their source selections updated.")
                     self.tap(".source-dialog button[type=submit]")
                     self.wait("!document.querySelector('.source-row')")
                     self.assert_focus(CONNECT)
@@ -274,47 +257,45 @@ class SkillSourcesInChrome(unittest.TestCase):
                     with closing(db.connect(b.db_path)) as conn:
                         self.assertEqual(skills.show(conn, "demo", "review")["job"]["source_ids"], [])
 
-    def test_source_type_fields_and_setup_instructions(self):
-        b = self.b
-        self.enter("/settings/sources", 390, "light")
-        self.wait("!!document.querySelector(%r)" % (CONNECT + ":not([hidden])"))
-        self.tap(CONNECT)
-        self.focus(".source-dialog select")
-        for field, expected in (("IMAP server", ["IMAP server", "Account", "Mailbox"]),
-                                ("Folder ID", ["Folder ID"]), ("Calendar ID", ["Calendar ID"]),
-                                ("Port", ["Port", "Server name", "Server version", "Content type", "Scope ID"])):
-            for event in ("rawKeyDown", "keyUp"):
-                b.cdp.call("Input.dispatchKeyEvent", type=event, key="ArrowDown",
-                           code="ArrowDown", windowsVirtualKeyCode=40)
-            self.wait("document.querySelector('.source-fields label span')?.textContent === %r" % field)
-            self.assertEqual(b.js("[...document.querySelectorAll('.source-fields label span')].map(x => x.textContent)"),
-                             expected)
-        self.assertIn("This connection is available in its host. Choose a compatible local reader to use it in SkillPM.",
-                      b.js("document.querySelector('.source-dialog').textContent"))
-        self.assert_fit(390)
-        b.key("Escape")
-        self.wait("!document.querySelector('.source-dialog[open]')")
-        self.assert_focus(CONNECT)
-        with closing(db.connect(b.db_path)) as conn:
-            mail = copied_mail(conn)
-            apple = connect(conn, {"kind": "apple_calendar", "name": "Fixture calendar",
-                                   "config": {"container_id": "fixture"}})
+    def test_protocol_review_approval_and_write_prompt(self):
+        with closing(db.connect(self.b.db_path)) as conn:
+            approved = program(conn, "approved-fixture", approved=True)
+            waiting = program(conn, "waiting-fixture", code="import random")
         try:
+            self.enter("/settings/sources", 390, "light")
             self.wait("document.querySelectorAll('.source-row').length === 2")
-            text = b.js("document.querySelector('.source-list').textContent")
-            self.assertIn("In your terminal, run pm source set-password %d, then check access." %
-                          mail["id"], text)
-            self.assertIn("In the terminal that starts the board, run pm source check %d and allow Automation if asked." %
-                          apple["id"], text)
+            self.assertIn("Approved by the PM on 3 Dec at ",
+                          self.b.js("document.querySelector('.source-row').textContent"))
+            self.tap(".source-row:last-child button:nth-child(2)")
+            self.wait("document.querySelector('.source-dialog pre')?.textContent.includes('## Input')")
+            headings = self.b.js("Array.from(document.querySelectorAll('.source-dialog h3'), h => h.textContent)")
+            self.assertEqual(headings, ["Protocol", "Checks", "Listing", "Digest", "Code"])
+            self.assertIn("This list helps you read the code. It cannot prove what the code does.",
+                          self.b.js("document.querySelector('.source-dialog').textContent"))
+            self.assertTrue(self.b.js("document.querySelector('.source-dialog button.primary').disabled"))
+            self.assert_fit(390)
+            self.save_shot("review-390-light")
+            self.b.key("Escape")
+            self.wait("!document.querySelector('.source-dialog[open]')")
+            write = "#settings-sources .source-actions button:first-child"
+            self.tap(write)
+            self.wait("!!document.querySelector('#ask[open] textarea')")
+            self.assertEqual(self.b.js("document.querySelector('#ask textarea').value"),
+                             "Help me write a source for saved jobs. It should read: ")
+            self.assertEqual(self.b.js("document.querySelector('#ask-compose-note').textContent"),
+                             "Never type a password here. You will enter it in your terminal.")
+            self.b.key("Escape")
+            self.wait("!document.querySelector('#ask[open]')")
+            self.assert_focus(write)
         finally:
-            with closing(db.connect(b.db_path)) as conn:
-                skill_sources.disconnect(conn, mail["id"])
-                skill_sources.disconnect(conn, apple["id"])
+            with closing(db.connect(self.b.db_path)) as conn:
+                for source in (approved, waiting):
+                    skill_sources.remove(conn, source["name"])
 
-    def test_external_disconnect_preserves_the_open_draft_and_focus(self):
+    def test_external_removal_preserves_the_open_draft_and_focus(self):
         b = self.b
         with closing(db.connect(b.db_path)) as conn:
-            source = connect(conn, folder(self.notes, "Draft fixture"))
+            source = connect(conn, folder(self.notes, "draft-fixture"))
         try:
             self.enter("/skills", 1024, "light")
             self.edit()
@@ -323,17 +304,17 @@ class SkillSourcesInChrome(unittest.TestCase):
             self.focus("#skills-field-title")
             self.type(" draft")
             with closing(db.connect(b.db_path)) as conn:
-                skill_sources.disconnect(conn, source["id"])
+                skill_sources.remove(conn, source["name"])
             self.wait("!!document.querySelector('.source-choice button:not([hidden])')")
             self.assert_focus("#skills-field-title")
             draft = b.js("document.querySelector('#skills-field-title').value")
             self.assertIn(" draft", draft)
             self.tap(SUBMIT)
-            self.wait("document.querySelector('#skills-editor-error')?.textContent === 'This source was disconnected.'")
+            self.wait("document.querySelector('#skills-editor-error')?.textContent === 'This source was removed.'")
             self.assertEqual(b.js("document.querySelector('#skills-field-title').value"), draft)
             self.tap(".source-choice button")
             self.tap(EDITOR + " .skills-editor-actions button:first-child")
             self.wait("!document.querySelector(%r)" % EDITOR)
         finally:
             with closing(db.connect(b.db_path)) as conn:
-                skill_sources.disconnect(conn, source["id"])
+                skill_sources.remove(conn, source["name"])

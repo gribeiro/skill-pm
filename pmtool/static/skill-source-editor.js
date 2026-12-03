@@ -1,6 +1,6 @@
 // PM local board: explicit source grants for a saved-job editor.
 import { el } from "/core.js";
-import { SOURCE_STATUS, watchSources } from "/settings-sources.js";
+import { sourceStatus, watchSources, writeSource } from "/settings-sources.js";
 
 export function sourceDisclosure(model) {
   return "Selected source text will be sent to " + (model || "the selected model") +
@@ -14,7 +14,10 @@ export function buildSourceEditor() {
   const list = el("div", "source-choices");
   const status = el("p", "skills-help", "Loading…");
   status.setAttribute("role", "status");
-  group.append(legend, list, status);
+  const write = el("button", "quiet", "Write a new source with the PM");
+  write.type = "button";
+  write.onclick = () => writeSource(write);
+  group.append(legend, list, status, write);
   const rows = new Map();
   let picked = new Set(), original = new Set(), selected = new Map(), live = null;
   let error;
@@ -49,7 +52,7 @@ export function buildSourceEditor() {
     for (const id of picked) {
       if (!choices.has(id) && selected.has(id)) {
         const source = selected.get(id);
-        choices.set(id, live ? { ...source, state: "disconnected" } : source);
+        choices.set(id, live ? { ...source, state: "removed" } : source);
       }
     }
     const active = document.activeElement;
@@ -59,13 +62,13 @@ export function buildSourceEditor() {
       const row = rows.get(id) || make(source);
       row.source = source;
       rows.set(id, row);
-      const disconnected = source.state === "disconnected";
-      const text = [source.name, source.content_kind,
-        source.state !== "ready" ? SOURCE_STATUS[source.state] : null].filter(Boolean).join(", ");
+      const removed = source.state === "removed";
+      const text = [source.name, source.content,
+        source.state !== "ready" || source.paused ? sourceStatus(source) : null].filter(Boolean).join(", ");
       if (row.text.textContent !== text) row.text.textContent = text;
       row.box.checked = picked.has(id);
-      row.box.disabled = disconnected || (!original.has(id) && source.state !== "ready" && !row.box.checked);
-      row.remove.hidden = !disconnected;
+      row.box.disabled = removed || (!original.has(id) && (source.state !== "ready" || source.paused) && !row.box.checked);
+      row.remove.hidden = !removed;
       row.remove.setAttribute("aria-label", "Remove " + source.name);
       if (list.children[index] !== row.node) list.insertBefore(row.node, list.children[index] || null);
       index++;
@@ -81,7 +84,7 @@ export function buildSourceEditor() {
         [...rows.values()].find(row => row.box === active && !row.remove.hidden)?.remove || legend)
         .focus({ preventScroll: true });
     }
-    status.textContent = error?.message || (choices.size ? "" : live ? "No sources connected." : "Loading…");
+    status.textContent = error?.message || (choices.size ? "" : live ? "No sources yet." : "Loading…");
     status.hidden = !status.textContent;
   }
 
@@ -97,5 +100,5 @@ export function buildSourceEditor() {
     paint();
   });
   return { group, legend, fill, unsubscribe, values: () => [...picked].sort((a, b) => a - b),
-    disconnected: () => [...picked].some(id => rows.get(id)?.source.state === "disconnected") };
+    removed: () => [...picked].some(id => rows.get(id)?.source.state === "removed") };
 }

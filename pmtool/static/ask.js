@@ -19,7 +19,7 @@ import { openCreate } from "/create.js";
 import { openDetail } from "/detail.js";
 import { announce, typing } from "/keys.js";
 import {
-  failureView, field, nextView, pickKey, questionsForm, quote, readAnswers, repliesView, resultView,
+  addComposeHint, failureView, field, nextView, pickKey, questionsForm, quote, readAnswers, repliesView, resultView,
   recentList, statusLine, statusText, undoText
 } from "/ask-view.js";
 
@@ -27,7 +27,7 @@ var POLL_MS = 1500, RETRY_MS = 4000, DRAFT_KEY = "pm-ask-draft";
 var dialog, body, heading, returnTo = null;
 var cur = null;          // {project, id} of the request shown; null: compose
 var view = null, sig = "", busy = false, timer = null, clockTimer = null, seq = 0, extra = null;
-var drafts = {};         // "project/id/round" -> readAnswers().draft
+var composeHint = "", drafts = {};         // "project/id/round" -> readAnswers().draft
 
 function readDraft() { try { return sessionStorage.getItem(DRAFT_KEY) || ""; } catch (e) { return ""; } }
 function writeDraft(v) { try { sessionStorage.setItem(DRAFT_KEY, v); } catch (e) { /* ignore */ } }
@@ -58,8 +58,7 @@ function build() {
 
 // ------------------------------------------------------------ open / close
 
-// opts: {project, id} reopens a request; {} composes a new one; {text,
-// insight} composes one filled in, from an Insights finding (its id is sent).
+// opts reopens a request or composes a new one, optionally with prefilled text.
 export function openAsk(opts) {
   opts = opts || {};
   if (!canAsk()) { announce("There is no project to ask about yet"); return; }
@@ -67,8 +66,9 @@ export function openAsk(opts) {
     returnTo = opts.from || document.activeElement;
     dialog.showModal();
   }
+  composeHint = opts.composeHint || "";
   extra = opts.insight ? { insight: opts.insight } : null;
-  if (opts.text) writeDraft(opts.text);
+  if (opts.text && (!composeHint || !readDraft())) writeDraft(opts.text);
   if (opts.id) showRequest(opts.project, opts.id); else showCompose();
 }
 
@@ -119,6 +119,7 @@ function showCompose(error) {
   err.hidden = !error;
   err.textContent = error || "";
   f.append(err);
+  addComposeHint(f, text, composeHint);
   form.append(f);
   var send = el("button", "primary", "Send");
   send.type = "submit";

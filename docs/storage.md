@@ -1022,15 +1022,20 @@ Global edits log one change per project with a schedule, with null job_id.
 
 ### Saved job sources (v26)
 
-`skill_sources` holds installation-wide labels, kinds, validated scope
-configuration and check status. Disconnect clears the configuration and
-reserves the ID. Reconnecting creates a new ID. IMAP passwords use the
-Program approvals record the digest, actor and approval time.
-The global `skill_source_change` event has an empty payload.
+`skill_sources` holds installation-wide names, kinds, content, validated
+folder scope, proposed and approved digests, pause and check status.
+Removal reserves the ID and clears scope configuration. Adding the source
+again creates a new ID. `skill_source_approvals` records each digest,
+approver, originating project and task, acknowledgements, check counts
+and approval time. The global `skill_source_change` event has an empty
+payload. Program versions live under `<PM_HOME>/sources` for the default
+database and in `sources/` beside a non-default database. Source credential
+values live in the named secret store. Program configuration can retain key
+names for retrying removal.
 
 `skill_job_sources` holds explicit grants in the same transaction as the
 job revision. Copies start with no grants. Job deletion removes grants and
-project rename updates their project key. A disconnected grant remains on
+project rename updates their project key. A removed grant remains on
 the job until edited so it stays unavailable to run. The migration also
 creates `skill_source_outputs` for provenance receipts and
 `skill_source_undos` for an undo receipt per run.

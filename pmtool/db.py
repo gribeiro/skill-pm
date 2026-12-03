@@ -918,23 +918,33 @@ MIGRATIONS = [
       kind TEXT NOT NULL CHECK(kind IN
         ('folder','program')),
       name TEXT NOT NULL,
+      content TEXT NOT NULL CHECK(content IN ('mail','notes','calendar','other')),
       config_json TEXT,
       state TEXT NOT NULL CHECK(state IN
-        ('unchecked','ready','needs_access','unavailable','disconnected')),
+        ('proposed','ready','changed','needs_secret','failed','removed')),
+      proposed_digest TEXT,
+      approved_digest TEXT,
+      paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0,1)),
+      checks_json TEXT,
+      last_try_json TEXT,
       created TEXT NOT NULL,
-      checked TEXT,
-      disconnected TEXT,
-      CHECK((state = 'disconnected') = (disconnected IS NOT NULL)),
-      CHECK((state = 'disconnected') = (config_json IS NULL))
+      removed TEXT,
+      CHECK((state = 'removed') = (removed IS NOT NULL))
     );
-    CREATE UNIQUE INDEX skill_sources_live_name ON skill_sources(name COLLATE NOCASE)
-      WHERE disconnected IS NULL;
+    CREATE UNIQUE INDEX skill_sources_live_name ON skill_sources(name)
+      WHERE removed IS NULL;
     CREATE TABLE skill_source_approvals (
-      source_id INTEGER PRIMARY KEY REFERENCES skill_sources(id),
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_id INTEGER NOT NULL REFERENCES skill_sources(id),
       digest TEXT NOT NULL,
-      approved TEXT NOT NULL,
-      actor TEXT NOT NULL
+      approver TEXT NOT NULL CHECK(approver IN ('user','pm')),
+      project TEXT NOT NULL,
+      proposer_task TEXT,
+      acks_json TEXT NOT NULL,
+      checks_json TEXT NOT NULL,
+      created TEXT NOT NULL
     );
+    CREATE INDEX skill_source_approvals_version ON skill_source_approvals(source_id,digest,id);
     CREATE TABLE skill_job_sources (
       project TEXT NOT NULL,
       job_id INTEGER NOT NULL,

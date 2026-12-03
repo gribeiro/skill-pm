@@ -5,67 +5,86 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import types
-import unittest
 from unittest import mock
 
-import pmtool
-from pmtool import db, home, hosts, project_rename, serve_lifeline, skill_runtime, skill_sources
-from pmtool import skills, source_keychain, text_mask
+from pmtool import db, hosts, project_rename, secrets_store, skill_runtime, skill_sources
+from pmtool import skills, source_review, source_versions, text_mask
+from pmtool.plugins import state as plugin_state
 from tests.test_cli import CLITestCase
 from tests.test_skills_store import add_run
 
 ROOT = Path(__file__).resolve().parent.parent
-PUBLIC = {"id", "kind", "content_kind", "name", "state", "created", "checked", "disconnected"}
-MAIL = {"kind": "imap", "name": "Team mail",
-        "config": {"host": "mail.example.test", "account": "fixture", "mailbox": "INBOX"}}
+PUBLIC = {"id", "kind", "content", "name", "state", "approved_digest", "proposed_digest",
+          "paused", "created", "removed", "approval", "checks", "last_try"}
 JOB = {"slug": "review", "title": "Review", "instructions": "Read fixture notes.",
        "commands": ["skill done", "kb add"]}
+PROTOCOL = "# Protocol\n\n## Input\nSynthetics in /fixture/declared.\n\n## How it is reached\nNo live access.\n"
+CODE = "def map_items(items):\n    return []\n"
 
 
-def folder(path, name="Team notes"):
-    return {"kind": "folder", "name": name, "config": {"root": str(path)}}
+def folder(path, name="team-notes"):
+    return {"name": name, "path": str(path), "content": "notes"}
 
 
 def connect(conn, data):
-    return skill_sources.connect(conn, data, writer=text_mask.USER)["source"]
+    return skill_sources.add_folder(conn, data["name"], data["path"],
+                                   content=data["content"])["source"]
 
 
-def fake_reader(**methods):
-    return mock.patch.object(pmtool, "source_readers", types.SimpleNamespace(**methods), create=True)
+def program(conn, name="fixture-program", *, code=CODE, secrets=(), approved=False):
+    version = "approved" if approved else "proposed"
+    path = source_versions.directory(conn) / name / version
+    path.mkdir(parents=True)
+    for key, text in (("ingest.py", code), ("protocol.md", PROTOCOL),
+                      ("source.json", json.dumps(dict(name=name, content="other", reaches=[],
+                                                       secrets=list(secrets))))):
+        (path / key).write_text(text, encoding="utf-8")
+    digest = plugin_state.digest(path)
+    with db.write_tx(conn):
+        source_id = conn.execute(
+            "INSERT INTO skill_sources(kind,name,content,state,config_json,created,"
+            + version + "_digest) VALUES ('program',?,'other',?,?,?,?)",
+            (name, "ready" if approved else "proposed", json.dumps({"secrets": list(secrets)}),
+             db.now(), digest)).lastrowid
+        if approved:
+            conn.execute(
+                "INSERT INTO skill_source_approvals(source_id,digest,approver,project,proposer_task,"
+                "acks_json,checks_json,created) VALUES (?,?,'pm','demo','source-writer','[]','{}',?)",
+                (source_id, digest, "2026-12-03T14:02:00Z"))
+        skill_sources._event(conn)
+    return skill_sources.public(conn, skill_sources.by_name(conn, name))
 
 
 def guard_keychain(add_cleanup):
-    env = mock.patch.dict(os.environ, {source_keychain.DISABLE_ENV: "1"})
-    env.start()
-    add_cleanup(env.stop)
-    cdll = ctypes.CDLL
+    cdll, popen = ctypes.CDLL, subprocess.Popen
     attempts = []
 
     def load(path, *args, **kwargs):
         if "Security.framework" in str(path):
-            attempts.append(path)
+            attempts.append("framework")
             raise AssertionError("A test attempted to load Security.framework")
         return cdll(path, *args, **kwargs)
 
-    loader = mock.patch.object(ctypes, "CDLL", side_effect=load)
-    loader.start()
-    add_cleanup(loader.stop)
-    # Even when a store operation catches the loader's exception, fail the test.
+    def spawn(argv, *args, **kwargs):
+        command = argv if isinstance(argv, str) else argv[0]
+        if Path(command).name in ("security", "osascript"):
+            attempts.append("system program")
+            raise AssertionError("A test attempted to run a system access tool")
+        return popen(argv, *args, **kwargs)
+
+    for module, attr, side_effect in ((ctypes, "CDLL", load), (subprocess, "Popen", spawn)):
+        patch = mock.patch.object(module, attr, side_effect=side_effect)
+        patch.start()
+        add_cleanup(patch.stop)
     def check():
         if attempts:
-            raise AssertionError("A test attempted to load Security.framework: %r" % attempts)
-
+            raise AssertionError("System access attempted: %r" % attempts)
     add_cleanup(check)
-
-
-def copied_mail(conn):
-    """Seed IMAP metadata as if copied from a home database."""
-    with mock.patch.object(source_keychain, "backend", return_value=mock.Mock()):
-        return connect(conn, MAIL)
 
 
 class SkillSourceStore(CLITestCase):
@@ -85,11 +104,6 @@ class SkillSourceStore(CLITestCase):
         notes = tempfile.TemporaryDirectory()
         self.addCleanup(notes.cleanup)
         self.notes = Path(notes.name).resolve()
-
-    def file(self, value):
-        path = Path(self.tmp) / "source.json"
-        path.write_text(json.dumps(value), encoding="utf-8")
-        return str(path)
 
     def add(self, **fields):
         return skills.add(self.conn, "alpha", dict(JOB, **fields), writer=text_mask.USER)["job"]
@@ -115,7 +129,7 @@ class SkillSourceStore(CLITestCase):
                 old_run = add_run(previous, {"id": old_job, "project": "before", "revision": 1},
                                   "succeeded")
         with closing(db.connect(path)) as migrated:
-            self.assertEqual(migrated.execute("PRAGMA user_version").fetchone()[0], 24)
+            self.assertEqual(migrated.execute("PRAGMA user_version").fetchone()[0], 26)
             job = skills.show(migrated, "before", "review")["job"]
             self.assertEqual((job["id"], job["revision"], job["source_ids"]), (old_job, 1, []))
             self.assertEqual(migrated.execute("SELECT state FROM skill_runs WHERE id=?", (old_run,)
@@ -123,67 +137,47 @@ class SkillSourceStore(CLITestCase):
             self.assertEqual(list(migrated.execute("PRAGMA foreign_key_check")), [])
             self.assertEqual(skill_sources.list_sources(migrated), {"sources": []})
 
-    def test_cli_shapes_and_foreground_checks(self):
+    def test_cli_shapes(self):
         self.assertEqual(self.j("source", "list"), {"sources": []})
-        path = self.file(folder(self.notes))
         proc = subprocess.run([sys.executable, str(ROOT / "bin/pm"), "--json",
-                               "source", "connect", "--file", path],
-                              capture_output=True, text=True, timeout=15)
+                               "source", "add-folder", "team-notes", str(self.notes),
+                               "--content", "notes"], capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         source = json.loads(proc.stdout)["source"]
         self.assertEqual(set(source), PUBLIC)
-        self.assertEqual(source["state"], "ready")
         self.assertEqual(self.j("source", "list"), {"sources": [source]})
-        source_id = str(source["id"])
-        self.assertEqual(self.j("source", "check", source_id)["source"]["state"], "ready")
-        apple = connect(self.conn, {"kind": "apple_notes", "name": "Synthetic Apple notes",
-                                    "config": {"container_id": "fixture"}})
-        checker = mock.Mock(return_value="needs_access")
-        targets = [{"id": "fixture", "name": "Synthetic", "extra": "omit"}]
-        with fake_reader(check=checker, targets=lambda kind: targets):
-            self.assertEqual(self.j("source", "targets", "apple_notes"),
-                             {"targets": [{"id": "fixture", "name": "Synthetic"}]})
-            self.assertEqual(self.j("source", "check", str(apple["id"]))["source"]["state"],
-                             "needs_access")
-        checker.assert_called_once_with("apple_notes", {"container_id": "fixture"},
-                                        source_id=apple["id"], foreground=True)
-        out = self.j("source", "disconnect", source_id)
-        self.assertEqual(set(out), {"source", "stops_requested", "credential_removed"})
-        self.assertIsNone(out["credential_removed"])
-        self.assertEqual(out["source"]["state"], "disconnected")
-        unknown, _ = self.pm_fail("--json", "source", "check", "99")
-        self.assertEqual(json.loads(unknown), {"error": "Unknown source."})
+        self.assertEqual(self.j("source", "status", "team-notes"), dict(source, secrets={}))
+        shown = self.j("source", "show", "team-notes")
+        self.assertEqual(set(shown), {"protocol", "checks", "listing", "digest", "code"})
+        self.assertIn(str(self.notes), shown["protocol"])
+        self.assertTrue(self.j("source", "pause", "team-notes")["source"]["paused"])
+        self.assertFalse(self.j("source", "resume", "team-notes")["source"]["paused"])
+        self.assertEqual(self.j("source", "remove", "team-notes")["source"]["state"], "removed")
+        self.assertEqual(self.j("source", "list"), {"sources": []})
+        again = connect(self.conn, folder(self.notes))
+        self.assertNotEqual(again["id"], source["id"])
 
-    def test_folder_identity_duplicate_and_capacity(self):
-        original = connect(self.conn, folder(self.notes))
-        with self.assertRaisesRegex(skills.Conflict, "already uses"):
-            connect(self.conn, folder(self.notes, "TEAM NOTES"))
-        root = self.notes / "scoped"
-        root.mkdir()
-        source = connect(self.conn, folder(root, "Scoped"))
-        root.rename(self.notes / "old")
-        root.mkdir()
-        check = skill_sources.check(self.conn, source["id"])["source"]
-        self.assertEqual(check["state"], "unavailable")
-        link = self.notes / "alias"
-        link.symlink_to(root, target_is_directory=True)
+    def test_folder_validation_and_identity(self):
+        source = connect(self.conn, folder(self.notes))
+        row = skill_sources.by_name(self.conn, source["name"])
+        st = self.notes.stat()
+        self.assertEqual(json.loads(row["config_json"]),
+                         {"device": st.st_dev, "inode": st.st_ino, "root": str(self.notes)})
+        for name, path, content in (("Has spaces", self.notes, "notes"),
+                                    ("bad", "relative/path", "notes"),
+                                    ("bad", self.notes, "imap")):
+            with self.subTest(name=name, path=path, content=content):
+                with self.assertRaises(skills.Invalid):
+                    skill_sources.add_folder(self.conn, name, str(path), content=content)
+        with self.assertRaises(skills.Conflict):
+            connect(self.conn, folder(self.notes))
+        (self.notes / "link").symlink_to(self.notes)
         with self.assertRaises(skills.Invalid):
-            connect(self.conn, folder(link, "Alias"))
-        with self.assertRaises(skills.Invalid):
-            connect(self.conn, dict(MAIL, config=dict(MAIL["config"], password="fixture")))
-        for index in range(30):
-            connect(self.conn, folder(self.notes, "Fixture %d" % index))
-        with self.assertRaisesRegex(skills.Conflict, "32 sources"):
-            connect(self.conn, folder(self.notes, "One too many"))
-        skill_sources.disconnect(self.conn, original["id"])
-        new = connect(self.conn, folder(self.notes))
-        self.assertGreater(new["id"], source["id"])
-        self.assertIsNone(self.conn.execute("SELECT config_json FROM skill_sources WHERE id=?",
-                                            (original["id"],)).fetchone()[0])
+            connect(self.conn, folder(self.notes / "link", "link"))
 
     def test_grants_revision_project_copy_and_delete(self):
-        two = [connect(self.conn, folder(self.notes, name))["id"] for name in ("A", "B")]
-        pending = copied_mail(self.conn)["id"]
+        two = [connect(self.conn, folder(self.notes, name))["id"] for name in ("a", "b")]
+        pending = program(self.conn)["id"]
         job = self.add()
         self.assertEqual(job["source_ids"], [])
         with self.assertRaises(skills.Conflict):
@@ -221,186 +215,106 @@ class SkillSourceStore(CLITestCase):
         self.conn.commit()
         self.assertEqual(skill_sources.grants(self.conn, "beta", job["id"]), [])
 
-    def test_lost_access_and_disconnect_revoke_before_stop(self):
+    def test_pause_and_remove_revoke_before_stop(self):
         source = connect(self.conn, folder(self.notes))
-        source_id = source["id"]
-        job = self.add(source_ids=[source_id])
-        with mock.patch.object(skill_sources, "_check_reader", return_value="needs_access"):
-            skill_sources.check(self.conn, source_id)
-        self.assertEqual(self.edit(job, source_ids=[source_id])["revision"], 1)
-        with self.assertRaisesRegex(skills.Conflict, skill_sources.access_message(source["name"])):
-            skill_runtime.start(self.conn, "alpha", "review", 1)
-        run = add_run(self.conn, job, "running")
-        self.conn.execute("UPDATE skill_runs SET runtime_json = ? WHERE id = ?",
-                          ('{"token_hash":"old-digest"}', run))
-        self.conn.commit()
+        job = self.add(source_ids=[source["id"]])
+        for operation in (skill_sources.pause, skill_sources.remove):
+            run = add_run(self.conn, job, "running")
+            self.conn.execute("UPDATE skill_runs SET runtime_json = ? WHERE id = ?",
+                              ('{"token_hash":"old-digest"}', run))
+            self.conn.commit()
 
-        def after_commit(conn, project, run_id):
-            with closing(db.connect(self.dbfile)) as other:
-                row = other.execute("SELECT * FROM skill_runs WHERE id=?", (run_id,)).fetchone()
-                self.assertEqual((row["project"], row["state"]), (project, "stopping"))
-                self.assertIsNone(skill_runtime.runtime(row)["token_hash"])
-                self.assertEqual(skills.show(other, project, "review")["job"]["sources"][0]["state"],
-                                 "disconnected")
+            def after_commit(conn, project, run_id):
+                with closing(db.connect(self.dbfile)) as other:
+                    row = other.execute("SELECT * FROM skill_runs WHERE id=?", (run_id,)).fetchone()
+                    self.assertEqual((row["project"], row["state"]), (project, "stopping"))
+                    self.assertIsNone(skill_runtime.runtime(row)["token_hash"])
+                    other.execute("UPDATE skill_runs SET state='stopped' WHERE id=?", (run_id,))
+                    other.commit()
 
-        with mock.patch.object(skill_runtime, "stop", side_effect=after_commit) as stop:
-            out = skill_sources.disconnect(self.conn, source_id)
-        stop.assert_called_once_with(self.conn, "alpha", run)
-        self.assertEqual(out["stops_requested"], 1)
-        self.assertEqual(skill_sources.disconnect(self.conn, source_id)["stops_requested"], 0)
+            with mock.patch.object(skill_runtime, "stop", side_effect=after_commit) as stop:
+                self.assertEqual(operation(self.conn, source["name"])["stops_requested"], 1)
+            stop.assert_called_once_with(self.conn, "alpha", run)
+            if operation is skill_sources.pause:
+                with self.assertRaisesRegex(skills.Conflict, "team-notes is paused."):
+                    skill_runtime.start(self.conn, "alpha", "review", 1)
+                skill_sources.resume(self.conn, source["name"])
+        self.assertEqual(skill_sources.remove(self.conn, source["name"])["stops_requested"], 0)
         with self.assertRaises(skills.Conflict):
-            self.edit(job, source_ids=[source_id])
+            self.edit(job, source_ids=[source["id"]])
 
-    def test_planted_password_never_reaches_database_logs_or_results(self):
+    def test_program_review_and_version_refusals(self):
+        code = ("import os as system\nfrom random import randint as pick\n"
+                "import subprocess as p\np.run(['fixture-command'])\n"
+                "system.getenv('DATABASE')\nmail.select('Inbox')\n"
+                "mail.uid('STORE', 1, 'x')\nsystem.listdir('.')\n"
+                "sorted(system.listdir('.'))\nopen('/fixture/declared')\n"
+                "open('/fixture/outside', 'w')\neval('1')\n")
+        source = program(self.conn, code=code)
+        shown = self.j("source", "show", source["name"], "--proposed")
+        self.assertEqual((shown["digest"], shown["protocol"], shown["code"]),
+                         (source["proposed_digest"], PROTOCOL, code))
+        rows = shown["listing"]
+        self.assertEqual(rows, source_review.listing(code, PROTOCOL, []))
+        self.assertEqual([row["n"] for row in rows], list(range(1, len(rows) + 1)))
+        self.assertEqual({row["line"] for row in rows if row["level"] == "hard"},
+                         {2, 3, 4, 5, 6, 7, 8, 12})
+        self.assertEqual({row["line"] for row in rows if row["level"] == "ack"}, {4, 11})
+        status = self.j("source", "status", source["name"])
+        self.assertEqual(status, dict(source, secrets={}))
+        version = source_versions.directory(self.conn) / source["name"] / "proposed"
+        with (version / "ingest.py").open("a") as stream:
+            stream.write("# changed\n")
+        self.assertEqual(self.j("source", "status", source["name"])["state"], "changed")
+        with self.assertRaises(skills.Conflict):
+            skill_sources.show(self.conn, source["name"])
+        (version / "ingest.py").unlink()
+        (version / "ingest.py").symlink_to(version / "protocol.md")
+        with self.assertRaises(skills.Conflict):
+            skill_sources.show(self.conn, source["name"])
+
+    def test_copied_database_removal_and_planted_secret(self):
         token = "sk-proj-" + "ZX21" * 18
-        fake = Path(self.tmp) / "fake-keychain"
-        result = Path(self.tmp) / "results.json"
-        logs = Path(self.tmp) / "terminal.log"
-        backend = mock.Mock()
-        factory = mock.patch.object(source_keychain, "backend", return_value=backend)
-        factory.start()
-        self.addCleanup(factory.stop)
-        source = connect(self.conn, MAIL)
-        source_id = str(source["id"])
-        terminal_logs = []
+        source = program(self.conn, secrets=("password",), approved=True)
+        before = self.add()
+        run = add_run(self.conn, before, "succeeded")
+        copy = Path(self.tmp) / "copy" / "copy.db"
+        copy.parent.mkdir()
+        with closing(db.connect(copy)) as replica:
+            self.conn.backup(replica)
+            shutil.copytree(source_versions.directory(self.conn), source_versions.directory(replica))
+        filename = copy.parent / "source-secrets.json"
+        store = secrets_store.FileBackend(filename)
+        original = secrets_store.FileBackend(Path(self.dbfile).parent / "source-secrets.json")
+        for backend in (store, original):
+            backend.set_key(source["name"] + ":password", token)
+            backend.set_key("another-source:password", "fixture-key")
 
-        def terminal(*argv, structured=True):
-            flags = ("--json",) if structured else ()
-            code, stdout, stderr = self.run_pm(*flags, *argv)
-            self.assertEqual(code, 0, stderr)
-            terminal_logs.append(stderr)
-            return json.loads(stdout) if structured else stdout
+        def status(db_path, name, keys):
+            self.assertEqual(Path(db_path), copy)
+            return {key: store.has_key(name + ":" + key) for key in keys}
 
-        def replace(key, password):
-            self.assertEqual(key, int(source_id))
-            fake.write_text(password, encoding="utf-8")
+        def remove(db_path, name, keys):
+            self.assertEqual(Path(db_path), copy)
+            for key in keys:
+                store.delete_key(name + ":" + key)
 
-        backend.replace.side_effect = replace
-        with (mock.patch("sys.stdin.isatty", return_value=True),
-              mock.patch("getpass.getpass", return_value=token)):
-            printed = terminal("source", "set-password", source_id, structured=False)
-            self.assertEqual(printed, "Check access to Team mail.\n")
-            response = terminal("source", "set-password", source_id)
-        self.assertEqual(fake.read_text(), token)
-        self.assertEqual(response["source"]["state"], "unchecked")
-        with fake_reader(check=mock.Mock(side_effect=OSError(token))):
-            checked = terminal("source", "check", source_id)
-        self.assertEqual(checked["source"]["state"], "unavailable")
-        backend.remove.side_effect = [OSError(token), True]
-        failed = terminal("source", "disconnect", source_id)
-        retry = terminal("source", "disconnect", source_id)
-        self.assertIs(failed["credential_removed"], False)
-        self.assertIs(retry["credential_removed"], True)
-        job = self.add()
-        run = add_run(self.conn, job, "succeeded")
-        self.conn.execute("UPDATE skill_runs SET snapshot_json=?,result_json=? WHERE id=?",
-                          (skills.encode(dict(slug=job["slug"], title=job["title"])),
-                           skills.encode(dict(summary="Read fixture notes.", detail="")), run))
-        self.conn.commit()
-        public_result = terminal("-p", "alpha", "skill", "result", str(run))
-        result.write_text(json.dumps([response, checked, failed, retry, public_result,
-                                      db.list_events(self.conn)]), encoding="utf-8")
-        event_log = terminal("-p", "alpha", "log", structured=False)
-        logs.write_text(printed + event_log + "".join(terminal_logs), encoding="utf-8")
-        paths = [*Path(self.tmp).glob("pm.db*"), result, logs]
-        for path in paths:
-            if path.is_file():
-                self.assertNotIn(token.encode(), path.read_bytes(), path.name)
-
-    def test_temp_db_refusals_and_subprocess_disconnect(self):
-        message = "Passwords are stored only for the real data folder."
-        source = copied_mail(self.conn)
-        source_id = str(source["id"])
-        self.assertTrue(os.environ[source_keychain.DISABLE_ENV])
-        # Exercise the real eligibility check with the refusal-only guard off.
-        with mock.patch.dict(os.environ):
-            os.environ.pop(source_keychain.DISABLE_ENV)
-            os.environ.pop(serve_lifeline.OWNER_ENV, None)
-            with self.assertRaises(source_keychain.Unavailable):
-                source_keychain.backend(self.conn)
-            before = db.list_events(self.conn)
-            with mock.patch("getpass.getpass") as prompt:
-                for argv in (("connect", "--file", self.file(MAIL)),
-                             ("set-password", source_id)):
-                    rc, stdout, stderr = self.run_pm("--json", "source", *argv)
-                    self.assertEqual(rc, 2, stdout + stderr)
-                    self.assertEqual(json.loads(stdout), {"error": message})
-                prompt.assert_not_called()
-            self.assertEqual(db.list_events(self.conn), before)
-
-        proc = subprocess.run([sys.executable, str(ROOT / "bin/pm"), "--json",
-                               "source", "disconnect", source_id],
-                              capture_output=True, text=True, timeout=15)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        out = json.loads(proc.stdout)
-        self.assertIsNone(out["credential_removed"])
-        self.assertEqual(out["source"]["state"], "disconnected")
-        self.assertIsNone(skill_sources.disconnect(self.conn, source["id"])["credential_removed"])
-
-    def test_backend_requires_own_database_and_installed_app(self):
-        # Model an installed home entirely inside the temporary test directory.
-        with mock.patch.dict(os.environ, {"HOME": self.tmp, "PM_HOME": home.new_home(
-                {"HOME": self.tmp})}), mock.patch.object(home, "user_home", return_value=self.tmp):
-            os.environ.pop(source_keychain.DISABLE_ENV)
-            test_pid = os.environ.pop(serve_lifeline.OWNER_ENV, str(os.getpid()))
-            home_dir = Path(home.new_home())
-            home_dir.mkdir()
-            app = home_dir / home.APP_LINK
-            original = home_dir / home.DB_NAME
-            with closing(db.connect(original)) as conn:
-                with self.assertRaises(source_keychain.Unavailable):
-                    source_keychain.backend(conn)
-                app.symlink_to(self.notes, target_is_directory=True)
-                with self.assertRaises(source_keychain.Unavailable):
-                    source_keychain.backend(conn)
-                app.unlink()
-                app.symlink_to(ROOT, target_is_directory=True)
-                # Neither PM_DB nor a matching directory confers eligibility.
-                with closing(db.connect(home_dir / "copy.db")) as copy:
-                    with self.assertRaises(source_keychain.Unavailable):
-                        source_keychain.backend(copy)
-                with mock.patch.dict(os.environ, {"PM_HOME": self.notes.as_posix()}):
-                    with self.assertRaises(source_keychain.Unavailable):
-                        source_keychain.backend(conn)
-                with mock.patch.dict(os.environ, {source_keychain.DISABLE_ENV: ""}):
-                    with self.assertRaises(source_keychain.Unavailable):
-                        source_keychain.backend(conn)
-                with mock.patch.dict(os.environ, {serve_lifeline.OWNER_ENV: test_pid}):
-                    with self.assertRaises(source_keychain.Unavailable):
-                        source_keychain.backend(conn)
-                first = connect(conn, MAIL)
-                backend = source_keychain.backend(conn)
-                with mock.patch.object(source_keychain, "_item") as item:
-                    operations = (mock.Mock(return_value=True), mock.Mock(return_value=True),
-                                  mock.Mock(return_value="fixture"), mock.Mock(return_value=0))
-                    item.return_value.__enter__.return_value = operations
-                    backend.replace(first["id"], "fixture")
-                    self.assertTrue(backend.present(first["id"]))
-                    self.assertEqual(backend.read(first["id"]), "fixture")
-                    self.assertTrue(backend.remove(first["id"]))
-                    account = item.call_args.args[0]
-                    self.assertRegex(account, r"^src-[0-9a-f]{64}-[0-9a-f]{32}$")
-                    self.assertEqual(item.call_args_list, [
-                        mock.call(account, interactive=True), mock.call(account),
-                        mock.call(account), mock.call(account)])
-
-                # Even an exact SQLite copy at another recognized home uses
-                # a different Keychain account for the same source.
-                other_dir = Path(home.servicepm_home())
-                other_dir.mkdir()
-                with closing(db.connect(other_dir / home.DB_NAME)) as copy:
-                    conn.backup(copy)
-                    with (mock.patch.dict(os.environ, {"PM_HOME": str(other_dir)}),
-                          mock.patch.object(source_keychain, "_item") as item):
-                        item.return_value.__enter__.return_value = operations
-                        source_keychain.backend(copy).present(first["id"])
-                        self.assertNotEqual(item.call_args.args[0], account)
-
-    def test_role_refusals_precede_management(self):
-        for env in ({"PM_AGENT": "1"}, {"PM_SKILL_SEGMENT": "1"},
-                    {"PM_AGENT": "1", hosts.ROADMAP_ENV: "1"}):
-            with self.subTest(env=env), mock.patch.dict(os.environ, env):
-                for command in (("list",), ("targets", "apple_calendar")):
-                    code, out, err = self.run_pm("--json", "source", *command)
-                    self.assertEqual(code, 2, out + err)
-                    self.assertIn("error", json.loads(out))
+        with mock.patch.dict(sys.modules, {"pmtool.source_secrets": types.SimpleNamespace(
+                status=status, remove=remove)}), mock.patch.dict(
+                    os.environ, {"PM_DB": str(copy), "PM_SECRETS": "keychain"}):
+            overview = self.j("source", "status", source["name"])
+            self.assertEqual(overview["secrets"], {"password": True})
+            self.assertEqual(overview["approval"]["approver"], "pm")
+            result = self.j("skill", "result", str(run), "-p", "alpha")
+            removed = self.j("source", "remove", source["name"])
+            log = self.j("log", "-p", "alpha")
+        self.assertFalse(store.has_key(source["name"] + ":password"))
+        self.assertTrue(store.has_key("another-source:password"))
+        self.assertTrue(original.has_key(source["name"] + ":password"))
+        self.assertEqual(removed["source"]["state"], "removed")
+        self.assertEqual(filename.stat().st_mode & 0o777, 0o600)
+        for out in (overview, result, removed, log):
+            self.assertNotIn(token, json.dumps(out))
+        for path in Path(self.tmp).rglob("*"):
+            if path.is_file() and not path.name.startswith("source-secrets.json"):
+                self.assertNotIn(token.encode(), path.read_bytes(), str(path))

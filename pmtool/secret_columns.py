@@ -52,11 +52,20 @@ _PROV = {
 COLUMNS = {
     "skill_sources": {
         "id": _ID, "kind": (OPAQUE, "source kind enum"),
-        "name": (TEXT, "db.log_event (source connection label prepared for its writer)"),
+        "name": (IDENT, "source name validated by skill_sources"),
         "config_json": (TEXT, "JSON (scope identifiers always checked by skill_sources)"),
         "state": (OPAQUE, "connection state enum"),
-        "credential_id": (OPAQUE, "random Keychain item identifier"),
-        "created": _TS, "checked": _TS, "disconnected": _TS},
+        "content": (OPAQUE, "source content enum"), "paused": (OPAQUE, "boolean"),
+        "proposed_digest": (OPAQUE, "source bundle digest"),
+        "approved_digest": (OPAQUE, "source bundle digest"),
+        "checks_json": (OPAQUE, "conformance booleans and counts"),
+        "last_try_json": (OPAQUE, "fixed reason and counts"),
+        "created": _TS, "removed": _TS},
+    "skill_source_approvals": {
+        "id": _ID, "source_id": _ID, "project": _PROJECT, "proposer_task": (IDENT, "task slug"),
+        "digest": (OPAQUE, "source bundle digest"), "approver": (OPAQUE, "user or PM"),
+        "acks_json": (OPAQUE, "review flag numbers, lines and fixed labels"),
+        "checks_json": (OPAQUE, "conformance booleans and counts"), "created": _TS},
     "skill_job_sources": {"project": _PROJECT, "job_id": _ID, "source_id": _ID},
     "skill_source_outputs": {
         "event_id": _ID, "run_id": _ID, "object_id": _ID,

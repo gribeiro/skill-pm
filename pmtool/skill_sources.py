@@ -2,77 +2,31 @@
 
 import contextlib
 import fcntl
+import importlib
 import json
 import os
 import re
 import unicodedata
 from pathlib import Path
 
-from pmtool import db, skills
-from pmtool.pm_gate import SOURCE_USER_ONLY_TEXT as HUMAN_ONLY
+from pmtool import db, model_registry, skills, source_versions
 
-KINDS = dict(folder="notes", imap="mail", apple_notes="notes",
-             apple_calendar="calendar", mcp=None)
-CONFIG_FIELDS = {
-    "folder": ("root",),
-    "imap": ("host", "account", "mailbox"),
-    "apple_notes": ("container_id",),
-    "apple_calendar": ("container_id",),
-    "mcp": ("port", "server", "version", "kind", "scope_id"),
-}
-CHECK_STATES = ("ready", "needs_access", "unavailable")
+KINDS = ("folder", "program")
+CONTENTS = ("mail", "notes", "calendar", "other")
 CHANGED = "skill_source_change"
 UNKNOWN = "Unknown source."
-DISCONNECTED = "This source was disconnected."
-PASSWORDS_HOME_ONLY = "Passwords are stored only for the real data folder."
+REMOVED = "This source was removed."
 PROFILE_UNAVAILABLE = "This model runner cannot read sources with tools disabled."
 SOURCE_COMMANDS = frozenset(("kb add", "triage add", "skill done"))
 MAX_SOURCES = 32
 MAX_GRANTS = 4
-HOST_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+NAME = re.compile(r"[a-z][a-z0-9-]{0,39}")
 
 
-def _keys(obj, allowed, field):
-    if not isinstance(obj, dict) or obj.keys() != set(allowed):
-        raise skills.Invalid(field, "Use exactly the fields for this source.")
-    return obj
-
-
-def _text(field, value, limit, *, ascii_only=False):
-    if isinstance(value, str) and any(
-            unicodedata.category(char) == "Cc" or char in "\u2028\u2029"
-            for char in value):
-        raise skills.Invalid(field, "Remove control characters.")
-    text = skills._text(field, value, 1, limit)
-    if ascii_only and not re.fullmatch(r"[ -~]+", text):
-        raise skills.Invalid(field, "Use printable ASCII text.")
-    return skills._identifier(field, text)
-
-
-def _config(kind, value):
-    config = _keys(value, CONFIG_FIELDS[kind], "config")
-    if kind == "folder":
-        root = _text("root", config["root"], 1024)
-        if not os.path.isabs(root):
-            raise skills.Invalid("root", "Choose an absolute folder path.")
-        return {"root": root}
-    if kind == "imap":
-        host = _text("host", config["host"], 253, ascii_only=True)
-        if not all(HOST_LABEL.fullmatch(part) for part in host.split(".")) or not any(
-                char.isalpha() for char in host.split(".")[-1]):
-            raise skills.Invalid("host", "Use an IMAP server DNS name.")
-        return dict(host=host, **{
-            field: _text(field, config[field], 128, ascii_only=True)
-            for field in ("account", "mailbox")})
-    if kind == "mcp":
-        content = config["kind"]
-        if content not in ("mail", "notes", "calendar"):
-            raise skills.Invalid("config", "Choose mail, notes or calendar.")
-        return dict(port=skills._int("port", config["port"], 1, 65535),
-                    kind=content, **{
-            field: _text(field, config[field], 128)
-            for field in ("server", "version", "scope_id")})
-    return {"container_id": _text("container_id", config["container_id"], 256)}
+def check_name(value):
+    if not isinstance(value, str) or not NAME.fullmatch(value):
+        raise skills.Invalid("name", "Use a lowercase source name up to 40 characters.")
+    return skills._identifier("name", value)
 
 
 def _row(conn, source_id):
@@ -83,26 +37,105 @@ def _row(conn, source_id):
     return row
 
 
-def _live(conn, source_id):
-    row = _row(conn, source_id)
-    if row["disconnected"]:
-        raise skills.Conflict(DISCONNECTED)
+def by_name(conn, name):
+    row = conn.execute("SELECT * FROM skill_sources WHERE name = ? ORDER BY id DESC LIMIT 1",
+                       (check_name(name),)).fetchone()
+    if row is None:
+        raise KeyError(UNKNOWN)
     return row
 
 
-def public(row):
-    out = {field: row[field] for field in
-           ("id", "kind", "name", "state", "created", "checked", "disconnected")}
-    kind = out["kind"]
-    out["content_kind"] = (json.loads(row["config_json"])["kind"]
-                           if kind == "mcp" and row["config_json"] else KINDS[kind])
+def grant(row):
+    return {field: row[field] for field in
+            ("id", "name", "kind", "content", "state", "approved_digest", "paused")}
+
+
+def public(conn, row):
+    out = grant(row)
+    out["paused"] = bool(out["paused"])
+    out.update({field: row[field] for field in ("proposed_digest", "created", "removed")})
+    out["checks"] = json.loads(row["checks_json"] or "null")
+    out["last_try"] = json.loads(row["last_try_json"] or "null")
+    approval = conn.execute(
+        "SELECT approver, project, proposer_task, digest, acks_json, checks_json, created"
+        " FROM skill_source_approvals WHERE source_id = ? AND digest = ?"
+        " ORDER BY id DESC LIMIT 1", (row["id"], row["approved_digest"])).fetchone()
+    out["approval"] = dict(approval) if approval else None
+    if approval:
+        for field in ("acks", "checks"):
+            out["approval"][field] = json.loads(out["approval"].pop(field + "_json"))
     return out
 
 
 def list_sources(conn):
-    rows = conn.execute("SELECT * FROM skill_sources WHERE disconnected IS NULL"
-                        " ORDER BY name COLLATE NOCASE, id")
-    return {"sources": [public(row) for row in rows]}
+    rows = conn.execute("SELECT * FROM skill_sources WHERE removed IS NULL ORDER BY name")
+    return {"sources": [public(conn, row) for row in rows]}
+
+
+def _secret_store():
+    # The readers task owns the named backend and the real-database check.
+    try:
+        source_secrets = importlib.import_module("pmtool.source_secrets")
+    except ModuleNotFoundError as error:
+        if error.name != "pmtool.source_secrets":
+            raise
+        return None
+    return source_secrets
+
+
+def _version(conn, row, proposed):
+    version = "proposed" if proposed else "approved"
+    digest = row[version + "_digest"]
+    if not digest:
+        raise skills.Conflict("This source has no %s version." % version)
+    files, actual = source_versions.read(conn, row["name"], version)
+    if digest != actual:
+        raise skills.Conflict("%s changed since it was %s. Read it again." %
+                              (row["name"], version))
+    return files, digest
+
+
+def status(conn, name):
+    row = by_name(conn, name)
+    out = public(conn, row)
+    keys = set()
+    if row["kind"] == "program" and not row["removed"]:
+        for proposed in (False, True):
+            version = "proposed" if proposed else "approved"
+            if row[version + "_digest"]:
+                try:
+                    files, _ = _version(conn, row, proposed)
+                    keys.update(source_versions.manifest(files, name)["secrets"])
+                except (skills.Conflict, skills.Invalid):
+                    if not proposed or not row["approved_digest"]:
+                        out["state"] = "changed"
+    out["secrets"] = dict.fromkeys(sorted(keys), False)
+    if keys:
+        try:
+            store = _secret_store()
+            if store is not None:
+                out["secrets"] = store.status(model_registry.db_file(conn), name, sorted(keys))
+        except (OSError, ValueError):
+            raise skills.Conflict("Could not check the source secrets.") from None
+    return out
+
+
+def show(conn, name, *, proposed=False):
+    from pmtool import source_review
+    row = by_name(conn, name)
+    if row["removed"]:
+        raise skills.Conflict(REMOVED)
+    if row["kind"] == "folder":
+        if proposed:
+            raise skills.Conflict("This source has no proposed version.")
+        protocol = source_versions.folder_protocol(json.loads(row["config_json"]))
+        return dict(protocol=protocol, checks=None, listing=[], digest=None, code=None)
+    files, digest = _version(conn, row, proposed or not row["approved_digest"])
+    manifest = source_versions.manifest(files, name)
+    protocol, code = files["protocol.md"], files["ingest.py"]
+    return dict(protocol=protocol, checks=json.loads(row["checks_json"] or "null"),
+                listing=source_review.listing(code, protocol, manifest["reaches"]),
+                digest=digest, code=code)
 
 
 def _folder_identity(conn, root):
@@ -134,138 +167,63 @@ def _folder_identity(conn, root):
         os.close(fd)
 
 
-def _folder_config(conn, config):
-    try:
-        return dict(config, **_folder_identity(conn, config["root"]))
-    except OSError:
-        raise skills.Invalid("root", "The selected folder could not be opened.") from None
-
-
 def _event(conn):
-    # The global refresh carries no source IDs, names or scope information.
     db.log_event(conn, "", CHANGED, None, {})
 
 
-def _credential_backend(conn):
-    from pmtool import source_keychain
+def add_folder(conn, name, root, *, content):
+    name = check_name(name)
+    if content not in CONTENTS:
+        raise skills.Invalid("content", "Choose mail, notes, calendar or other.")
+    if not isinstance(root, str) or any(
+            unicodedata.category(char) == "Cc" or char in "\u2028\u2029"
+            for char in root):
+        raise skills.Invalid("path", "Choose an absolute folder path.")
+    root = skills._identifier("path", skills._text("path", root, 1, 1024))
+    if not os.path.isabs(root):
+        raise skills.Invalid("path", "Choose an absolute folder path.")
     try:
-        return source_keychain.backend(conn)
-    except source_keychain.Unavailable:
-        raise skills.Conflict(PASSWORDS_HOME_ONLY) from None
-
-
-def connect(conn, body, *, writer):
-    _keys(body, ("kind", "name", "config"), "body")
-    kind = body["kind"]
-    if not isinstance(kind, str) or kind not in KINDS:
-        raise skills.Invalid("kind", "Choose a source type.")
-    name = _text("name", body["name"], 80)
-    config = _config(kind, body["config"])
-    if kind == "folder":
-        config = _folder_config(conn, config)
-    if kind == "imap":
-        _credential_backend(conn)
-
-    def change(prepared):
-        name = _text("name", prepared["name"], 80)
-        if conn.execute("SELECT 1 FROM skill_sources WHERE name = ? COLLATE NOCASE"
-                        " AND disconnected IS NULL", (name,)).fetchone():
-            raise skills.Conflict("A source already uses this name.")
-        if conn.execute("SELECT count(*) FROM skill_sources WHERE disconnected IS NULL"
+        config = dict(root=root, **_folder_identity(conn, root))
+    except OSError:
+        raise skills.Invalid("path", "The selected folder could not be opened.") from None
+    with lock_name(conn, name), db.write_tx(conn):
+        existing = conn.execute(
+            "SELECT removed,config_json FROM skill_sources WHERE name = ? ORDER BY id DESC LIMIT 1",
+            (name,)).fetchone()
+        if existing:
+            if existing["removed"] is None:
+                raise skills.Conflict("A source already uses this name.")
+            if existing["config_json"] is not None:
+                raise skills.Conflict("Remove the previous source again to finish deleting its secrets.")
+        if conn.execute("SELECT count(*) FROM skill_sources WHERE removed IS NULL"
                         ).fetchone()[0] >= MAX_SOURCES:
-            raise skills.Conflict("Connect up to 32 sources.")
-        now = db.now()
-        state = "ready" if kind == "folder" else "unchecked"
+            raise skills.Conflict("Add up to 32 sources.")
         source_id = conn.execute(
-            "INSERT INTO skill_sources (kind,name,config_json,state,created,checked)"
-            " VALUES (?,?,?,?,?,?)", (kind, name, skills.encode(config), state, now,
-                                     now if state == "ready" else None)).lastrowid
-        return {"source": public(_row(conn, source_id))}, {}
+            "INSERT INTO skill_sources (kind,name,content,config_json,state,created)"
+            " VALUES ('folder',?,?,?,'ready',?)",
+            (name, content, skills.encode(config), db.now())).lastrowid
+        _event(conn)
+        return {"source": public(conn, _row(conn, source_id))}
 
-    return db.log_event(conn, "", CHANGED, None, change=change, writer=writer,
-                        text_fields={"name": name})
+
+def _lock(conn, source_id):
+    return lock_name(conn, _row(conn, source_id)["name"])
 
 
 @contextlib.contextmanager
-def _lock(conn, source_id):
+def lock_name(conn, name):
+    """Serialize version and credential changes for a name, including reuse."""
     from pmtool import model_registry
-    _row(conn, source_id)
+    check_name(name)
     path = Path(model_registry.db_file(conn) or db.db_path())
     locks = path.parent / (path.name + ".source-locks")
     locks.mkdir(mode=0o700, exist_ok=True)
-    fd = os.open(locks / str(source_id), os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+    fd = os.open(locks / name, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
     finally:
         os.close(fd)
-
-
-def _check_reader(conn, row, foreground):
-    config = json.loads(row["config_json"])
-    if row["kind"] == "folder":
-        try:
-            identity = _folder_identity(conn, config["root"])
-        except OSError:
-            return "unavailable"
-        return "ready" if all(config[key] == val for key, val in identity.items()) else "unavailable"
-    try:
-        from pmtool import source_readers
-        state = source_readers.check(row["kind"], config, source_id=row["id"],
-                                     foreground=foreground)
-    except Exception:
-        # Adapters may throw on transport or system access. Their diagnostics
-        # can carry credentials and must never leave this boundary.
-        return "unavailable"
-    return state if state in CHECK_STATES else "unavailable"
-
-
-def check(conn, source_id, *, foreground=False):
-    with _lock(conn, source_id):
-        row = _live(conn, source_id)
-        state = _check_reader(conn, row, foreground)
-        with db.write_tx(conn):
-            _live(conn, source_id)
-            conn.execute("UPDATE skill_sources SET state = ?, checked = ? WHERE id = ?",
-                         (state, db.now(), source_id))
-            _event(conn)
-            return {"source": public(_row(conn, source_id))}
-
-
-def targets(kind):
-    if kind not in ("apple_notes", "apple_calendar"):
-        raise skills.Invalid("kind", "Choose apple_notes or apple_calendar.")
-    try:
-        from pmtool import source_readers
-        items = source_readers.targets(kind)
-    except Exception:
-        raise skills.Conflict("Check access from the terminal that starts the board.") from None
-    return {"targets": [{"id": item["id"], "name": item["name"]} for item in items]}
-
-
-def set_password(conn, source_id, read_password):
-    row = _live(conn, source_id)
-    if row["kind"] != "imap":
-        raise skills.Invalid("id", "Only IMAP sources use a password.")
-    backend = _credential_backend(conn)
-    if _open_runs(conn, source_id):
-        raise skills.Conflict("A saved job using this source has an open run.")
-    password = read_password()
-    with _lock(conn, source_id):
-        with db.write_tx(conn):
-            _live(conn, source_id)
-            if _open_runs(conn, source_id):
-                raise skills.Conflict("A saved job using this source has an open run.")
-            conn.execute("UPDATE skill_sources SET state = 'unchecked', checked = NULL"
-                         " WHERE id = ?", (source_id,))
-            _event(conn)
-        try:
-            backend.replace(source_id, password)
-        except Exception:
-            raise skills.Conflict("Could not save the password in Keychain.") from None
-        finally:
-            del password
-        return {"source": public(_row(conn, source_id))}
 
 
 def _open_runs(conn, source_id):
@@ -278,40 +236,66 @@ def _open_runs(conn, source_id):
     ).fetchall()
 
 
-def disconnect(conn, source_id):
-    from pmtool import skill_runtime, source_keychain
+def _change_availability(conn, name, *, paused=False, remove=False):
+    from pmtool import skill_runtime
+
+    source_id = by_name(conn, name)["id"]
     with _lock(conn, source_id):
+        row = by_name(conn, name)
+        if row["id"] != source_id:
+            raise skills.Conflict("The source has changed. Try again.")
+        if row["removed"] and not remove:
+            raise skills.Conflict(REMOVED)
+        keys = (source_versions.recorded_secret_names(conn, row)
+                if remove and (not row["removed"] or row["config_json"] is not None) else ())
+        runs = []
         with db.write_tx(conn):
-            row = _row(conn, source_id)
-            content_kind = public(row)["content_kind"]
-            runs = []
-            if row["disconnected"] is None:
-                conn.execute("UPDATE skill_sources SET config_json = NULL,"
-                             " state = 'disconnected', disconnected = ? WHERE id = ?",
-                             (db.now(), source_id))
+            if remove and not row["removed"]:
+                conn.execute("UPDATE skill_sources SET config_json = ?, state = 'removed',"
+                             " removed = ?, paused = 0 WHERE id = ?",
+                             (skills.encode({"secrets": keys}) if keys else None, db.now(), source_id))
+            elif not remove and row["paused"] != paused:
+                conn.execute("UPDATE skill_sources SET paused = ? WHERE id = ?", (paused, source_id))
+            if remove or paused:
                 runs = _open_runs(conn, source_id)
                 for run in runs:
                     skill_runtime.request_stop(conn, run, disconnect=True)
+            if (remove and not row["removed"]) or (not remove and row["paused"] != paused):
                 _event(conn)
-            source = dict(public(_row(conn, source_id)), content_kind=content_kind)
-        removed = None
-        if source["kind"] == "imap":
+            source = public(conn, _row(conn, source_id))
+        cleanup_error = False
+        if keys:
             try:
-                backend = source_keychain.backend(conn)
-            except source_keychain.Unavailable:
-                pass
+                store = _secret_store()
+                if store is None:
+                    raise OSError
+                store.remove(model_registry.db_file(conn), name, keys)
+            except (OSError, ValueError):
+                cleanup_error = True
             else:
-                try:
-                    removed = backend.remove(source_id)
-                except Exception:
-                    removed = False
+                with db.write_tx(conn):
+                    conn.execute("UPDATE skill_sources SET config_json = NULL WHERE id = ?", (source_id,))
     for run in runs:
         try:
             skill_runtime.stop(conn, run["project"], run["id"])
         except KeyError:
-            # The run can disappear if its project is deleted after revocation.
+            # Its project may have been deleted after revocation.
             continue
-    return {"source": source, "stops_requested": len(runs), "credential_removed": removed}
+    if cleanup_error:
+        raise skills.Conflict("Could not remove the source secrets. Remove again to retry.")
+    return {"source": source, "stops_requested": len(runs)}
+
+
+def pause(conn, name):
+    return _change_availability(conn, name, paused=True)
+
+
+def resume(conn, name):
+    return _change_availability(conn, name)
+
+
+def remove(conn, name):
+    return _change_availability(conn, name, remove=True)
 
 
 def source_ids(values):
@@ -324,7 +308,7 @@ def source_ids(values):
 
 
 def grants(conn, project, job_id):
-    return [public(row) for row in conn.execute(
+    return [grant(row) for row in conn.execute(
         "SELECT s.* FROM skill_job_sources g JOIN skill_sources s ON s.id = g.source_id"
         " WHERE g.project = ? AND g.job_id = ? ORDER BY s.id", (project, job_id))]
 
@@ -336,9 +320,9 @@ def check_grants(conn, fields, previous, *, explicit=True):
             row = _row(conn, source_id)
         except KeyError:
             raise skills.Invalid("source_ids", UNKNOWN) from None
-        if row["state"] == "disconnected" and explicit:
-            raise skills.Conflict(DISCONNECTED)
-        if source_id not in previous and row["state"] != "ready":
+        if row["state"] == "removed" and explicit:
+            raise skills.Conflict(REMOVED)
+        if source_id not in previous and (row["state"] != "ready" or row["paused"]):
             raise skills.Conflict(access_message(row["name"]))
 
 
@@ -370,11 +354,13 @@ def run_disabled_reason(job):
             return "Choose a notes or mail source."
         return None
     for source in job.get("sources", ()):
+        if source.get("paused"):
+            return "%s is paused." % source["name"]
         if source["state"] != "ready":
             return access_message(source["name"])
     return PROFILE_UNAVAILABLE
 
 
 def snapshot_sources(job):
-    return [{key: source[key] for key in ("id", "name", "kind")}
+    return [{key: source[key] for key in ("id", "name", "kind", "content", "approved_digest")}
             for source in job.get("sources", ())]

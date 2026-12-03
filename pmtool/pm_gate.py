@@ -28,16 +28,14 @@ SKILL_RUN_CMD = "pmtool.skill_run_cmd."
 SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
 USER_ONLY_TEXT = "Only you can change saved jobs."
-SOURCE_USER_ONLY_TEXT = "Only you can manage sources."
+SOURCE_PM_ONLY_TEXT = "Changing sources is for the PM or you."
 _USER_ONLY_REFUSALS = {
     prefix + "cmd_" + command: message
     for prefix, commands, message in (
         (SKILL_CLI, ("add", "edit", "copy", "delete"), USER_ONLY_TEXT),
         (SKILL_RUN_CMD, ("run", "stop", "answer"), USER_ONLY_TEXT),
         (SKILL_SCHEDULE_CMD, ("set", "pause", "resume", "skip_next", "run_now",
-                              "remove", "pause_all", "resume_all", "limit"), USER_ONLY_TEXT),
-        ("pmtool.source_cli.", ("list", "connect", "targets", "set_password", "check",
-                                "disconnect"), SOURCE_USER_ONLY_TEXT))
+                              "remove", "pause_all", "resume_all", "limit"), USER_ONLY_TEXT))
     for command in commands
 }
 USER_ONLY = frozenset(_USER_ONLY_REFUSALS)
@@ -49,12 +47,17 @@ SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
 
 
 PM = "pm"                  # the PM session only
+SOURCE_PM = "source-pm"    # an existing PM role, no implicit claim or override
 PM_OR_LEAD = "pm-or-lead"  # also squad leads (for their own squad's work)
 MERGE = "merge"            # leads: only --into squad/<their squad>
 
 # handler -> (rule, the command as people type it, only when ...): "only
 # when" names an option that must be given, or with "!" one that must not.
 PM_ONLY = {
+    "pmtool.source_cli.cmd_add_folder": (SOURCE_PM, "pm source add-folder", None),
+    "pmtool.source_cli.cmd_pause": (SOURCE_PM, "pm source pause", None),
+    "pmtool.source_cli.cmd_resume": (SOURCE_PM, "pm source resume", None),
+    "pmtool.source_cli.cmd_remove": (SOURCE_PM, "pm source remove", None),
     "pmtool.cli.cmd_merge": (MERGE, "pm merge", None),
     "pmtool.squad_merge.cmd_integrate": (PM, "pm squad integrate", None),
     "pmtool.cli.cmd_sprint_start": (PM, "pm sprint start", None),
@@ -124,6 +127,7 @@ OWNER_READS = (  # handler names: tests/test_roadmap.py names each command
     SKILL_RUN_CMD + "cmd_history", SKILL_RUN_CMD + "cmd_result",
     SKILL_SCHEDULE_CMD + "cmd_show", SKILL_SCHEDULE_CMD + "cmd_history",
     SKILL_SCHEDULE_CMD + "cmd_status",
+    "pmtool.source_cli.cmd_list", "pmtool.source_cli.cmd_status", "pmtool.source_cli.cmd_show",
     "pmtool.hosts_cli.cmd_pm_status",
 )
 
@@ -244,6 +248,10 @@ def check(ctx, args, force=False, environ=None):
     PM-only gate. Raises :class:`Refused`; anything else that goes wrong
     here lets the command run (it must not stop work)."""
     rule = rule_for(args)
+    if rule and rule[0] == SOURCE_PM:
+        if force:
+            raise Refused(SOURCE_PM_ONLY_TEXT)
+        return require_source_pm(ctx.conn, environ=environ)
     if force and rule is None:
         raise Refused("%s only applies to PM-only commands (%s)"
                       % (FORCE_FLAG, pm_only_text()))
@@ -277,6 +285,24 @@ def check(ctx, args, force=False, environ=None):
         hosts.warn("couldn't check the PM role (%s: %s); running the command"
                    " anyway" % (type(e).__name__, e))
         return None
+
+
+def require_source_pm(conn, *, project=None, refusal=SOURCE_PM_ONLY_TEXT, environ=None):
+    """Require a current PM role or the user, with no implicit claim or override."""
+    role = hosts.role_of(environ)
+    if role == "user":
+        return "user"
+    if role == "host" and not hosts.names_parent(environ):
+        actor = hosts.detect(environ)
+        if actor["session"]:
+            if project is not None:
+                holder = hosts.get_role(conn, project)
+                if holder and (holder["host"], holder["session"]) == (actor["host"], actor["session"]):
+                    return "pm"
+            elif conn.execute("SELECT 1 FROM pm_roles WHERE host = ? AND session_id = ?",
+                              (actor["host"], actor["session"])).fetchone():
+                return "pm"
+    raise Refused(refusal)
 
 
 def check_skill(environ=None):
