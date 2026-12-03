@@ -53,6 +53,8 @@ COMMANDS = {
     ("project", "set"): ["project", "set", "--goal", H("MKARGGOAL")],
     ("project", "show"): ["project", "show"],
     ("project", "list"): ["project", "list"],
+    ("project", "slots"): [["project", "slots"],
+                           ["project", "slots", "opus", "2"]],
     ("project", "init-repo"): ["project", "init-repo", "--dry-run"],
     ("project", "rename"): ["project", "rename", "demo", "demo2",
                             "--dry-run"],

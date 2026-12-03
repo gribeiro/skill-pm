@@ -92,6 +92,8 @@ def cmd_run_start(ctx, args):
             args.note = SESSION_NOTE % (routed["model"], host)
     elif args.model is None:  # the routed model (pm route SLUG says why)
         args.model = routed["model"]
+    from pmtool import model_slots  # a model's own slots: refused when full
+    model_slots.check(ctx.conn, ctx.project, args.model, t["slug"])
     from pmtool.plugins import boot
     boot.before_run_start(ctx, t, args)  # PMError on a plugin veto
     out = runs.start_run(ctx.conn, ctx.project, t["slug"], model=args.model,
