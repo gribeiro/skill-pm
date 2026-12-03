@@ -78,6 +78,30 @@ COLUMNS = {
         **{c: (TEXT, "JSON (always unwritten until the run engine)") for c in
            ("snapshot_json", "runtime_json", "question_json", "answer_json",
             "result_json", "usage_json")}},
+    "skill_scheduler": {
+        **dict.fromkeys((
+         "id", "revision", "paused", "timer_state", "backend",
+         "tick_token_hash", "last_tick", "activated_at", "scan_after",
+         "timer_error", "daily_cap_cents", "budget_day",),
+                        (OPAQUE, "schedule metadata"))},
+    "skill_schedules": {
+        "rule_json": (TEXT, "JSON rule (always from fixed values and a checked zone name)"),
+        **dict.fromkeys((
+         "job_id", "revision", "approved_job_revision", "generation",
+         "state", "skip_next", "failures", "failed_at", "anchor",
+         "through_utc", "next_due", "through_event", "updated",),
+                        (OPAQUE, "schedule metadata"))},
+    "skill_schedule_attempts": {
+        "trigger_json": (TEXT, "JSON trigger snapshot (always unwritten until the schedule run engine)"),
+        **dict.fromkeys((
+         "id", "job_id", "schedule_revision", "schedule_generation",
+         "source", "due_utc", "event_id", "observed", "outcome", "reason",
+         "run_id", "budget_day", "reserved_cents", "charged_cents",),
+                        (OPAQUE, "schedule metadata"))},
+    "skill_schedule_deleted_spend": {
+        **dict.fromkeys((
+         "day", "charged_cents",),
+                        (OPAQUE, "schedule metadata"))},
     "comments": {
         "id": _ID, "task_id": _TASK,
         "author": (OPAQUE, "enum (comments.AUTHORS)"),
@@ -406,7 +430,8 @@ JSON = {("events", "data"), ("request_messages", "body"),
         ("skill_jobs", "write_folders_json"), ("skill_runs", "snapshot_json"),
         ("skill_runs", "runtime_json"), ("skill_runs", "question_json"),
         ("skill_runs", "answer_json"), ("skill_runs", "result_json"),
-        ("skill_runs", "usage_json")}
+        ("skill_runs", "usage_json"), ("skill_schedules", "rule_json"),
+        ("skill_schedule_attempts", "trigger_json")}
 
 # Read from git, shown on the board and in pm output: masked on read.
 EXTERNAL = {

@@ -265,6 +265,8 @@ ALLOWED = [
     ("docs/spikes/skill-board.md", "Priced is true for the Claude runner", RUNNER),
     ("docs/spikes/skill-board.md", "Run one Claude model and one Codex model",
      RUNNER),
+    ("docs/spikes/skill-schedules.md", "Claude remaining-budget flag",
+     "the scheduling design describes each runner's own cost source"),
     ("docs/spikes/tech-stack.md", None, RECORD),
     ("docs/squad-live-dogfood.md", None, RECORD),
     ("docs/squad-skill-dry-run.md", None, RECORD),
