@@ -20,13 +20,12 @@ KEYS = tui_frame.key_table(
     Key("R", "Retry", "Retry failed one"),
     Key("z", "Drop tasks", "Drop its new tasks"),
     Key("[ ]", "Request", "Previous, next request"),
-    Key("↑↓", "Scroll", "Scroll, or request when wide"),
+    Key("↑↓", "Scroll", "Scroll; request when wide"),
     Key("PgUp PgDn", "Page", "A page of the thread"),
     Key("←→", "Question", "Previous, next question"),
     Key("/", "Filter", "Filter requests"),
     Key("Tab", "Next pane", "Next pane"),
-    Key("Esc", "Keep the draft", "Leave the box, keep the draft"),
-    Key("Ctrl+B Ctrl+R", "", "Board, Roadmap while typing"),
+    Key("Esc", "Keep the draft", "Back; keep a draft"),
     Key("y", "Drop"),  # the drop prompt's own key
 )
 
@@ -220,9 +219,6 @@ def _can_drop(view):
 def handle_key(state, key, width, height):
     """Return None to let the shell handle a key."""
     ask = state.ask
-    if key in ("ctrl+b", "ctrl+r"):
-        screen = "b" if key == "ctrl+b" else "r"
-        return replace(state, screen=screen), ()
     if _modal(ask):
         updated, actions = _edit(ask, key)
     elif isinstance(key, Paste):

@@ -37,8 +37,7 @@ KEYS = frame.key_table(
     Key("h", "Removed", group=("h R", "Removed goals, restore")),
     Key("R", "Restore", group=("h R", "Removed goals, restore")),
     Key("d", "Dialogue", "Open the dialogue"),
-    Key("Tab", "Next pane", group=("Tab Shift+Tab", "Next, previous pane")),
-    Key("Shift+Tab", "", group=("Tab Shift+Tab", "Next, previous pane")),
+    Key("Tab", "Next pane", "Next pane"),
     Key("/", "Filter", "Filter goals"),
     Key("j k", "", "Down, up"),
     Key("PgUp PgDn", "Page", "A page"),
@@ -404,7 +403,7 @@ def handle_key(state, key, width=80, height=24):
     if key == "z":
         return act(screen, _undo, sheet=None)
     if not sheet:
-        if key in ("left", "right", "tab", "shift+tab"):
+        if key in ("left", "right", "tab"):
             return act(_change_lane(screen, key))
         if screen.dialogue_focus:
             if key == "enter":
@@ -436,8 +435,8 @@ def handle_key(state, key, width=80, height=24):
 def _change_lane(screen, key):
     lanes = (*STATES, "dialogue")
     index = len(STATES) if screen.dialogue_focus else STATES.index(screen.lane)
-    step = -1 if key in ("left", "shift+tab") else 1
-    if key in ("tab", "shift+tab"):
+    step = -1 if key == "left" else 1
+    if key == "tab":
         target = lanes[(index + step) % len(lanes)]
     else:
         target = STATES[max(0, min(len(STATES) - 1, index + step))]

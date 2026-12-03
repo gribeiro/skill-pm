@@ -294,6 +294,16 @@ def cells(text):
     space, a combining mark stays with its character, and East Asian
     wide and full-width characters take two columns.
     """
+    return list(_measure(text)[0])
+
+
+@lru_cache(maxsize=4096)
+def _measure(text):
+    """(cells, columns, narrow): `cells` as `cells` gives them, and whether
+    every cell is one column. Frames draw the same texts again and again
+    (borders, padding, labels), so this is cached."""
+    if text.isascii() and text.isprintable():  # nothing to remove or widen
+        return tuple((ch, 1) for ch in text), len(text), True
     out = []
     for ch in _safe(text):
         if unicodedata.category(ch) in ("Mn", "Me"):
@@ -301,19 +311,21 @@ def cells(text):
                 out[-1] = (out[-1][0] + ch, out[-1][1])
             continue
         out.append((ch, 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1))
-    return out
+    columns = sum(w for _, w in out)
+    return tuple(out), columns, columns == len(out)
 
 
 def width_of(value):
     """Display columns of a text or a row."""
     if isinstance(value, str):
-        return sum(w for _, w in cells(value))
+        return _measure(value)[1]
     return sum(run.width for run in value)
 
 
 def run(text, style_name="plain"):
-    found = cells(text)
-    return Run("".join(c for c, _ in found), sum(w for _, w in found), style(style_name))
+    found, columns, _ = _measure(text)
+    shown = text if text.isascii() and text.isprintable() else "".join(c for c, _ in found)
+    return Run(shown, columns, style(style_name))
 
 
 def line(text, width, style_name="plain"):
@@ -510,8 +522,9 @@ def progress(width, done, total):
 
 def sprint_band(width, title, done, total, facts=(), bar=20, gap=" ", sep=" · "):
     """The sprint line: name, progress bar, then facts (text or
-    (text, style)). Facts drop from the end, then the bar narrows, then
-    the name is cut, until it fits."""
+    (text, style)). Facts drop from the end down to the first one (the
+    Board's "◉ 12" when its strip is folded), then the bar narrows, then
+    the first fact drops and the name is cut, until it fits."""
     facts = list(facts)
     while True:
         out = row(" ", (title, "bold"), "  ") + progress(bar, done, total)
@@ -523,10 +536,12 @@ def sprint_band(width, title, done, total, facts=(), bar=20, gap=" ", sep=" · "
                 out += _as_row(fact)
         if width_of(out) <= width:
             return pad(out, width)
-        if facts:
+        if len(facts) > 1:
             facts.pop()
         elif bar > 5:
             bar = max(5, bar - (width_of(out) - width))
+        elif facts:
+            facts.pop()
         else:
             return fit(out, width)
 
@@ -669,7 +684,8 @@ def help_page(width, height, sections, notes=(), offset=0):
     Side by side in columns of 40 when the window is wide, else one under
     another. When the rest does not fit, the page ends at a section and a
     line names what is below ("Ask the PM and Roadmap: ↓ scroll for
-    more"); a section taller than the window is cut. `offset` is the row
+    more"); a section is cut when ending before it would leave most of
+    the page empty. `offset` is the row
     the page is scrolled to (see `help_scroll`). Returns (rows, more)
     with `height` rows.
     """
@@ -679,7 +695,11 @@ def help_page(width, height, sections, notes=(), offset=0):
     shown, more = rows[offset:], False
     if len(shown) > room:
         end = offset + room - 1  # the last row is the "more" line
+        # End at a section when that fills at least half the page; else
+        # cut the section, so the page never opens nearly empty.
         cut = max((first for first, _ in blocks if offset < first <= end), default=end)
+        if cut - offset < room // 2:
+            cut = end
         # The sections not wholly shown: from the one the page ends in.
         last = max((first for first, _ in blocks if first <= cut), default=0)
         below = [name for first, names in blocks if first >= last for name in names]
@@ -691,7 +711,10 @@ def help_page(width, height, sections, notes=(), offset=0):
             more_line = row("   ", ("↓", "bold"), " scroll for more")
         shown = rows[offset:cut] + [more_line]
         more = True
-    page = [row(" ", ("Keys", "bold"), " · press a key to try it, Esc to go back"), ()]
+    title = row(" ", ("Keys", "bold"), " · press a key to try it, Esc to go back")
+    if width_of(title) > width:
+        title = row(" ", ("Keys", "bold"), " · Esc to go back")
+    page = [title, ()]
     page = [fit(value, width, ellipsis=False) for value in (page + shown)[:height]]
     page.extend(fit("", width) for _ in range(height - len(page)))
     return page, more
@@ -759,25 +782,48 @@ def compose(width, height, layers):
             target = grid[y]
             x = layer.x
             for r in value:
-                for ch, columns in cells(r.text):
-                    if x + columns > width:
+                if x >= width:
+                    break
+                found, columns, narrow = _measure(r.text)
+                if narrow and x >= 0:
+                    # One column a cell: paint the run as a slice; only its
+                    # two ends can cut a wide character in half.
+                    end = min(x + columns, width)
+                    if x > 0 and target[x][0] == "":
+                        target[x - 1] = (" ", target[x - 1][1])
+                    if end < width and target[end][0] == "":
+                        target[end] = (" ", target[end][1])
+                    name = r.style
+                    target[x:end] = [(ch, name) for ch, _ in found[:end - x]]
+                    x += columns
+                    continue
+                for ch, wide in found:
+                    if x + wide > width:
                         break
                     if x >= 0:
-                        _put(target, x, ch, columns, r.style)
-                    x += columns
+                        _put(target, x, ch, wide, r.style)
+                    x += wide
     rows = []
     for y, line_ in enumerate(grid):
         if y == height - 1:
             line_ = line_[:width - 1]
             if line_ and line_[-1][0] != "" and width >= 2 and grid[y][width - 1][0] == "":
                 line_[-1] = blank
-        out = []
-        for i, (text, name) in enumerate(line_):
-            if text == "":
+        out, text, used, current = [], [], 0, None
+        last = len(line_) - 1
+        for i, (ch, name) in enumerate(line_):
+            if ch == "":
                 continue
-            columns = 2 if i + 1 < len(line_) and line_[i + 1][0] == "" else 1
-            out.append(Run(text, columns, name))
-        rows.append(merge(out))
+            columns = 2 if i < last and line_[i + 1][0] == "" else 1
+            if name != current and text:
+                out.append(Run("".join(text), used, current))
+                text, used = [], 0
+            current = name
+            text.append(ch)
+            used += columns
+        if text:
+            out.append(Run("".join(text), used, current))
+        rows.append(tuple(out))
     return tuple(rows)
 
 

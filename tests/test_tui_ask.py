@@ -73,12 +73,12 @@ class TuiAskTest(unittest.TestCase):
         self.assertIn("Ctrl+O New line", self.show(40, 10))
         self.assertIn("x│界", self.show())
         draft = self.state.ask.draft
-        self.press("\x02")
+        self.press("esc", "b")  # Esc leaves the box and keeps the draft
         self.assertEqual(self.state.screen, "b")
         self.request("An unrelated request")
-        self.press("a")
+        self.press("n")  # from the Board: back in the box, the draft as it was
         self.poll()
-        self.assertEqual(self.state.ask.draft, draft)
+        self.assertEqual((self.state.screen, self.state.ask.draft), ("a", draft))
         self.press("\n")
         self.poll()
         newest = requests_store.list_requests(self.conn, "demo")[0]
@@ -145,13 +145,12 @@ class TuiAskTest(unittest.TestCase):
         self.poll()
         self.assertIn("Waiting on your answer", self.show())
         self.assertIn("Which lane?", self.show())
-        self.press("1", "right", "2", "1", "o", tui_ask.Paste("Also 界"),
-                   "\x12")
+        self.press("1", "right", "2", "1", "o", tui_ask.Paste("Also 界"))
+        self.assertIn("Also 界│", self.show())
+        self.press("esc", "r")  # Esc keeps the answer in Other
         self.assertEqual(self.state.screen, "r")
         self.press("a")
         self.poll()
-        self.assertIn("Also 界│", self.show())
-        self.press("\t")
         for text in ("1 (x) Board", "2 (x) CLI", "Other: Also 界"):
             self.assertIn(text, self.show())
         with mock.patch.object(assistant, "_resume") as resume:

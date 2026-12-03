@@ -507,7 +507,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 
 ### Board server
 
-<!-- generated: board-server.commands from reference/ by scripts/reference.py, 2e826a21 -->
+<!-- generated: board-server.commands from reference/ by scripts/reference.py, bcce6aea -->
 | command | does |
 |---|---|
 | `pm serve [--port N] [--host HOST] [--open]` | serve the local board and its JSON API in the foreground |
@@ -517,7 +517,7 @@ Every `pm merge` holds a lock file next to the DB for each branch it writes (`me
 | `pm serve --status` | say whether the `--ensure` server is running, whether it is `stale`, and whether it answers (one short check: a hung server is reported as not answering, in about a second) |
 | `pm serve --stop` | stop the server started by `--ensure` |
 | `pm lan passcode [--generate \| --stdin]` | set the passcode network devices log in with: a hidden prompt (asked twice) or one line of stdin, never the command line; `--generate` makes one and prints it once. Ends every session. Refused for agents |
-| `pm tui` | open the user's read-only terminal app with live previews of the Board, Ask the PM and Roadmap. Press `b`, `a`, or `r` to switch screens, `?` for help, and `q` to quit. Works without the board server |
+| `pm tui` | open your terminal app (only you; no board server needed): the Board's lanes with a Needs-you strip you answer in, Ask the PM and the Roadmap. `b` `a` `r` switch screens, `n` asks the PM from any screen, `?` shows every key, `q` quits. In a text box Enter sends, Ctrl+O starts a new line |
 | `pm lan status` | whether a passcode is set, the devices logged in (address, since, until, browser), where a board on this home is reachable from the network, what a device can do and the last agents devices started or stopped |
 | `pm lan logout-all` | end every device's session |
 | `pm lan off` | close the running board's network listener (`SIGUSR2`); the board stays on this computer |
@@ -1349,7 +1349,7 @@ Retake the three README demos with `python3 scripts/board_gifs.py`. Recording us
 
 The files in `docs/` are historical records: each describes the code at the time it was written, and the code and `skills/pm/SKILL.md` win where they differ.
 
-<!-- generated: docs.list from reference/ by scripts/reference.py, 447355b9 -->
+<!-- generated: docs.list from reference/ by scripts/reference.py, 92207277 -->
 - `docs/squads-spike.md`: spike on running squad leads as headless `claude -p` sessions; the design behind `pm squad launch`, `stop` and `resume`.
 - `docs/spike/summarize_stream.py`: the spike's throwaway helper that summarizes a `claude -p --output-format stream-json` log.
 - `docs/squad-skill-dry-run.md`: a dry run of the supervisor and squad-lead modes on a two-squad toy repo, with the leads played by hand.
@@ -1365,6 +1365,8 @@ The files in `docs/` are historical records: each describes the code at the time
 - `docs/spikes/mixed-model-routing.md`: spike on one sprint with tasks on Opus and on Codex models (decision: keep today's routing; a task runs as the PM host's own sub-agent only when that host can run its routed model, else through `pm worker launch` on the model's runner, else it stays ready with no silent fallback; the `codex` runner runs with no Codex sandbox so its workers can commit), with the build tasks.
 - `docs/spikes/plugin-suggestions.md`: spike on plugin suggestions in Insights (decision: five detectors that count repeated work with no model; nothing below 5 closed sprints and 30 done tasks; savings as counted occurrences; the user's answers as `plugin_suggestion` events; Create files a task whose project plugin arrives disabled), with the build tasks.
 - `docs/spikes/skill-board.md`: decisions and six build contracts for the Skill board, including saved jobs, isolated runs, permissions, needs-you answers and result history.
+- `docs/spikes/tui-design-mockups.md`: spike on what `pm tui` should look like and let you do (decision: design A, panes: a list and the selected item's detail side by side on every screen, a tab bar and a key bar always on screen, answers and new task actions from the list), with text mockups of three designs at 80x24 and 160x45, the actions and keys per screen, and the build tasks.
+- `docs/spikes/tui-design-mockups-screens.md`: that spike's drawings: what `pm tui` draws today, and every screen of the three designs at 80x24 and 160x45, each Board also without colour, with colour legends.
 - `scripts/spike/bench_serve.py` and `scripts/spike/bench_cpu.py`: that spike's benchmarks. `bench_serve.py build DIR` makes a synthetic board of 5,000 tasks and 50,000 events (and the demo story), `time DB PROJECT` times the board's reads on it (wall, CPU, size, statements, with the load average), `compare DB PROJECT` checks `pm stats` against the reads it replaced; `bench_cpu.py N DB PROJECT` times `pm` commands. Both refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB` (`scripts/spike/bench_guard.py`, through `pmtool/install_guard.py`).
 - `docs/storage.md`: the tables and the module and functions each board feature uses, where pm's files live (the SkillPM home and its migration), and how to make a claim atomic (current, unlike the records above).
 - `docs/masking-contract.md`: what the secret masker promises (by position after a secret's name, provider key shapes, private keys, URL passwords, random-looking runs and the judge's exact conditions, hex and UUIDs by context, wrapped forms), its documented limits with their measured rates, what it promises not to mask, what is out of scope, and how the contract changes; `tests/test_masking_contract.py` is its executable form and `scripts/mask/` the measurements a proposal carries (they refuse to run without a temp `HOME`, `PM_HOME` and `PM_DB`) (current).

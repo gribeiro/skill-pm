@@ -211,10 +211,12 @@ class TuiKeysPageTest(DemoStore, unittest.TestCase):
         self.assertEqual(wide[-1], " Esc Back  q Quit")
 
     def test_page_scrolls_a_section_at_a_time_and_cuts_a_tall_one(self):
-        # The Roadmap's section does not fit below Everywhere at 80x24.
+        # The Roadmap's section does not fit below Everywhere at 80x24: it
+        # is cut rather than leave the page nearly empty.
         self.press("r", "?")
         first = self.page(80, 24)
-        self.assertEqual(first[9], "   Roadmap, Board and Ask the PM: ↓ scroll for more")
+        self.assertEqual(first[9], "   Roadmap")
+        self.assertEqual(first[22], "   Roadmap, Board and Ask the PM: ↓ scroll for more")
         self.press("down")
         roadmap_page = self.page(80, 24)
         self.assertEqual(roadmap_page[3], "   Roadmap")
@@ -254,3 +256,81 @@ class TuiKeysPageTest(DemoStore, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def reference_compose(width, height, layers):
+    """tui_frame.compose as it was, painting cell by cell: the fast one
+    must give exactly the same rows."""
+    F = tui_frame
+    blank = (" ", "plain")
+    grid = [[blank] * width for _ in range(height)]
+    for layer in layers:
+        if layer.dim_below:
+            grid = [[(t, F.style(s, "dim")) for t, s in line] for line in grid]
+        for dy, value in enumerate(layer.rows):
+            y = layer.y + dy
+            if not 0 <= y < height:
+                continue
+            target, x = grid[y], layer.x
+            for r in value:
+                for ch, columns in F.cells(r.text):
+                    if x + columns > width:
+                        break
+                    if x >= 0:
+                        F._put(target, x, ch, columns, r.style)
+                    x += columns
+    rows = []
+    for y, line in enumerate(grid):
+        if y == height - 1:
+            line = line[:width - 1]
+            if line and line[-1][0] != "" and width >= 2 and grid[y][width - 1][0] == "":
+                line[-1] = blank
+        out = []
+        for i, (text, name) in enumerate(line):
+            if text == "":
+                continue
+            columns = 2 if i + 1 < len(line) and line[i + 1][0] == "" else 1
+            out.append(F.Run(text, columns, name))
+        rows.append(F.merge(out))
+    return tuple(rows)
+
+
+class TuiFrameCostTest(DemoStore, unittest.TestCase):
+    def test_fast_compose_paints_exactly_as_cell_by_cell(self):
+        import random
+
+        rng = random.Random(7)
+        pieces = ["ab", "界", "é", "é", "─│", "  ", "x\x1b[2Jy", "▌▐", "…", "\t"]
+        styles = ["plain", "bold", "you bold", "dim reverse"]
+        for _ in range(300):
+            width, height = rng.randint(1, 30), rng.randint(1, 6)
+            layers = []
+            for _ in range(rng.randint(1, 4)):
+                rows = tuple(tuple(tui_frame.run("".join(rng.choice(pieces)
+                                                         for _ in range(rng.randint(0, 6))),
+                                                 rng.choice(styles))
+                                   for _ in range(rng.randint(0, 4)))
+                             for _ in range(rng.randint(0, height + 1)))
+                layers.append(tui_frame.Layer(rows, rng.randint(-2, width), rng.randint(-1, height),
+                                              dim_below=rng.random() < 0.2))
+            self.assertEqual(tui_frame.compose(width, height, layers),
+                             reference_compose(width, height, layers))
+
+    def test_a_whole_frame_at_160x45_fits_a_60_hz_budget(self):
+        import time
+
+        s = self.state
+        states = {"Board": s, "Ask the PM": tui_model.refresh(self.conn, replace(s, screen="a")),
+                  "Roadmap": tui_model.refresh(self.conn, replace(s, screen="r")),
+                  "keys page": handle_key(s, "?")[0]}
+        states["Roadmap goal sheet"] = handle_key(states["Roadmap"], "enter")[0]
+        for name, state in states.items():
+            # CPU time, so other suites running at once do not count.
+            durations = []
+            for _ in range(60):
+                start = time.process_time()
+                render(state, 160, 45, True)
+                durations.append(time.process_time() - start)
+            p95 = sorted(durations)[56] * 1000
+            with self.subTest(state=name):
+                self.assertLess(p95, 16.7, f"{name}: p95 {p95:.2f} ms")
