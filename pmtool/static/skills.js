@@ -53,6 +53,18 @@ export function acceptSkillRun(run, previous) {
   return true;
 }
 
+export function acceptSkillSchedule(scope, slug, schedule, revision) {
+  const job = scope === project && data?.jobs.find(item => item.slug === slug);
+  if (!job || job.schedule_revision >= revision) return;
+  pending = null; // Discard a list read that could predate the mutation.
+  const updated = { ...job, schedule, schedule_revision: revision };
+  if (updated.schedule?.state === "active" && updated.schedule.approved_job_revision !== job.revision) {
+    updated.schedule = { ...schedule, state: "review", next_due: null };
+  }
+  data = { ...data, jobs: data.jobs.map(item => item === job ? updated : item) };
+  if (visible()) paint();
+}
+
 export function reconcileSkills() {
   dirty = true;
   if (!visible() || project == null || pending) return;
@@ -224,7 +236,7 @@ function paintCards(jobs) {
   jobs.forEach((job, index) => {
     const card = cards.get(job.slug) || buildCard(job, edit, openHistory);
     cards.set(job.slug, card);
-    paintCard(card, job, data.this_computer);
+    paintCard(card, job, data.this_computer, project);
     const before = grid.children[index];
     if (before !== card.root) grid.insertBefore(card.root, before || null);
   });

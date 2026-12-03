@@ -12,14 +12,16 @@ import { announce } from "/keys.js";
 import { readLocal, writeLocal } from "/prefs.js";
 import { askForm } from "/needs-ask.js";
 import { undoAnswer } from "/needs-ask-data.js";
+import { fillScheduleNeed } from "/skill-schedule-need.js";
 import { fillSetup, isSetup, setupLine } from "/needs-setup.js";
 
 export var openKey = { key: null };
 
-var KIND_BADGE = { squad: "Question", request: "Your request", skill: "Saved job needs you", ask: null, setup: "In a terminal" };
+var KIND_BADGE = { skill_schedule: "Saved job schedule paused", squad: "Question", request: "Your request", skill: "Saved job needs you", ask: null, setup: "In a terminal" };
 
 // The text of the row's second line: "The PM asks: Merge this?".
 export function askLine(item) {
+  if (item?.kind === "skill_schedule") return item.body;
   if (isSetup(item)) return setupLine(item);
   return item.kind === "skill" ? item.question : item.asker.label + " asks: " + item.question;
 }
@@ -34,6 +36,7 @@ function choiceLabels(item) {
 // The parts of a row after its title and meta: the question line (inside
 // the row button), the quick choices and the panel (after it, in the li).
 export function fillRow(li, b, item, ctx) {
+  if (item?.kind === "skill_schedule") { fillScheduleNeed(li, b, item); return; }
   if (isSetup(item)) { fillSetup(li, b, item); return; }
   var row = el("div", "needs-line"), line = el("span", "needs-row-ask");
   if (item) {

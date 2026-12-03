@@ -3,7 +3,7 @@ import { api, el } from "/core.js";
 import { announce } from "/keys.js";
 
 export const FULL_ACCESS = "pm checks the command list when the job uses pm, but the agent runs with your full file and network access and can ignore its folder rules or open the database directly.";
-const SPEND_HELP = "Stops when reported or estimated spend reaches this amount. A model call can go over.";
+export const SPEND_HELP = "Stops when reported or estimated spend reaches this amount. A model call can go over.";
 const NO_PRICE = "Set a model price or clear the spend limit.";
 const STALE = "This saved job changed. Reload it and try again.";
 const COMMANDS = [

@@ -82,6 +82,13 @@ function updateCard(card, job, snapshot) {
   content(badge, runLabel(card.run || latest));
 }
 
+export function lockManualStart(root, locked) {
+  const card = cardNodes.get(root);
+  if (!card) return;
+  card.scheduleStarting = locked;
+  paintControls(card);
+}
+
 function paintControls(card) {
   const { job, control, disclosure, reason, needs, result, project } = card;
   const status = job.latest_run?.state;
@@ -91,7 +98,7 @@ function paintControls(card) {
   control.hidden = !local;
   control.className = open ? "skill-stop" : "primary";
   content(control, stopping || card.writing === "stop" ? "Stopping…" : open ? "Stop" : "Run");
-  control.setAttribute("aria-disabled", String(!!(card.writing || stopping || unavailable)));
+  control.setAttribute("aria-disabled", String(!!(card.writing || stopping || unavailable || (!open && card.scheduleStarting))));
   control.setAttribute("aria-describedby", [
     !open && disclosure.id, unavailable && reason.id,
   ].filter(Boolean).join(" "));
@@ -193,7 +200,7 @@ function buildDetail(grid) {
   return { panel, heading, body };
 }
 
-function openResult(event, link) {
+export function openResult(event, link) {
   if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const from = { link, scroll: window.scrollY };
   opener = from;
@@ -246,6 +253,10 @@ function syncDetail(snapshot, changed) {
       const target = [...detail.body.querySelectorAll("[data-focus]")]
         .find(node => node.dataset.focus === restore.focus);
       window.scrollTo(0, restore.scroll);
+      if (restore.focus === "schedule-trigger") {
+        const trigger = detail.body.querySelector("[data-schedule-trigger]");
+        if (trigger) trigger.dataset.restore = "true";
+      }
       target?.focus({ preventScroll: true });
     }
   }, err => {
@@ -357,6 +368,7 @@ function onEvents(events) {
     const card = cardNodes.get(root);
     if (card) readCardRun(card);
   }
+  if (events.some(e => e.project === listing.project && e.kind.startsWith("triage_"))) detailPainted = null;
   syncDetail(listing, true);
 }
 
