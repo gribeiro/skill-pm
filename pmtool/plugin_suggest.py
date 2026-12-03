@@ -28,10 +28,13 @@ task with no sprint in the sprint that was running when it was added.
 Left out before counting: everything from the knowledge base brief's
 heading on (``kb_brief.HEADING``), the sentences pm writes itself (the QA
 briefs, every task template, the roadmap hand-off line), tasks labelled
-``qa`` (the text detectors and ``repeated_task``) and tasks closed as
-duplicates. Not suggested: the project's ``test_cmd``, anything about an
-area the project froze (:func:`frozen_areas`), and what the user already
-answered (:func:`fold`, :func:`came_back`).
+``qa`` (the text detectors and ``repeated_task``), tasks closed as
+duplicates, and the tasks Create filed for a suggestion (their
+``task_add`` names it: :func:`filed_ids`), which name the script or quote
+the step they answer and are not one more instance of any repetition.
+Not suggested: the project's ``test_cmd``, anything about an area the
+project froze (:func:`frozen_areas`), and what the user already answered
+(:func:`fold`, :func:`came_back`).
 
 A project with fewer than :data:`MIN_CLOSED_SPRINTS` closed sprints or
 :data:`MIN_DONE` done tasks gets no suggestion and a note saying why.
@@ -139,7 +142,23 @@ def load(conn, project):
         data["answers"] = [dict(r) for r in conn.execute(
             "SELECT id, ts, data FROM events WHERE project = ? AND kind = ?"
             " ORDER BY id", (project, EVENT))]
+        data["filed"] = [dict(r) for r in conn.execute(
+            "SELECT task_id, data FROM events WHERE project = ? AND kind ="
+            " 'task_add' AND data LIKE '%\"suggestion\"%' ORDER BY id",
+            (project,))]
     return data
+
+
+def filed_ids(rows):
+    """The ids of the tasks Create filed for a suggestion: those whose
+    ``task_add`` event names one (``{"suggestion": ID}``)."""
+    out = set()
+    for r in rows or ():
+        d = _json(r.get("data"), {})
+        if r.get("task_id") is not None and isinstance(
+                d.get("suggestion"), str) and d["suggestion"]:
+            out.add(r["task_id"])
+    return out
 
 
 def _json(text, default):
@@ -421,6 +440,19 @@ def _quote(text, limit=160):
     return "“%s”" % text
 
 
+def _quote_end(text, limit=160):
+    """``text`` quoted at the end of a sentence, with the sentence's one
+    end mark inside the closing quote (“… saving it.”): its own ``.``,
+    ``?``, ``!`` or ``…`` when it has one, else a full stop in place of a
+    trailing ``;``, ``,`` or ``:``."""
+    text = " ".join(str(text or "").split())
+    if len(text) > limit:
+        return _quote(text, limit)
+    if not text.endswith((".", "?", "!", "…")):
+        text = text.rstrip(";,: ") + "."
+    return _quote(text, limit + 1)
+
+
 # ---------------------------------------------------------------- detectors
 
 class Ctx:
@@ -429,7 +461,12 @@ class Ctx:
     def __init__(self, data, repo=None):
         self.data, self.repo = data, repo
         self.clock = Clock(data["sprints"])
-        self.tasks = [t for t in data["tasks"] if not db.done_duplicate(t)]
+        # A task filed for a suggestion answers a repetition: no detector
+        # counts it, for its own suggestion or any other.
+        filed = filed_ids(data.get("filed"))
+        self.filed = {t["slug"] for t in data["tasks"] if t["id"] in filed}
+        self.tasks = [t for t in data["tasks"] if not db.done_duplicate(t)
+                      and t["slug"] not in self.filed]
         self.by_slug = {t["slug"]: t for t in data["tasks"]}
         self.sprint = {t["slug"]: self.clock.of(t) for t in self.tasks}
         # The tasks whose words count: not QA's (pm's QA template, and
@@ -545,9 +582,9 @@ def brief_step(ctx):
         sid = hashlib.sha1(n.encode("utf-8")).hexdigest()[:12]
         out.append(suggestion(
             "brief_step", sid, kind,
-            "This step was written into %s over %s: %s. %s" % (
+            "This step was written into %s over %s: %s %s" % (
                 _n(len(slugs), "brief"), _n(len(sprints), "sprint"),
-                _quote(raw[n]), tail),
+                _quote_end(raw[n]), tail),
             "briefs", "written into %s over %s" % (
                 _n(len(slugs), "brief"), _n(len(sprints), "sprint")),
             len(slugs), sprints, ctx.in_window(slugs),
@@ -630,7 +667,7 @@ def problem_returns(ctx):
     or more sprints, one bug recent."""
     out = []
     for e in ctx.data["kb"] or ():
-        att = e["attempts"]
+        att = [a for a in e["attempts"] if a["task"] not in ctx.filed]
         tasks = [a["task"] for a in reversed(att) if a["task"]]
         sprints = ctx.clock.newest_first(ctx.clock.at(a["created"])
                                          for a in att)
@@ -650,7 +687,8 @@ def problem_returns(ctx):
             "attempts", "%s from %s" % (_n(len(att), "attempt"),
                                         _n(len(set(tasks)), "task")),
             len(att), sprints, recent,
-            tasks=_uniq(tasks + list(e["tasks"])), kb=[e["slug"]],
+            tasks=_uniq(tasks + [x for x in e["tasks"]
+                                 if x not in ctx.filed]), kb=[e["slug"]],
             plugin=e["slug"]))
     where = {"label": "labelled %s", "parent": "under the task %s",
              "related": "related to %s"}
