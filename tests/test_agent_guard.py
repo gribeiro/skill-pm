@@ -359,6 +359,7 @@ class AgentGuardWalkTest(unittest.TestCase):
             ("insights_ask_run.py", "_spawn"),
             ("insights_run.py", "_spawn"),
             ("roadmap_run.py", "_spawn"),
+            ("skill_draft_run.py", "_spawn"),
             ("skill_runtime.py", "_spawn_segment"),
             ("squad_runtime.py", "_run"),
             ("worker_runtime.py", "cmd_launch"),
