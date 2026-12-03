@@ -21,6 +21,7 @@ the test if it did).
 import collections
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -232,9 +233,20 @@ class RouteLaunchSprintTables(RouteLaunchCLICase):
         self.assertEqual(launch["how"], "none")
         self.assertTrue(launch["why"].startswith("no runner can run it here"),
                         launch["why"])
-        # A bad sandbox value.
-        self.pm("model", "update", "gpt-6.2-astra", "--option",
-                "sandbox=wide-open", "--host-alias", "codex=")
+        # A bad sandbox value: pm model update refuses one, so a row from
+        # before that check is written straight into the store.
+        self.pm("model", "update", "gpt-6.2-astra", "--host-alias", "codex=")
+        conn = db.connect()
+        try:
+            opts = json.loads(conn.execute(
+                "SELECT options FROM models WHERE name = 'gpt-6.2-astra'"
+            ).fetchone()[0])
+            opts["sandbox"] = "wide-open"
+            with conn:
+                conn.execute("UPDATE models SET options = ? WHERE name = "
+                             "'gpt-6.2-astra'", (json.dumps(opts),))
+        finally:
+            conn.close()
         launch = self.rows("codex")["reading-time"]["launch"]
         self.assertEqual((launch["how"], launch["why"]),
                          ("none", "model gpt-6.2-astra options.sandbox must "
