@@ -135,18 +135,18 @@ class TuiFrameMockupTest(unittest.TestCase):
 
     def test_board_styles_in_colour_and_without(self):
         rows = F.finish(F.compose(80, 24, board_layers(80, 24)), F.Theme())
-        self.assertEqual(styles_of(rows[:1], "▌Board▐"), {"bold reverse"})
+        self.assertEqual(styles_of(rows[:1], "▌Board▐"), {"accent bold reverse"})
         self.assertEqual(styles_of(rows[2:3], "◉ Needs you 12"), {"you bold"})
-        self.assertEqual(styles_of(rows[7:8], "Validate"), {"reverse"})
-        self.assertEqual(styles_of(rows[7:8], "▶"), {"focus reverse"})
-        self.assertEqual(styles_of(rows[7:8], "P0"), {"danger reverse"})
+        self.assertEqual(styles_of(rows[7:8], "Validate"), {"selected reverse"})
+        self.assertEqual(styles_of(rows[7:8], "▶"), {"selected focus reverse"})
+        self.assertEqual(styles_of(rows[7:8], "P0"), {"selected danger reverse"})
         self.assertEqual(styles_of(rows[10:11], "▶"), {"focus"})
         self.assertEqual(styles_of(rows[10:11], "P1"), {"warn"})
         self.assertEqual(styles_of(rows[11:12], "● run 1"), {"done"})
         self.assertEqual(styles_of(rows[11:12], "◉ needs you"), {"you"})
         self.assertEqual(styles_of(rows[1:2], "░"), {"dim"})
         self.assertEqual(styles_of(rows[1:2], "7 blocked"), {"danger"})
-        self.assertEqual(styles_of(rows[23:], "Enter"), {"bold"})
+        self.assertEqual(styles_of(rows[23:], "Enter"), {"accent bold"})
         mono = F.finish(F.compose(80, 24, board_layers(80, 24)), F.Theme(colour=False))
         everything = {r.style for value in mono for r in value}
         self.assertFalse({w for s in everything for w in s.split()} & set(F.COLOURS))
@@ -160,9 +160,9 @@ class TuiFrameMockupTest(unittest.TestCase):
         self.assertEqual(F.sheet_geometry(80, 24), (2, 1, 76, 22))
         self.assertEqual(F.sheet_geometry(160, 45), (84, 1, 76, 43))
         self.assertTrue(all("dim" in r.style.split() for r in rows[2][:1]))
-        self.assertEqual(styles_of(rows[:1], "▌Board▐"), {"bold reverse"})
+        self.assertEqual(styles_of(rows[:1], "▌Board▐"), {"accent bold reverse"})
         self.assertTrue(all("dim" not in r.style.split() for r in rows[23]))
-        self.assertEqual(styles_of(rows[2:3], "║"), {"bold"})  # the sheet is on top
+        self.assertEqual(styles_of(rows[2:3], "║"), {"accent bold"})  # the sheet is on top
 
     def test_lanes_side_by_side_at_160(self):
         layers = []
@@ -308,8 +308,8 @@ class TuiFrameTextTest(unittest.TestCase):
     def test_theme_is_decided_in_one_place(self):
         decide = F.decide_theme
         self.assertEqual(decide({}, True, "UTF-8"), F.Theme(True, False))
-        self.assertEqual(decide({"NO_COLOR": ""}, True, "UTF-8"), F.Theme(False, False))
-        self.assertEqual(decide({}, False, "utf8"), F.Theme(False, False))
+        self.assertEqual(decide({"NO_COLOR": ""}, True, "UTF-8"), F.Theme(False, False, "none"))
+        self.assertEqual(decide({}, False, "utf8"), F.Theme(False, False, "none"))
         self.assertEqual(decide({}, True, "US-ASCII"), F.Theme(True, True))
         self.assertEqual(decide({"PM_TUI_ASCII": "1"}, True, "UTF-8"), F.Theme(True, True))
         self.assertEqual(F.as_theme(False), F.Theme(colour=False))

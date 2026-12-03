@@ -61,11 +61,17 @@ in the ASCII stand-ins when the terminal cannot draw Unicode, so pieces
 always draw with the Unicode glyphs and semantic styles.
 
 A style is "plain" or space-separated words: a colour, `you` (needs
-you, review: magenta), `danger` (blocked, P0, failed: red), `warn` (P1,
-reconnecting: yellow), `focus` (in progress: blue), `done` (done, live,
-a run: green), and attributes `bold`, `dim`, `reverse`, `underline`.
-Without colour (`NO_COLOR`, or a terminal without colours) the colour
-words go and the attributes stay.
+you, review: purple), `danger` (blocked, P0, failed: red), `warn` (P1,
+reconnecting: amber), `focus` (in progress: blue), `done` (done: green),
+`live` (a run open, running: green), `accent` (the current view and
+quiet headings: the board's accent green), `line` (borders that frame
+without shouting), and attributes `bold`, `dim` (secondary text: the
+board's muted colour where the terminal has 256 colours), `reverse`,
+`underline`; `shade` is what `compose` adds under a sheet with `dim`
+(one quiet grey where the terminal has 256 colours). Each colour is a board token (`tui_palette.WORDS`); at the
+basic 8 colours `accent` and `line` have none and draw as their
+attributes. Without colour (`NO_COLOR`, or a terminal without colours)
+the colour words go and the attributes stay.
 """
 
 from dataclasses import dataclass
@@ -88,7 +94,7 @@ ESCAPE = re.compile(
     re.DOTALL,
 )
 
-COLOURS = ("you", "danger", "warn", "focus", "done")
+COLOURS = ("shade", "selected", "you", "danger", "warn", "focus", "done", "live", "accent", "line")
 ATTRIBUTES = ("bold", "dim", "reverse", "underline")
 _ORDER = {word: i for i, word in enumerate(COLOURS + ("cursor",) + ATTRIBUTES)}
 
@@ -109,9 +115,19 @@ ASCII = str.maketrans({
 MARKS = {
     "backlog": ("○", "dim"), "in_progress": ("▶", "focus"),
     "review": ("◆", "you"), "blocked": ("✖", "danger"), "done": ("✓", "done"),
-    "needs": ("◉", "you"), "run": ("●", "done"),
+    "needs": ("◉", "you"), "run": ("●", "live"),
 }
 PRIORITY_STYLES = {"P0": "danger", "P1": "warn", "P2": "dim"}
+
+# The looks every screen shares, so the same role reads the same everywhere.
+CURRENT = "reverse bold accent"  # the tab you are on, the lane in focus
+KEY = "accent bold"              # a key on the key bar and the keys page
+# The selected row: reverse video; where the terminal has 256 colours, one
+# even bar in the accent (`selected` outweighs the colours of its runs).
+SELECTED = ("reverse", "selected")
+# A box's border by its style: a plain box frames quietly, a bold one (the
+# pane in focus, a sheet, a menu) in the accent. Other styles stay as given.
+BORDERS = {"plain": "line", "bold": "accent bold"}
 
 _SINGLE = dict(h="─", v="│", tl="┌", tr="┐", bl="└", br="┘")
 _DOUBLE = dict(h="═", v="║", tl="╔", tr="╗", bl="╚", br="╝")
@@ -128,8 +144,14 @@ class Run:
 
 @dataclass(frozen=True)
 class Theme:
+    """How this terminal draws: colour at all, Unicode, the colour depth
+    ("true", "256", "8" or "none") and the background the colours must
+    read on ("dark", "light" or "unknown"; see `decide_background`)."""
+
     colour: bool = True
     ascii: bool = False
+    depth: str = "8"
+    background: str = "unknown"
 
 
 @dataclass(frozen=True)
@@ -237,17 +259,68 @@ def bar_entry(table, keys, rank=None, label=None):
 
 # Theme ---------------------------------------------------------------
 
-def decide_theme(environ, has_colors, codeset):
+def decide_theme(environ, has_colors, codeset, colors=8, can_change=False,
+                 background="unknown"):
     """The one place that decides colour and Unicode.
 
     Colour needs a terminal with colours and no `NO_COLOR` (set at all,
-    even empty). Unicode needs a UTF-8 locale; `PM_TUI_ASCII=1` forces
-    the ASCII stand-ins.
+    even empty); its depth is `decide_depth`'s. Unicode needs a UTF-8
+    locale; `PM_TUI_ASCII=1` forces the ASCII stand-ins.
     """
-    colour = bool(has_colors) and "NO_COLOR" not in environ
+    depth = decide_depth(environ, has_colors, colors, can_change)
     forced = environ.get("PM_TUI_ASCII", "") not in ("", "0")
     utf8 = "utf8" in (codeset or "").lower().replace("-", "").replace("_", "")
-    return Theme(colour=colour, ascii=forced or not utf8)
+    return Theme(colour=depth != "none", ascii=forced or not utf8, depth=depth,
+                 background=background if depth in ("true", "256") else "unknown")
+
+
+DEPTH_NAMES = {"true": "true", "truecolor": "true", "24bit": "true", "256": "256",
+               "8": "8", "none": "none", "0": "none"}
+
+
+def decide_depth(environ, has_colors, colors=8, can_change=False):
+    """The colour depth: "true", "256", "8" or "none".
+
+    - "none" without colours or with `NO_COLOR`;
+    - "true" (the board's exact hues) when `COLORTERM` is truecolor or
+      24bit and curses can redefine colours (`can_change_color`) of a
+      terminal with 256 or more;
+    - "256" (the nearest of xterm's 256) with 256 colours or more;
+    - else "8", the terminal's own basic colours.
+
+    `PM_TUI_COLOURS` (true, 256, 8 or none) asks for a depth; it never
+    goes above what curses can do.
+    """
+    if not has_colors or "NO_COLOR" in environ:
+        return "none"
+    able = "true" if colors >= 256 and can_change else "256" if colors >= 256 else "8"
+    asked = DEPTH_NAMES.get(environ.get("PM_TUI_COLOURS", "").strip().lower())
+    if asked is None:
+        said = environ.get("COLORTERM", "").strip().lower()
+        asked = "true" if said in ("truecolor", "24bit") else "256"
+    order = ("none", "8", "256", "true")
+    return order[min(order.index(asked), order.index(able))]
+
+
+def decide_background(environ, reply=None):
+    """The terminal's background: "light", "dark" or "unknown".
+
+    `PM_TUI_BACKGROUND` (light or dark) says it; else `COLORFGBG` (set by
+    rxvt, Konsole and others: "15;0" is light text on a dark background);
+    else `reply`, the background colour the terminal gave when asked
+    (OSC 11, "#rrggbb"); else unknown, and the colours are the ones that
+    read on both.
+    """
+    said = environ.get("PM_TUI_BACKGROUND", "").strip().lower()
+    if said in ("light", "dark"):
+        return said
+    last = environ.get("COLORFGBG", "").split(";")[-1].strip()
+    if last.isdigit() and int(last) < 16:
+        return "light" if int(last) in (7, 15) or 9 <= int(last) <= 14 else "dark"
+    if reply:
+        from pmtool.tui_palette import luminance
+        return "light" if luminance(reply) > 0.18 else "dark"
+    return "unknown"
 
 
 def as_theme(value):
@@ -444,7 +517,7 @@ def box(width, height, rows=(), title="", note="", double=False,
         return [fit("", max(0, width))] * max(0, height)
     g = _DOUBLE if double else _SINGLE
     inner = width - 2
-    border = style_name
+    border = BORDERS.get(style_name, style_name)
     title_row = _as_row(title, title_style or style_name)
     top = row((g["tl"], border))
     if title_row and inner >= 4:
@@ -472,7 +545,7 @@ def box(width, height, rows=(), title="", note="", double=False,
     return [top, *body, bottom]
 
 
-def rule(width, title="", style_name="dim"):
+def rule(width, title="", style_name="line dim"):
     """A rule across a box, with a heading: "─ Detail ─────"."""
     if not title:
         return row(("─" * width, style_name))
@@ -488,10 +561,10 @@ def tab_bar(width, tabs, current, right="", brand="SkillPM"):
     the brand goes, then `right`, then each tab shows only its key.
     """
     def build(show_brand, show_right, short):
-        out = row((" " + brand, "bold")) if show_brand else ()
+        out = row((" " + brand, "accent bold")) if show_brand else ()
         for i, (key, label, badge) in enumerate(tabs):
             here = key == current
-            look = "reverse bold" if here else "plain"
+            look = CURRENT if here else "plain"
             slot = row(("▌" if here else " ", look), (key if short else label, look))
             if badge:
                 slot += row((" ", look), (str(badge), style("you bold", look)))
@@ -552,9 +625,9 @@ def lane_tabs(width, lanes, current, lead=" "):
     for i, (label, count) in enumerate(lanes):
         text = f"{label} {count}" if count is not None else label
         if i:
-            out += row(("│", "dim"))
+            out += row(("│", "line dim"))
         if i == current:
-            out += row(("▌" + text + "▐", "reverse bold"))
+            out += row(("▌" + text + "▐", CURRENT))
         else:
             out += row(" " + text + " ")
     if width_of(out) <= width:
@@ -562,7 +635,7 @@ def lane_tabs(width, lanes, current, lead=" "):
     label, count = lanes[current]
     text = f"{label} {count}" if count is not None else label
     return fit(row(lead, ("◂ " if current else "  ", "dim"),
-                   (text, "reverse bold"),
+                   (text, CURRENT),
                    (" ▸" if current < len(lanes) - 1 else "", "dim")), width)
 
 
@@ -594,7 +667,7 @@ def card(width, title, mark, priority="", meta=(), selected=False, wrap=False):
             rest = "".join(c for c, _ in title_cells[space + 1:])
             lines = [head + fit(first, room), fit(row(" " * 8, rest), width)]
     if selected:
-        lines[:] = [restyle(value, "reverse") for value in lines]
+        lines[:] = [restyle(value, *SELECTED) for value in lines]
     if meta:
         out = row(" " * 8)
         for i, item in enumerate(meta):
@@ -628,7 +701,7 @@ def key_bar(width, entries):
             if n:
                 out += row("  ")
             if key:
-                out += key if isinstance(key, tuple) else row((key, "bold"))
+                out += key if isinstance(key, tuple) else row((key, KEY))
             if key and label:
                 out += row(" ")
             if label:
@@ -646,7 +719,7 @@ def _help_lines(width, sections, notes):
     (first row, section names) for a section, or for a row of sections
     side by side in columns of 40 when the window is wide."""
     def entry(keys, words):
-        return row((keys, "bold"), " " * max(1, 8 - width_of(keys)), words)
+        return row((keys, KEY), " " * max(1, 8 - width_of(keys)), words)
 
     columns = 1 + (width - 3 - 37) // 40 if width >= WIDE else 1
     rows, blocks = [], []
@@ -702,9 +775,9 @@ def help_page(width, height, sections, notes=(), offset=0):
         below = below or ["More"]
         joined = (", ".join(below[:-1]) + " and " + below[-1]
                   if len(below) > 1 else below[0])
-        more_line = row("   ", joined + ": ", ("↓", "bold"), " scroll for more")
+        more_line = row("   ", joined + ": ", ("↓", KEY), " scroll for more")
         if width_of(more_line) > width:
-            more_line = row("   ", ("↓", "bold"), " scroll for more")
+            more_line = row("   ", ("↓", KEY), " scroll for more")
         shown = rows[offset:cut] + [more_line]
         more = True
     title = row(" ", ("Keys", "bold"), " · press a key to try it, Esc to go back")
@@ -770,7 +843,7 @@ def compose(width, height, layers):
     grid = [[blank] * width for _ in range(height)]
     for layer in layers:
         if layer.dim_below:
-            grid = [[(t, style(s, "dim")) for t, s in line_] for line_ in grid]
+            grid = [[(t, style(s, "dim", "shade")) for t, s in line_] for line_ in grid]
         for dy, value in enumerate(layer.rows):
             y = layer.y + dy
             if not 0 <= y < height:

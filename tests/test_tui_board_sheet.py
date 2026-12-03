@@ -106,14 +106,14 @@ class TuiSheetMockupTest(SheetTestCase):
         def style(y, text):
             return {r.style for r in rows[y] if text in r.text}
 
-        self.assertEqual(style(0, "Board"), {"bold reverse"})
+        self.assertEqual(style(0, "Board"), {"accent bold reverse"})
         self.assertTrue(all("dim" in r.style.split() for r in rows[2][:1]))  # the board, dim
         self.assertTrue(all("dim" in r.style.split() for r in rows[7][:1]))
-        self.assertEqual(style(2, "║"), {"bold"})  # the sheet is on top, not dim
+        self.assertEqual(style(2, "║"), {"accent bold"})  # the sheet is on top, not dim
         self.assertEqual(style(1, "Task"), {"bold"})
         self.assertEqual(style(2, "Retro summary"), {"bold"})
         self.assertEqual(style(5, "◉"), {"you"})
-        self.assertEqual(style(6, "1"), {"bold"})
+        self.assertEqual(style(6, "1"), {"accent bold"})
         self.assertTrue(all("dim" not in r.style.split() for r in rows[23]))
         mono = self.rows(80, 24, F.Theme(colour=False))
         words = {w for value in mono for r in value for w in r.style.split()}

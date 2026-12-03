@@ -231,8 +231,8 @@ class TuiAskTypingBarTest(DemoStore, unittest.TestCase):
                          "  ·  outside: [ ] Request  1-2 Choose  o Other  n Write  ? All keys")
         styles = {r.text.strip(): r.style for r in bar if r.text.strip()}
         self.assertEqual(styles["Typing:"], "plain")
-        self.assertEqual(styles["Enter"], "bold")
-        self.assertEqual(styles["[ ]"], "bold")
+        self.assertEqual(styles["Enter"], tui_frame.KEY)
+        self.assertEqual(styles["[ ]"], tui_frame.KEY)
         self.assertEqual(self.state.ask.draft, tui_keys.Draft())
 
 
@@ -316,7 +316,7 @@ def reference_compose(width, height, layers):
     grid = [[blank] * width for _ in range(height)]
     for layer in layers:
         if layer.dim_below:
-            grid = [[(t, F.style(s, "dim")) for t, s in line] for line in grid]
+            grid = [[(t, F.style(s, "dim", "shade")) for t, s in line] for line in grid]
         for dy, value in enumerate(layer.rows):
             y = layer.y + dy
             if not 0 <= y < height:

@@ -184,14 +184,16 @@ class TuiScreenPlugTest(unittest.TestCase):
 @unittest.skipUnless(shell.curses is not None, "requires curses and a Unix pty")
 class TuiKeysPtyTest(unittest.TestCase):
     def test_screens_text_box_paste_and_quit_in_colour_and_without(self):
-        for env in ({}, {"NO_COLOR": ""}):
+        # 8 colours (TERM=xterm) draw P1 in the terminal's yellow;
+        # tests/test_tui_shell.py covers 256 colours and true colour.
+        for env in ({"TERM": "xterm"}, {"NO_COLOR": ""}):
             with self.subTest(env=env):
                 terminal = shell.TuiPtyTest()
                 terminal.setUp()
                 self.addCleanup(terminal.doCleanups)
                 with terminal.session(**env) as (child, master, _):
                     out = terminal.read_until(master, b"Board")
-                    self.assertEqual(b"\x1b[33m" in out, not env)  # P1, yellow
+                    self.assertEqual(b"\x1b[33m" in out, "NO_COLOR" not in env)  # P1
                     # Pasted text on the Board is not read as keys: q stays.
                     os.write(master, b"\x1b[200~q?\x1b[201~a")
                     terminal.read_until(master, b"Request preview")

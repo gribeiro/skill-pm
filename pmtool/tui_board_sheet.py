@@ -120,14 +120,14 @@ def _question(board, item, width):
         else:
             mark = "(•)" if on else "( )"
         label = F.pad(F.row((option["label"], "reverse" if on else "plain")), room)
-        rows.append(F.fit(F.row(" ", (str(i), "bold"), " ", (mark, "bold" if on else "plain"),
+        rows.append(F.fit(F.row(" ", (str(i), F.KEY), " ", (mark, "bold" if on else "plain"),
                                 " ", label, (option.get("description") or "", "dim")), width))
     if form and form.confirm:
         rows += view.confirm_rows(form, width, 4)
     elif form and form.editing:
         rows.append(view._words_row(form, part, width))
     elif form and form.words[part].strip():
-        rows.append(F.fit(F.row(" ", ("e", "bold"), (" “" + form.words[part] + "”",
+        rows.append(F.fit(F.row(" ", ("e", F.KEY), (" “" + form.words[part] + "”",
                                                      "reverse")), width))
     return rows
 
@@ -137,7 +137,7 @@ def _run_row(record, width):
     if record.get("model"):
         out += F.row((" · ", "dim"), record["model"])
     if record.get("finished") is None:
-        out += F.row((" · ", "dim"), ("● running", "done"))
+        out += F.row((" · ", "dim"), ("● running", "live"))
         age = view.since(record.get("started"))
     else:
         outcome = record.get("outcome") or "finished"
@@ -213,8 +213,8 @@ def _comment_box(draft, width):
             used += columns
         rows.append(F.row("".join(reversed(kept)), ("│", "cursor"), F.clip(tail, room)))
     rows += [()] * (3 - len(rows))
-    rows.append(F.row(("Enter", "bold"), " Post   ", ("Ctrl+O", "bold"), " New line   ",
-                      ("Esc", "bold"), " Keep the draft"))
+    rows.append(F.row(("Enter", F.KEY), " Post   ", ("Ctrl+O", F.KEY), " New line   ",
+                      ("Esc", F.KEY), " Keep the draft"))
     return F.box(width, BOX_ROWS, rows, title="Comment as you")
 
 
@@ -261,7 +261,7 @@ def _menu_box(board):
         if value == current:
             line += F.row(("  now", "dim"))
         line = F.fit(line, MENU_WIDTH - 4)
-        rows.append(F.restyle(line, "reverse") if here else line)
+        rows.append(F.restyle(line, *F.SELECTED) if here else line)
     return F.box(MENU_WIDTH, len(rows) + 2, rows, title=title, style_name="bold")
 
 
