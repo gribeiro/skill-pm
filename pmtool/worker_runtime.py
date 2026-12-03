@@ -702,6 +702,9 @@ def cmd_launch(ctx, args):
                 lines.append(line)
         return info, "\n".join(lines)
     from pmtool import model_slots  # a model's own slots: refused when full
+    # Saved job runs hold slots too: settle the ones that ended first.
+    from pmtool import skill_runtime
+    skill_runtime.reconcile(ctx.conn, ctx.project)
     model_slots.check(ctx.conn, ctx.project, m["name"], slug)
     # The real launch resolves it again through the agent guard: a
     # default-named claude or codex is not started from a temp home or a

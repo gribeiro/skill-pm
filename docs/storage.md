@@ -968,6 +968,18 @@ backfilling rows.
 Definition changes log quiet `skill_job_add`, `skill_job_edit`,
 `skill_job_copy` and `skill_job_delete` events with `{slug, revision}`.
 
+Runs (`pmtool/skill_runtime.py`, docs/skill-board.md) keep `runtime_json`
+as `{nonce, token_hash, wrapper_pid, wrapper_start, elapsed_seconds,
+commands, mutations, argument_bytes, finish, staged, root, diagnostic}`:
+the token's SHA-256 only, never the token; `root` is the project folder
+found at start (where `skill export` writes); `diagnostic` the masked last
+error line of a failed runner. Run events are quiet `skill_run_start`,
+`skill_run_running`, `skill_run_question`, `skill_run_answer`,
+`skill_run_stopping` and `skill_run_end` with `{skill_run, skill_segment,
+slug, state, reason}`, and `skill_export` with `{path}`. Every event a run's
+pm commands log carries integer `skill_run` and `skill_segment`, set only
+by `db.attributed`; a caller's own values for them are dropped.
+
 ## Not here
 
 - HTTP endpoints other than `/api/prefs`, and the feature CLI commands

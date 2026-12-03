@@ -76,7 +76,7 @@ class TestTabletHeaderStatic(unittest.TestCase):
 
     def test_insights_link_follows_the_rule_for_view_links(self):
         # No width rule of its own any more (insights-link-same-rule): it
-        # carries data-nav-fit (nav-room.js) and stays last in the views.
+        # carries data-nav-fit (nav-room.js) and follows the plugin links.
         css = re.sub(r"/\*.*?\*/", "", read("css/540-insights.css"), flags=re.S)
         # Only the phone's rules (640 px and less) name it.
         self.assertNotIn("(max-width: 1599px)", css)
@@ -244,8 +244,8 @@ class TestTabletHeaderInChrome(unittest.TestCase):
 
     def test_where_the_insights_link_shows(self):
         # From 641 to 1023 px no step is taken (nav-room.js): a view link
-        # shows where it fits, the last (Insights) giving way first, and
-        # its going moves no other link; on /insights it always shows.
+        # shows where it fits. The last links give way first without moving
+        # the earlier ones. The current page’s link always shows.
         b = self.b
         links = """[...document.querySelectorAll('header.top nav.views > a[data-nav-fit]')].map(a =>
           [a.id || a.textContent.trim(), a.getClientRects().length ? Math.round(a.getBoundingClientRect().left) : null])"""
@@ -259,7 +259,8 @@ class TestTabletHeaderInChrome(unittest.TestCase):
                 with self.subTest(touch=touch, width=w, path="/"):
                     self.step(w, fresh, "/", touch)
                     board = boards[w] = b.js(links)
-                    self.assertEqual(board[-1][0], "nav-insights")
+                    names = [name for name, _ in board]
+                    self.assertEqual(names[names.index("nav-insights") + 1], "nav-skills")
                     self.assertEqual(b.js(HEADER_ROWS), {"rows": 1, "overflow": False})
             for w, fresh in width_bands.steps(widths):
                 with self.subTest(touch=touch, width=w):

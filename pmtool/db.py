@@ -1279,12 +1279,48 @@ def _check_enum(field, value):
 _on_log = None
 
 
+# Saved job attribution (docs/skill-board.md, section 4): the event fields
+# only :func:`attributed` sets; a caller's own values for them are dropped.
+# Per thread: the board serves requests on several at once.
+SKILL_FIELDS = ("skill_run", "skill_segment")
+_skill_scope = threading.local()
+
+
+@contextlib.contextmanager
+def attributed(run, segment):
+    """Tag every event this thread logs inside the block with saved job run
+    ``run`` and its ``segment`` (integers). Only pm's own run lifecycle and
+    the saved job command gate use it, after checking the run."""
+    if type(run) is not int or type(segment) is not int:
+        raise TypeError("a saved job run and segment are integers")
+    stack = _skill_scope.__dict__.setdefault("stack", [])
+    stack.append((run, segment))
+    try:
+        yield
+    finally:
+        stack.pop()
+
+
+def _attribute(data):
+    stack = getattr(_skill_scope, "stack", None)
+    if not isinstance(data, (dict, type(None))):
+        return data
+    if not stack and not (isinstance(data, dict) and any(
+            k in data for k in SKILL_FIELDS)):
+        return data
+    data = {k: v for k, v in (data or {}).items() if k not in SKILL_FIELDS}
+    if stack:
+        data["skill_run"], data["skill_segment"] = stack[-1]
+    return data
+
+
 def _log(conn, project, kind, task_id=None, data=None):
     # Secrets are masked in every event's data, whoever wrote it
     # (pmtool/text_mask.py): events are history and reach the Activity feed.
     from pmtool import text_mask
     from pmtool import event_host
-    data = text_mask.event_data(conn, data)
+    # Attribution after masking, from the checked scope only.
+    data = _attribute(text_mask.event_data(conn, data))
     row = (now(), project, task_id, kind, json.dumps(data or {},
                                                      sort_keys=True))
     try:

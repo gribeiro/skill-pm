@@ -3,7 +3,7 @@ docs/needs-you.md). The board reads and answers as you (the user): what you
 type is stored as typed. Agents never use this API: the PM and leads ask
 with ``pm task ask``."""
 
-from pmtool import db, images, lan_rules, needs_ask as na, text_mask
+from pmtool import db, images, lan_rules, needs_ask as na, skills, text_mask
 from pmtool.routes import HTTPError, route
 
 
@@ -43,9 +43,9 @@ def _after_write(req, project):
 
 
 @route("GET", "needs", query="project=&rows=", doc="""Needs you as questions:
-       {project, items: [{key (task:SLUG, squad:NAME, request:ID or
-       setup:NAME), kind (review, blocked, escalation, yours, ask, squad,
-       request; setup: read-only, no questions, read_only true, command:
+       {project, items: [{key (task:SLUG, squad:NAME, request:ID,
+       skill:RUN or setup:NAME), kind (review, blocked, escalation, yours,
+       ask, squad, request, skill; setup: read-only, no questions, read_only true, command:
        what only you run in a terminal), project,
        asker: {who, squad, label}, task, header, question, context,
        questions: [{header, question, multi_select, other, options:
@@ -77,7 +77,10 @@ def get_needs(req):
        a squad round's or a request's; never a setup item's),
        rows? (task ids: ``needs`` is then the strip's read, as GET's
        ``rows``)}:
-       answer what waits on you; the answer goes to whoever asked. 200
+       answer what waits on you; the answer goes to whoever asked (a
+       saved job run's key skill:RUN: this computer only, {answers:
+       [{selected: [], other}], seen: {ask_id}}, answer {key, kind skill,
+       said, reader skill, choice null, images 0, run}). 200
        {answer: {key, kind, said, reader, choice, images (how many went),
        lead?, held? (the line
        to show when its squad's lead was stopped by you: stored, not
@@ -92,6 +95,11 @@ def post_answer(req):
     key = body.get("key")
     if not isinstance(key, str) or not key:
         raise HTTPError(400, "key is missing", field="key")
+    if key.startswith(na.SKILL_PREFIX):
+        # A saved job run's answer starts its runner: this computer only,
+        # before any side effect (docs/skill-board.md, section 6).
+        from pmtool.routes.skills import NETWORK_REFUSAL
+        lan_rules.loopback_only(req, NETWORK_REFUSAL)
     seen = body.get("seen") if isinstance(body.get("seen"), dict) else None
     ids = body.get("images")
     if ids is not None and not (isinstance(ids, list) and all(
@@ -109,6 +117,8 @@ def post_answer(req):
         return 409, {"error": e.text, "confirm": e.text}, {}
     except na.Stale as e:
         return 409, {"error": str(e), "stale": True}, {}
+    except skills.Conflict as e:  # a saved job run's slot or spend refusal
+        return 409, {"error": str(e)}, {}
     if out.get("reader") == na.LEAD and out.get("squad"):
         # A stopped lead is woken by the write (docs/squad-messages.md,
         # section 12.2), as the thread's own answers route does.
