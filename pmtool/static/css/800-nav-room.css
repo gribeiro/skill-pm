@@ -7,9 +7,8 @@
    need. Each is a state the header already has at a narrower width, so it
    adds no new look; every accessible name stays (words are only visually
    hidden). A link still without room is hidden (.nav-nofit) and the command
-   menu leads to its page. The "names" and "pickers" steps have no rule: they let the pickers'
-   own flex shrink (490-touch-header.css) narrow them, to 8rem and then to
-   4.5rem; nav-room.js measures the floors. */
+   menu leads to its page. The "names" step lets pickers narrow to 8rem.
+   The "pickers" step lets them flex down to 4.5rem (490-touch-header.css). */
 
 header.top .views a.nav-nofit { display: none; }
 
@@ -46,3 +45,12 @@ header.top .views a.nav-nofit { display: none; }
   header.top .bar[data-room~="labels"] > .cmdk-open { display: none; }
 }
 
+@media (min-width: 1440px) {
+  /* Tighten the control gaps while keeping the view links in place. */
+  header.top .bar[data-room~="names"] { column-gap: var(--space-1-5); }
+  header.top .bar[data-room~="names"] > h1 { margin-inline-end: calc(var(--space-2) - var(--space-1-5)); }
+  /* Flex shrink takes width from short pickers as well. Cap long pickers
+     at the names step's 8rem floor and let each short picker keep its width. */
+  header.top .bar[data-room~="names"]:not([data-room~="pickers"]) > label.filter:not(.closed-filter) { flex-shrink: 0; }
+  header.top .bar[data-room~="names"]:not([data-room~="pickers"]) > :is(#sprint-wrap, label.filter:not(.closed-filter)) > :is(select, .combo) { max-width: 8rem; }
+}
