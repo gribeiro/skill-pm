@@ -853,9 +853,11 @@ none runs, exit 1 after `--timeout`, default 300 seconds); its rules tell
 it to give that command a long enough timeout.
 
 **What differs from a Claude lead.** Said in one sentence on the squad's
-page and in `pm squad ps`: "This lead runs on Codex, which has no cost or
-turn cap: pm stops it only at its time limit (90 minutes)." `--budget`
-(and the QA cap) is stored and shown, not enforced; `--max-turns` does not
+page and in `pm squad ps`: "This lead runs on Codex: pm stops it at its
+budget of $20 a run (its own tokens at the registry's price plus its
+workers' cost, checked every 30 seconds) or at its time limit (90
+minutes)." With no budget: "This lead runs on Codex with no cost cap: pm
+stops it only at its time limit (90 minutes)." `--max-turns` does not
 apply; the time limit is `--max-minutes`, else the model's
 `options.max_minutes`, else 90, and a lead stopped at it ends with
 `stop_reason` `error`. Its cost is its log's tokens priced from the
@@ -864,6 +866,53 @@ registry (`options.price`), else "cost not known". Its log is `codex exec
 does, and the session totals (turns, denials) stay empty. No permission profile:
 `--trust` and `--allow` don't apply to a Codex lead (it runs with the
 user's full access, as a Codex worker does).
+
+**Its cost cap** (`pmtool/lead_cost_cap.py`). Codex has no
+`--max-budget-usd`, so pm enforces a Codex lead's `--budget` (or, for the
+QA squad, the project's QA cap) itself, from what it already reads, with
+no model in the loop:
+
+- *What counts:* what this run of the lead spent: its own tokens, read
+  from its log after the byte offset where the run started and priced
+  from the registry, plus the cost of each worker it launched with `pm
+  worker launch` during the run (the run's `run_start` event records
+  `lead_squad`): a Claude worker's `total_cost_usd`, a Codex worker's
+  tokens at its model's price. A running Claude worker counts what its
+  log has said so far.
+- *This run:* one launch, resume or wake, as a Claude lead's
+  `--max-budget-usd` holds for one `claude -p` process: a resume starts
+  again from zero, with the budget it was started with.
+- *Who notices:* the wrapper pm already runs around the lead
+  (`worker_wrap.py`, which holds the time limit) runs
+  `pmtool/lead_cost_check.py` every 30 seconds while the lead runs
+  (`--check`, `--check-every`). At the cap it stops the lead as at the
+  time limit (SIGTERM to its process group, SIGKILL after 10 seconds), the
+  exit record has `cost_cap` (what was spent), and the lead's
+  `stop_reason` is `budget`, a Claude lead's: "stopped at the budget cap
+  (pass a higher --budget)", or the QA cap's words for the QA squad. This
+  runs whether or not anyone runs a command or opens the board, so the cap
+  holds within 30 seconds of spending; the wrapper's check was chosen over
+  the board's poll, `pm squad ps` or the after-run check, which run only
+  when someone looks or after the lead ended. The after-run wake does not
+  run after such a stop. Workers already running keep running (they have
+  their own session, as when a lead is stopped by hand); their cost still
+  counts.
+- *Worker launches:* `pm worker launch` by the lead checks the same sum
+  first and, at the cap, is refused: "`pm worker launch SLUG` is refused:
+  squad NAME's lead has spent $X of its $Y budget this run (its own tokens
+  and its workers' cost), so pm stops it and starts no more of its
+  workers". Under a cap, a worker on a model whose cost pm can't count (a
+  Codex model with no price, a command runner) is refused too
+  (`pm_gate.LEAD_WORKER_UNPRICED`).
+- *No price:* a capped launch, resume or wake on a Codex model with no
+  price is refused before anything starts, in one sentence naming the
+  missing price and `pm model update MODEL --option 'price={...}'`. Only
+  the user, at a terminal, may run it anyway, with `--no-budget` and an
+  explicit `--max-minutes N` (then the time limit is all that stops it);
+  an agent is refused, as the QA cap refuses an agent's `--no-budget`.
+- *Shown:* `pm squad ps` and the squad's page add "This run spent $X of
+  its $Y budget ($A the lead's tokens, $B its N workers)." (`lead_host.spend`
+  in `GET /api/squads`).
 
 **Not checked with a real Codex.** The tests use a fake `codex`. The
 `resume <thread>` form after `exec`'s options follows the Codex CLI's

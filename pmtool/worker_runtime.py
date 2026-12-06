@@ -760,7 +760,7 @@ def cmd_launch(ctx, args):
         # transaction. The claim holds the slot while the runner starts.
         model_slots.check(conn, ctx.project, m["name"], slug)
         if lead is not None:
-            return lead_slots_refusal(conn, ctx.project, lead, slug)
+            return lead_slots_refusal(conn, ctx.project, lead, slug, m, fmt)
         return None
     with launch_claim.held(ctx.conn, ctx.project, "worker", slug,
                            still_free, model=m["name"]):
@@ -798,6 +798,9 @@ def cmd_launch(ctx, args):
                "brief_file": brief_file, "worktree": wt, "format": fmt,
                "argv": shown, "env_set": env_set}
         rec.update(route_extra)
+        if lead is not None and lead.get("squad"):
+            # Counted against its lead's cost cap (pmtool/lead_cost_cap.py).
+            rec["lead_squad"] = lead["squad"]
         with db.write_tx(ctx.conn):
             started = runs.start_run(
                 ctx.conn, ctx.project, slug, model=m["name"],
@@ -859,17 +862,24 @@ def _lead_check(ctx, t, dry_run=False):
     return actor
 
 
-def lead_slots_refusal(conn, project, actor, slug):
+def lead_slots_refusal(conn, project, actor, slug, m=None, fmt=None):
     """:func:`pmtool.pm_gate.lead_worker_refusal` with the lead's squad's
-    open runs (other than ``slug``'s) and its ``max_workers``."""
-    from pmtool import model_slots, pm_gate, squads
+    open runs (other than ``slug``'s) and its ``max_workers``, then a
+    Codex lead's cost cap (:func:`pmtool.lead_cost_cap.worker_refusal`:
+    spent; with the worker's registry row ``m`` and log format ``fmt``, a
+    worker whose cost pm can't count)."""
+    from pmtool import lead_cost_cap, model_slots, pm_gate, squads
     sq = squads.get_squad(conn, project, actor["squad"])
     if sq is None:
         return None
     busy = [r["slug"] for r in model_slots.open_runs(conn, project)
             if r.get("squad") == sq["name"] and r["slug"] != slug]
-    return pm_gate.lead_worker_refusal(actor, slug, sq["name"], busy,
-                                       sq["max_workers"])
+    why = pm_gate.lead_worker_refusal(actor, slug, sq["name"], busy,
+                                      sq["max_workers"])
+    if why is None and actor.get("role") == "lead":
+        why = lead_cost_cap.worker_refusal(conn, project, sq["name"], slug,
+                                           m, fmt)
+    return why
 
 
 def sandbox_setting(m, kind):
