@@ -493,6 +493,28 @@ class BoardStepRuleTest(EvidenceCase):
                          " recorded on port 8790, serve.log records a"
                          " served request")
 
+    def test_a_record_with_no_database_path_is_not_verified(self):
+        with open(os.path.join(self.t.pmhome, "serve.log"), "w") as f:
+            f.write('127.0.0.1 "GET / HTTP/1.1" 200 -\n')
+        self.serve(db=None)
+        self.assertEqual(self.step("board"), "works with limits: the"
+                         " trial's board was recorded on port 8790; its"
+                         " database could not be verified (serve.json"
+                         " names no db)")
+        path = os.path.join(self.t.pmhome, "serve.json")
+        with open(path) as f:
+            st = json.load(f)
+        del st["db"]
+        with open(path, "w") as f:
+            json.dump(st, f)
+        self.assertTrue(self.step("board").startswith(
+            "works with limits: "), self.step("board"))
+        # The trial's own database path still works.
+        self.serve(db=self.t.db)
+        self.assertEqual(self.step("board"), "works: the trial's board was"
+                         " recorded on port 8790, serve.log records a"
+                         " served request")
+
     def test_a_record_from_before_the_trial_or_another_db(self):
         self.serve(pid=os.getpid(), started="2026-01-04T10:00:00Z",
                    db="/x/other.db", port=8791)

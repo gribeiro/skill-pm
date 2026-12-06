@@ -21,6 +21,7 @@ import unittest
 from unittest import mock
 
 from pmtool import db, squad_grants, squad_types, squads
+from tests import repo_template
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_squads_list_rows import NO_OVERFLOW, Page, serve
 from tests.test_squad_new import GRANT, user_type
@@ -84,6 +85,7 @@ class SquadNewChromeTest(unittest.TestCase):
             conn.close()
         cls.db_path = path
         srv = serve(path, cls.addClassCleanup)
+        srv.repo_hint = repo_template.init_repo(os.path.join(tmp, "newsq"))
         cls.b = Page(cls.addClassCleanup, srv.url)
         cls.b.cdp.call("Runtime.enable")
         types, _ = squad_types.load_all(None)

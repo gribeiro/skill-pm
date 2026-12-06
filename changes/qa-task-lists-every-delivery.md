@@ -1,0 +1,2 @@
+section: Fixed
+- QA task for a big sprint: its detail names every delivered task (slug, title, merge sha) however many there are; when the done definitions don't all fit it says how many are left out, marks each, and names `pm qa delivered SPRINT`, a new read-only command that prints every delivered task with its done definition in full. The close output and `pm qa plan` show that command too (`qa.delivered_cmd`). A QA task created before keeps its detail: run `pm qa delivered` for the full list.

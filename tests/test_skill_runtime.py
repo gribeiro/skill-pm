@@ -12,9 +12,12 @@ every process a test starts is killed in its cleanup.
 import json
 import os
 import signal
+import subprocess
 import threading
 import time
+import tracemalloc
 from contextlib import closing
+from pathlib import Path
 from unittest import mock
 
 from pmtool import (codex_preflight, db, launch_claim, model_slots, server,
@@ -51,8 +54,7 @@ class SkillLaunchProfileTest(SkillRunCase):
             "-p", "--model", "fake-claude-model", "--max-turns", "40",
             "--output-format", "stream-json", "--verbose",
             "--permission-mode", "dontAsk", "--strict-mcp-config", "--tools",
-            "Read,Write,Edit,Glob,Grep,Bash", "--allowedTools", "Bash(pm *)",
-            "Read", "Write", "Edit", "Glob", "Grep"])
+            "Read,Write,Edit,Glob,Grep,Bash", "--allowedTools", "Bash(pm *)"])
         env = rec["env"]
         self.assertEqual(env["PM_AGENT"], "1")
         self.assertEqual(env["PM_SKILL_RUN"], str(run["id"]))
@@ -134,6 +136,33 @@ class SkillLaunchProfileTest(SkillRunCase):
         self.assertAlmostEqual(u["cost_usd"], 0.0084)
         self.assertEqual(skill_results.cost_label(u), "Estimated $0.0084")
 
+    def test_both_runners_resolve_read_folders_from_scratch(self):
+        root = Path(self.repo)
+        (root / "input").mkdir()
+        (root / "input" / "sample.txt").write_text("project input")
+        (root / "output").mkdir()
+        os.environ["FAKE_READ_FILE"] = "input/sample.txt"
+        self.pm_lines(["skill", "done", "--summary", "Read project input"])
+        for model in ("fx", "fc"):
+            with self.subTest(model=model):
+                self.add_job(model, model=model, read_folders=["input"],
+                             write_folders=["output"])
+                run = self.wait_state(self.start(model)["id"], ("succeeded", "failed"))
+                self.assertEqual(run["state"], "succeeded", run)
+                rec = self.records()[-1]
+                self.assertEqual(rec["cwd"], os.path.realpath(
+                    skill_runtime.scratch_dir(run["id"], 1)))
+                self.assertIn("Folders you may read: input", rec["brief"])
+                self.assertIn("Folders you may write: output", rec["brief"])
+                if model == "fc":
+                    argv = rec["argv"]
+                    settings = argv.index("--settings")
+                    self.assertEqual(argv[argv.index("--allowedTools") + 1:settings],
+                                     ["Bash(pm *)", "Edit(/%s/**)" % (root / "output")])
+                    self.assertEqual(json.loads(argv[settings + 1]), {
+                        "permissions": {"additionalDirectories": [
+                            str(root / "input"), str(root / "output")]}})
+
     def test_codex_without_price_is_cost_not_known(self):
         self.add_job(model="fx")
         self.pm_lines(["skill", "done", "--summary", "codex ok"])
@@ -189,11 +218,39 @@ class SkillOutcomeTest(SkillRunCase):
         self.assertEqual(skill_results.reason_text(run["reason"]),
                          "The agent did not send a result.")
 
-    def test_output_limit(self):
-        self.add_job()
-        os.environ["FAKE_MODE"] = "flood"
-        run = self.wait_state(self.start()["id"], "failed")
-        self.assertEqual(run["reason"], "stream_limit")
+    def test_long_codex_output_preserves_result_and_usage(self):
+        self.add_job(model="fx")
+        os.environ["FAKE_MODE"] = "long_output"
+        self.pm_lines(["skill", "done", "--summary", "ok"])
+        run = self.wait_state(self.start()["id"], ("succeeded", "failed"))
+        self.assertEqual(run["state"], "succeeded", run)
+        self.assertEqual(run["result"]["summary"], "ok")
+        self.assertEqual(run["usage"]["input_tokens"], 1000)
+        self.assertEqual(run["usage"]["output_tokens"], 50)
+        self.assertFalse(run["usage"]["partial"])
+
+    def test_supervisor_memory_stays_bounded_past_old_total_cap(self):
+        usage = Path(self.tmp) / "usage.json"
+        env = dict(os.environ, FAKE_MODE="heavy_output")
+        # Isolate the fake's process group from the test runner.
+        with subprocess.Popen([self.codex, "exec"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, env=env,
+                              start_new_session=True) as proc:
+            with mock.patch.object(skill_runtime, "usage_path", return_value=usage), \
+                    mock.patch.object(skill_runtime, "_end_children") as end_children:
+                tracemalloc.start()
+                try:
+                    rc = skill_runtime._supervise(
+                        self.conn, 0, 1, "", {"runner": "codex"}, proc)
+                    _, peak = tracemalloc.get_traced_memory()
+                finally:
+                    tracemalloc.stop()
+                end_children.assert_not_called()
+        self.assertEqual(rc, 0)
+        self.assertLess(peak, 1 << 20)
+        report = json.loads(usage.read_text())
+        self.assertEqual(report["input_tokens"], 1000)
+        self.assertFalse(report["partial"])
 
     def test_finalizer_settles_without_a_reader(self):
         self.add_job()

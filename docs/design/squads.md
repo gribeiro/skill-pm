@@ -434,7 +434,7 @@ every sprint). The build adds, per squad row (`squads-page-data`):
 | `ready_titles`, `running` | the tasks | titles for the sentence |
 | `last_active` | the lead log's mtime, else the squad's last event | |
 | `spend`: `{cost_usd, runs, turns, denials, denied, run_cost_usd, budget}` | `session_totals()` per run, summed; cached by (log path, size, mtime) | the board polls: never read a whole log on every poll |
-| `type`: `{name, origin, digest, default, usable, problem, acceptance, grants, ...}` | the pref `squad.<name>.type` (`squad_type_use.for_squads`, one statement for every squad) | in brief only: the type's text is a separate read, `GET /api/squad-types/<name>`, fetched when its disclosure opens (`squads-page-type`) |
+| `type`: `{name, origin, digest, default, usable, problem, acceptance, grants, ...}` | the pref `squad.<name>.type` (`squad_type_use.for_squads`, one statement for every squad) | in brief only: the type's text is a separate read, `GET /api/squad-types/<name>?project=...`, fetched when its disclosure opens (`squads-page-type`) |
 
 The words live in one module, `static/squad-state.js` (state key, word,
 tone, sentence parts, action), used by the list and the squad's page.
@@ -706,17 +706,16 @@ note:
   from, the digest, short with Copy, your acceptance, what it delivers,
   how it is reviewed, what it asks for) and its Lead, Worker and Done when
   text as plain text, fetched once per digest from
-  `GET /api/squad-types/<name>`. A type not accepted, changed since you
+  `GET /api/squad-types/<name>?project=...`. A type not accepted, changed since you
   accepted it, or asking for a tool the squad wasn't granted gets a line
   in `--error` where refusals show, with `pm squad type accept NAME` or
   `pm squad grant SQUAD web` and Copy (the board can't accept or grant); a
-  type only the repository has gets a muted line (the board can't see it)
-  with `pm squad type show NAME`. The disclosure is on the squad's page
-  only (the spike's follow-up 7), not on the list.
+  type whose status is unknown gets a line with `pm squad type show NAME`.
+  The disclosure is on the squad's page only (the spike's follow-up 7).
 - **Start and Resume know the type** (`lead-controls-know-the-type`): when
   the type would make the launch refuse (not accepted, changed, broken, a
-  grant missing; not a type the board can't see, which the launch from
-  the checkout may find), `lead_controls.type_refusal` `{reason, why,
+  grant missing), or when the checkout is unknown for a type the
+  repository could override, `lead_controls.type_refusal` `{reason, why,
   missing}` says so (from the row's `type`: its `problem` and
   `grants.missing`, no read of its own) and `can_start`/`can_resume` are
   false. The state and its action stay (a refused action is shown, not
@@ -728,9 +727,11 @@ note:
   are not about the type. The routes keep their own refusal. A message to
   such a stopped lead: the wake is refused the same way (a `squad_wake`
   that failed, its `why` naming the grant), and "Can't be woken" says it.
-- **Not done here:** a repository's file that overrides a built-in type's
-  name is still not seen by the board (it has no checkout), which shows
-  the built-in as usable and offers Start; the launch then refuses it.
+- **Repository overrides and the summary:** the squad rows and type
+  disclosure use the project's checkout to resolve types. When the board
+  cannot find it, the row gives `type.usable: null` and refusal reason
+  `type_unknown` for types other than `build`. The summary names squads
+  waiting for acceptance or a tool grant using the reason on the card.
 - **Small leftovers** (`squads-rows-small-leftovers`): a lead you stopped
   is "Stopped" even when a wake had failed before (the thread's top line
   says the same), not "Can't be woken"; a lead you stopped with nothing
