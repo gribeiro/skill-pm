@@ -638,3 +638,79 @@ class ScheduleLanTest(test_lan.LanCase):
                                           cookie=cookie, headers={"X-PM-Token": token})
             self.assertEqual((response.status, json.loads(data)),
                              (403, {"error": NETWORK_REFUSAL}))
+
+
+    def test_source_runs_are_hidden_from_schedule_reads_on_network(self):
+        project = test_lan.SECRET_PROJECT
+        with db.connect(self.dbfile) as conn:
+            job = add_costed_job(conn, project)
+            schedules.set_rule(conn, project, job["slug"],
+                               dict(revision=0, job_revision=1, rule=INTERVAL))
+            stamp = db.now()
+            with db.write_tx(conn):
+                def attempt(sources):
+                    run_id = conn.execute(
+                        "INSERT INTO skill_runs (project,job_id,job_revision,snapshot_json,"
+                        " state,started,updated,ended) VALUES (?,?,1,?,'succeeded',?,?,?)",
+                        (project, job["id"], skills.encode({"sources": sources}),
+                         stamp, stamp, stamp)).lastrowid
+                    attempt_id = conn.execute(
+                        "INSERT INTO skill_schedule_attempts (job_id,schedule_revision,"
+                        " schedule_generation,source,observed,outcome,run_id,budget_day,"
+                        " reserved_cents,charged_cents)"
+                        " VALUES (?,1,1,'now',0,'claimed',?,'2026-10-03',1,1)",
+                        (job["id"], run_id)).lastrowid
+                    return attempt_id, run_id
+
+                ordinary, ordinary_run = attempt([])
+                hidden, _ = attempt([{"id": 1}])
+                skipped = conn.execute(
+                    "INSERT INTO skill_schedule_attempts (job_id,schedule_revision,"
+                    " schedule_generation,source,observed,outcome,reason)"
+                    " VALUES (?,1,1,'clock',0,'skipped','user_skip')",
+                    (job["id"],)).lastrowid
+                newest, private_run = attempt([{"id": 1}])
+        conn.close()
+
+        cookie = self.cookie()
+        base = f"/api/skills/{project}"
+        job_url = base + "/jobs/weekly"
+        schedule_url = job_url + "/schedule"
+
+        def get(path, *, local=False, status=200):
+            response, data = self.request("GET", path, cookie=None if local else cookie,
+                                          port=self.srv.server_port if local else None)
+            self.assertEqual(response.status, status, data)
+            return json.loads(data)
+
+        self.assertEqual(get(f"{base}/runs/{private_run}", status=404),
+                         {"error": "Unknown saved job run."})
+        self.assertEqual(get(f"{base}/runs/{private_run}", local=True)["run"]["id"],
+                         private_run)
+        history_url = schedule_url + "/history"
+        local_history = get(history_url, local=True)
+        self.assertEqual([a["id"] for a in local_history["attempts"]],
+                         [newest, skipped, hidden, ordinary])
+        self.assertEqual(local_history["attempts"][0]["run_id"], private_run)
+
+        first = get(history_url + "?limit=1")
+        with self.subTest(read="history first page"):
+            self.assertEqual(first, {"attempts": [local_history["attempts"][1]],
+                                     "next_before": skipped})
+        second = get(f"{history_url}?limit=1&before={skipped}")
+        with self.subTest(read="history second page"):
+            self.assertEqual(second, {"attempts": [local_history["attempts"][-1]],
+                                      "next_before": None})
+            self.assertEqual(second["attempts"][0]["run_id"], ordinary_run)
+
+        self.assertEqual(get(schedule_url, local=True)["schedule"]["last_attempt"]["id"],
+                         newest)
+        for path in (schedule_url, job_url, base):
+            with self.subTest(read=path):
+                data = get(path)
+                if path == job_url:
+                    data = data["job"]
+                elif path == base:
+                    data = next(j for j in data["jobs"] if j["slug"] == "weekly")
+                self.assertEqual(data["schedule"]["last_attempt"],
+                                 local_history["attempts"][1])
