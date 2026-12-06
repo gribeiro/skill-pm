@@ -46,9 +46,9 @@
 // Needs you or Activity) had room to spare, so it took no step and showed
 // the mode switch, the live word and the command button where the Board
 // did not. The row is measured as the Board's (asBoard(): the page's
-// html.view-* class and those items' hiding lifted for the measure, within
-// the same task, so nothing is painted), and the view shows what the Board
-// shows at that width with that content.
+// html.view-* class, route-shell guard and those items' hiding lifted
+// within the same task, so nothing is painted). The view shows what the
+// Board shows at that width with that content.
 import { $, ALL, feature, hasSquads, state } from "/core.js";
 import { PHONE_QUERY } from "/phone.js";
 
@@ -73,6 +73,23 @@ function asBoard() {
   if (!views.length) return null;
   views.forEach(function (c) { root.classList.remove(c); });
   undo.push(function () { views.forEach(function (c) { root.classList.add(c); }); });
+  // route.js keeps Board-only controls out of the first paint on other
+  // routes. Those controls also need to be present for this measurement.
+  if (!root.hasAttribute("data-board-route")) {
+    root.setAttribute("data-board-route", "");
+    undo.push(function () { root.removeAttribute("data-board-route"); });
+  }
+  // Squads requires a project. The Board's picker also sizes itself for
+  // "All projects" when it has multiple projects.
+  if (state.view === "squads" && state.projects.length > 1) {
+    var sizer = bar().querySelector('label[for="project"] .combo-sizer');
+    if (sizer) {
+      var choice = document.createElement("span");
+      choice.textContent = "All projects";
+      sizer.append(choice);
+      undo.push(function () { choice.remove(); });
+    }
+  }
   function show(n, on) {
     if (!n || !n.hidden || !on) return;
     n.hidden = false;

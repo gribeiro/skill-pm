@@ -153,7 +153,7 @@ ALLOWED = [
      "program, Claude Code's command-line", FOUR),
     ("docs/hosts-checklist.md", 'roadmap goal "No part needs Claude"',
      "the roadmap goal's name"),
-    ("docs/hosts-checklist.md", "`trial-cli` on `claude`; none when",
+    ("docs/hosts-checklist.md", "uses `claude` when available",
      RUNNER),
     ("docs/hosts-checklist.md", "as the script says. Codex and Claude",
      CC),

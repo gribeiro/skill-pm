@@ -387,9 +387,12 @@ class TestMergeNoteInChrome(unittest.TestCase):
 
 ROW = """(() => { const bar = document.querySelector('header.top .bar');
   const vis = s => { const n = bar.querySelector(s); return !!n && n.getClientRects().length > 0 && n.getBoundingClientRect().width > 2; };
+  const links = [...bar.querySelectorAll('nav.views > a')];
+  const key = a => a.id || a.textContent.trim();
   return { room: bar.getAttribute('data-room') || '',
+           current: links.filter(a => a.getAttribute('aria-current') === 'page').map(key),
            items: ['.theme-switch', '.cmdk-open', '#live-text', '.inbox-label', '.triage-open-text', '.requests-label'].filter(vis),
-           links: [...bar.querySelectorAll('nav.views > a')].filter(a => a.getClientRects().length).map(a => a.id || a.textContent.trim()),
+           links: links.filter(a => a.getClientRects().length).map(key),
            over: document.documentElement.scrollWidth > innerWidth }; })()"""
 
 
@@ -412,41 +415,46 @@ class TestSameHeaderInChrome(unittest.TestCase):
     def setUpClass(cls):
         cls.b = Browser(cls)
 
-    def settled(self):
-        # The row after the page's late loads (counts, fonts) refit it: the
-        # same twice, half a second apart.
-        last, end = None, time.monotonic() + 10
+    def header_at(self, path):
+        b = self.b
+        b.go(path)
+        # The demo has Inbox and Triage badges and a Knowledge link. Wait
+        # for the asynchronous header content before comparing its fit.
+        b.wait("""(() => {
+            const shown = s => {
+                const n = document.querySelector(s);
+                return n && !n.hidden && n.textContent.trim();
+            };
+            return !!(shown('#inbox-open .count') && shown('#triage-open .count') &&
+                      shown('#requests-toggle') &&
+                      document.querySelector('nav.views a[href^="/kb"]'));
+        })()""", 30)
+        b.wait("import('/needs-ask-data.js').then(m => m.data.loaded)", 30)
+        last = None
+        end = time.monotonic() + 10
         while time.monotonic() < end:
-            got = self.b.js(ROW)
+            got = b.js(ROW)
             if got == last:
                 return got
             last = got
-            time.sleep(0.5)
-        return last
+            time.sleep(0.3)
+        self.fail(f"Header did not settle on {path}: {last}")
 
     def test_every_view_shows_the_boards_items(self):
         b = self.b
         for w in (1024, 1440, 1600):
             for touch in (False, True):
                 b.size(w, touch=touch)
-                b.go("/")
-                board = self.settled()
-                for path in ("/roadmap", "/squads", "/insights", "/inbox", "/triage", "/settings", "/kb"):
+                board = self.header_at("/")
+                self.assertFalse(board["over"], (w, touch, board))
+                for path in ("/roadmap", "/squads", "/insights", "/inbox", "/triage", "/settings", "/kb", "/skills"):
                     with self.subTest(w=w, touch=touch, path=path):
-                        b.go(path)
-                        got = self.settled()
-                        self.assertFalse(got["over"])
-                        if path == "/squads":
-                            # Not the same content: with several projects (this DB
-                            # has two) the Board's Project picker offers "All
-                            # projects", Squads' does not (a squad is one
-                            # project's), so its row can be narrower: never more
-                            # steps than the Board's.
-                            self.assertLessEqual(set(got["room"].split()), set(board["room"].split()), (path, got, board))
-                            continue
+                        got = self.header_at(path)
+                        self.assertFalse(got["over"], got)
                         self.assertEqual((got["room"], got["items"]), (board["room"], board["items"]), (path, got, board))
-                        # The Board's links, plus the page's own.
-                        self.assertLessEqual(set(got["links"]) - set(board["links"]), {"nav-insights"} if path == "/insights" else set())
+                        # An active view link stays visible even if it gives way on
+                        # the Board. All other links follow the Board's fit.
+                        self.assertEqual(set(got["links"]), set(board["links"]) | set(got["current"]), (path, got, board))
                         if w == 1440 and not touch and path == "/roadmap":
                             b.shot("nits-header-roadmap-1440")
 

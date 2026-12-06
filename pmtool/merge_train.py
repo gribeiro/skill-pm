@@ -93,6 +93,7 @@ except ImportError:  # pragma: no cover - not POSIX
 
 TRAIN_PREFIX = "pm-train/"
 TAIL_LINES = 30
+EVENT_TAIL_CHARS = 1000
 PRIORITY_RANK = {"P0": 0, "P1": 1, "P2": 2}
 
 
@@ -400,6 +401,7 @@ class _Train:
         self.runs = 0
         self.seconds = 0.0
         self.flaky = []
+        self.failed_runs = []
         self.machine = []
         import uuid
         self.tmp = tempfile.mkdtemp(prefix="pm-train-")
@@ -451,6 +453,7 @@ class _Train:
         return stack, dropped
 
     def test(self, sha):
+        """Return a failure record, or None when the tested prefix passes."""
         self.reset(sha)
         res = gitops._run_cmd(self.wt, self.test_cmd, self.timeout)
         self.runs += 1
@@ -460,7 +463,12 @@ class _Train:
             # Every passing run is of a prefix that gets merged.
             self.flaky = flaky.merge_lists(self.flaky,
                                            flaky.parse(res["output"]))
-        return res
+            return None
+        failure = dict(run=self.runs, sha=sha, returncode=res["returncode"],
+                       output_tail=_tail(res["output"]),
+                       **res.get("_failure", {"failed_tests": []}))
+        self.failed_runs.append(failure)
+        return failure
 
     def budget_left(self):
         return self.runs < self.max_runs
@@ -468,12 +476,6 @@ class _Train:
 
 def _drop(it, reason):
     return {"key": it["key"], "branch": it["branch"], "reason": reason}
-
-
-def _failed(it, res):
-    return dict(_drop(it, "tests_failed"), returncode=res["returncode"],
-                output_tail=_tail(res["output"]),
-                **res.get("_failure", {"failed_tests": []}))
 
 
 def run_train(repo, base, items, test_cmd=None,
@@ -485,8 +487,9 @@ def run_train(repo, base, items, test_cmd=None,
 
     Returns ``{head_before, head_after, merged: [{key, branch, sha}],
     dropped: [{key, branch, reason, ...}], tests: {runs, seconds,
-    max_runs, exhausted}, regenerated}``. ``regenerate`` (the pref
-    ``merge.regenerate``) runs after each merge of the stack. Raises
+    max_runs, exhausted, failed_runs?}, regenerated}``. Failed runs carry
+    their run number, tested SHA, exit code, test names and output tail.
+    The ``merge.regenerate`` command runs after each merge of the stack. Raises
     MergeError (nothing changed) when the main checkout is not clean on
     ``base`` or ``base`` moved meanwhile.
     """
@@ -524,30 +527,30 @@ def run_train(repo, base, items, test_cmd=None,
                 exhausted = True
                 dropped += [_drop(it, "untested") for it, _ in stack]
                 break
-            res = train.test(stack[-1][1])
-            if res["returncode"] == 0:
+            fail = train.test(stack[-1][1])
+            if fail is None:
                 accepted += stack
                 break
             # Bisect: prefix ``lo`` is known to pass (0 = what is already
             # accepted), prefix ``hi`` is known to fail.
-            lo, hi, fail = 0, len(stack), res
+            lo, hi = 0, len(stack)
             while hi - lo > 1:
                 if not train.budget_left():
                     exhausted = True
                     break
                 mid = (lo + hi) // 2
-                r = train.test(stack[mid - 1][1])
-                if r["returncode"] == 0:
+                failure = train.test(stack[mid - 1][1])
+                if failure is None:
                     lo = mid
                 else:
-                    hi, fail = mid, r
+                    hi, fail = mid, failure
             accepted += stack[:lo]
             if lo:
                 good = stack[lo - 1][1]
             if exhausted:
                 dropped += [_drop(it, "untested") for it, _ in stack[lo:]]
                 break
-            dropped.append(_failed(stack[lo][0], fail))
+            dropped.append(dict(_drop(stack[lo][0], "tests_failed"), **fail))
             pending = [it for it, _ in stack[lo + 1:]]
         tip = accepted[-1][1] if accepted else head
         if accepted:
@@ -562,7 +565,9 @@ def run_train(repo, base, items, test_cmd=None,
         "dropped": dropped,
         "tests": {"runs": train.runs, "seconds": round(train.seconds, 3),
                   "max_runs": max_runs, "exhausted": exhausted,
-                  **({"machine": train.machine} if train.machine else {})},
+                  **({"machine": train.machine} if train.machine else {}),
+                  **({"failed_runs": train.failed_runs}
+                     if train.failed_runs else {})},
         "flaky": train.flaky if accepted else [],
         "regenerated": [g for g in train.regenerated
                         if g["key"] in {it["key"] for it, _ in accepted}],
@@ -953,15 +958,28 @@ def _batch(ctx, args, root, base, tasks):
                 ctx, by_slug[d["slug"]], d["branch"], base, d)
             if d["kb_reminder"]:
                 lines.append("    " + d["kb_reminder"]["text"])
+    failed_runs = tests.get("failed_runs", ())
+    attributed = {d["run"] for d in dropped if d["reason"] == "tests_failed"}
+    for failure in failed_runs:
+        if failure["run"] not in attributed:
+            lines.append("  Test run %d failed (rc %s):"
+                         % (failure["run"], failure["returncode"]))
+            lines.extend(_failure_lines(failure))
     if merged or dropped:
+        batch_tests = dict(event_tests)
+        if failed_runs:
+            batch_tests["failed_runs"] = [
+                dict(failure,
+                     output_tail=failure["output_tail"][-EVENT_TAIL_CHARS:])
+                for failure in failed_runs]
         db.log_event(ctx.conn, ctx.project, "merge_batch", None, {
             "batch": batch_id, "base": base, "mode": mode,
             "head_before": r["head_before"], "head_after": r["head_after"],
             "merged": [m["slug"] for m in merged],
             "dropped": [{key: d[key] for key in
-                         ("slug", "reason", "failed_tests", "flaky")
+                         ("slug", "reason", "run", "failed_tests", "flaky")
                          if key in d} for d in dropped],
-            "tests": event_tests})
+            "tests": batch_tests})
     push = None
     if merged and proj.get("auto_push") and not args.no_push:
         pr = {"merge_sha": r["head_after"], "warnings": warnings}
@@ -999,19 +1017,24 @@ def _batch(ctx, args, root, base, tasks):
     return data, "\n".join(out)
 
 
+def _failure_lines(failure):
+    from pmtool import merge_test_failures
+    lines = []
+    if not failure["failed_tests"]:
+        lines.append(_indent(failure["output_tail"]))
+    lines.extend("      " + line for line in
+                 merge_test_failures.text_lines(failure))
+    return lines
+
+
 def _drop_line(d):
     s, why = d["slug"], d["reason"]
     if why == "conflict":
         return "%s: conflicts in %s" % (s, _files(d["files"]))
     if why == "tests_failed":
-        from pmtool import merge_test_failures
-        lines = ["%s: tests failed (rc %s) with it on the batch:"
-                 % (s, d["returncode"])]
-        if not d["failed_tests"]:
-            lines.append(_indent(d["output_tail"]))
-        lines.extend("      " + line for line in
-                     merge_test_failures.text_lines(d))
-        return "\n".join(lines)
+        head = ("%s: tests failed (rc %s) with it on the batch:"
+                % (s, d["returncode"]))
+        return "\n".join([head] + _failure_lines(d))
     if why == "untested":
         return "%s: not tested (test-run budget used up); merge it again" % s
     if why == "no_branch":

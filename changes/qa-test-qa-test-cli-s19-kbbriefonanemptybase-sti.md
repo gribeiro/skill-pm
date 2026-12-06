@@ -1,0 +1,2 @@
+section: Fixed
+- QA test `qa.test_cli_s19.KbBriefOnAnEmptyBase` checks the brief on a new project's knowledge base against the fenced worker report (since kb-records-itself, 71fd9c14) instead of the old manual `pm kb attempt` and `pm kb outcome` lines. It checks each reader's own instructions apart from the setup page, and a new case hands a report to `pm run finish --report` and finds the entry recorded.
