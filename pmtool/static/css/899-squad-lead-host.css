@@ -1,0 +1,12 @@
+/* Where a squad's lead runs, in its page's lead panel (squad-lead-host.js):
+   the host line, a Codex lead's limits, its transcript's path and the Lead
+   model select with Save. Structural only: the panel's tokens apply. */
+.sq-lead-host { margin-top: var(--space-1); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.sq-lead-host[hidden], .sq-lead-host > [hidden] { display: none; }
+.sq-lead-host > p { margin: 0; max-width: 90ch; overflow-wrap: anywhere; }
+.sq-lead-model { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.sq-lead-model select { width: auto; flex: 0 1 18em; min-width: 0; min-height: 24px; }
+.sq-lead-model button { min-height: 24px; }
+@media (pointer: coarse) {
+  .sq-lead-model select, .sq-lead-model button { min-height: 44px; }
+}

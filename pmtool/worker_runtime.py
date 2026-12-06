@@ -547,6 +547,9 @@ def cmd_launch(ctx, args):
     if t.get("owner") == "you":
         raise cli.PMError("task %s is owned by you (the user is holding it)"
                           % slug)
+    # A squad lead runs workers for its own squad's tasks only, within the
+    # squad's max_workers (pmtool/pm_gate.py, lead_worker_refusal).
+    lead = _lead_check(ctx, t, args.dry_run)
     if t.get("squad"):
         # As pm squad launch: an archived squad's work waits for a restore.
         from pmtool import squads
@@ -562,6 +565,15 @@ def cmd_launch(ctx, args):
     name = args.model or routed["model"] or proj.get("worker_model") or \
         "opus"
     m = model_registry.get(ctx.conn, name)
+    instead = None
+    if not args.model and not args.runner:
+        # A Codex lead can't use a host's sub-agent tool: such a task runs
+        # on the lead's own model (pmtool/squad_lead_codex.py).
+        from pmtool import squad_lead_codex
+        instead = squad_lead_codex.worker_model_for_lead(m)
+        if instead:
+            name, m = instead, model_registry.get(ctx.conn, instead)
+            route_extra = dict(route_extra, lead_model=instead)
     if not m["enabled"]:
         raise cli.PMError("model %r is disabled (pm model enable %s)"
                           % (name, name))
@@ -713,6 +725,13 @@ def cmd_launch(ctx, args):
     # worktree's code (pmtool/agent_guard.py).
     from pmtool import agent_guard
     exe = agent_guard.which(argv0, explicit_var(m, kind))
+    if lead is not None and not lead.get("squad"):
+        # A lead with no PM_SQUAD never starts a worker; refused here,
+        # after the agent guard, so its refusal of an agent's own
+        # PM_ALLOW_REAL_AGENT=1 is the one said (_lead_check).
+        from pmtool import pm_gate
+        raise cli.PMError(pm_gate.lead_worker_refusal(lead, slug,
+                                                      t.get("squad")))
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
                           "%s, runner %s)" % (argv0, m["name"], kind))
@@ -740,6 +759,8 @@ def cmd_launch(ctx, args):
         # This check and the reservation in the claim share a write
         # transaction. The claim holds the slot while the runner starts.
         model_slots.check(conn, ctx.project, m["name"], slug)
+        if lead is not None:
+            return lead_slots_refusal(conn, ctx.project, lead, slug)
         return None
     with launch_claim.held(ctx.conn, ctx.project, "worker", slug,
                            still_free, model=m["name"]):
@@ -801,12 +822,54 @@ def cmd_launch(ctx, args):
                 "  worktree: %s\n  transcript: %s"
                 % (slug, m["name"], pid, started["run"], kind, wt,
                    transcript))
+        if instead:
+            info["lead_model"] = instead
+            text += ("\n  on your own model %s: its routed model %s runs "
+                     "only through a host's sub-agent tool"
+                     % (instead, route_extra.get("routed_model")))
         if sandbox is not None:
             from pmtool import codex_sandbox
             shown_lines = codex_sandbox.lines(sandbox) if \
                 sandbox == codex_sandbox.DEFAULT else ["sandbox: " + sandbox]
             text += "".join("\n  " + x for x in shown_lines)
         return info, text
+
+
+def _lead_check(ctx, t, dry_run=False):
+    """For a squad lead (:func:`pmtool.hosts.detect`): refuse a task
+    outside its squad, or a launch past the squad's ``max_workers``
+    (:func:`pmtool.pm_gate.lead_worker_refusal`); returns the lead's actor
+    (checked again under the launch claim), or None for anyone else.
+
+    A lead with no ``PM_SQUAD`` is refused by a dry run here, and by a
+    real launch in :func:`cmd_launch` just after the agent guard
+    (``agent_guard.which``): the guard's refusal of an agent that set
+    ``PM_ALLOW_REAL_AGENT=1`` itself must not be pre-empted."""
+    from pmtool import hosts, pm_gate
+    if hosts.role_of() != "lead":
+        return None
+    actor = hosts.detect()
+    if not actor.get("squad") and not dry_run:
+        return actor
+    why = pm_gate.lead_worker_refusal(actor, t["slug"], t.get("squad"))
+    if why is None and not dry_run:
+        why = lead_slots_refusal(ctx.conn, ctx.project, actor, t["slug"])
+    if why:
+        raise cli.PMError(why)
+    return actor
+
+
+def lead_slots_refusal(conn, project, actor, slug):
+    """:func:`pmtool.pm_gate.lead_worker_refusal` with the lead's squad's
+    open runs (other than ``slug``'s) and its ``max_workers``."""
+    from pmtool import model_slots, pm_gate, squads
+    sq = squads.get_squad(conn, project, actor["squad"])
+    if sq is None:
+        return None
+    busy = [r["slug"] for r in model_slots.open_runs(conn, project)
+            if r.get("squad") == sq["name"] and r["slug"] != slug]
+    return pm_gate.lead_worker_refusal(actor, slug, sq["name"], busy,
+                                       sq["max_workers"])
 
 
 def sandbox_setting(m, kind):
@@ -935,6 +998,14 @@ def _require_state(ctx, slug):
 
 def cmd_stop(ctx, args):
     slug, st = _require_state(ctx, args.slug)
+    from pmtool import hosts, pm_gate
+    if hosts.role_of() == "lead":  # its own squad's workers only
+        why = pm_gate.lead_worker_refusal(
+            hosts.detect(), slug, db.get_task(ctx.conn, ctx.project,
+                                              slug).get("squad"),
+            command="pm worker stop")
+        if why:
+            raise cli.PMError(why)
     pid = st.get("pid")
     out = {"slug": slug, "pid": pid, "run": st.get("run"), "signals": []}
     if st.get("alive"):

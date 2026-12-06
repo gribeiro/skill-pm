@@ -233,8 +233,13 @@ def cmd_squad_update(ctx, args):
     if args.clear_lead:
         fields["lead_session"] = None
         fields["lead_pid"] = None
-    if not fields and args.type is None:
+    lead_model = getattr(args, "lead_model", None)
+    if not fields and args.type is None and lead_model is None:
         raise ValueError("nothing to update; pass at least one field option")
+    if lead_model is not None:  # refused before anything changes
+        from pmtool import squad_lead_codex
+        squads._require(ctx.conn, ctx.project, args.name)
+        squad_lead_codex.check(ctx.conn, lead_model)
     if args.type is not None:  # refused before anything changes
         from pmtool import squad_type_use
         squad_type_use.check_settable(args.type, ctx.repo, ctx.conn,
@@ -250,7 +255,17 @@ def cmd_squad_update(ctx, args):
         sq = _set_type(ctx, sq["name"], args.type)
     else:
         sq = _with_type(ctx, [sq])[0]
-    return sq, "updated squad " + fmt_squad(sq) + _type_note(sq)
+    note = ""
+    if lead_model is not None:
+        from pmtool import squad_lead_codex as lc
+        value = lc.set_lead_model(ctx.conn, ctx.project, sq["name"],
+                                  lead_model)
+        host = lc.host_of(ctx.conn, value or sq["worker_model"])[0]
+        sq = dict(sq, lead_model=value, lead_host=host)
+        note = ("\n  lead model: %s (its next launch runs on %s)"
+                % (value or "none set: the worker model %s" %
+                   sq["worker_model"], lc.HOST_LABELS[host]))
+    return sq, "updated squad " + fmt_squad(sq) + _type_note(sq) + note
 
 
 def cmd_squad_remove(ctx, args):
@@ -261,6 +276,8 @@ def cmd_squad_remove(ctx, args):
     squad_type_use.forget(ctx.conn, ctx.project, r["squad"]["name"])
     from pmtool import squad_grants  # nor its grants
     squad_grants.forget(ctx.conn, ctx.project, r["squad"]["name"])
+    from pmtool import squad_lead_codex  # nor its lead model
+    squad_lead_codex.forget(ctx.conn, ctx.project, r["squad"]["name"])
     text = "removed squad %s" % r["squad"]["name"]
     if r["unassigned"]:
         text += "; unassigned %s" % ", ".join(r["unassigned"])
@@ -398,6 +415,11 @@ def register(sub):
     u.add_argument("--max-workers", dest="max_workers", type=int,
                    metavar="N")
     u.add_argument("--worker-model", dest="worker_model", metavar="NAME")
+    u.add_argument("--lead-model", dest="lead_model", metavar="NAME|-",
+                   help="the model the lead runs on at its next launch (a "
+                        "model on the codex runner runs it as a headless "
+                        "codex exec session); - clears it (the lead runs "
+                        "on --worker-model)")
     u.add_argument("--type", metavar="TYPE",
                    help="the squad's type: one of pm's built-in types or "
                         "one you accepted (pm squad type list)")
