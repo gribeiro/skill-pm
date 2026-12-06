@@ -3,14 +3,14 @@
 import json
 import os
 
-from pmtool import db, prefs
+from pmtool import db, lan_rules, prefs
 from pmtool.routes import HTTPError, route
 
 EVENTS_DEFAULT_LIMIT = 100
 EVENTS_MAX_LIMIT = 500
 # Events logged under no project that every project's board shows: global
 # preference writes and pm update's ``app_update`` (pmtool/update.py).
-GLOBAL_KINDS = prefs.EVENT_KINDS + ("app_update",)
+GLOBAL_KINDS = prefs.EVENT_KINDS + ("app_update", "skill_source_change")
 
 
 @route("GET", "info", doc="""{pid, db, url, build, code, self_restart} of
@@ -72,7 +72,12 @@ def events(req):
                 EVENTS_MAX_LIMIT)
     since = int_param(query, "since", None)
     skip = [k for k in (query.get("skip") or "").split(",") if k][:100]
+    local = lan_rules.this_computer(req)
+    if not local:
+        skip.append("skill_source_change")
     glob = GLOBAL_KINDS if project else ()
+    if not local:
+        glob = tuple(kind for kind in glob if kind != "skill_source_change")
     # The board's All projects leaves out hidden projects (settings-hide-
     # projects); latest_id still counts every event.
     unseen = (db.hidden_projects(conn)
