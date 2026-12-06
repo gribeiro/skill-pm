@@ -522,31 +522,75 @@ class KbBriefOnAnEmptyBase(_W):
     """A new project's knowledge base holds only pm's own setup page: the
     brief still tells every reader how to record."""
 
+    START, END = "<<<PM-KB-REPORT:1>>>", "<<<END-PM-KB-REPORT>>>"
+
+    def how_to(self, role):
+        """The "How to use it" part of the brief for ``role``, apart from
+        the setup page (which itself mentions ``pm kb add``)."""
+        b = self.w.uj("kb", "brief", "--task", "widget", "--for", role)
+        text = b["text"]
+        self.assertNotIn("0 of 0", text)
+        # The setup page is the one entry each brief carries.
+        self.assertEqual([e["slug"] for e in b["entries"]], ["setup"])
+        self.assertIn("How to use it", text)
+        return text[text.index("How to use it"):]
+
     def test_setup_page_only_and_every_reader_told_how_to_record(self):
         entries = self.w.uj("kb", "list")["entries"]
         self.assertEqual([(e["slug"], e["kind"], e["attempts"])
                           for e in entries], [("setup", "page", 0)])
         self.user("task", "add", "widget", "Add a widget exporter",
                   "--detail", "Export widgets as CSV.")
-        for role in ("worker", "lead", "pm", "qa"):
+        # A worker is told what is worth recording and to end its final
+        # message with the fenced report pm reads (since kb-records-itself,
+        # 71fd9c14, there is no manual pm kb attempt / outcome to run).
+        with self.subTest(role="worker"):
+            how = self.how_to("worker")
+            self.assertIn("a cause that will come back", how)
+            self.assertIn("End your final message with this fenced "
+                          "knowledge base report", how)
+            self.assertIn("pm records it", how)
+            fence = how[how.index("```text"):]
+            self.assertLess(fence.index(self.START), fence.index(self.END))
+            example = fence[fence.index(self.START):fence.index(self.END)]
+            for s in ("\nENTRY ", "\nNEW ", "\nDiagnosis: ", "\nChange: ",
+                      "\nResult: held", "\nResult: unchecked"):
+                self.assertIn(s, example)
+            self.assertNotIn("pm kb attempt", how)
+            self.assertNotIn("pm kb outcome", how)
+        # The PM and a lead hand a sub-agent's report to pm, unchanged.
+        for role in ("lead", "pm"):
             with self.subTest(role=role):
-                b = self.w.uj("kb", "brief", "--task", "widget", "--for", role)
-                text = b["text"]
-                self.assertIn("pm kb add", text)
-                self.assertIn("a cause that will come back", text)
-                self.assertNotIn("0 of 0", text)
-        worker = self.w.uj("kb", "brief", "--task", "widget", "--for",
-                           "worker")["text"]
-        for s in ("pm kb attempt ENTRY --change",
-                  "pm kb outcome ENTRY N worked|failed|mixed|unknown",
-                  "It is a claim until someone else observes it"):
-            self.assertIn(s, worker)
-        pm = self.w.uj("kb", "brief", "--task", "widget", "--for",
-                       "pm")["text"]
-        self.assertIn("also one that recorded nothing", pm)
-        # The setup page is the one entry each brief carries.
-        b = self.w.uj("kb", "brief", "--task", "widget", "--for", "worker")
-        self.assertEqual([e["slug"] for e in b["entries"]], ["setup"])
+                how = self.how_to(role)
+                self.assertIn("kb brief --task widget", how)
+                self.assertIn("pm run finish --report FILE", how)
+        # QA records what it finds itself.
+        with self.subTest(role="qa"):
+            how = self.how_to("qa")
+            self.assertIn("a cause that will come back", how)
+            self.assertIn("kb add SLUG", how)
+            self.assertIn("kb confirm ENTRY N", how)
+
+    def test_a_worker_report_on_an_empty_base_is_recorded(self):
+        """The report the brief asks for, handed to pm run finish, becomes
+        an unreviewed entry linked to the task: findings get recorded."""
+        self.user("task", "add", "widget", "Add a widget exporter",
+                  "--detail", "Export widgets as CSV.")
+        self.pm("run", "start", "widget", "--model", "opus")
+        report = os.path.join(self.w.tmp, "report.txt")
+        with open(report, "w", encoding="utf-8") as f:
+            f.write("Done.\n\n```text\n%s\nNEW CSV export drops the header "
+                    "row\nDiagnosis: The writer skips row zero.\nChange: "
+                    "Wrote the header first.\nResult: held\n%s\n```\n"
+                    % (self.START, self.END))
+        self.pm("run", "finish", "widget", "--outcome", "ok",
+                "--report", report)
+        new = [e for e in self.w.uj("kb", "list")["entries"]
+               if e["slug"] != "setup"]
+        self.assertEqual(len(new), 1, new)
+        self.assertEqual(new[0]["title"], "CSV export drops the header row")
+        self.assertIn("unreviewed", new[0]["tags"])
+        self.assertIn("widget", new[0]["tasks"])
 
 
 # ---------------------------------------------------------- squad archive
