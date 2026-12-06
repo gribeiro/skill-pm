@@ -351,11 +351,15 @@ class PluginsDocFreeze(S10Case):
                                  "release candidate").strip(),
                          "demo is frozen: release candidate")
         self.task_branch("fix-login")
+        self.assertEqual(self.j("task", "show", "fix-login")["status"],
+                         "review")
+        base = self.git(self.repo, "rev-parse", "main")
         err = self.fails("merge", "fix-login", "--no-push", "--no-serve")
         self.assertIn("merge refused by plugin freeze: demo is frozen "
                       "(release candidate); run `pm freeze off` to thaw", err)
+        self.assertEqual(self.git(self.repo, "rev-parse", "main"), base)
         self.assertEqual(self.j("task", "show", "fix-login")["status"],
-                         "in_progress")
+                         "review")
         self.assertEqual(self.pm("freeze", "off").strip(),
                          "demo is not frozen")
         self.pm("merge", "fix-login", "--no-push", "--no-serve")

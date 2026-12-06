@@ -379,6 +379,9 @@ class MergeLockPerTarget(S10Case):
     def test_same_target_excludes(self):
         self.task_branch("a")
         self.task_branch("b")
+        # Finishing the worker run hands the task back in Review.
+        self.assertEqual(self.status("b"), "review")
+        base = self.git(self.repo, "rev-parse", "main")
         pa = self.merge("a")
         self.wait_for(lambda: self.started() == 1, 60, "merge a's tests")
         with open(os.path.join(self.home, "merge-demo-main.lock")) as f:
@@ -387,7 +390,9 @@ class MergeLockPerTarget(S10Case):
         self.assertIn("another `pm merge` into main is running", err)
         self.assertIn("pass --wait", err)
         self.assertRegex(err, r"pid \d+ since")
-        self.assertEqual(self.status("b"), "in_progress")
+        self.assertEqual(self.started(), 1)
+        self.assertEqual(self.git(self.repo, "rev-parse", "main"), base)
+        self.assertEqual(self.status("b"), "review")
         self.go()
         self.done(pa)
         self.pm("merge", "b", "--no-push", "--no-serve")
