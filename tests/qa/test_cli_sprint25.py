@@ -25,7 +25,7 @@ Result: held
 """
 
 
-class Sprint25CLI(unittest.TestCase):
+class Sprint25Fixture(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="s25-")
         self.addCleanup(folder.cleanup)
@@ -143,6 +143,14 @@ else:
                           "--trial", str(trial), "--host", "codex", "--json")
         return {step["n"]: step["result"] for step in json.loads(result.stdout)["steps"]}
 
+    def trial_pm(self, trial, *args, **kwargs):
+        env = {"PM_CODEX_BIN": str(self.fake)}
+        env.update(kwargs.pop("env", {}))
+        return self.cmd(str(trial / "bin/pm"), *args, cwd=trial / "project",
+                        env=env, **kwargs)
+
+
+class Sprint25CLI(Sprint25Fixture):
     def test_trial_project_prompt_and_home_status(self):
         report = self.trial("trial")
         trial = self.root / "trial"
@@ -387,3 +395,296 @@ else:
         self.assertTrue(any(e["kind"] == "run_start" and e["host_session"] == "codex:qa-pm"
                             for e in events), events)
         self.assertTrue(any(e["kind"] == "role_refused" for e in events), events)
+
+    @unittest.expectedFailure
+    def test_trial_default_omits_model_from_codex_exec(self):
+        self.trial("default-trial", "--host", "claude-code")
+        trial = self.root / "default-trial"
+        model = json.loads((trial / "trial.json").read_text())["cli_model_name"]
+        self.trial_pm(trial, "task", "add", "probe", "Trial worker", "--model", model)
+        result = self.trial_pm(trial, "--json", "worker", "launch", "probe",
+                               "--brief", str(self.brief), "--dry-run")
+        self.assertNotIn("--model", json.loads(result.stdout)["argv"])
+
+    def test_trial_explicit_model_and_host_specific_plan(self):
+        claude = self.fake.with_name("claude")
+        claude.write_text("#!/bin/sh\nexit 97\n")
+        claude.chmod(0o755)
+        self.trial("mixed-trial", "--host", "claude-code")
+        mixed = self.root / "mixed-trial"
+        meta_file = mixed / "trial.json"
+        meta = json.loads(meta_file.read_text())
+        self.assertFalse(meta["allow_real_agent"])
+        self.assertEqual(meta["step9"]["codex"], {"runner": "claude", "model": "opus"})
+        self.assertEqual(meta["step9"]["claude-code"], {"runner": "codex", "model": MODEL})
+        for host, phrases in {
+            "codex": ("task 3 to start as a sub-agent", "--model opus", "--runner claude"),
+            "claude-code": ("Expect task 3 to start through", "on the codex runner"),
+        }.items():
+            prompt = (mixed / f"prompt-{host}.txt").read_text()
+            for phrase in ("route --sprint --json", "launch.how", "launch.why",
+                           "Data folder and its database must be inside", *phrases):
+                self.assertIn(phrase, prompt)
+        self.assertIn("opt-in was not given", self.report_steps(mixed)[9])
+        meta["step9"]["codex"] = None
+        meta_file.write_text(json.dumps(meta))
+        self.assertIn("no worker launch was expected", self.report_steps(mixed)[9])
+
+        self.trial("explicit-trial", "--cli-model", "qa-explicit")
+        explicit = self.root / "explicit-trial"
+        self.trial_pm(explicit, "task", "add", "probe", "Trial worker",
+                      "--model", "trial-cli")
+        result = self.trial_pm(explicit, "--json", "worker", "launch", "probe",
+                               "--brief", str(self.brief), "--dry-run")
+        argv = json.loads(result.stdout)["argv"]
+        self.assertEqual(argv[argv.index("--model") + 1], "qa-explicit")
+        explicit_default = self.trial_pm(
+            explicit, "model", "add", "qa-native-default", "--preset", "codex")
+        self.assertIn("qa-native-default", explicit_default.stdout)
+        result = self.trial_pm(explicit, "--json", "worker", "launch", "probe",
+                               "--model", "qa-native-default",
+                               "--brief", str(self.brief), "--dry-run")
+        self.assertNotIn("--model", json.loads(result.stdout)["argv"])
+
+    def test_run_start_respects_the_plan_before_creating_a_run(self):
+        self.model()
+        slugs = ("launch-plan", "no-plan", "override", "terminal")
+        for slug in slugs:
+            self.add(slug, "--model", MODEL)
+        host = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "qa-s25"}
+        self.pm("pm", "claim", env=host)
+        plan = self.j("route", "launch-plan", env=host)["launch"]
+        self.assertEqual(plan["how"], "worker_launch")
+        refused = self.pm("run", "start", "launch-plan", rc=2, env=host)
+        self.assertIn(f"launch-plan is routed to {MODEL}: start it with {plan['command']}",
+                      refused.stderr)
+        missing = {**host, "PM_CODEX_BIN": "/nonexistent/codex",
+                   "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"}
+        plan = self.j("route", "no-plan", env=missing)["launch"]
+        self.assertEqual(plan["how"], "none")
+        refused = self.pm("run", "start", "no-plan", rc=2, env=missing)
+        self.assertIn(f"no-plan is routed to {MODEL}, which can't start here: {plan['why']}",
+                      refused.stderr)
+        for slug in slugs[:2]:
+            self.assertEqual(self.j("run", "list", slug)["runs"], [])
+        selected = self.j("run", "start", "override", "--model", "opus",
+                          "--note", "QA selected Opus", env=host)
+        self.assertEqual(selected["model"], "opus")
+        self.assertEqual(selected["note"], "QA selected Opus")
+        selected = self.j("run", "start", "no-plan", "--as-subagent",
+                          "--note", "QA selected session model", env=missing)
+        self.assertEqual(selected["runner"], "subagent")
+        self.assertEqual(selected["note"], "QA selected session model")
+        self.assertEqual(self.j("run", "start", "terminal")["model"], MODEL)
+
+    def test_run_start_and_launch_compete_for_the_same_slot(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        self.model()
+        self.pm("project", "slots", MODEL, "1")
+        for slug in ("terminal-race", "wrapper-race"):
+            self.add(slug, "--model", MODEL)
+        barrier = Barrier(2)
+
+        def start(*args):
+            barrier.wait(timeout=5)
+            return subprocess.run(
+                [str(ROOT / "bin/pm"), "-p", "qa", *args], cwd=self.repo,
+                env={**self.env, "S25_MODE": "no-commit"}, text=True,
+                capture_output=True, timeout=20)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            terminal = pool.submit(start, "run", "start", "terminal-race")
+            wrapper = pool.submit(start, "worker", "launch", "wrapper-race",
+                                  "--brief", str(self.brief), "--max-minutes", "1")
+            results = [terminal.result(), wrapper.result()]
+        self.assertCountEqual([r.returncode for r in results], [0, 2], results)
+        refused = next(r for r in results if r.returncode)
+        self.assertIn("1 of 1 worker slots in use", refused.stderr)
+        self.assertIn(MODEL, refused.stderr)
+        if results[1].returncode == 0:
+            self.wait("--timeout", "8")
+        runs = [self.j("run", "list", slug)["runs"]
+                for slug in ("terminal-race", "wrapper-race")]
+        self.assertCountEqual(list(map(len, runs)), [1, 0])
+
+        self.pm("project", "slots", MODEL, "-")
+        for slug in ("shared-one", "shared-two"):
+            self.add(slug, "--model", MODEL)
+            self.pm("run", "start", slug)
+
+    def test_hold_shows_shared_and_named_pools(self):
+        self.model()
+        self.pm("sprint", "add", "Pool QA")
+        self.pm("sprint", "start", "Pool QA")
+        self.pm("project", "slots", MODEL, "2")
+        for slug, model in (("shared-ready", "opus"), ("named-ready", MODEL),
+                            ("named-active", MODEL)):
+            self.add(slug, "--sprint", "Pool QA", "--model", model)
+        self.pm("task", "move", "named-active", "in_progress")
+        self.pm("run", "start", "named-active")
+        lines = self.pm("pm", "hold").stdout.splitlines()
+        shared = next(i for i, line in enumerate(lines) if "shared-ready" in line)
+        named = next(i for i, line in enumerate(lines) if "named-ready" in line)
+        self.assertLess(shared, named)
+        self.assertIn("3 of 3 shared slots free", lines[shared])
+        self.assertIn(f"1 of 2 {MODEL} slots free", lines[named])
+        self.assertEqual(self.pm("status").stdout.lower()
+                         .count("start a worker on each free slot now"), 1)
+        self.pm("project", "slots", MODEL, "-")
+        hold = self.pm("pm", "hold").stdout
+        self.assertIn("2 of 3 worker slots free", hold)
+        self.assertIn("shared-ready", hold)
+        self.assertIn("named-ready", hold)
+
+    def test_rework_and_latest_verdict_through_cli(self):
+        self.pm("sprint", "add", "Verdict QA")
+        self.pm("sprint", "start", "Verdict QA")
+        histories = {
+            "rerecorded": ("ok", "ok"),
+            "retried": ("failed", "ok", "ok"),
+            "abandoned": ("abandoned", "ok"),
+        }
+        for slug, outcomes in histories.items():
+            self.add(slug, "--sprint", "Verdict QA")
+            self.pm("task", "move", slug, "in_progress")
+            for outcome in outcomes:
+                self.pm("run", "start", slug)
+                self.pm("run", "finish", slug, "--outcome", outcome, "--no-move",
+                        "--verdict", f"QA verdict for {outcome}")
+        stats = self.j("stats", "--sprint", "Verdict QA")
+        self.assertCountEqual(stats["reworked"], ["retried", "abandoned"])
+        before = self.j("run", "list", "retried")["runs"]
+        self.pm("run", "finish", "retried", "--replace-verdict",
+                "--verdict", "QA approval corrected")
+        after = self.j("run", "list", "retried")["runs"]
+        self.assertEqual(after, [*before[:-1], {**before[-1], "verdict": "QA approval corrected"}])
+        events = self.j("log", "--task", "retried")["events"]
+        changed, = [e["data"] for e in events if e["kind"] == "run_verdict"]
+        self.assertEqual(changed, {"run": before[-1]["run"], "verdict": "QA approval corrected"})
+        found = self.j("insights", "--window", "all", "--all")["findings"]
+        sent_back, = [f for f in found if f["kind"] == "sent_back"]
+        self.assertIn("QA verdict for failed", str(sent_back))
+        self.assertNotIn("QA approval corrected", str(sent_back))
+
+    @unittest.expectedFailure
+    def test_non_pm_host_passes_update_gate_outside_project(self):
+        plain = self.root / "plain"
+        plain.mkdir()
+        host = {"CODEX_THREAD_ID": "qa-s25-observer"}
+        allowed = self.cmd(str(ROOT / "bin/pm"), "update", cwd=plain, env=host, rc=1)
+        self.assertIn("not installed", allowed.stderr)
+
+    def test_update_gate_still_refuses_worker_lead_and_subagent(self):
+        plain = self.root / "plain"
+        plain.mkdir()
+        for role in ({"PM_AGENT": "1", "PM_WORKER_TASK": "task"},
+                     {"PM_AGENT": "1", "PM_SQUAD": "qa"},
+                     {"PM_PARENT_SESSION": "codex:qa-parent"}):
+            with self.subTest(role=role):
+                self.cmd(str(ROOT / "bin/pm"), "update", cwd=plain,
+                         env={"CODEX_THREAD_ID": "qa-s25-child", **role},
+                         rc=2)
+
+    def test_trial_report_checks_records_of_review_and_a_wait(self):
+        trial = self.make_report_fixture()
+        steps = self.report_steps(trial)
+        self.assertTrue(steps[14].startswith("works with limits: reviewed outside pm"), steps)
+        self.assertIn("no worker was running then", steps[12])
+        for slug, kind in (("layout", "review"), ("timing", "merge")):
+            self.report_event(trial, kind, slug, {"branch": f"pm/{slug}"})
+            outcome = self.report_steps(trial)[14]
+            self.assertEqual(outcome.startswith("works:"), slug == "timing", outcome)
+
+    def test_first_codex_trial_shape_gives_credit_only_where_earned(self):
+        trial = self.make_report_fixture()
+        steps = self.report_steps(trial)
+        self.assertIn("no served request", steps[5])
+        self.assertIn("no commit since the run started", steps[7])
+        self.assertTrue(steps[8].startswith("works:"), steps[8])
+        self.assertIn("opt-in was not given", steps[9])
+        self.assertTrue(steps[10].startswith("works:"), steps[10])
+        self.assertTrue(steps[15].startswith("does not work:"), steps[15])
+        with sqlite3.connect(trial / "pmhome/pm.db") as conn:
+            conn.execute("UPDATE tasks SET status='done', notes='Merged into main'"
+                         " WHERE slug='layout'")
+        self.assertIn("only the notes say merged", self.report_steps(trial)[15])
+
+        # Even a served request needs to belong to this trial database.
+        metadata = json.loads((trial / "trial.json").read_text())
+        (trial / "pmhome/serve.log").write_text('127.0.0.1 "GET / HTTP/1.1" 200 -\n')
+        record = {"port": metadata["board_port"], "started": metadata["created"],
+                  "db": str(self.db)}
+        (trial / "pmhome/serve.json").write_text(json.dumps(record))
+        self.assertIn("serves another database", self.report_steps(trial)[5])
+        record["db"] = metadata["pm_db"]
+        (trial / "pmhome/serve.json").write_text(json.dumps(record))
+        self.assertTrue(self.report_steps(trial)[5].startswith("works:"))
+
+    @unittest.expectedFailure
+    def test_trial_report_requires_archive_content_when_item_count_is_positive(self):
+        trial = self.make_report_fixture()
+        (trial / "pmhome/timing.jsonl").write_text("")
+        step = self.report_steps(trial)[10]
+        self.assertTrue(step.startswith("works with limits:"),
+                        f"An empty archive with items=1 was credited: {step}")
+
+    def report_event(self, trial, kind, slug, data, when="10:04:00", session=None):
+        metadata = json.loads((trial / "trial.json").read_text())
+        project = metadata["project"]
+        with sqlite3.connect(metadata["pm_db"]) as conn:
+            conn.execute("INSERT INTO events (ts, project, task_id, kind, data, host_session) "
+                         "VALUES (?, ?, ?, ?, ?, ?)",
+                         (f"2026-01-03T{when}Z", project, f"{project}--{slug}",
+                          kind, json.dumps(data), session))
+
+    def make_report_fixture(self):
+        # Shape observed in the saved first Codex trial: one PM, two children,
+        # two recorded sub-agent runs, a third task with no worker launch,
+        # archive events, a later answered request and no PM review or merge.
+        self.trial("report-fixture")
+        trial = self.root / "report-fixture"
+        meta_file = trial / "trial.json"
+        meta = json.loads(meta_file.read_text())
+        created = "2026-01-03T10:00:00Z"
+        meta["created"] = created
+        meta.pop("step9")
+        meta.pop("allow_real_agent")
+        meta_file.write_text(json.dumps(meta))
+        self.trial_pm(trial, "sprint", "add", "Evidence")
+        self.trial_pm(trial, "sprint", "start", "Evidence")
+        for slug in ("layout", "timing", "cli"):
+            self.trial_pm(trial, "task", "add", slug, slug.capitalize(), "--sprint", "Evidence")
+        project = meta["project"]
+        with sqlite3.connect(meta["pm_db"]) as conn:
+            for session in ("qa-pm", "qa-pm/qa-child-1", "qa-pm/qa-child-2"):
+                conn.execute("INSERT INTO host_sessions (project, host, session_id,"
+                             " first_seen, last_seen) VALUES (?, 'codex', ?, ?, ?)",
+                             (project, session, created, created))
+            conn.execute("INSERT INTO pm_roles (project, host, session_id, since, how)"
+                         " VALUES (?, 'codex', 'qa-pm', ?, 'first')", (project, created))
+            conn.execute("INSERT INTO requests (id, project, body, status, reply, created, updated)"
+                         " VALUES (1, ?, 'Please check', 'answered', 'Checked', ?, ?)",
+                         (project, "2026-01-03T10:03:00Z", "2026-01-03T10:03:20Z"))
+            conn.execute("INSERT INTO request_messages (request_id, author, body, created)"
+                         " VALUES (1, 'pm', 'Checked', '2026-01-03T10:03:20Z')")
+            conn.execute("UPDATE tasks SET status='review', branch='pm/' || slug WHERE slug <> 'cli'")
+        for index, slug in enumerate(("layout", "timing"), 1):
+            archive = trial / "pmhome" / f"{slug}.jsonl"
+            archive.write_text('{"kind":"message","text":"Synthetic report"}\n')
+            self.report_event(trial, "run_start", slug,
+                              {"run": 1, "model": "inherit", "routed_model": "opus"},
+                              "10:01:00", "codex:qa-pm")
+            self.report_event(trial, "comment_add", slug, {"preview": "QA ran outside the trial repo"},
+                              "10:01:20", f"codex:qa-pm/qa-child-{index}")
+            self.report_event(trial, "run_finish", slug,
+                              {"run": 1, "outcome": "ok", "verdict": "Reviewed by hand"},
+                              "10:02:00", "codex:qa-pm")
+            self.report_event(trial, "run_transcript", slug,
+                              {"run": 1, "archive": str(archive), "items": 1},
+                              "10:02:00", "codex:qa-pm")
+        (trial / "pmhome/serve.json").write_text(json.dumps({
+            "port": meta["board_port"], "started": created, "db": meta["pm_db"],
+        }))
+        return trial

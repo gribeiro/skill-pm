@@ -8,6 +8,11 @@ from tests.test_needs_ask_board import P, key, seed
 
 ROW = "#needs-list > li:last-child"
 MORE = "#needs-more"
+# Layout edges are fractional CSS pixels: at 390 x 844 the last row ended at
+# 844.078125 against a viewport edge of 844 while its last choice was fully
+# visible and hit-tested (qa-sprint-25). Allow under one pixel of rounding;
+# a row cut off by a whole pixel or more still fails.
+SUBPIXEL = 0.5
 MEASURE = """(() => {
   const row = document.querySelector('%s');
   const list = row.parentElement;
@@ -51,8 +56,8 @@ class TestNeedsShowAllLastRowInChrome(unittest.TestCase):
     def assert_last_row_visible(self):
         got = self.b.js(MEASURE)
         self.assertFalse(got["overflow"], got)
-        self.assertGreaterEqual(got["row"][0], got["visible"][0], got)
-        self.assertLessEqual(got["row"][1], got["visible"][1], got)
+        self.assertGreaterEqual(got["row"][0], got["visible"][0] - SUBPIXEL, got)
+        self.assertLessEqual(got["row"][1], got["visible"][1] + SUBPIXEL, got)
         # Hit-test the last choice too, including when the phone FAB steps aside.
         self.b.wait("""(() => {
           const choice = document.querySelector('%s .needs-choice:last-child');
