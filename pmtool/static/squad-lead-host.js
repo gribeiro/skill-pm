@@ -4,8 +4,9 @@
 //   - which host and model the lead runs on ("The lead runs on Codex, model
 //     sol (gpt-6.2-sol)."), its tokens and cost for a Codex lead, and what
 //     its next launch runs on when that differs;
-//   - for a Codex lead, the one sentence on what it can't do as a Claude
-//     lead does (no cost or turn cap: the time limit stops it);
+//   - for a Codex lead, the one sentence on what pm enforces on it (its
+//     budget, which pm checks itself, and its time limit) and, with a
+//     budget, what this run spent (lead_host.spend);
 //   - its transcript's path;
 //   - the squad's Lead model setting: a select of the enabled models (each
 //     with its host) and Save, which posts /api/squads/<p>/<name>/lead-model.
@@ -147,7 +148,8 @@ export function paint() {
   place(panel);
   box.wrap.hidden = false;
   setText(box.line, sentence(h));
-  setText(box.limits, h.limits || "");
+  setText(box.limits, [h.limits, h.spend && h.spend.text]
+    .filter(Boolean).join(" "));
   setText(box.log, h.log && h.host ? "Transcript: " + h.log : "");
   fillSelect(h);
 }

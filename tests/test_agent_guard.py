@@ -266,6 +266,8 @@ NOT_AGENTS = {
     ("worker_wrap.py", "_callback"):
         "pm squad wake or the worker completion callback (pm itself)",
     ("worker_wrap.py", "_start_watchdog"): "fork of the wrapper",
+    ("worker_wrap.py", "_check"):
+        "a capped Codex lead's cost check, lead_cost_check.py (pm itself)",
 }
 AGENT_START = ("squad_runtime.py", "_spawn")
 STARTS = {
