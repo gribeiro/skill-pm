@@ -554,6 +554,9 @@ LEAD_NO_SQUAD = ("`{command} {slug}` is refused: this squad lead has no "
 LEAD_OTHER_SQUAD = ("`{command} {slug}` is refused: task {slug} belongs to "
                     "{owner}, and this squad lead runs workers only for "
                     "squad {mine}'s tasks")
+LEAD_NO_CODEX_PAGE = ("The codex command is not installed on this computer "
+                      "(or the board can't find it), so the lead can't run. "
+                      "Install Codex, restart the board, then try again.")
 LEAD_SLOTS_FULL = ("`pm worker launch {slug}` is refused: squad {mine} "
                    "already runs {count} of its {max} workers ({busy}); "
                    "wait for one to end (pm worker wait --squad {mine})")

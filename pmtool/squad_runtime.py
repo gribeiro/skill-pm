@@ -1103,7 +1103,7 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
     data = {"squad": sq["name"], "session": sid, "pid": pid, "argv": argv,
             "cwd": cwd, "log": log}
     if codex:
-        data.update(host=lc.HOST_CODEX, model=opts["model"])
+        data.update(host=lc.HOST_CODEX, model=opts["model"], offset=offset)
     db.log_event(ctx.conn, ctx.project, "squad_" + kind, None, data)
     info["pid"] = pid
     info["exit_file"] = exit_file

@@ -15,10 +15,13 @@ claude session is started.
 import json
 import os
 import signal
+import subprocess
 import sys
+import unittest
 from unittest import mock
 
 from pmtool import hosts, pm_gate, squad_lead_codex as lc, squad_runtime
+from tests.test_squad_actions import BoardActionCase
 from tests.test_squad_reach import Base
 
 FAKE_CODEX = r'''#!%(python)s
@@ -89,6 +92,8 @@ for step in steps:
             "id": "c%%d" %% i, "type": "command_execution",
             "command": " ".join(step["pm"]), "exit_code": r.returncode,
             "aggregated_output": r.stdout + r.stderr}})
+    elif "exit" in step:
+        sys.exit(step["exit"])
     elif "sleep" in step:
         time.sleep(step["sleep"])
     elif "usage" in step:
@@ -129,7 +134,7 @@ class CodexBase(Base):
         from pmtool import worker_runtime as wr
         for slug in wr._slugs("demo"):
             pid = wr.read_state("demo", slug).get("pid")
-            if pid and wr.wrapper_alive(pid, unknown=False):
+            if pid and pid != os.getpgrp() and wr.wrapper_alive(pid, unknown=False):
                 try:
                     os.killpg(pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
@@ -405,6 +410,58 @@ class CodexLeadWorkersTest(CodexBase):
                                    "--squad", "api", "--timeout", "1")
         self.assertIn("no worker of squad api is running", out)
 
+    def test_two_launches_share_the_squads_last_slot(self):
+        # Hold the first command between its claim and worktree creation
+        # so the second sees a reservation before there's an open run.
+        shim = """import os, sys, time
+from pmtool import cli, gitops
+reserved, release = sys.argv[1:3]
+original = gitops.ensure_worktree
+def pause(*args, **kwargs):
+    open(reserved, "w").close()
+    deadline = time.monotonic() + 30
+    while not os.path.exists(release):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("test did not release the launch")
+        time.sleep(0.02)
+    return original(*args, **kwargs)
+gitops.ensure_worktree = pause
+raise SystemExit(cli.main(sys.argv[3:]))
+"""
+        env = dict(self.base_env, **self.as_lead())
+        args = ["worker", "launch", "t1", "--brief", self.brief,
+                "--model", "sol"]
+        proc = subprocess.Popen(
+            [sys.executable, "-c", shim, self.flag("reserved"),
+             self.flag("spawn"), *self.P, *args], env=env,
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            self.wait_for(lambda: os.path.exists(self.flag("reserved"))
+                          or proc.poll() is not None, 20,
+                          "the first command to reserve its slot")
+            if proc.poll() is not None:
+                self.fail("first launch exited before reserving its slot: "
+                          + proc.communicate()[1])
+            rc, _, err = self.run_as(self.as_lead(), "worker", "launch", "t2",
+                                     "--brief", self.brief, "--model", "sol")
+            self.assertEqual(rc, 2, err)
+            self.assertIn(pm_gate.LEAD_SLOTS_FULL.format(
+                slug="t2", mine="api", count=1, max=1, busy="t1"), err)
+        finally:
+            self.touch("spawn")
+            try:
+                out, err = proc.communicate(timeout=45)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate(timeout=10)
+                raise
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertIn("launched worker t1 on sol", out)
+        self.wait_for(self.worker_records, what="the worker")
+        self.assertEqual([r["task"] for r in self.worker_records()], ["t1"])
+        self.touch("release")
+
     def test_a_lead_runs_only_its_own_squads_workers(self):
         lead = self.as_lead()
         rc, out, err = self.run_as(lead, "worker", "launch", "other",
@@ -450,6 +507,98 @@ class CodexLeadWorkersTest(CodexBase):
                                    "--timeout", "5")
         self.assertEqual(rc, 0, err)
         self.assertIn("no worker of squad api is running", out)
+
+
+class CodexLeadBoardTest(CodexBase, BoardActionCase):
+    def setUp(self):
+        super().setUp()
+        self.user("task", "add", "ready", "Ready work", "--squad", "api")
+
+    def test_missing_codex_has_its_own_start_failure(self):
+        os.environ["PM_CODEX_BIN"] = self.flag("missing-codex")
+        status, body = self.call("start")
+        a = self.outcome()
+        self.assertEqual((a["state"], a["reason"], a["fix"]),
+                         ("failed", "no_codex", None))
+        self.assertEqual(a["text"], "The codex command is not installed on "
+                         "this computer (or the board can't find it), so "
+                         "the lead can't run. Install Codex, restart the "
+                         "board, then try again.")
+        self.assertIn("not found (set PM_CODEX_BIN)", a["why"])
+        if status != 202:
+            self.assertEqual((status, body["reason"]), (409, "no_codex"))
+        self.assertEqual(self.records(), [])
+
+    def test_the_board_reads_the_deadline_from_the_exit_record(self):
+        from pmtool import codex_preflight, squad_state
+        self.plan([[{"wait_file": self.flag("never")}]])
+        with mock.patch.object(codex_preflight, "deadline_seconds",
+                               return_value=3):
+            self.launch()
+        self.wait_settled()
+        ex = squad_runtime.exit_record(self.state()["exit_file"])
+        self.assertTrue(ex["deadline"])
+        row = self.row()
+        self.assertEqual((row["stop_reason"], row["lead"]["state"]),
+                         ("error", "error"))
+        self.assertEqual(squad_state.word(row["lead"]), "Stopped by an error")
+
+    def test_spend_counts_codex_turns_and_prices_each_run(self):
+        set_price(self)
+        self.user("model", "add", "other-sol", "--preset", "codex")
+        self.user("model", "update", "other-sol", "--option",
+                  'price={"input": 2.0, "output": 8.0}')
+        big = {"usage": {"input_tokens": 1000000, "output_tokens": 0}}
+        self.plan([[big, {"wait_file": self.flag("finish")}],
+                   [big, {"wait_file": self.flag("fail")}, {"exit": 7}]])
+        self.launch()
+        self.wait_for(lambda: (self.row()["spend"] or {}).get("turns") == 1,
+                      what="the first priced turn")
+        self.assertEqual(self.row()["spend"]["run_cost_usd"], 1)
+        self.touch("finish")
+        self.wait_settled()
+        self.user("squad", "resume", "api", "--model", "other-sol")
+        self.wait_for(lambda: self.row()["spend"]["turns"] == 3,
+                      what="the next priced turn")
+        spend = self.row()["spend"]
+        self.assertEqual((spend["cost_usd"], spend["run_cost_usd"],
+                          spend["runs"], spend["sessions"]), (3.00122, 2, 2, 1))
+        self.touch("fail")
+        self.wait_settled()
+        self.assertEqual(squad_runtime.exit_record(
+            self.state()["exit_file"])["returncode"], 7)
+        def stopped():
+            row = self.row()
+            return row if row["lead"]["state"] == "error" else None
+
+        row = self.wait_for(stopped, what="the board to refresh liveness")
+        self.assertEqual(row["stop_reason"], "error")
+        self.assertEqual(row["spend"]["cost_usd"], 3.00122)
+        self.assertIsNone(row["spend"]["run_cost_usd"])
+
+    @unittest.skipUnless(os.environ.get("PM_BROWSER_TESTS") == "1",
+                         "set PM_BROWSER_TESTS=1 to run Chrome checks")
+    def test_board_shows_missing_codex_and_the_failed_runs_badge(self):
+        from tests.test_squads_list_rows import Page, ROW, VIEW
+        os.environ["PM_CODEX_BIN"] = self.flag("missing-codex")
+        page = Page(self.addCleanup, self.srv.url)
+        page.size(1440, 900)
+        page.open("/squads?project=demo")
+        row = ROW % "api"
+        start = row + " .sq-act"
+        page.wait("!!document.querySelector(%s)" % json.dumps(start), 15)
+        page.click(*page.center(start))
+        view = VIEW % json.dumps("api")
+        page.wait("(%s).note?.includes('Install Codex, restart the board')" %
+                  view, 15)
+        page.shot("codex-lead-missing")
+        os.environ["PM_CODEX_BIN"] = self.codex
+        set_price(self)
+        self.plan([[{"usage": {"input_tokens": 1250000}}, {"exit": 7}]])
+        page.click(*page.center(start))
+        page.wait("(%s).word === 'Stopped by an error'" % view, 20)
+        self.assertIn("$1.25", page.js(view)["meta"])
+        page.shot("codex-lead-error")
 
 
 class CodexLeadUnitTest(CodexBase):
