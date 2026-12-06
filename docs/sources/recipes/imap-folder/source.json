@@ -1,0 +1,1 @@
+{"name":"imap-folder","content":"mail","reaches":["imap.example.com:993"],"secrets":["password"]}

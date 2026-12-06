@@ -184,8 +184,10 @@ class TestStatementBudget(BoardCase):
     # +1 for a change of the roadmap's order waiting on the PM (needs_pm's
     # roadmap_order: one statement when nothing moved); +3 for idle worker
     # slots (needs_pm's idle_slots: the slots and the hold, ready tasks,
-    # open runs; pmtool/idle_slots.py).
-    LOOSE = {"pm status": 56, "pm status --archived": 56,
+    # open runs; pmtool/idle_slots.py); +2 for saved-job sources (source
+    # proposals waiting on the PM, and the project row they read: one
+    # statement each, whatever the size).
+    LOOSE = {"pm status": 58, "pm status --archived": 58,
              # Per project and per sprint lookup, not per task:
              "GET /api/tasks (all projects)": 20,
              "GET /api/tasks?squad=web": 20,

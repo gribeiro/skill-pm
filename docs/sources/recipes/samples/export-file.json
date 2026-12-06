@@ -1,0 +1,5 @@
+{
+ "about": "Made-up input for the export-file recipe: the export's content. Its fetch, for the window 2026-11-19T09:00:00Z to 2026-12-03T09:00:00Z, gives the protocol's sample items.",
+ "file": "tracker.csv",
+ "content": "ID,Date,Title,Notes,Owner,Status\r\nT-9,2026-12-01 16:45,Budget,\"Cafe\u0301 costs\r\nstay flat.  \",,done\r\nT-4,2026-11-02,Old item,Outside the window.,Ana,done\r\nT-12,2026-12-02T10:30:00+01:00,Stand-up notes,\"Done: export.\nNext: Ana ships Friday.\",Ana,open\r\n,2026-12-02,No ID,Skipped.,Bo,open\r\nT-20,next week,Unreadable date,Skipped.,Cy,open\r\nT-13,2026-12-02,Ship  the  export,,Bo,open\r\n"
+}

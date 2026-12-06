@@ -238,6 +238,8 @@ export function renderEntry(box, ctx, slug) {
     parts.push(meta(e));
     // A spike's result (kb-spike.js): its decision, then the whole write-up.
     var spike = isSpikePage(e);
+    const sources = e.sources_used && ui.sourceCredit?.(e.sources_used, ctx.project);
+    if (sources) parts.push(sources);
     if (e.summary && e.summary.trim()) {
       var s = el("section", "kb-sec" + (spike ? " kb-decision" : ""));
       s.append(el("h4", null, e.kind === "problem" ? "Diagnosis" : spike ? "Decision" : "Summary"), textBlock(e.summary, ctx.project));

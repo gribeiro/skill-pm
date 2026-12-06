@@ -26,7 +26,7 @@ BODY = {"slug": "weekly", "title": "Weekly review", "instructions": "Read tasks.
 PUBLIC = {"id", "project", "slug", "title", "description", "instructions",
           "commands", "read_folders", "write_folders", "model", "max_minutes",
           "budget_cents", "revision", "builtin", "created", "updated", "deleted",
-          "schedule", "schedule_revision"}
+          "source_ids", "schedule", "schedule_revision"}
 JOB_URL = "/api/skills/alpha/jobs/weekly"
 
 
@@ -299,6 +299,10 @@ class SavedJobStore(Presets, unittest.TestCase):
         self.assertEqual(stored, '["skill export","triage list"]')
 
     def test_limits_and_validation(self):
+        for field in ("title", "description"):
+            with self.subTest(field=field), self.assertRaisesRegex(
+                    skills.Invalid, r"^Use a single line\.$"):
+                self.add(**{field: "first\r\nsecond"})
         bad = [
             ("slug", "UP"), ("slug", "a--b"), ("slug", "a" * 49),
             ("slug", "builtin-mine"), ("title", "a\n"), ("title", "é" * 41),
@@ -355,8 +359,9 @@ class SavedJobStore(Presets, unittest.TestCase):
         for project in ("alpha", "beta"):
             jobs = skills.list_jobs(self.conn, project)["jobs"]
             self.assertEqual([j["builtin"]["key"] for j in jobs], list(skills.BUILTIN_KEYS))
-            self.assertEqual([j["revision"] for j in jobs], [0, 0, 0])
-        first, second, third = skills.list_jobs(self.conn, "alpha")["jobs"]
+            self.assertEqual([j["revision"] for j in jobs], [0] * len(skills.BUILTIN_KEYS))
+        jobs = {job["builtin"]["key"]: job for job in skills.list_jobs(self.conn, "alpha")["jobs"]}
+        first, second, third = (jobs[key] for key in ("sort-triage", "sprint-status", "tidy-knowledge"))
         copied = skills.copy(self.conn, "alpha", first["slug"], {"slug": "copy"},
                              writer=text_mask.USER)["job"]
         self.assertIsNone(copied["builtin"])

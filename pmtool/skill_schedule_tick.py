@@ -14,9 +14,8 @@ A tick is one short process (the operating system's timer, or the user's
 5. scan active schedules in job order after ``scan_after``, wrapping once,
    at most 100 rules, 20 due candidates or 45 seconds: for each, find the
    newest due occurrence (clock) or newest eligible event; run the
-   preflight (model, price, prerequisites, folders, the runner through the
-   real-agent guard and its login) outside the write lock, only for a
-   candidate that could start;
+   preflight (sources, model, price, prerequisites, folders and runner)
+   outside the write lock, only for a candidate that could start;
 6. decide inside one ``db.write_tx`` after revalidating everything: a
    changed or paused schedule does nothing; otherwise record one attempt
    (skipped, busy, daily_limit, preflight_failed, or claimed with its run
@@ -63,10 +62,12 @@ class _Pending(Exception):
 def tick(conn, when=None, hint=None):
     """Run one tick (module docstring). Returns ``{locked, paused,
     disarmed, scanned, due, claimed: [run ids], attempts: [attempt ids],
-    pending, error}``; ``error`` is a fixed code, never raised."""
+    pending, error, refusals: [{attempt, error}]}``. Refusals carry source
+    preflight messages. The top-level ``error`` is a code, never raised."""
     started = monotonic()
     out = {"locked": False, "paused": False, "disarmed": False, "scanned": 0,
-           "due": 0, "claimed": [], "attempts": [], "pending": 0, "error": None}
+           "due": 0, "claimed": [], "attempts": [], "pending": 0, "error": None,
+           "refusals": []}
     try:
         lock = _lock()
     except OSError:
@@ -245,11 +246,16 @@ class _Ready:
 
 
 def preflight(conn, project, job, deadline=None, hint=None):
-    """A :class:`_Ready` start, or the fixed reason code of the first
-    refusal (section 6's codes). Raises :class:`_Pending` when the tick has
-    no time left to start the runner's login check."""
+    """A :class:`_Ready` start, a fixed reason code, or a source refusal.
+    Raises :class:`_Pending` when there is no time left for the login check."""
     from pmtool import agent_guard, codex_preflight
-    choice = skill_runtime.resolve_model(conn, job["model"])
+    try:
+        skill_runtime._check_sources(job)
+        choice = skill_runtime.resolve_model(conn, job["model"])
+        if job.get("source_ids"):
+            skill_runtime.check_source_profile(choice)
+    except (skills.Invalid, skills.Conflict) as refusal:
+        return refusal
     if choice is None:
         return "model_unavailable"
     if job["budget_cents"] is None or not choice["priced"]:
@@ -264,6 +270,8 @@ def preflight(conn, project, job, deadline=None, hint=None):
     except skills.Invalid:
         return "folders_unavailable"
     env = skill_runtime.child_env()
+    if job.get("source_ids"):
+        return _Ready(job, choice, root, env)
     try:
         exe = agent_guard.which(skill_runtime._runner_name(choice["runner"]),
                                 skill_runtime._runner_var(choice["runner"]))
@@ -310,7 +318,7 @@ def _examine(conn, row, when, deadline, hint, out):
         except _Pending:
             out["pending"] += 1
             return False
-    claimed = _decide(conn, row, job, cand, ready, when, out)
+    claimed = _decide(conn, row, cand, ready, when, out)
     if claimed is not None:
         run_id, snap, rt, env = claimed
         skill_runtime._launch(conn, row["project"], run_id, 1, rt["nonce"], snap, rt, env)
@@ -323,7 +331,7 @@ def _unchanged(cur, row):
                                    "through_utc", "through_event", "skip_next"))
 
 
-def _decide(conn, row, job, cand, ready, when, out):
+def _decide(conn, row, cand, ready, when, out):
     """Inside the write lock: revalidate, then record exactly one outcome
     for the candidate with its cursor, or nothing. Returns the claimed
     ``(run_id, snapshot, runtime, env)`` to launch after commit."""
@@ -359,7 +367,16 @@ def _decide(conn, row, job, cand, ready, when, out):
         if isinstance(ready, str):
             _record(conn, cur, job, cand, "preflight_failed", ready, when, out)
             return None
-        if ready is None or any(ready.job[f] != job[f] for f in skills.FIELDS):
+        try:
+            if isinstance(ready, (skills.Invalid, skills.Conflict)):
+                raise ready
+            skill_runtime._check_sources(job)
+        except (skills.Invalid, skills.Conflict) as refusal:
+            attempt = _record(conn, cur, job, cand, "preflight_failed",
+                              "prerequisite_missing", when, out)
+            out["refusals"].append({"attempt": attempt, "error": str(refusal)})
+            return None
+        if ready is None or any(ready.job[f] != job[f] for f in skills.EDITABLE_FIELDS):
             out["pending"] += 1  # it changed since the preflight: next tick
             return None
         if skill_runtime.model_slots_full(conn, project, ready.choice["name"]):
@@ -433,28 +450,35 @@ def run_now(conn, project, slug, revision, job_revision, hint=None):
     (busy, slots, allowance, pause, preflight) change nothing; success
     increments the schedule revision in the claim transaction."""
     _, job, _, row = schedules._load_change(conn, project, slug, revision, job_revision)
-    _check_now(conn, project, job)
+    _check_now(conn)
+    skill_runtime._check_sources(job)
+    choice = skill_runtime.resolve_model(conn, job["model"])
+    if job.get("source_ids"):
+        skill_runtime.check_source_profile(choice)
+    schedules.validate_spend(conn, job)
     skill_runtime.reconcile(conn, project)  # ended runs free their slots
     if skills.has_open_run(conn, project, job["id"]):
         raise skills.Conflict(skills.OPEN_JOB)
-    choice = skill_runtime.resolve_model(conn, job["model"])
     skill_runtime._check_choice(job, choice)
     key = (job.get("builtin") or {}).get("key")
     skill_runtime.prerequisites(conn, project, key)
     root = skill_runtime.project_root(conn, project, hint)
     skill_runtime.check_folders(root, job)
     env = skill_runtime.child_env()
-    skill_runtime.preflight_runner(choice, env)
+    if not job.get("source_ids"):
+        skill_runtime.preflight_runner(choice, env)
     when = schedules.now()
     with db.write_tx(conn):
-        _, job, _, row = schedules._load_change(conn, project, slug, revision,
-                                                job_revision)
-        _check_now(conn, project, job)
-        if skills.has_open_run(conn, project, job["id"]):
+        _, current, _, row = schedules._load_change(conn, project, slug, revision,
+                                                    job_revision)
+        _check_now(conn)
+        schedules.validate_spend(conn, current)
+        if skills.has_open_run(conn, project, current["id"]):
             raise skills.Conflict(skills.OPEN_JOB)
         stored = skills.materialize(conn, project, slug, job_revision)
-        if any(stored[f] != job[f] for f in skills.FIELDS):
+        if any(stored[f] != job[f] for f in skills.EDITABLE_FIELDS):
             raise skills.Conflict(skills.STALE)
+        skill_runtime._check_sources(stored)
         fits, day = budget.admit(conn, when, stored["budget_cents"])
         if not fits:
             raise skills.Conflict(schedules.DAILY_LIMIT)
@@ -474,10 +498,9 @@ def run_now(conn, project, slug, revision, job_revision, hint=None):
     return {"run": skill_results.public(conn, skill_runtime._row(conn, run_id))}
 
 
-def _check_now(conn, project, job):
+def _check_now(conn):
     if conn.execute("SELECT paused FROM skill_scheduler WHERE id = 1").fetchone()[0]:
         raise skills.Conflict(schedules.ALL_PAUSED)
-    schedules.validate_spend(conn, job)
 
 
 # ---------------------------------------------------------------- brief
@@ -501,7 +524,7 @@ def trigger_text(trigger):
 
 
 def summary_text(out):
-    """``pm skill schedule tick``'s line."""
+    """``pm skill schedule tick``'s summary and source refusals."""
     if out["error"]:
         return "Schedule check stopped (%s)" % out["error"]
     if out["locked"]:
@@ -510,4 +533,5 @@ def summary_text(out):
         return "All schedules paused"
     if out["disarmed"]:
         return "Scheduler stopped"
-    return "Checked schedules: %d due, %d started" % (out["due"], len(out["claimed"]))
+    summary = "Checked schedules: %d due, %d started" % (out["due"], len(out["claimed"]))
+    return "\n".join([summary, *(refusal["error"] for refusal in out["refusals"])])
