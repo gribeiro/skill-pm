@@ -558,12 +558,17 @@ class KbBriefOnAnEmptyBase(_W):
                 self.assertIn(s, example)
             self.assertNotIn("pm kb attempt", how)
             self.assertNotIn("pm kb outcome", how)
-        # The PM and a lead hand a sub-agent's report to pm, unchanged.
+        # The PM and a lead hand off reports and can add pages themselves.
         for role in ("lead", "pm"):
             with self.subTest(role=role):
                 how = self.how_to(role)
                 self.assertIn("kb brief --task widget", how)
                 self.assertIn("pm run finish --report FILE", how)
+                worth = ("- Worth an entry: a cause that will come back "
+                         "(the next worker would hit it too), not a one-off.")
+                self.assertEqual(how.splitlines().count(worth), 1)
+                self.assertIn("`pm kb add SLUG TITLE --kind page "
+                              "--body @FILE`", how)
         # QA records what it finds itself.
         with self.subTest(role="qa"):
             how = self.how_to("qa")
