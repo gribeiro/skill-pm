@@ -340,12 +340,28 @@ def took_a_turn(path, offset=0):
                _events(path, offset))
 
 
+_USAGE = {}
+
+
 def usage(conn, path, model):
     """``{tokens, cost_usd, text}`` of the lead's log (every run of its
     session appends to it), or None when it records no tokens. The cost
-    is known only from the registry's price (:mod:`pmtool.run_usage`)."""
+    is known only from the registry's price (:mod:`pmtool.run_usage`).
+    The log's counts are cached by its size and modification time."""
     from pmtool import run_usage
-    u = run_usage.scan(path) if path else None
+    try:
+        s = os.stat(path)
+        k = (s.st_size, s.st_mtime_ns)
+    except (OSError, TypeError):
+        return None
+    hit = _USAGE.get(path)
+    if hit is not None and hit[0] == k:
+        u = hit[1]
+    else:
+        u = run_usage.scan(path)
+        if len(_USAGE) > 256:
+            _USAGE.clear()
+        _USAGE[path] = (k, u)
     if not u:
         return None
     d = run_usage.describe(conn, u, model)
@@ -422,9 +438,14 @@ def summaries(conn, project, sqs):
     from pmtool import squad_runtime as sr
     settings = stored_all(conn, project)
     models = {m["name"]: m for m in mstore.list_models(conn)}
-    return {sq["name"]: summary(conn, project, sq,
-                                sr.read_state(project, sq["name"]),
-                                settings.get(sq["name"]), models)
+    choices = [{"name": n, "host": host_of_row(m),
+                "label": HOST_LABELS[host_of_row(m)]}
+               for n, m in sorted(models.items()) if m.get("enabled")]
+    return {sq["name"]: dict(summary(conn, project, sq,
+                                     sr.read_state(project, sq["name"]),
+                                     settings.get(sq["name"]), models),
+                             choices=choices,
+                             worker_model=sq.get("worker_model"))
             for sq in sqs}
 
 

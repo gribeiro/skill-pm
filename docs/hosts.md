@@ -773,6 +773,102 @@ until you set the model's `options.price`.
 `max_workers` (`pm project slots gpt-6.2-sol 4`); a launch on a model whose
 own slots are all in use is refused before anything is created.
 
+## Squad leads on Codex
+
+A squad's lead can run as a headless Codex session instead of a Claude
+Code one (task squad-lead-on-codex; `pmtool/squad_lead_codex.py`). Only
+Codex: Antigravity leads are not built.
+
+**Which host.** Each squad has a lead model: `pm squad update NAME
+--lead-model gpt-6.2-sol` (`-` clears it), or Lead model on the squad's
+page (`POST /api/squads/<project>/<name>/lead-model`). It is a project
+pref, `squad.<name>.lead_model`, so no migration. A launch runs the lead
+on `pm squad launch --model`, else the lead model, else the squad's
+`worker_model` (as before). A registered model on the `codex` runner (its
+`runner`, or provider `openai`/`openai-compatible`) makes it a Codex lead;
+any other name runs `claude -p` as it always did, so nothing changes for a
+squad with no lead model. A resume, a wake and a board Resume keep the
+host the session started on (a `--model` on another host is refused: a
+session can't change host). QA at sprint end starts the QA squad with
+`pm squad launch` (or a resume), so it runs on the QA squad's lead model.
+
+**How it starts.** The same path as a Codex worker (`pm worker
+launch`, "Codex: launched workers" above): the executable through the
+agent guard (`$PM_CODEX_BIN`), the `codex login status` check unless the
+model has a stored key (then `CODEX_API_KEY`), the model id from the
+registry only, the model's sandbox setting (none by default: the user's
+decision, so the lead can merge and commit), and `worker_wrap.py` with the
+time limit:
+
+```
+codex exec [--model <model-id>] --cd <repo> --sandbox danger-full-access --json --skip-git-repo-check -
+```
+
+The prompt goes on stdin from a file next to the lead's log
+(`<name>-<session>-<run>.prompt.md`, mode 600): `$pm squad-lead NAME:
+<goal>` (Codex names the skill with `$pm`), the messages written before
+the launch, then the lead's rules, which a Claude lead gets as its system
+prompt (Codex has no such flag). The wrapper's `--then` runs `pm squad
+wake NAME --after-run EXIT_FILE` when it ends, as for a Claude lead. The
+lead's environment is a worker's (`worker_runtime.child_env`) with
+`PM_SQUAD=NAME` and `PM_LEAD_MODEL=<its model>`; `PM_CLAUDE_BIN` is never
+read, so a Codex lead starts no `claude`.
+
+**Session and resume.** pm can't choose a Codex session id, so pm's own id
+(a UUID) names the lead's logs and is the squad's `lead_session`; the Codex
+thread id is read from the log's `thread.started` line (stored on the
+next resume as `thread`). `pm squad resume`, a wake and the board's Resume
+run `codex exec ... resume <thread> -` with the resume message and the
+rules again. A lead whose log names no thread can't be resumed: pm says to
+launch a new one.
+
+**Stop, liveness, the after-run check.** Unchanged: the squad's pid is the
+wrapper's; `pm squad stop` sends SIGINT, SIGTERM, SIGKILL to its process
+group. The after-run check counts a Codex run as having taken a turn once
+its log has an `item.completed` line; one that ends before that gives its
+messages back and says so in the thread, as for a Claude lead.
+
+**Messages.** The same two ways. A running lead runs `pm next`, `pm squad
+show` and the other lead commands between tasks; pm knows it as the lead
+of its squad from `PM_AGENT` and `PM_SQUAD`, whatever its host, and leads
+their output with its unread messages. A stopped lead is woken by the
+write (`pm squad wake`), which resumes its Codex thread with the messages
+in its prompt; a wake that fails (no `codex`, not logged in, no thread)
+is a notice in the thread.
+
+**Its workers.** A Codex lead can't use Claude Code's Agent tool, so it
+starts its workers the way the PM starts Codex workers: `pm worker launch
+SLUG --brief FILE`. Codex's own sub-agents were the
+rejected alternative: pm would not see them as runs, slots or transcripts.
+`pm worker launch` and `pm worker stop` were already allowed to a lead
+(`pm_gate.PM_ONLY`, `pm-or-lead`); now a lead may run them only for its own
+squad's tasks, and a launch only while the squad has fewer open runs than
+its `max_workers` (`pm_gate.lead_worker_refusal`, checked again under the
+launch claim). A task routed to a model that runs only through a host's
+sub-agent tool (runner `agent`, such as `opus`) runs on the lead's own
+model (`PM_LEAD_MODEL`), and the launch says so. Launched workers run in
+their own session: stopping the lead doesn't stop them. The lead waits
+with `pm worker wait --squad NAME` (exit 0 when one ends, at once when
+none runs, exit 1 after `--timeout`, default 300 seconds); its rules tell
+it to give that command a long enough timeout.
+
+**What differs from a Claude lead.** Said in one sentence on the squad's
+page and in `pm squad ps`: "This lead runs on Codex, which has no cost or
+turn cap: pm stops it only at its time limit (90 minutes)." `--budget`
+(and the QA cap) is stored and shown, not enforced; `--max-turns` does not
+apply; the time limit is `--max-minutes`, else the model's
+`options.max_minutes`, else 90, and a lead stopped at it ends with
+`stop_reason` `error`. Its cost is its log's tokens priced from the
+registry (`options.price`), else "cost not known". Its log is `codex exec
+--json` lines: `pm squad logs NAME` summarizes them as `pm worker logs`
+does, and the session totals (turns, denials) stay empty. No permission profile:
+`--trust` and `--allow` don't apply to a Codex lead (it runs with the
+user's full access, as a Codex worker does).
+
+**Not checked with a real Codex.** The tests use a fake `codex`. The
+`resume <thread>` form after `exec`'s options follows the Codex CLI's
+non-interactive docs; the first real run on the QA squad is the user's.
+
 ## Not covered
 
 - **A session is its id, taken from the environment.** Any local process

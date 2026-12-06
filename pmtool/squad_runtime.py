@@ -1639,6 +1639,9 @@ def cmd_logs(ctx, args):
         raise ValueError("--lines must be at least 1")
     raw = _tail_lines(log)
     lines = raw if args.raw else summarize(raw)
+    if not args.raw and st.get("host") == "codex":
+        from pmtool import codex_preflight  # codex exec --json lines
+        lines = codex_preflight.summarize(raw) or raw
     # Masked as one text before the last N are taken (a key block may
     # cross that cut, or the start of the tail read).
     from pmtool import transcript_mask

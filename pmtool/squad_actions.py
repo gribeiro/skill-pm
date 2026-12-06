@@ -706,8 +706,18 @@ def decorate(conn, project, rows, client=None):
         latest, recs = _board_state(conn, project)
     except Exception:  # noqa: BLE001
         latest, recs = {}, None
+    # The host and model each lead runs on, its log and cost, and the
+    # lead-model setting (pmtool/squad_lead_codex.py): two statements.
+    try:
+        from pmtool import squad_lead_codex
+        leads = squad_lead_codex.summaries(conn, project, [
+            dict(r["squad"], project=project) for r in rows
+            if not r.get("supervisor") and r.get("squad")])
+    except Exception:  # noqa: BLE001
+        leads = {}
     for row in rows:
         row["lead_action"] = row["lead_controls"] = None
+        row["lead_host"] = leads.get(row["name"])
         sq = row.get("squad")
         if row.get("supervisor") or not sq:
             continue
