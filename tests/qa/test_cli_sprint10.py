@@ -561,7 +561,7 @@ class CliLeftovers3(S10Case, ServerMixin):
             self.pm("task", "add", slug, slug.upper(), "--sprint", "S1")
         self.pm("task", "move", "a", "done")
         self.pm("task", "relate", "b", "duplicate", "a")
-        self.pm("task", "move", "c", "review")
+        self.pm("task", "move", "c", "review", "--owner", "you")
         self.serve()
         tasks = self.api("GET", "/api/tasks?project=demo")["tasks"]
         tmp = os.path.join(self.tmp, "node")
@@ -1073,7 +1073,7 @@ class InboxImportantOnly(S10Case, ServerMixin):
     # (5361db8, merged 973c47a), re-tested by qa-s10-report.
     def test_limit_must_be_positive(self):
         self.pm("task", "add", "r1", "R1")
-        self.pm("task", "move", "r1", "review")
+        self.pm("task", "move", "r1", "review", "--owner", "you")
         self.fails("inbox", "--limit", "0")
         self.fails("inbox", "--limit", "-1")
 
