@@ -694,11 +694,15 @@ def o_transcripts(f, host):
     runs = f["runs"]
     if not runs:
         return NOT_TRIED
-    kept = [r for r in runs if _archived(r)]
-    named = [r for r in runs if (r["transcript"] or r["archive"])
-             and not _archived(r)]
-    miss = sorted({r["slug"] for r in runs
-                   if not (r["transcript"] or r["archive"])})
+    kept, named, missing = [], [], set()
+    for run in runs:
+        if _archived(run):
+            kept.append(run)
+        elif run["transcript"] or run["archive"]:
+            named.append(run)
+        else:
+            missing.add(run["slug"])
+    miss = sorted(missing)
     hint = ""
     if host == "codex" and miss:
         hint = ("; Codex sub-agent transcripts are attached with pm run"
@@ -722,8 +726,18 @@ def _archived(run):
     """pm's archive of the run's transcript is there and holds items."""
     path = run.get("archive")
     items = run.get("items")
-    return bool(path and os.path.isfile(path) and isinstance(items, int)
-                and not isinstance(items, bool) and items > 0)
+    if not (path and type(items) is int and items > 0 and os.path.isfile(path)):
+        return False
+    try:
+        with open(path, "rb") as fh:
+            # pm writes its header followed immediately by the first item.
+            header = json.loads(fh.readline(256 * 1024))
+            first = json.loads(fh.readline(256 * 1024))
+    except (OSError, ValueError):
+        return False
+    return (isinstance(header, dict) and header.get("type") == "pm-transcript"
+            and isinstance(first, dict) and first.get("type") == "pm-item"
+            and isinstance(first.get("item"), dict))
 
 
 def _has_cost(path):

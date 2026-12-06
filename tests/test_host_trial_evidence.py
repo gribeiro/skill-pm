@@ -150,8 +150,11 @@ class Run1Trial:
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "%s-run1.jsonl" % slug)
         with open(path, "w") as f:
+            f.write(json.dumps({"type": "pm-transcript", "items": items}) + "\n")
             for i in range(items):
-                f.write(json.dumps({"kind": "message", "n": i}) + "\n")
+                f.write(json.dumps({"type": "pm-item", "item": {
+                    "kind": "text", "i": i, "text": "Synthetic transcript"}})
+                    + "\n")
         return path
 
     def fill(self):
@@ -533,12 +536,20 @@ class TranscriptStepRuleTest(EvidenceCase):
     def test_an_empty_or_missing_archive_is_a_limit(self):
         self.assertEqual(self.step("transcripts"), "works: 2 of 2 runs,"
                          " each archived by pm with its items")
-        os.remove(os.path.join(self.t.pmhome, "transcripts", PROJECT,
-                               "timing-run1.jsonl"))
-        self.assertEqual(self.step("transcripts"), "works with limits: 2"
-                         " of 2 runs; no archive with items for timing (a"
-                         " transcript path only, or pm's archive missing or"
-                         " empty)")
+        path = os.path.join(self.t.pmhome, "transcripts", PROJECT,
+                            "timing-run1.jsonl")
+        with open(path) as f:
+            header = f.readline()
+        limit = ("works with limits: 2 of 2 runs; no archive with items for"
+                 " timing (a transcript path only, or pm's archive missing or"
+                 " empty)")
+        for content in ("", header, header + '{"type":"pm-item","item":'):
+            with self.subTest(content=content):
+                with open(path, "w") as f:
+                    f.write(content)
+                self.assertEqual(self.step("transcripts"), limit)
+        os.remove(path)
+        self.assertEqual(self.step("transcripts"), limit)
 
     def test_items_zero_or_a_path_only(self):
         self.t.conn.execute("UPDATE events SET data = json_set(data,"

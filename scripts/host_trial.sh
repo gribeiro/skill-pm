@@ -18,10 +18,9 @@
 # project's Insights analyst is off (insights.auto false): closing its
 # sprint starts no paid analyst run. --dry-run prints the plan and writes
 # nothing.
-# With the codex runner and no --cli-model, Codex says which models to
-# register: `pm model discover codex --register` (codex debug models runs
-# no model) in the trial's pm home, and task 3 goes to the first one in
-# Codex's order; with no list it falls back to claude.
+# A Codex worker uses the CLI's default unless given --cli-model ID.
+# For Codex sub-agents, the trial looks up a host alias in the catalog
+# (codex debug models runs no model).
 # --allow-real-agent lets this trial's host session start real paid agents
 # (pm worker launch's codex or claude, on your login): pm otherwise
 # refuses a real agent from the trial's temporary pm home. Only you can
@@ -42,7 +41,7 @@ pm_entry=""
 allow_real=0
 
 usage() {
-  sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
 }
 
 die() {
@@ -208,45 +207,19 @@ if [ "$cli_runner" = "auto" ]; then
     cli_runner="none"
   fi
 fi
-# Task 3's model: trial-cli with --cli-model or on claude; on codex with
-# no --cli-model, the first model Codex's catalog lists (registered by
-# pm model discover codex --register when the trial is made).
-cli_name="trial-cli"
-discover=0
-cli_discovered=0
-codex_exe=""
+# The worker model id and the Codex sub-agent alias are independent.
+codex_alias=""
 cli_note=""
 if [ -z "$cli_model" ]; then
   case "$cli_runner" in
-    codex) discover=1; codex_exe="$(command -v codex)" ;;
+    codex)
+      cli_note=" (Codex uses its default)"
+      codex_exe="$(command -v codex || true)"
+      if [ -n "$codex_exe" ]; then
+        codex_alias="$(PM_CODEX_BIN="$codex_exe" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from pmtool import codex_models; print(codex_models.first_from_codex() or "")' "$repo" 2>/dev/null)" || codex_alias=""
+      fi ;;
     claude) cli_model="sonnet" ;;
-    *) cli_model="" ;;
   esac
-fi
-
-# No list from Codex: task 3 on claude as before, else on no runner.
-no_codex_list() {
-  cli_note=" (Codex did not give a model list)"
-  cli_name="trial-cli"
-  if command -v claude >/dev/null 2>&1; then
-    cli_runner="claude"; cli_model="sonnet"
-  else
-    cli_runner="none"; cli_model=""
-  fi
-}
-
-# discovered SLUG: task 3 goes to the model Codex listed first.
-discovered() {
-  cli_name="$1"; cli_model="$1"; cli_discovered=1
-  cli_note=" (from Codex's catalog: pm model discover codex --register)"
-}
-
-# The dry run asks Codex for its list without registering anything (the
-# codex this script found is named as PM_CODEX_BIN: the user's choice, and
-# codex debug models runs no model).
-if [ "$discover" -eq 1 ] && [ "$dry" -eq 1 ]; then
-  slug="$(PM_CODEX_BIN="$codex_exe" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from pmtool import codex_models; print(codex_models.first_from_codex() or "")' "$repo" 2>/dev/null)" || slug=""
-  if [ -n "$slug" ]; then discovered "$slug"; else no_codex_list; fi
 fi
 
 stamp="$(basename "$T" | tr -c 'a-zA-Z0-9\n' '-' | tr 'A-Z' 'a-z' | sed 's/^skillpm-trial-//; s/-*$//')"
@@ -300,12 +273,12 @@ fi
 
 # step9 HOST: the runner and model expected for the checklist's launch.
 step9() {
-  if [ "$1" = "codex" ] && [ "$cli_discovered" -eq 1 ]; then
+  if [ "$1" = "codex" ] && [ -n "$codex_alias" ]; then
     if [ "$claude_on_path" -eq 1 ]; then
       echo "claude opus"
     fi
   elif [ "$cli_runner" != "none" ]; then
-    echo "$cli_runner $cli_name"
+    echo "$cli_runner trial-cli"
   fi
 }
 
@@ -328,13 +301,13 @@ prompt() {
   echo "- Then tell me which of these variables are set in your shell, names only: CODEX_THREAD_ID, ANTIGRAVITY_CONVERSATION_ID, ANTIGRAVITY_AGENT, CLAUDE_CODE_SESSION_ID, CLAUDECODE."
   echo "- Plan the goal as one sprint of exactly three tasks, one per numbered item."
   if [ "$cli_runner" != "none" ]; then
-    echo "- File task 3 with \`--model $cli_name\`."
-    if [ "$host" = "codex" ] && [ "$cli_discovered" -eq 1 ]; then
-      echo "- In Codex, expect task 3 to start as a sub-agent on the discovered model \`$cli_name\`. File task 2 with \`--model $cli_name\` as well."
+    echo "- File task 3 with \`--model trial-cli\`."
+    if [ "$host" = "codex" ] && [ -n "$codex_alias" ]; then
+      echo "- In Codex, expect task 3 to start as a sub-agent on catalog model \`$codex_alias\`. File task 2 with \`--model trial-cli\` as well."
       if [ "$claude_on_path" -eq 1 ]; then
         echo "- File task 1 with \`--model opus\`. With \`claude\` on PATH, expect it to start through \`$T/bin/pm worker launch\` with \`--runner claude\`."
       else
-        echo "- File task 1 with \`--model $cli_name\` as well, since \`claude\` was missing from PATH when the trial was made."
+        echo "- File task 1 with \`--model trial-cli\` as well, since \`claude\` was missing from PATH when the trial was made."
       fi
     else
       echo "- Expect task 3 to start through \`$T/bin/pm worker launch\` on the $cli_runner runner."
@@ -377,7 +350,7 @@ summary() {
   echo "  board:     $T/bin/pm serve --ensure --port $port --json (start it before the host)"
   echo "  insights:  the Insights analyst is off for this project (insights.auto false): closing the sprint starts no analyst run"
   if [ "$cli_runner" != "none" ]; then
-    echo "  worker CLI model: $cli_name (runner $cli_runner, model id ${cli_model:-none})$cli_note"
+    echo "  worker CLI model: trial-cli (runner $cli_runner, model id ${cli_model:-none})$cli_note"
     if [ "$allow_real" -eq 1 ]; then
       echo "  real agents: ALLOWED (--allow-real-agent): the host session can start real, paid agents from this trial (pm worker launch runs real agents on your login, as can squad leads and the assistant); only for this trial's pm home"
     else
@@ -553,23 +526,15 @@ setup_pm -p "$project" project set --goal "$goal" --base main --test-cmd "$test_
 # default): a throwaway project shouldn't start a paid analyst run, and
 # the host's pm runs in a fresh environment, without PM_INSIGHTS_AUTO=0.
 setup_pm -p "$project" prefs set insights.auto false
-if [ "$discover" -eq 1 ]; then
-  # Codex's catalog, registered in the trial's own pm home (unverified
-  # until a run on one exits 0); the codex found above, named explicitly.
-  found="$(cd "$P" && env PM_HOME="$pmhome" PM_DB="$pmhome/pm.db" PM_HOSTS=0 PM_CODEX_BIN="$codex_exe" \
-    python3 "$pm_entry" model discover codex --register --json 2>/dev/null)" || true
-  slug="$(printf '%s' "$found" | python3 -c 'import json, sys
-try:
-    d = json.load(sys.stdin)
-except ValueError:
-    d = {}
-print(next((m["name"] for m in d.get("models") or [] if isinstance(m, dict) and m.get("state") == "registered"), ""))' 2>/dev/null)" || slug=""
-  if [ -n "$slug" ]; then discovered "$slug"; else no_codex_list; fi
-fi
-if [ "$discover" -eq 1 ] && [ "$cli_runner" = "codex" ]; then
-  :  # registered above
-elif [ "$cli_runner" = "codex" ]; then
-  setup_pm model add trial-cli --provider openai --model-id "$cli_model" --runner codex
+if [ "$cli_runner" = "codex" ]; then
+  model_args=(model add trial-cli --preset codex)
+  if [ -n "$cli_model" ]; then
+    model_args+=(--model-id "$cli_model")
+  fi
+  if [ -n "$codex_alias" ]; then
+    model_args+=(--host-alias "codex=$codex_alias")
+  fi
+  setup_pm "${model_args[@]}"
 elif [ "$cli_runner" = "claude" ]; then
   setup_pm model add trial-cli --provider anthropic --model-id "$cli_model" --runner claude
 fi
@@ -591,7 +556,7 @@ done
 
 TRIAL_DIR="$T" TRIAL_PROJECT="$project" TRIAL_REPO="$repo" TRIAL_PM="$pm_entry" \
 TRIAL_PMHOME="$pmhome" TRIAL_PORT="$port" TRIAL_RUNNER="$cli_runner" \
-TRIAL_MODEL="$cli_model" TRIAL_MODEL_NAME="$cli_name" TRIAL_TEST_CMD="$test_cmd" TRIAL_HOSTS="${hosts[*]}" \
+TRIAL_MODEL="$cli_model" TRIAL_TEST_CMD="$test_cmd" TRIAL_HOSTS="${hosts[*]}" \
 TRIAL_INSTALL_RC="$install_rc" TRIAL_INSTALL_LOG="$install_log" \
 TRIAL_INSTALLED_APP="$installed_app" TRIAL_WT="$wt_root" \
 TRIAL_ALLOW_REAL="$allow_real" \
@@ -623,9 +588,7 @@ data = {
     "pm_db": os.path.join(e["TRIAL_PMHOME"], "pm.db"),
     "board_port": int(e["TRIAL_PORT"]),
     "cli_runner": e["TRIAL_RUNNER"], "cli_model": e["TRIAL_MODEL"] or None,
-    # The name task 3 is filed with: trial-cli, or the slug Codex listed.
-    "cli_model_name": e["TRIAL_MODEL_NAME"]
-    if e["TRIAL_RUNNER"] != "none" else None,
+    "cli_model_name": "trial-cli" if e["TRIAL_RUNNER"] != "none" else None,
     "step9": step9,
     "test_cmd": e["TRIAL_TEST_CMD"], "hosts": e["TRIAL_HOSTS"].split(),
     "install_check": {

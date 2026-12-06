@@ -457,20 +457,22 @@ class ModelTestCatalogTest(DiscoverCase):
 
 
 class TrialDiscoversTest(TrialCase):
-    def test_dry_run_shows_the_discovered_slug_for_task_3(self):
+    def test_dry_run_uses_the_catalog_slug_for_the_native_route(self):
         out = self.script("--dry-run", "--host", "codex").stdout
-        self.assertIn("worker CLI model: gpt-6.2-sol (runner codex, model "
-                      "id gpt-6.2-sol) (from Codex's catalog", out)
-        self.assertIn("File task 3 with `--model gpt-6.2-sol`.", out)
+        self.assertIn("worker CLI model: trial-cli (runner codex, model id "
+                      "none) (Codex uses its default)", out)
+        self.assertIn("task 3 to start as a sub-agent on catalog model "
+                      "`gpt-6.2-sol`", out)
         self.assertNotIn("gpt-5-codex", out)
         self.assert_no_host_started()
 
-    def test_no_list_falls_back_to_claude(self):
+    def test_no_list_keeps_the_codex_worker_default(self):
         _stub(os.path.join(self.stubs, "codex"), self.calls + ".codex")
         out = self.script("--dry-run", "--host", "codex").stdout
-        self.assertIn("worker CLI model: trial-cli (runner claude, model id "
-                      "sonnet) (Codex did not give a model list)", out)
+        self.assertIn("worker CLI model: trial-cli (runner codex, model id "
+                      "none) (Codex uses its default)", out)
         self.assertIn("File task 3 with `--model trial-cli`.", out)
+        self.assertIn("worker launch` on the codex runner.", out)
         # Only `debug models` was asked (twice: refreshed, then bundled).
         with open(self.calls + ".codex") as f:
             self.assertEqual(f.read().splitlines(), [
