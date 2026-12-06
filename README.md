@@ -54,7 +54,8 @@ If a step fails, show me the exact error and stop. Do not use sudo.
 - **Model routing:** rules in Settings > Models pick each task's model by label, priority, size or squad, a model set on one task wins, and `pm route` says why.
 - **QA at sprint end:** with `pm project set --qa`, a permanent QA squad tests what each sprint delivered and files the bugs it finds.
 - **Knowledge base** (`pm kb`): what agents learn about a project, kept per project: pm records attempts from worker reports and outcomes from run and merge events. Read and edit problems and wiki pages on the board.
-- **Skill board saved jobs** (`pm skill`) come with three jobs for each project that sort new triage items, post a sprint update and clarify knowledge base summaries.
+- **Skill board saved jobs** (`pm skill`) include jobs to sort Triage, post a sprint update, clarify Knowledge summaries and recap the last stand-up from one ready source.
+- **Saved job sources** require a certified runner with tools disabled. Source additions cite their records and can be undone together.
 - **Plugins:** local Python packages that add commands, react to events or refuse a merge.
 - **Secret masking:** API keys, tokens and passwords that agents write are masked before they are stored.
 - **Antigravity support:** the same skill and board work in Antigravity as in Claude Code and Codex.
@@ -133,7 +134,7 @@ The board can be used entirely from the keyboard. Press `?` on the board for the
 
 ## Settings
 
-`/settings` (the gear in the header, or `G` then `S`) has eleven sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data, Plugins and Plugins from suggestions. See [Settings](README_AGENTS.md#settings) for what each one holds.
+`/settings` (the gear in the header, or `G` then `S`) has twelve sections, each also at `/settings/<section>`: Project, Projects on the board, Milestones, Board, Models, Server, Network, Updates, Data, Sources, Plugins and Plugins from suggestions. Sources connects folder and program inputs to saved jobs. Source authors can test JSON with `pm source check-output`, using `--status 3` for a declared error or `--secret-file PATH` for a synthetic secret. See [Settings](README_AGENTS.md#settings) for what each one holds.
 
 ## Security
 

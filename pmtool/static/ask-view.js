@@ -289,6 +289,14 @@ export function repliesView(v) {
   return s;
 }
 
+export function addComposeHint(field, input, text) {
+  if (!text) return;
+  var note = el("p", "muted small", text);
+  note.id = "ask-compose-note";
+  field.append(note);
+  input.setAttribute("aria-describedby", input.getAttribute("aria-describedby") + " " + note.id);
+}
+
 export function field(label, input, id) {
   var f = el("div", "field"), l = el("label", null, label);
   l.htmlFor = id;
