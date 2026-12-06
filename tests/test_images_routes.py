@@ -428,9 +428,9 @@ class RawBodyAndResponse(ServerTestCase):
                 for k, v in extra.items():
                     head += "%s: %s\r\n" % (k, v)
                 s.sendall((head + "\r\n").encode())
-                reply = s.recv(4096).decode("latin-1")
-                self.assertTrue(reply.startswith("HTTP/1.1 %d" % status),
-                                reply[:80])
+                with http.client.HTTPResponse(s) as reply:
+                    reply.begin()
+                    self.assertEqual(reply.status, status, reply.read())
         # A body that ends before its Content-Length.
         s = socket.create_connection(("127.0.0.1", self.port), 5)
         self.addCleanup(s.close)
@@ -439,9 +439,14 @@ class RawBodyAndResponse(ServerTestCase):
                    "\r\n\r\nabc" % (self.host, server.TOKEN_HEADER,
                                     self.srv.write_token)).encode())
         s.shutdown(socket.SHUT_WR)
-        reply = s.recv(4096).decode("latin-1")
-        self.assertTrue(reply.startswith("HTTP/1.1 400"), reply[:80])
-        self.assertIn("the request body ended early", reply)
+        # The server writes headers and body separately. Read the complete
+        # HTTP response even when the first TCP read only gets headers.
+        with http.client.HTTPResponse(s) as reply:
+            reply.begin()
+            data = reply.read()
+            self.assertEqual(reply.status, 400, data)
+            self.assertEqual(json.loads(data),
+                             {"error": "the request body ended early"})
         self.assertEqual(self.seen, [])
 
     def test_json_routes_keep_their_64_kib_cap(self):
