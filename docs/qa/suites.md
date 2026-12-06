@@ -42,6 +42,7 @@ see `tests/qa/README.md` for what each module needs.
 | cli-sprint9 | `python3 -m unittest discover -s tests/qa -t . -p test_cli_sprint9.py` |  |
 | guard-server-s18 | `python3 -m unittest discover -s tests/qa -t . -p test_guard_server_s18.py` |  |
 | hosts-s14 | `python3 -m unittest discover -s tests/qa -t . -p test_hosts_s14.py` | pmtool/hosts*, pmtool/routes/hosts.py |
+| insights-s24 | `PM_BROWSER_TESTS=1 python3 -m unittest -v tests.qa.test_sprint24_insights` | docs/design/mocks/insights, docs/design/mocks/insights-2, pmtool/insights_run.py, pmtool/static/insights-run.js, pmtool/static/insights.js |
 | kb-s16 | `python3 -m unittest discover -s tests/qa -t . -p test_kb_s16.py` | pmtool/kb*, pmtool/static/kb-* |
 | nudges-s18 | `python3 -m unittest discover -s tests/qa -t . -p test_nudges_s18.py` |  |
 | roadmap-s18 | `python3 -m unittest discover -s tests/qa -t . -p test_roadmap_s18.py` | pmtool/roadmap*, pmtool/routes/roadmap*, pmtool/static/roadmap* |
