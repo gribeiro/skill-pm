@@ -1,5 +1,6 @@
-"""``pm worker launch|ps|logs|stop``: the CLI side of
-:mod:`pmtool.worker_runtime` (registered through ``cli.PLUGINS``)."""
+"""``pm worker launch|ps|logs|stop|wait``: the CLI side of
+:mod:`pmtool.worker_runtime` (registered through ``cli.PLUGINS``;
+``wait`` is :mod:`pmtool.worker_wait`)."""
 
 from pmtool import cli
 from pmtool import worker_runtime as wr
@@ -51,3 +52,6 @@ def register(sub):
     g.add_argument("slug")
     g.add_argument("--lines", type=int, default=40, metavar="N")
     g.add_argument("--raw", action="store_true", help="raw lines")
+
+    from pmtool import worker_wait
+    worker_wait.add_parser(wsub)

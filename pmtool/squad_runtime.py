@@ -101,7 +101,9 @@ ENV_DROP = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_ENTRYPOINT",
             "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SSE_PORT",
             "CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID",
-            "PM_REQUEST")
+            "PM_REQUEST", "PM_LEAD_MODEL")
+# PM_LEAD_MODEL (squad_lead_codex.LEAD_MODEL_ENV) is a Codex lead's own:
+# set again for each such lead, never passed on to its workers.
 ENV_DROP_PREFIXES = ("CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_",
                      "CLAUDE_CODE_BRIDGE_", "ANTIGRAVITY_")
 
@@ -863,6 +865,16 @@ def _log_exit(ctx, sq, st, kind, totals, result):
             "pid": sq.get("lead_pid"), "result": result}
     data.update({k: totals[k] for k in EXIT_TOTALS})
     ex = exit_record(lead_exit_file(sq, st))
+    if (st or {}).get("host") == "codex":
+        # No result line in a Codex log: the exit record says why, and the
+        # log's tokens (priced from the registry) are its cost.
+        from pmtool import squad_lead_codex as lc
+        data["host"] = lc.HOST_CODEX
+        data["stop_reason"] = data["stop_reason"] or lc.stop_reason(ex)
+        u = lc.usage(ctx.conn, lead_log(ctx.project, sq, st),
+                     st.get("model"))
+        if u:
+            data.update(tokens=u["tokens"], cost_usd=u["cost_usd"])
     data["stop_reason"] = ended_early(
         data["stop_reason"], ex,
         squad_in_progress(ctx.conn, ctx.project, sq["name"]))
@@ -959,11 +971,19 @@ def budget_text(budget):
 
 
 def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
-         run_extra=None, typed=None):
+         run_extra=None, typed=None, stdin_text=None):
+    """Start the lead's process (``argv``) under the wrapper and record it.
+    A Codex lead (``opts["host"]``, pmtool/squad_lead_codex.py) gets
+    ``stdin_text`` from a prompt file, the model's key in its environment,
+    the login check and the time limit, as a Codex worker does."""
+    from pmtool import squad_lead_codex as lc
+    m = opts.pop("_m", None)        # the registry row: never stored
+    codex = opts.get("host") == lc.HOST_CODEX
     cwd = ctx.repo_root()
     log, err = log_paths(ctx.project, sq["name"], sid)
     info = {"squad": sq["name"], "session": sid, "argv": argv, "cwd": cwd,
-            "log": log, "err": err, "budget": opts["budget"]}
+            "log": log, "err": err, "budget": opts["budget"],
+            "host": opts.get("host") or lc.HOST_CLAUDE}
     if typed is not None:
         info["type"] = typed["summary"]
         info["type_chars"] = len(typed["block"])
@@ -972,6 +992,15 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
     tail = ["budget: %s%s" % (budget_text(opts["budget"]),
                               " (%s)" % info["budget_note"] if notes else "")]
     env, overrides, dropped = lead_env()
+    has_key = True
+    if codex:
+        from pmtool import codex_preflight, worker_runtime
+        env, env_set, dropped, has_key = worker_runtime.child_env(
+            ctx.conn, m, "codex", {lc.LEAD_MODEL_ENV: opts["model"]})
+        info.update(model=opts["model"], max_minutes=opts["max_minutes"],
+                    env_set=env_set, limits=lc.limits_text(opts),
+                    prompt_chars=len(stdin_text or ""))
+        tail[0] += ("; %s" % lc.limits_text(opts))
     if dry_run:
         info.update({"dry_run": True, "env": overrides,
                      "env_dropped": dropped})
@@ -983,6 +1012,16 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
                  "cwd: " + cwd,
                  "env: " + " ".join("%s=%s" % (k, shlex.quote(v))
                                     for k, v in sorted(overrides.items()))]
+        if codex:
+            info["prompt"] = stdin_text
+            lines.append("stdin: the prompt (goal, thread messages and "
+                         "rules: %d characters), from a file next to the "
+                         "log" % len(stdin_text or ""))
+            lines.append("env set (names only): " + " ".join(env_set))
+            if not has_key:
+                lines.append("note: no API key stored for model %s: the "
+                             "launch checks `codex login status` first"
+                             % opts["model"])
         if dropped:
             lines.append("env dropped: " + ", ".join(dropped))
         lines += tail
@@ -995,10 +1034,13 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
             lines.append("note: " + info["note"])
         return info, "\n".join(lines)
     from pmtool import agent_guard
-    resolved = agent_guard.which(argv[0], agent_guard.CLAUDE_ENV)
+    guard = lc.GUARD_ENV if codex else agent_guard.CLAUDE_ENV
+    resolved = agent_guard.which(argv[0], guard)
     if resolved is None:
-        raise cli.PMError("claude executable %r not found (set PM_CLAUDE_BIN)"
-                          % argv[0])
+        raise cli.PMError("%s executable %r not found (set %s)"
+                          % ("codex" if codex else "claude", argv[0], guard))
+    if codex and codex_preflight.needs_login_check(m, "codex", has_key):
+        codex_preflight.check_login(m, resolved, env)  # refused: nothing ran
     st = read_state(ctx.project, sq["name"])
     runs = st.get("runs") or []
     # The lead runs under the wrapper, which records its exit code, signal
@@ -1010,18 +1052,32 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
     # message that came in meanwhile (docs/squad-messages.md, 12.4).
     then = squad_reach.wake_argv(ctx.project, sq["name"], cwd,
                                  after_run=exit_file)
+    stdin_arg, deadline = "-", []
+    if codex:
+        stdin_arg = lc.prompt_path(ctx.project, sq["name"], sid,
+                                   len(runs) + 1)
+        lc.write_prompt(stdin_arg, stdin_text or "")
+        deadline = ["--deadline", str(codex_preflight.deadline_seconds(
+            opts["max_minutes"]))]
     wrap = [sys.executable, "-I", worker_runtime.WRAP, "--then",
-            json.dumps(then), exit_file, "-", "--", resolved] + argv[1:]
+            json.dumps(then)] + deadline + [exit_file, stdin_arg, "--",
+                                            resolved] + argv[1:]
     try:
         offset = os.path.getsize(log)
     except OSError:
         offset = 0
     # The squad this lead may merge into (pmtool/pm_gate.py, docs/hosts.md).
     env["PM_SQUAD"] = sq["name"]
-    pid = _spawn(wrap, cwd, log, err, env)
+    try:
+        pid = _spawn(wrap, cwd, log, err, env)
+    finally:
+        env = None                  # it may hold the model's key
     ts = db.now()
     run = {"kind": kind, "pid": pid, "started": ts, "exit_file": exit_file,
            "offset": offset}
+    if codex:
+        run.update(host=lc.HOST_CODEX, prompt_file=stdin_arg,
+                   thread=opts.get("thread"))
     run.update(run_extra or {})
     runs.append(run)
     st.update(opts)
@@ -1031,14 +1087,16 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
     write_state(ctx.project, sq["name"], st)
     squads.update_squad(ctx.conn, ctx.project, sq["name"], status="running",
                         lead_session=sid, lead_pid=pid)
-    db.log_event(ctx.conn, ctx.project, "squad_" + kind, None,
-                 {"squad": sq["name"], "session": sid, "pid": pid,
-                  "argv": argv, "cwd": cwd, "log": log})
+    data = {"squad": sq["name"], "session": sid, "pid": pid, "argv": argv,
+            "cwd": cwd, "log": log}
+    if codex:
+        data.update(host=lc.HOST_CODEX, model=opts["model"])
+    db.log_event(ctx.conn, ctx.project, "squad_" + kind, None, data)
     info["pid"] = pid
     info["exit_file"] = exit_file
-    return info, "%s squad %s: pid %d, session %s\n  log: %s\n  %s" % (
+    return info, "%s squad %s: pid %d, session %s%s\n  log: %s\n  %s" % (
         "launched" if kind == "launch" else "resumed", sq["name"], pid, sid,
-        log, tail[0])
+        " (Codex, model %s)" % opts["model"] if codex else "", log, tail[0])
 
 
 def _type_line(typed):
@@ -1098,7 +1156,35 @@ def _opts(ctx, sq, args, base=None, verb="launched"):
     base = base or {}
     trust = args.trust or base.get("trust") or "broad"
     allow = list(base.get("allow") or []) + list(args.allow or [])
-    model = args.model or base.get("model") or sq["worker_model"]
+    # A launch: --model, else the squad's lead-model setting, else its
+    # worker_model (pmtool/squad_lead_codex.py); a resume: the session's.
+    from pmtool import squad_lead_codex as lc
+    model = args.model or base.get("model") or lc.lead_model(
+        ctx.conn, ctx.project, sq)
+    host, m = lc.host_of(ctx.conn, model)
+    if base and (base.get("host") or lc.HOST_CLAUDE) != host:
+        raise cli.PMError(
+            "squad %r's lead session runs on %s, and %s runs on %s: a "
+            "session can't change host. Resume it on its own model, or "
+            "start a new lead with `pm squad launch %s --model %s`"
+            % (sq["name"], lc.HOST_LABELS[base.get("host") or
+                                          lc.HOST_CLAUDE], model,
+               lc.HOST_LABELS[host], sq["name"], model))
+    host_opts = {"host": host}
+    if host != lc.HOST_CODEX and getattr(args, "max_minutes", None):
+        raise ValueError("--max-minutes is a Codex lead's time limit, and "
+                         "%s runs on Claude Code (cap it with --budget or "
+                         "--max-turns)" % model)
+    if host == lc.HOST_CODEX:
+        # The time limit, as a Codex worker's (pmtool/codex_preflight.py):
+        # Codex has no cost or turn cap, so it is what stops the lead.
+        from pmtool import codex_preflight
+        flag = getattr(args, "max_minutes", None)
+        if flag is None and base.get("max_minutes"):
+            flag = base["max_minutes"]
+        host_opts.update(model_id=m.get("model_id") or "",
+                         max_minutes=codex_preflight.max_minutes(m, flag),
+                         format=lc.FORMAT)
     max_turns = args.max_turns if args.max_turns is not None else \
         base.get("max_turns", DEFAULT_MAX_TURNS)
     if max_turns < 1:
@@ -1114,8 +1200,12 @@ def _opts(ctx, sq, args, base=None, verb="launched"):
     # (pmtool/squad_checks.py), and the lead and its workers run them
     # with `pm test <worktree>` (the note above allow_list says why).
     allowed = allow_list(trust, allow)
-    return {"trust": trust, "allow": allow, "model": model,
-            "max_turns": max_turns, "budget": budget}, allowed, notes
+    out = {"trust": trust, "allow": allow, "model": model,
+           "max_turns": max_turns, "budget": budget}
+    out.update(host_opts)
+    if host == lc.HOST_CODEX:
+        out["_m"] = m        # the registry row, for _run; never stored
+    return out, allowed, notes
 
 
 # ---------------------------------------------------------------- commands
@@ -1186,7 +1276,13 @@ def _launch(ctx, sq, args, goal):
     opts["type"] = squad_type_use.record(typed)
     import uuid
     sid = str(uuid.uuid4())
-    prompt = "/pm squad-lead %s: %s" % (sq["name"], goal)
+    from pmtool import squad_lead_codex as lc
+    codex = opts.get("host") == lc.HOST_CODEX
+    if codex:
+        opts["thread"] = None  # read from its log once Codex started one
+    # In Codex the skill is named with $pm (README_AGENTS.md, Codex).
+    prompt = "%s squad-lead %s: %s" % ("$pm" if codex else "/pm",
+                                       sq["name"], goal)
     # What the user and the PM wrote before the launch goes in the first
     # prompt (docs/squad-messages.md, 12.3); claimed for it (the new
     # lead's first commands don't show them again), marked read once it
@@ -1205,15 +1301,20 @@ def _launch(ctx, sq, args, goal):
         extra = {"delivered": {"first": p["messages"][0]["id"],
                                "upto": p["upto"], "by": "launch"}}
     try:
-        argv = build_argv(prompt, sid,
-                          session_name(ctx.project, sq["name"]),
-                          opts["model"], opts["max_turns"], opts["budget"],
-                          allowed,
-                          rules=lead_rules(ctx, sq, goal, args.dry_run,
-                                           typed["block"]),
-                          tools=typed["tools"])
+        rules = lead_rules(ctx, sq, goal, args.dry_run, typed["block"],
+                           host=opts.get("host"))
+        stdin_text = None
+        if codex:
+            argv = lc.build_argv(opts["_m"], ctx.repo_root())
+            stdin_text = lc.prompt(prompt, rules)
+        else:
+            argv = build_argv(prompt, sid,
+                              session_name(ctx.project, sq["name"]),
+                              opts["model"], opts["max_turns"],
+                              opts["budget"], allowed, rules=rules,
+                              tools=typed["tools"])
         out = _run(ctx, sq, argv, sid, opts, "launch", args.dry_run, notes,
-                   run_extra=extra, typed=typed)
+                   run_extra=extra, typed=typed, stdin_text=stdin_text)
     except BaseException:
         if extra and not args.dry_run:
             squad_claim.release(p, ctx.conn)
@@ -1255,19 +1356,38 @@ def _resume(ctx, sq, args, sid):
     changed = squad_type_use.changed_line(st.get("type"), now)
     if changed:
         msg = changed + "\n\n" + msg
-    argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
-                      opts["model"], opts["max_turns"], opts["budget"],
-                      allowed, resume=True,
-                      rules=lead_rules(ctx, sq, sq.get("goal") or "",
-                                       args.dry_run, typed["block"]),
-                      tools=typed["tools"])
+    rules = lead_rules(ctx, sq, sq.get("goal") or "", args.dry_run,
+                       typed["block"], host=opts.get("host"))
+    from pmtool import squad_lead_codex as lc
+    stdin_text = None
+    if opts.get("host") == lc.HOST_CODEX:
+        # Codex names the session it made (thread.started in the log);
+        # its rules go in the prompt again (no system-prompt flag).
+        thread = lc.thread_id(lead_log(ctx.project, sq, st)) or \
+            st.get("thread")
+        if not thread:
+            raise cli.PMError(
+                "squad %r's Codex lead never started a thread (its log "
+                "names none), so there is no session to resume: start a "
+                "new lead with `pm squad launch %s`" % (sq["name"],
+                                                       sq["name"]))
+        opts["thread"] = thread
+        argv = lc.build_argv(opts["_m"], ctx.repo_root(), thread)
+        stdin_text = lc.prompt(msg, rules)
+    else:
+        argv = build_argv(msg, sid, session_name(ctx.project, sq["name"]),
+                          opts["model"], opts["max_turns"], opts["budget"],
+                          allowed, resume=True, rules=rules,
+                          tools=typed["tools"])
     return _run(ctx, sq, argv, sid, opts, "resume", args.dry_run, notes,
-                run_extra=getattr(args, "run_extra", None), typed=typed)
+                run_extra=getattr(args, "run_extra", None), typed=typed,
+                stdin_text=stdin_text)
 
 
-def routing_rules(ctx, tasks):
+def routing_rules(ctx, tasks, codex=False):
     """The lead's routing line: each open task's routed model and why
-    (``pmtool.routing``), and how to start its worker on it."""
+    (``pmtool.routing``), and how to start its worker on it (``codex``:
+    a Codex lead's words, ``squad_lead_codex.routing_line``)."""
     from pmtool import routing
     if not tasks:
         return ""
@@ -1276,6 +1396,9 @@ def routing_rules(ctx, tasks):
     for t in tasks:
         d = routing.decide(route, t)
         picks.append("%s -> %s (%s)" % (t["slug"], d["model"], d["why"]))
+    if codex:
+        from pmtool import squad_lead_codex as lc
+        return lc.routing_line(picks, tasks[0].get("squad"))
     return (" Start each worker on its task's routed model: %s. In Claude "
             "Code pass it as the Agent tool's model when `pm route SLUG` "
             "says the host has it; otherwise use `pm worker launch SLUG` "
@@ -1285,7 +1408,7 @@ def routing_rules(ctx, tasks):
             % ("; ".join(picks), tasks[0].get("squad") or "NAME"))
 
 
-def lead_rules(ctx, sq, goal, dry_run=False, type_block=""):
+def lead_rules(ctx, sq, goal, dry_run=False, type_block="", host=None):
     """The lead's system-prompt rules: :data:`LEAD_RULES`, the routed
     model of each open task of the squad (:func:`routing_rules`), plus the
     knowledge base's brief for the squad's open tasks and goal when the
@@ -1293,13 +1416,19 @@ def lead_rules(ctx, sq, goal, dry_run=False, type_block=""):
     logs no ``kb_brief``), then ``type_block``, the squad type's framed
     text (``pmtool.squad_type_use.lead_block``; none for ``build``). It
     comes last, so nothing in a type's text can pose as the knowledge
-    base's heading and keep the brief out."""
+    base's heading and keep the brief out. ``host`` ``codex``: a Codex
+    lead's first paragraph and routing line instead
+    (``pmtool.squad_lead_codex``: it starts workers with pm worker
+    launch, not the Agent tool)."""
     from pmtool import kb_brief
-    rules = LEAD_RULES.format(name=sq["name"], messages=MESSAGE_RULES
-                              .format(name=sq["name"]))
+    from pmtool import squad_lead_codex as lc
+    codex = host == lc.HOST_CODEX
+    messages = MESSAGE_RULES.format(name=sq["name"])
+    rules = (lc.rules_head(sq["name"], messages) if codex else
+             LEAD_RULES.format(name=sq["name"], messages=messages))
     tasks = [t for t in db.list_tasks(ctx.conn, ctx.project)
              if t.get("squad") == sq["name"] and t["status"] != "done"]
-    rules += routing_rules(ctx, tasks)
+    rules += routing_rules(ctx, tasks, codex=codex)
     kctx = kb_brief.context(
         tasks=[t["slug"] for t in tasks],
         labels=[x for t in tasks for x in t.get("labels") or []],
@@ -1343,6 +1472,12 @@ def _squad_row(ctx, sq):
            "exit_code": ex.get("returncode"), "exit_signal": ex.get("signal"),
            "ended": ex.get("ended"), "exit": exit_text(ex)}
     row.update(totals)
+    from pmtool import squad_lead_codex as lc
+    row["lead_host"] = lc.summary(ctx.conn, ctx.project, sq, st)
+    if st.get("host") == lc.HOST_CODEX:
+        row["cost_usd"] = (row["lead_host"]["usage"] or {}).get("cost_usd")
+        if not alive:
+            row["stop_reason"] = row["stop_reason"] or lc.stop_reason(ex)
     if not alive:
         row["stop_reason"] = ended_early(
             row["stop_reason"], ex,
@@ -1405,6 +1540,9 @@ def fmt_row(r, stop=None):
                 stop or STOP_TEXT[r["stop_reason"]])
     if r["log"]:
         line += "\n  log: " + r["log"]
+    if r.get("lead_host"):
+        from pmtool import squad_lead_codex as lc
+        line += "".join("\n  " + x for x in lc.ps_lines(r["lead_host"]))
     if r.get("needs_resume"):
         line += "\n  resume: %s (%s)" % (r["resume_cmd"], r["resume_reason"])
     return line
@@ -1526,8 +1664,18 @@ def _run_options(p, launch):
         p.add_argument("--message", help="prompt for the resumed session "
                                          "(default: %r)"
                        % DEFAULT_RESUME_MESSAGE.format(name="NAME"))
-    p.add_argument("--model", help="lead model (default: the squad's "
-                                   "worker_model)")
+    p.add_argument("--model", help="lead model (default: %s); a model "
+                                   "on the codex runner runs the lead as a "
+                                   "headless codex exec session"
+                   % ("the squad's lead model (pm squad update NAME "
+                      "--lead-model M), else its worker_model" if launch
+                      else "the session's"))
+    p.add_argument("--max-minutes", dest="max_minutes", type=int,
+                   metavar="N",
+                   help="a Codex lead's time limit in minutes, 1 to 1440 "
+                        "(default: the model's options.max_minutes, else "
+                        "90; a resume keeps the stored one): Codex has no "
+                        "cost or turn cap")
     p.add_argument("--max-turns", dest="max_turns", type=int, metavar="N",
                    help="default %d" % DEFAULT_MAX_TURNS)
     b = p.add_mutually_exclusive_group()
@@ -1548,14 +1696,16 @@ def _run_options(p, launch):
                    help="extra --allowedTools entry, e.g. 'Bash(npm *)' "
                         "(repeatable)")
     p.add_argument("--dry-run", dest="dry_run", action="store_true",
-                   help="print the claude argv, cwd and environment "
-                        "changes, and exit")
+                   help="print the lead's argv (claude, or codex with "
+                        "its prompt), cwd and environment changes, and "
+                        "exit")
 
 
 def register(ssub):
     """Add the runtime commands to the ``pm squad`` subparsers."""
     p = cli.add_command(ssub, "launch", cmd_launch,
-                        "start a squad lead as a headless claude session")
+                        "start a squad lead as a headless claude (or "
+                        "codex) session")
     _run_options(p, launch=True)
 
     p = cli.add_command(ssub, "ps", cmd_ps, "squad leads: status, pid, "

@@ -487,6 +487,47 @@ def _drafter(args, rule):
                   "files tasks or starts anything: the user saves the draft")
 
 
+# A squad lead's `pm worker launch` and `pm worker stop` (PM_OR_LEAD
+# above): only its own squad's tasks, and a launch only while the squad
+# runs fewer than its max_workers (task squad-lead-on-codex: a Codex lead
+# starts its workers this way). Checked by pmtool/worker_runtime.py, which
+# has the task and the squad's open runs; the words are here.
+LEAD_NO_SQUAD = ("`{command} {slug}` is refused: this squad lead has no "
+                 "PM_SQUAD, so pm can't tell which squad's tasks it may "
+                 "start (pm squad launch sets it)")
+LEAD_OTHER_SQUAD = ("`{command} {slug}` is refused: task {slug} belongs to "
+                    "{owner}, and this squad lead runs workers only for "
+                    "squad {mine}'s tasks")
+LEAD_SLOTS_FULL = ("`pm worker launch {slug}` is refused: squad {mine} "
+                   "already runs {count} of its {max} workers ({busy}); "
+                   "wait for one to end (pm worker wait --squad {mine})")
+
+
+def lead_worker_refusal(actor, slug, task_squad, busy=None,
+                        max_workers=None, command="pm worker launch"):
+    """Why squad lead ``actor`` (:func:`pmtool.hosts.detect`) may not run
+    ``command`` on task ``slug`` of squad ``task_squad`` (None: the
+    supervisor's): a task outside its squad, or (``busy``: the slugs of
+    its squad's other open runs) a launch with ``max_workers`` of them
+    already running. None when it may, and for anyone not a lead."""
+    if actor.get("role") != "lead":
+        return None
+    mine = actor.get("squad")
+    if not mine:
+        return LEAD_NO_SQUAD.format(command=command, slug=slug)
+    if task_squad != mine:
+        owner = ("squad %s" % task_squad) if task_squad else \
+            "the supervisor (no squad)"
+        return LEAD_OTHER_SQUAD.format(command=command, slug=slug,
+                                       owner=owner, mine=mine)
+    if busy is not None and max_workers is not None and \
+            len(busy) >= max_workers:
+        return LEAD_SLOTS_FULL.format(slug=slug, mine=mine, count=len(busy),
+                                      max=max_workers,
+                                      busy=", ".join(busy))
+    return None
+
+
 def _delegate(args, rule, command, actor):
     """A process pm started: a lead may run its squad's share, nobody
     else (no --force-pm: no user is there to allow it)."""
