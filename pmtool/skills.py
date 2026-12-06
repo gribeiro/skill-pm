@@ -5,10 +5,10 @@ import json
 import re
 from pathlib import Path
 
-from pmtool import db, models, run_usage, text_mask
+from pmtool import db, models, run_usage, skill_sources, source_standup, text_mask
 
 PRESET_DIR = Path(__file__).resolve().parent / "templates" / "skills"
-BUILTIN_KEYS = ("sort-triage", "sprint-status", "tidy-knowledge")
+BUILTIN_KEYS = ("sort-triage", "sprint-status", "tidy-knowledge", source_standup.KEY)
 COMMANDS = frozenset((
     "task list", "task show", "triage list", "triage show", "triage accept",
     "triage duplicate", "triage add", "sprint show", "sprint update",
@@ -26,6 +26,7 @@ FIELDS = ("title", "description", "instructions", "commands", "read_folders",
           "write_folders", "model", "max_minutes", "budget_cents")
 TEXT_LIMITS = {"title": (1, 80), "description": (0, 240),
                "instructions": (1, 8192)}
+EDITABLE_FIELDS = (*FIELDS, "source_ids")
 ARRAY_FIELDS = ("commands", "read_folders", "write_folders")
 COLUMNS = tuple(f + "_json" if f in ARRAY_FIELDS else f for f in FIELDS)
 DEFAULTS = {"description": "", "commands": [], "read_folders": [],
@@ -139,8 +140,10 @@ def _folders(field, value):
 
 
 def _definition(body, *, partial=False):
-    _keys(body, FIELDS, "changes" if partial else "definition")
-    out = {} if partial else dict(DEFAULTS)
+    _keys(body, EDITABLE_FIELDS, "changes" if partial else "definition")
+    out = {} if partial else dict(DEFAULTS, source_ids=[])
+    if "source_ids" in body:
+        out["source_ids"] = skill_sources.source_ids(body["source_ids"])
     for field, limits in TEXT_LIMITS.items():
         if field in body or (not partial and field not in out):
             out[field] = _text(field, body.get(field), *limits)
@@ -229,7 +232,7 @@ def _fields(row):
             for f, c in zip(FIELDS, COLUMNS)}
 
 
-def _public(project, row, key=None, preset=None):
+def _public(conn, project, row, key=None, preset=None):
     if row is None:
         version, fields = preset
         return dict(fields, id=None, project=project, slug="builtin-" + key,
@@ -241,8 +244,9 @@ def _public(project, row, key=None, preset=None):
     version = row["builtin_version"]
     revision = row["revision"]
     builtin = None
+    grants = skill_sources.grants(conn, project, row["id"])
     if key is not None:
-        customized = _recipe_hash(fields) != row["builtin_hash"]
+        customized = bool(grants) or _recipe_hash(fields) != row["builtin_hash"]
         available = preset[0] if preset else None
         if available and available > version and not customized and not row["deleted"]:
             version, recipe = preset
@@ -250,6 +254,9 @@ def _public(project, row, key=None, preset=None):
             revision += 1
         builtin = dict(key=key, version=version, customized=customized,
                        available_version=available)
+    fields["source_ids"] = [source["id"] for source in grants]
+    if grants:
+        fields["sources"] = grants
     return dict(fields, **{f: row[f] for f in
                          ("id", "project", "slug", "created", "updated", "deleted")},
                 revision=revision, builtin=builtin)
@@ -269,7 +276,7 @@ def _lookup(conn, project, slug):
     preset = _preset(key) if key in BUILTIN_KEYS else None
     if row is None and (preset is None or slug != "builtin-" + key):
         raise KeyError("Unknown saved job.")
-    return row, _public(project, row, key, preset), preset
+    return row, _public(conn, project, row, key, preset), preset
 
 
 def show(conn, project, slug):
@@ -293,6 +300,9 @@ def _disabled_reason(conn, job, model, open_run):
         return DELETED_JOB
     if open_run:
         return OPEN_JOB
+    source_reason = skill_sources.run_disabled_reason(job, choice=model)
+    if source_reason:
+        return source_reason
     if model is None:
         return NO_MODEL
     if job["budget_cents"] is not None and not model["priced"]:
@@ -300,7 +310,7 @@ def _disabled_reason(conn, job, model, open_run):
     key = (job["builtin"] or {}).get("key")
     if key == "sprint-status" and not db.active_sprint(conn, job["project"]):
         return "Choose an active sprint."
-    if key == "tidy-knowledge":
+    if key in ("tidy-knowledge", source_standup.KEY):
         from pmtool import kb
         if not kb.enabled(conn, job["project"]):
             return "Enable Knowledge for this project to run this job."
@@ -308,14 +318,15 @@ def _disabled_reason(conn, job, model, open_run):
 
 
 def list_jobs(conn, project, deleted=False):
-    from pmtool import skill_schedules
+    from pmtool import skill_schedules, skill_source_privacy
     _require_project(conn, project)
+    visible = skill_source_privacy.visible_run(conn)
     rows = conn.execute(
         "SELECT j.*, r.id AS run_id, r.state AS run_state, r.updated AS run_updated,"
         " EXISTS (SELECT 1 FROM skill_runs WHERE job_id = j.id AND state IN "
-        + OPEN_SQL + ") AS open_run"
+        + OPEN_SQL + " AND " + visible + ") AS open_run"
         " FROM skill_jobs j LEFT JOIN skill_runs r ON r.id = ("
-        " SELECT id FROM skill_runs WHERE project = j.project AND job_id = j.id"
+        " SELECT id FROM skill_runs WHERE project = j.project AND job_id = j.id AND " + visible +
         " ORDER BY id DESC LIMIT 1) WHERE j.project = ?"
         " ORDER BY j.title COLLATE NOCASE, j.slug", (project,)).fetchall()
     builtins = {r["builtin_key"]: r for r in rows if r["builtin_key"] is not None}
@@ -324,8 +335,8 @@ def list_jobs(conn, project, deleted=False):
         row = builtins.get(key)
         preset = _preset(key)
         if row is not None or preset is not None:
-            entries.append((row, _public(project, row, key, preset)))
-    entries.extend((r, _public(project, r)) for r in rows
+            entries.append((row, _public(conn, project, row, key, preset)))
+    entries.extend((r, _public(conn, project, r)) for r in rows
                    if r["builtin_key"] is None)
     choices = _choice_map(conn)
     jobs = []
@@ -378,7 +389,9 @@ def _new_job(conn, project, slug, fields):
         " AND builtin_key IS NULL", (project,)).fetchone()[0]
     if count >= 100:
         raise Invalid("slug", "A project can have up to 100 active custom saved jobs.")
-    _insert(conn, project, slug, fields)
+    job_id = _insert(conn, project, slug, fields)
+    if fields.get("source_ids"):
+        skill_sources.write_grants(conn, project, job_id, fields["source_ids"])
     out = show(conn, project, slug)
     return out, _event(out["job"])
 
@@ -390,17 +403,18 @@ def _write_definition(conn, project, action, fields, writer, change):
         return change(dict(fields, **normalized))
 
     text_fields = {field: fields[field] for field in TEXT_LIMITS if field in fields}
-    return db.log_event(conn, project, "skill_job_" + action, change=apply,
+    return db.log_event(conn, project, "skill_job_" + action, None, change=apply,
                         writer=writer, text_fields=text_fields)
 
 
 def add(conn, project, body, *, writer):
-    _keys(body, ("slug", *FIELDS))
+    _keys(body, ("slug", *EDITABLE_FIELDS))
     slug = _slug(body.get("slug"))
     fields = _definition({k: v for k, v in body.items() if k != "slug"})
 
     def change(prepared):
         _require_project(conn, project)
+        skill_sources.check_grants(conn, prepared, ())
         _check_definition(prepared, _choice_map(conn))
         return _new_job(conn, project, slug, prepared)
 
@@ -437,7 +451,7 @@ def _materialize(conn, project, row, job, preset, revision, allow_deleted):
     else:
         return job
     row = conn.execute("SELECT * FROM skill_jobs WHERE id = ?", (job_id,)).fetchone()
-    return _public(project, row, preset=preset)
+    return _public(conn, project, row, preset=preset)
 
 
 def edit(conn, project, slug, body, *, writer):
@@ -448,12 +462,16 @@ def edit(conn, project, slug, body, *, writer):
     def change(prepared):
         row, effective, preset = _lookup(conn, project, slug)
         job = _materialize(conn, project, row, effective, preset, revision, False)
-        fields = {f: job[f] for f in FIELDS}
+        fields = {f: job[f] for f in EDITABLE_FIELDS}
         updated = dict(fields, **prepared)
+        skill_sources.check_grants(conn, updated, fields["source_ids"],
+                                   explicit="source_ids" in changes)
         _check_definition(updated, _choice_map(conn), check_model="model" in changes)
         if updated != fields:
             _update(conn, job["id"], dict(zip(COLUMNS, _values(updated))),
                     job["revision"] + 1)
+            if updated["source_ids"] != fields["source_ids"]:
+                skill_sources.write_grants(conn, project, job["id"], updated["source_ids"])
         out = show(conn, project, slug)
         changed = row is None or out["job"]["revision"] != row["revision"]
         return out, _event(out["job"]) if changed else None
@@ -477,6 +495,7 @@ def copy(conn, project, source, body, *, writer):
             fields = dict(preset[1], model=job["model"])
         else:
             fields = {f: job[f] for f in FIELDS}
+        fields["source_ids"] = []
         if "title" in prepared:
             fields.update(prepared)
         else:
@@ -495,6 +514,8 @@ def delete(conn, project, slug, revision):
             return show(conn, project, slug)
         skill_schedules.disable_deleted_job(conn, job)
         _update(conn, job["id"], {"deleted": db.now()}, job["revision"] + 1)
+        if job["source_ids"]:
+            skill_sources.write_grants(conn, project, job["id"], [])
         out = show(conn, project, slug)
         db.log_event(conn, project, "skill_job_delete", None,
                      _event(out["job"]))

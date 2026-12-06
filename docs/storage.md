@@ -723,6 +723,7 @@ insert and commit, measured on the 10× copy).
 | hidden projects (v22) | `projects.hidden` | `db.upsert_project(conn, name, hidden=True)`, `db.hidden_projects`; the rules in `pmtool/project_hidden.py` (see "Hidden projects" below) |
 | Skill board saved jobs and run history (v23) | `skill_jobs`, `skill_runs` | `pmtool/skills.py` (see below) |
 | Saved job schedules (v25) | `skill_scheduler`, `skill_schedules`, `skill_schedule_attempts`, `skill_schedule_deleted_spend` | `pmtool/skill_schedules.py` (see below) |
+| Saved job sources (v26) | `skill_sources`, `skill_source_approvals`, `skill_job_sources`, `skill_source_outputs`, `skill_source_undos` | `pmtool/skill_sources.py` (see below) |
 | milestones (v11) | `milestones`, `sprints.milestone_id` | `pmtool/milestones.py` (`add_milestone`, `update_milestone`, `close_milestone`, `reopen_milestone`, `remove_milestone`, `move_milestone`, `set_sprint_milestone`; reads `list_milestones`, `get_milestone`, `progress(conn, project, name=None)`; removing one sets its sprints' `milestone_id` to NULL) |
 
 ### `comments`: `pmtool/comments.py`
@@ -1019,6 +1020,25 @@ Schedule changes log quiet `skill_schedule_change` events with
 `{job_id, revision, attempt, outcome}`, with null attempt and outcome.
 Global edits log one change per project with a schedule, with null job_id.
 
+### Saved job sources (v26)
+
+`skill_sources` holds installation-wide names, kinds, content, validated
+folder scope, proposed and approved digests, pause and check status.
+Removal reserves the ID and clears scope configuration. Adding the source
+again creates a new ID. `skill_source_approvals` records each digest,
+approver, originating project and task, acknowledgements, check counts
+and approval time. The global `skill_source_change` event has an empty
+payload. Program versions live under `<PM_HOME>/sources` for the default
+database and in `sources/` beside a non-default database. Source credential
+values live in the named secret store. Program configuration can retain key
+names for retrying removal.
+
+`skill_job_sources` holds explicit grants in the same transaction as the
+job revision. Copies start with no grants. Job deletion removes grants and
+project rename updates their project key. A removed grant remains on
+the job until edited so it stays unavailable to run. The migration also
+creates `skill_source_outputs` for provenance receipts and
+`skill_source_undos` for an undo receipt per run.
 
 ## Not here
 

@@ -152,7 +152,9 @@ def _dict(conn, row, now=None):
 
 def _require_item(conn, project, item_id):
     item_id = check_id("triage item id", item_id)
-    row = conn.execute("SELECT * FROM triage WHERE id = ? AND project = ?",
+    from pmtool import skill_source_privacy
+    row = conn.execute("SELECT * FROM triage WHERE id = ? AND project = ? AND "
+                       + skill_source_privacy.visible_object(conn, "triage", "triage"),
                        (item_id, project)).fetchone()
     if row is None:
         _require_project(conn, project)
@@ -190,7 +192,12 @@ def get_item(conn, project, item_id):
     ``new``, with ``woke: true``), ``stored_status``, ``task`` (slug or
     None), ``task_title``, ``task_status``, ``reason``, ``snoozed_until``,
     ``created``, ``updated``."""
-    return _require_item(conn, project, item_id)
+    from pmtool import skill_source_outputs
+    item = _require_item(conn, project, item_id)
+    used = skill_source_outputs.sources_used(conn, "triage", item["id"], project)
+    if used:
+        item["sources_used"] = used
+    return item
 
 
 def list_items(conn, project, status="new"):
@@ -203,14 +210,22 @@ def list_items(conn, project, status="new"):
     else:
         check_choice("status", status, STATUSES)
     now = datetime.now(timezone.utc)
+    from pmtool import skill_source_privacy
     # The linked tasks' title and status joined in, not one query each.
     rows = conn.execute(
         "SELECT tr.*, f.title AS _j_from_task_title, f.status AS"
         " _j_from_task_status, t.title AS _j_task_id_title, t.status AS"
         " _j_task_id_status FROM triage tr LEFT JOIN tasks f ON f.id ="
         " tr.from_task LEFT JOIN tasks t ON t.id = tr.task_id WHERE"
-        " tr.project = ? ORDER BY tr.id", (project,)).fetchall()
+        " tr.project = ? AND " + skill_source_privacy.visible_object(conn, "triage", "tr")
+        + " ORDER BY tr.id", (project,)).fetchall()
     out = [_dict(conn, r, now) for r in rows]
+    if out and not getattr(conn, "hide_skill_sources", False):
+        from pmtool import skill_source_outputs
+        sources = skill_source_outputs.project_sources(conn, "triage", project)
+        for item in out:
+            if item["id"] in sources:
+                item["sources_used"] = sources[item["id"]]
     if status is not None:
         out = [d for d in out if d["status"] == status]
     rest = sorted((d for d in out if d["status"] != "new"),
