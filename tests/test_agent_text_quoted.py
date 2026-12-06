@@ -224,6 +224,7 @@ COMMANDS = {
     ("qa", "status"): ["qa", "status"],
     ("qa", "report"): ["qa", "report", "S21"],
     ("qa", "plan"): ["qa", "plan", "S21"],
+    ("qa", "delivered"): ["qa", "delivered", "S21"],
     ("request", "add"): ("user", ["request", "add", H("MKARGREQ"),
                                   "--no-assistant"]),
     ("request", "list"): [["request", "list"], ["request", "list",

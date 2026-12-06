@@ -2,9 +2,8 @@
 docs/squad-types.md, "On the board"). The board acts as you (the user).
 
 ``GET projects/<name>/squad-types`` lists the types the New squad dialog
-offers: pm's built-ins and your pm home's (the board has no checkout of
-the project, so a repository's own type file isn't looked at, as in the
-squads read), each resolved with the project's acceptances, so the
+offers: pm's built-ins and your pm home's, each resolved with the
+project's acceptances, so the
 dialog offers the ones pm may use and names the ones waiting for your
 acceptance. Read only.
 
@@ -26,6 +25,7 @@ in with the passcode may do it, and the gate refuses one that didn't."""
 from pmtool import db, squad_create, squad_type_use, squads, text_mask
 from pmtool import squad_types as st
 from pmtool.routes import HTTPError, route
+from pmtool.routes.squads import board_rows
 from pmtool.routes.core import require_project
 
 FIELDS = ("name", "goal", "scope", "type")
@@ -141,7 +141,7 @@ def post_squad(req):
         status, text = _plain(req.conn, project, name, kind, e)
         raise HTTPError(status, text, field=e.field) from None
     from pmtool import squad_actions
-    rows = [r for r in squads.board_rows(req.conn, project)
+    rows = [r for r in board_rows(req, project)
             if r["name"] == sq["name"]]
     squad_actions.decorate(req.conn, project, rows, client=req)
     return 201, {"project": project, "squad": rows[0] if rows else sq}, None

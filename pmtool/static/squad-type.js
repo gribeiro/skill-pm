@@ -15,12 +15,14 @@
 //     terminal and Copy (the board can't accept a type or grant a tool).
 // The open disclosure survives polls; the button is never rebuilt, and a
 // focused Copy inside the box gets its focus back when the box is redrawn.
-import { api, el, enc, feature } from "/core.js";
+import { api, el, enc, feature, state } from "/core.js";
 import { command, copyCommand } from "/squad-lead-actions.js";
 import { badgeWord, facts, notes, shortDigest } from "/squad-type-words.js";
 
-var open = {};    // squad name -> its disclosure is open
-var texts = {};   // type name -> {digest, state: loading|ok|error, data, error}
+var open = {};    // [project, squad name] -> its disclosure is open
+var texts = {};   // [project, type name, origin, path] -> fetched text
+
+function textKey(project, t) { return JSON.stringify([project, t.name, t.origin, t.path]); }
 
 // ------------------------------------------------------------ the lines
 
@@ -91,12 +93,12 @@ export function paintTypeRow(r, p) {
 
 // ------------------------------------------------------------ the squad's page
 
-function fetchText(t) {
-  var name = t.name, have = texts[name];
+function fetchText(t, project, key) {
+  var name = t.name, have = texts[key];
   if (have && (have.state === "loading" || have.digest === (t.digest || null))) return;
-  var mine = texts[name] = { digest: t.digest || null, state: "loading" };
-  api("GET", "/api/squad-types/" + enc(name)).then(function (d) {
-    if (texts[name] !== mine) return;
+  var mine = texts[key] = { digest: t.digest || null, state: "loading" };
+  api("GET", "/api/squad-types/" + enc(name) + "?project=" + enc(project)).then(function (d) {
+    if (texts[key] !== mine) return;
     mine.state = "ok";
     mine.data = d && d.type;
     // The file changed between the squads read and this one: the next poll
@@ -104,15 +106,15 @@ function fetchText(t) {
     if (mine.data && mine.data.digest !== mine.digest) mine.digest = mine.data.digest;
     repaint();
   }, function (err) {
-    if (texts[name] !== mine) return;
+    if (texts[key] !== mine) return;
     mine.state = "error";
     mine.error = (err && err.message) || "it didn't load";
     repaint();
   });
 }
 
-var last = null;   // {r, h}: what paintTypeHead drew last, to draw again
-function repaint() { if (last) paintTypeHead(last.r, last.h); }
+var last = null;   // what paintTypeHead drew last, to draw again
+function repaint() { if (last && last.project === state.project) paintTypeHead(last.r, last.h); }
 
 function head(h) {
   if (h.type) return h.type;
@@ -136,10 +138,12 @@ function head(h) {
   x.box.hidden = true;
   h.panel.insertBefore(x.box, h.conf);
   x.btn.addEventListener("click", function () {
-    var name = h.name, t = last && last.r.type;
-    open[name] = !open[name];
-    // A text that failed to load is asked for again when opened again.
-    if (open[name] && t && texts[t.name] && texts[t.name].state === "error") delete texts[t.name];
+    if (!last || last.project !== state.project) return;
+    var squadKey = JSON.stringify([last.project, h.name]), t = last.r.type;
+    open[squadKey] = !open[squadKey];
+    // Ask again when a disclosure whose text failed is reopened.
+    var typeKey = t && textKey(last.project, t);
+    if (open[squadKey] && texts[typeKey] && texts[typeKey].state === "error") delete texts[typeKey];
     repaint();
   });
   return x;
@@ -188,12 +192,13 @@ function boxParts(t, got) {
 // The type's line and disclosure in the lead panel `h` (squad-page-head.js),
 // and the lines under the panel's actions.
 export function paintTypeHead(r, h) {
-  last = { r: r, h: h };
-  var t = r.type || null, x = head(h), name = h.name;
+  var project = state.project, squadKey = JSON.stringify([project, h.name]);
+  last = { r: r, h: h, project: project };
+  var t = r.type || null, x = head(h);
   x.wrap.hidden = !t || !t.name;
   paintNotes(r.name, t, h.conf, h.acts, "sq-head-type-why");
   if (!t || !t.name) { x.box.hidden = true; return; }
-  var isOpen = !!open[name];
+  var isOpen = !!open[squadKey];
   if (x.tag.textContent !== t.name) x.tag.textContent = t.name;
   x.caret.textContent = isOpen ? " ▾" : " ▸";
   x.btn.setAttribute("aria-expanded", String(isOpen));
@@ -202,14 +207,15 @@ export function paintTypeHead(r, h) {
   x.box.hidden = !isOpen;
   if (!isOpen) return;
   var unseen = !t.digest && !t.usable;
-  if (!unseen) fetchText(t);
-  var got = unseen ? null : texts[t.name];
+  var key = textKey(project, t);
+  if (!unseen) fetchText(t, project, key);
+  var got = unseen ? null : texts[key];
   var sig = JSON.stringify([t, got && got.state, got && got.data && got.data.digest, got && got.error]);
   if (x.box.dataset.sig === sig) return;
   var a = document.activeElement, k = a && x.box.contains(a) ? a.dataset.key : null;
   x.box.dataset.sig = sig;
   x.box.replaceChildren.apply(x.box, unseen
-    ? [el("p", "sq-type-wait", "The board has no text for this type: " + (t.problem || "it can't find it") + ".")]
+    ? [el("p", "sq-type-wait", "The board has no text for this type: " + (t.problem || "it can't find it").replace(/\.$/, "") + ".")]
     : boxParts(t, got));
   if (k) {
     var back = x.box.querySelector('[data-key="' + CSS.escape(k) + '"]');

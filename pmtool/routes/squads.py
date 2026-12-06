@@ -1,8 +1,24 @@
 """Squad routes: ``/api/squads`` rows for the board's squad pages."""
 
-from pmtool import squad_actions, squads
+import os
+
+from pmtool import gitops, squad_actions, squad_reach, squads
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_project
+
+
+def project_repo(req, project):
+    """Find the project checkout using the same discovery as a fresh Start."""
+    with gitops.invocation_cache():
+        repo = squad_reach.wake_repo(req.conn, project, {},
+                                     getattr(req.server, "repo_hint", None))
+    return repo if repo and os.path.isdir(repo) else None
+
+
+def board_rows(req, project, *args, **kwargs):
+    with gitops.invocation_cache():
+        return squads.board_rows(req.conn, project, *args,
+                                 repo=project_repo(req, project), **kwargs)
 
 
 def _flag(req, key):
@@ -25,8 +41,7 @@ def squad_rows(req):
     sprint = req.query.get("sprint") or "*"
     shown = _flag(req, "archived")
     names = []
-    rows = squads.board_rows(req.conn, project, sprint, archived=shown,
-                             hidden=names)
+    rows = board_rows(req, project, sprint, archived=shown, hidden=names)
     squad_actions.decorate(req.conn, project, rows, client=req)
     return {"project": project, "sprint": None if sprint == "*" else sprint,
             "squads": rows,
@@ -46,7 +61,7 @@ def squad_row(req):
             raise HTTPError(404, "no squad %r in project %r"
                             % (name, project))
         name = sq["name"]
-    row = [r for r in squads.board_rows(conn, project, archived=True)
+    row = [r for r in board_rows(req, project, archived=True)
            if r["name"] == name][0]
     squad_actions.decorate(conn, project, [row], client=req)
     return {"project": project, "squad": row}

@@ -352,10 +352,14 @@ prompt() {
 }
 
 # launch HOST: how to start that host on the trial (printed, never run).
+# Codex starts with full access, as docs/hosts-checklist.md ("Before the
+# trial", step 3) says: its workspace-write sandbox keeps .git read-only,
+# so a PM there can't make worktrees (tests/test_host_trial.py checks the
+# flag here against the checklist's).
 launch() {
   case "$1" in
     codex)
-      echo "cd $T/project && env PM_HOME=$pmhome PM_DB=$pmhome/pm.db PM_HOSTS=1 PATH=\"$T/bin:\$PATH\" codex" ;;
+      echo "cd $T/project && env PM_HOME=$pmhome PM_DB=$pmhome/pm.db PM_HOSTS=1 PATH=\"$T/bin:\$PATH\" codex -s danger-full-access" ;;
     claude-code)
       echo "cd $T/project && env PM_HOME=$pmhome PM_DB=$pmhome/pm.db PM_HOSTS=1 PATH=\"$T/bin:\$PATH\" claude" ;;
     antigravity)

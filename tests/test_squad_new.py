@@ -37,7 +37,7 @@ import unittest
 from unittest import mock
 
 from pmtool import db, routes, server, squad_create, squad_grants, squad_type_use, squad_types, squads
-from tests import board_files
+from tests import board_files, repo_template
 
 read = board_files.read
 NODE = shutil.which("node")
@@ -271,6 +271,7 @@ class SquadNewRouteTest(_Served):
         self.assertEqual(self.call("GET", "/api/projects/nope/squad-types")[0], 404)
 
     def test_create_each_type_like_pm_squad_add(self):
+        self.srv.repo_hint = repo_template.init_repo(os.path.join(self.tmp, "alpha"))
         for kind in squad_types.BUILTINS + ("grant",):
             with self.subTest(kind=kind):
                 st, d = self.call("POST", "/api/projects/alpha/squads", {"name": "Team " + kind, "goal": " Do %s " % kind,

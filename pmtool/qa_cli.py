@@ -1,4 +1,4 @@
-"""``pm qa checklist|status|report|plan``: QA at sprint end.
+"""``pm qa checklist|status|report|delivered|plan``: QA at sprint end.
 
 See :mod:`pmtool.qa` for the project option (``pm project set --qa``) and
 the QA task ``pm sprint close`` generates.
@@ -89,17 +89,52 @@ def cmd_qa_report(ctx, args):
         % path
 
 
+def _closed_name(ctx, sprint):
+    """The sprint ``pm qa plan|delivered`` act on: ``sprint`` as typed,
+    on one line, or the most recently closed one."""
+    if sprint is not None:
+        return " ".join(sprint.split())
+    closed = [s for s in db.list_sprints(ctx.conn, ctx.project)
+              if s["status"] == "closed"]
+    if not closed:
+        raise cli.PMError("no closed sprint in project %r" % ctx.project)
+    return max(closed, key=lambda s: (s["closed"] or "", s["id"]))["name"]
+
+
+def cmd_qa_delivered(ctx, args):
+    """Every task a closed sprint delivered for QA, with its merge and its
+    done definition in full: what a QA task's detail may leave out.
+    Reads only; QA need not be on."""
+    ctx.require_project()
+    name = _closed_name(ctx, args.sprint)
+    s = db.get_sprint(ctx.conn, ctx.project, name)
+    if s is None:
+        raise KeyError("no sprint %s in project %r"
+                       % (sprint_text.named(name), ctx.project))
+    if s["status"] != "closed":
+        raise ValueError("sprint %s is not closed: what it delivered is "
+                         "known at its close" % sprint_text.named(s["name"]))
+    squad = qa.settings(ctx.conn, ctx.project)["squad"]
+    rows = qa.delivered_tasks(ctx.conn, ctx.project, s, squad, cap=None)
+    data = {"sprint": s["name"], "count": len(rows), "delivered": rows}
+    label = sprint_text.named(s["name"], quoted=False)
+    if not rows:
+        return data, ("%s delivered nothing to test (QA tasks don't count)"
+                      % label)
+    head = "%s delivered %d task(s) to test, each with its done " \
+        "definition in full" % (label, len(rows))
+    body = "\n".join(
+        "- %s: %s (merged %s)\n  done definition: %s"
+        % (d["slug"], d["title"], (d["merge_sha"] or "?")[:12],
+           d["done_definition"]) for d in rows)
+    return data, ref_fence.block(
+        head, body, "the tasks' titles and details, as the PM and workers "
+        "wrote them", plain=head + ":\n" + body)
+
+
 def cmd_qa_plan(ctx, args):
     ctx.require_project()
-    if args.sprint is None:
-        closed = [s for s in db.list_sprints(ctx.conn, ctx.project)
-                  if s["status"] == "closed"]
-        if not closed:
-            raise cli.PMError("no closed sprint in project %r"
-                              % ctx.project)
-        name = max(closed, key=lambda s: (s["closed"] or "", s["id"]))["name"]
-    else:
-        name = " ".join(args.sprint.split())
+    name = _closed_name(ctx, args.sprint)
     plan = qa.plan_full if args.full else qa.plan_after_close
     q = plan(ctx.conn, ctx.project, name, repo=gitops.repo_root(ctx.repo))
     if q is None:
@@ -122,6 +157,12 @@ def register(subparsers):
                         "path of a sprint's QA report (docs/qa/<sprint>.md) "
                         "if it exists")
     r.add_argument("sprint", metavar="SPRINT")
+    dl = cli.add_command(qsub, "delivered", cmd_qa_delivered,
+                         "every task a closed sprint delivered, with its "
+                         "merge and its done definition in full (what a QA "
+                         "task's detail may leave out)")
+    dl.add_argument("sprint", nargs="?", metavar="SPRINT",
+                    help="default: the most recently closed sprint")
     pl = cli.add_command(qsub, "plan", cmd_qa_plan,
                          "add the QA task for a closed sprint, as "
                          "`pm sprint close` does with QA on (idempotent)")
