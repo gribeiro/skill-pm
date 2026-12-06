@@ -164,7 +164,7 @@ eventKind("task_answer_read", { task: true, sentence: function (d, T) { return [
 // assistant's questions); a squad's (a lead's round, the thread's answers,
 // its type and grants: setup); a renamed project. Not comments, run
 // heartbeats and starts, the Inbox, views, prefs, the kb or the rest.
-export var NEEDS_KINDS = /^(task_(add|delete|ask|answer|answer_undo|answer_read)|status|update|review|merge|merge_batch|run_finish|request_[a-z_]+|squad(_[a-z_]+)?|project_rename|skill_run_(question|answer|end))$/;
+export var NEEDS_KINDS = /^(task_(add|delete|ask|answer|answer_undo|answer_read)|status|update|review|merge|merge_batch|run_finish|request_[a-z_]+|squad(_[a-z_]+)?|project_rename|skill_run_(question|answer|end)|skill_source_change)$/;
 
 function onEvents(events) {
   if (events.some(function (e) { return NEEDS_KINDS.test(e.kind || ""); })) reload();
@@ -176,4 +176,11 @@ function render() {
   if (want() !== seenProject) { seenProject = want(); reload(0); }
 }
 
-feature({ name: "needs-ask-data", order: 155, onEvents: onEvents, render: render });
+function bind() {
+  // Returning from the terminal also rechecks secret presence.
+  window.addEventListener("focus", function () {
+    if (data.items.some(function (item) { return item.kind === "setup" && item.source; })) reload();
+  });
+}
+
+feature({ name: "needs-ask-data", order: 155, bind: bind, onEvents: onEvents, render: render });

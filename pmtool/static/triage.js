@@ -352,7 +352,7 @@ eventKind("triage_snooze", { board: false, sentence: function (d) {
 eventKind("triage_reopen", { board: false, sentence: function (d) { return [who(d) + " reopened " + q(d) + " in triage"]; } });
 
 function onEvents(events) {
-  if (events.some(function (e) { return /^triage_/.test(e.kind); })) load();
+  if (events.some(function (e) { return /^triage_/.test(e.kind) || e.kind === "skill_source_undo"; })) load();
 }
 
 // Which page shows never waits for the items: until they are in, the page

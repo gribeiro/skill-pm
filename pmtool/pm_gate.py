@@ -29,21 +29,36 @@ SKILL_SCHEDULE_CMD = "pmtool.skill_schedule_cmd."
 SKILL_DRAFT_CMD = "pmtool.skill_draft_cmd."
 SKILL_MARKERS = hosts.SKILL_MARKERS
 TUI_HANDLER = "pmtool.tui_cli.cmd_tui"
-USER_ONLY = frozenset(
-    [TUI_HANDLER] +
-    [SKILL_CLI + "cmd_" + command
-     for command in ("add", "edit", "copy", "delete")] +
-    [SKILL_RUN_CMD + "cmd_" + command for command in ("run", "stop", "answer")] +
-    [SKILL_SCHEDULE_CMD + "cmd_" + command for command in
-     ("set", "pause", "resume", "skip_next", "run_now", "remove",
-      "pause_all", "resume_all", "limit", "tick",
-      "install", "stop", "start", "uninstall")] +
-    # A draft from your words: starting its assistant, answering it,
-    # saving it as a job, stopping, retrying or discarding it.
-    [SKILL_DRAFT_CMD + "cmd_" + command for command in
-     ("start", "answer", "save", "cancel", "retry", "discard")])
 USER_ONLY_TEXT = "Only you can change saved jobs."
 TUI_USER_ONLY_TEXT = "Only you can run pm tui."
+SOURCE_TRY_ONLY_TEXT = "Only you can try sources."
+SOURCE_APPROVE_ONLY_TEXT = "The writer proposes; the PM approves."
+SOURCE_SECRET_ONLY_TEXT = "Only you can manage source secrets."
+SOURCE_PM_ONLY_TEXT = "Changing sources is for the PM or you."
+_USER_ONLY_REFUSALS = {
+    prefix + "cmd_" + command: message
+    for prefix, commands, message in (
+        (SKILL_CLI, ("add", "edit", "copy", "delete"), USER_ONLY_TEXT),
+        (SKILL_RUN_CMD, ("run", "stop", "answer", "undo"), USER_ONLY_TEXT),
+        (SKILL_SCHEDULE_CMD, ("set", "pause", "resume", "skip_next", "run_now",
+                              "remove", "pause_all", "resume_all", "limit", "tick",
+                              "install", "stop", "start", "uninstall"), USER_ONLY_TEXT),
+        # A draft from your words: starting its assistant, answering it,
+        # saving it as a job, stopping, retrying or discarding it.
+        (SKILL_DRAFT_CMD, ("start", "answer", "save", "cancel", "retry",
+                           "discard"), USER_ONLY_TEXT))
+    for command in commands
+}
+_USER_ONLY_REFUSALS[TUI_HANDLER] = TUI_USER_ONLY_TEXT
+_USER_ONLY_REFUSALS["pmtool.source_cli.cmd_try"] = SOURCE_TRY_ONLY_TEXT
+_USER_ONLY_REFUSALS["pmtool.source_tools_cmd.cmd_secret"] = SOURCE_SECRET_ONLY_TEXT
+USER_ONLY = frozenset(_USER_ONLY_REFUSALS)
+USER_ONLY_TEXTS = tuple(dict.fromkeys(_USER_ONLY_REFUSALS.values()))
+SOURCE_ASSISTANT_DENIED = frozenset({"propose", "approve", "secret", "try"})
+SOURCE_ASSISTANT_TEXT = ("The request assistant files source-writing tasks. "
+                      "The writer proposes, the PM reviews, and you enter secrets in a terminal.")
+FIXED_REFUSALS = (*USER_ONLY_TEXTS, SOURCE_PM_ONLY_TEXT, SOURCE_APPROVE_ONLY_TEXT,
+                  SOURCE_ASSISTANT_TEXT)
 SKILL_INACTIVE = "This saved job run is no longer accepting commands."
 # Delegated roles a saved job run must not carry along with its markers.
 SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
@@ -52,12 +67,18 @@ SKILL_CONFLICTS = ("PM_WORKER_TASK", "PM_REQUEST", hosts.ROADMAP_ENV,
 
 
 PM = "pm"                  # the PM session only
+SOURCE_PM = "source-pm"    # an existing PM role, no implicit claim or override
 PM_OR_LEAD = "pm-or-lead"  # also squad leads (for their own squad's work)
 MERGE = "merge"            # leads: only --into squad/<their squad>
 
 # handler -> (rule, the command as people type it, only when ...): "only
 # when" names an option that must be given, or with "!" one that must not.
 PM_ONLY = {
+    "pmtool.source_cli.cmd_approve": (SOURCE_PM, "pm source approve", None),
+    "pmtool.source_cli.cmd_add_folder": (SOURCE_PM, "pm source add-folder", None),
+    "pmtool.source_cli.cmd_pause": (SOURCE_PM, "pm source pause", None),
+    "pmtool.source_cli.cmd_resume": (SOURCE_PM, "pm source resume", None),
+    "pmtool.source_cli.cmd_remove": (SOURCE_PM, "pm source remove", None),
     "pmtool.cli.cmd_merge": (MERGE, "pm merge", None),
     "pmtool.squad_merge.cmd_integrate": (PM, "pm squad integrate", None),
     "pmtool.cli.cmd_sprint_start": (PM, "pm sprint start", None),
@@ -127,6 +148,7 @@ OWNER_READS = (  # handler names: tests/test_roadmap.py names each command
     SKILL_RUN_CMD + "cmd_history", SKILL_RUN_CMD + "cmd_result",
     SKILL_SCHEDULE_CMD + "cmd_show", SKILL_SCHEDULE_CMD + "cmd_history",
     SKILL_SCHEDULE_CMD + "cmd_status",
+    "pmtool.source_cli.cmd_list", "pmtool.source_cli.cmd_status", "pmtool.source_cli.cmd_show",
     "pmtool.hosts_cli.cmd_pm_status",
 )
 
@@ -254,22 +276,38 @@ def _known(ctx, project):
                             (project,)).fetchone() is not None
 
 
+def fixed_pm_refusal(rule, command):
+    """The wording for PM-only rules that use a fixed refusal."""
+    if rule != SOURCE_PM:
+        return None
+    if command == "pm source approve":
+        return SOURCE_APPROVE_ONLY_TEXT
+    return SOURCE_PM_ONLY_TEXT
+
+
 def check(ctx, args, force=False, environ=None):
     """Before a command runs: the heartbeat, a demotion notice, and the
     PM-only gate. Raises :class:`Refused`; anything else that goes wrong
     here lets the command run (it must not stop work)."""
+    role = hosts.role_of(environ)
+    if role == "assistant" and getattr(args, "source_cmd", None) in SOURCE_ASSISTANT_DENIED:
+        raise Refused(SOURCE_ASSISTANT_TEXT)
     rule = rule_for(args)
+    if rule and rule[0] == SOURCE_PM:
+        refusal = fixed_pm_refusal(*rule)
+        if force:
+            raise Refused(refusal)
+        return require_source_pm(ctx.conn, refusal=refusal, environ=environ)
     if force and rule is None:
         raise Refused("%s only applies to PM-only commands (%s)"
                       % (FORCE_FLAG, pm_only_text()))
     name = handler_name(getattr(args, "func", None))
-    role = hosts.role_of(environ)
     if role == "skill":
         # cli.main hands a saved job run to its own gate before the parser
         # (check_skill); one that got here anyway gets nothing.
         raise Refused(SKILL_INACTIVE)
     if name in USER_ONLY and role != "user":
-        raise Refused(TUI_USER_ONLY_TEXT if name == TUI_HANDLER else USER_ONLY_TEXT)
+        raise Refused(_USER_ONLY_REFUSALS[name])
     if role == "user":
         return None  # the user is never recorded, never refused
     if role == "owner":
@@ -294,6 +332,24 @@ def check(ctx, args, force=False, environ=None):
         hosts.warn("couldn't check the PM role (%s: %s); running the command"
                    " anyway" % (type(e).__name__, e))
         return None
+
+
+def require_source_pm(conn, *, project=None, refusal=SOURCE_PM_ONLY_TEXT, environ=None):
+    """Require a current PM role or the user, with no implicit claim or override."""
+    role = hosts.role_of(environ)
+    if role == "user":
+        return "user"
+    if role == "host" and not hosts.names_parent(environ):
+        actor = hosts.detect(environ)
+        if actor["session"]:
+            if project is not None:
+                holder = hosts.get_role(conn, project)
+                if holder and (holder["host"], holder["session"]) == (actor["host"], actor["session"]):
+                    return "pm"
+            elif conn.execute("SELECT 1 FROM pm_roles WHERE host = ? AND session_id = ?",
+                              (actor["host"], actor["session"])).fetchone():
+                return "pm"
+    raise Refused(refusal)
 
 
 def check_skill(environ=None):

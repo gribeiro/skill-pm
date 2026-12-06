@@ -327,8 +327,10 @@ def _title(conn, writer, value):
 # ---------------------------------------------------------------- reading
 
 def _entry_row(conn, project, slug):
+    from pmtool import skill_source_privacy
     row = conn.execute("SELECT * FROM kb_entries WHERE project = ? AND"
-                       " slug = ?", (project, slug)).fetchone()
+                       " slug = ? AND " + skill_source_privacy.visible_object(
+                           conn, "knowledge", "kb_entries"), (project, slug)).fetchone()
     if row is None:
         raise KeyError("no knowledge base entry %r in project %r (see `pm "
                        "kb list`)" % (slug, project))
@@ -593,6 +595,11 @@ def get_entry(conn, project, slug, with_history=False):
     e["attempts"] = _attempts(conn, row["id"])
     e["counts"], e["claims"] = _counts(e["attempts"])
     e["created_by"] = _creator(conn, row["id"])
+    if slug.startswith("source-run-"):
+        from pmtool import skill_source_outputs
+        used = skill_source_outputs.sources_used(conn, "knowledge", row["id"], project)
+        if used:
+            e["sources_used"] = used
     if with_history:
         e["history"] = history(conn, project, slug)
     return e
@@ -736,6 +743,8 @@ def list_entries(conn, project, kind=None, tag=None, task=None,
     or None). ``removed``: the removed entries instead of the live ones."""
     sql = ("SELECT * FROM kb_entries WHERE project = ? AND removed IS %s"
            % ("NOT NULL" if removed else "NULL"))
+    from pmtool import skill_source_privacy
+    sql += " AND " + skill_source_privacy.visible_object(conn, "knowledge", "kb_entries")
     args = [project]
     if kind is not None:
         sql += " AND kind = ?"
@@ -809,6 +818,8 @@ def search(conn, project, query, kind=None, limit=20):
     for t in terms:
         sql = ("SELECT e.* FROM kb_entries e WHERE e.project = ?2 AND"
                " e.removed IS NULL AND ((%s) OR %s)" % (entry, att))
+        from pmtool import skill_source_privacy
+        sql += " AND " + skill_source_privacy.visible_object(conn, "knowledge", "e")
         args = [_like(t), project]
         if kind is not None:
             sql += " AND e.kind = ?3"
