@@ -15,6 +15,7 @@ checklist from it.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -375,6 +376,36 @@ class HostTrialScriptTest(TrialCase):
                           if n.startswith("skillpm-trial")], [])
         self.assertIn("worker worktrees in %s/projects/.pm-worktrees/"
                       % self.home, out)
+        self.assert_no_host_started()
+
+    def checklist_codex_start(self):
+        """The Codex start the checklist prescribes ("Before the trial",
+        step 3): `codex` and its sandbox flag, as written there."""
+        with open(CHECKLIST) as f:
+            text = " ".join(f.read().split())
+        before = text.split("## Before the trial", 1)[1].split(" ## ", 1)[0]
+        found = re.findall(r"start Codex with full access \(`(codex [^`]+)`\)",
+                           before)
+        self.assertEqual(len(found), 1, "the checklist names one Codex start")
+        return found[0]
+
+    def printed_codex_start(self, out):
+        lines = out.splitlines()
+        starts = [lines[i + 1] for i, ln in enumerate(lines[:-1])
+                  if ln == "Start it:" and " codex" in lines[i + 1]]
+        self.assertEqual(len(starts), 1, out)
+        return starts[0]
+
+    def test_printed_codex_start_matches_the_checklist(self):
+        want = self.checklist_codex_start()
+        self.assertIn("danger-full-access", want)
+        trial = os.path.join(self.tmp, "trial")
+        for args in (("--dry-run",), ()):
+            with self.subTest(dry_run=bool(args)):
+                out = self.script("--dir", trial, "--host", "codex",
+                                  *args).stdout
+                start = self.printed_codex_start(out)
+                self.assertTrue(start.endswith(" " + want), (start, want))
         self.assert_no_host_started()
 
     def test_refuses_the_real_home(self):

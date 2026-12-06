@@ -79,11 +79,11 @@ def _text(field, value, minimum, maximum):
     if field == "instructions":
         value = value.replace("\r\n", "\n")
         allowed = "\n\t"
-    if any(ord(char) < 32 and char not in allowed for char in value):
-        raise Invalid(field, "Remove control characters.")
     if field in ("title", "description") and value.splitlines() != [value]:
         if value:
             raise Invalid(field, "Use a single line.")
+    if any(ord(char) < 32 and char not in allowed for char in value):
+        raise Invalid(field, "Remove control characters.")
     value = value.strip()
     try:
         size = len(value.encode("utf-8"))

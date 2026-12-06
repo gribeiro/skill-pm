@@ -372,16 +372,48 @@ def merge_sha(conn, project, task):
     return m.group(1) if m else None
 
 
-def done_definition(detail):
+def done_definition(detail, cap=_MAX_DONE_DEF):
     """The done definition in a task's detail: from "Done when" (or "Done
-    definition", "Done:") on, else the whole detail; shortened."""
+    definition", "Done:") on, else the whole detail; shortened to ``cap``
+    characters (None: in full, as ``pm qa delivered`` prints it)."""
     text = " ".join((detail or "").split())
     m = _DONE_DEF.search(text)
     if m:
         text = text[m.start():]
-    if len(text) > _MAX_DONE_DEF:
-        text = text[:_MAX_DONE_DEF - 3].rstrip() + "..."
+    if cap is not None and len(text) > cap:
+        text = text[:cap - 3].rstrip() + "..."
     return text or "(no done definition in the task's detail)"
+
+
+def delivered_tasks(conn, project, sprint, squad_name, cap=_MAX_DONE_DEF):
+    """What closed ``sprint`` (a sprint dict) delivered for QA to test:
+    ``[{slug, title, done_definition, merge_sha}]`` in the retro's order,
+    without QA tasks (of squad ``squad_name``) and done duplicates.
+    ``cap``: :func:`done_definition`'s."""
+    out = []
+    for t_slug in (sprint.get("retro") or {}).get("done") or []:
+        t = db.get_task(conn, project, t_slug)
+        # A done duplicate isn't delivered work (retros before v8 listed
+        # them); a reopened one is in scope again (db.done_duplicate).
+        if t is None or is_qa_task(t, squad_name) or db.done_duplicate(t):
+            continue
+        out.append({"slug": t["slug"], "title": t["title"],
+                    "done_definition": done_definition(t["detail"], cap),
+                    "merge_sha": merge_sha(conn, project, t)})
+    return out
+
+
+# Said instead of a command line for a sprint pm can't name in one.
+NO_DELIVERED_CMD = ("pm qa delivered with no name while it is the last "
+                    "sprint closed")
+
+
+def delivered_cmd_text(name):
+    """``pm qa delivered NAME``, ready to paste (:func:`plan_cmd_text`'s
+    rule for a name that can't be in a command line)."""
+    if sprint_text.one_line(name) != name:
+        return NO_DELIVERED_CMD
+    return "pm qa delivered %s" % shlex.quote(name)
 
 
 # How QA judges a secret the masker kept (docs/masking-contract.md, "How
@@ -434,26 +466,63 @@ def build_brief(sprint, delivered, carried, squad_name, base, suites=None,
         "",
         "Delivered (%d):" % len(delivered),
     ]
-    for d in delivered:
-        lines.append("- %s: %s (merged %s)" % (
-            d["slug"], d["title"], (d["merge_sha"] or "?")[:12]))
-        lines.append("  done definition: %s" % d["done_definition"])
-    lines += ["", "Carried over (not to test yet): %s"
-              % (", ".join(carried) or "none"), ""]
+    rest = ["", "Carried over (not to test yet): %s"
+            % (", ".join(carried) or "none"), ""]
     if suites:
-        lines += list(suites) + [
+        rest += list(suites) + [
             "New tests: for each delivered task, tests of its done "
             "definition in the squad's scope. This is a targeted run: a "
             "full regression is its own task (`pm qa plan --full`).", ""]
     if cap_line(cap):
-        lines += [cap_line(cap), ""]
-    lines += _tail(squad_name, report_path(name))
-    lines += ["",
-              "Done when: every delivered task above has a pass/fail row in "
-              "%s, every suite not run is listed there with why, every "
-              "failure has a qa + bug task, and the report is committed on "
-              "your branch." % report_path(name)]
-    return _capped("\n".join(lines))
+        rest += [cap_line(cap), ""]
+    rest += _tail(squad_name, report_path(name))
+    rest += ["",
+             "Done when: every delivered task above has a pass/fail row in "
+             "%s, every suite not run is listed there with why, every "
+             "failure has a qa + bug task, and the report is committed on "
+             "your branch." % report_path(name)]
+    return _capped("\n".join(lines + _delivered_lines(
+        name, delivered, len("\n".join(lines + rest)) + 1) + rest))
+
+
+def _delivered_lines(sprint_name, delivered, used):
+    """The brief's list of delivered tasks. Every task gets its line
+    (slug, title, merge sha) whatever the size; done definitions go in, in
+    order, while the brief stays within ``_MAX_BRIEF`` (``used``: the
+    characters of the rest of it), and those that don't fit are marked
+    as left out, with the command that prints every one in full."""
+    if not delivered:
+        return []
+    cmd = delivered_cmd_text(sprint_name)
+    full = "Every done definition in full: `%s`." % cmd
+    entries = ["- %s: %s (merged %s)" % (d["slug"], d["title"],
+                                         (d["merge_sha"] or "?")[:12])
+               for d in delivered]
+    defs = ["  done definition: %s" % d["done_definition"]
+            for d in delivered]
+    missing = "  done definition: left out here"
+    note = ("Done definitions left out for %d of %d tasks (marked \"left "
+            "out here\"): `%s` prints every one.")
+    # What is always there: every task's line, a "left out" line in place
+    # of each definition, the note and the command; then each definition
+    # that fits replaces its "left out" line, in order.
+    room = _MAX_BRIEF - 40 - used - len(full) - 1 - len(
+        note % (len(delivered), len(delivered), cmd)) - 1 - sum(
+        len(e) + len(missing) + 2 for e in entries)
+    shown = 0
+    for dl in defs:
+        extra = len(dl) - len(missing)
+        if extra > room:
+            break
+        room -= extra
+        shown += 1
+    out = []
+    if shown < len(delivered):
+        out.append(note % (len(delivered) - shown, len(delivered), cmd))
+    for i, e in enumerate(entries):
+        out += [e, defs[i] if i < shown else missing]
+    out.append(full)
+    return out
 
 
 def build_full_brief(sprint, squad_name, base, suites, cap=None):
@@ -579,7 +648,10 @@ def plan_after_close(conn, project, sprint_name, base=None, repo=None):
     created, created_sprint, created_squad, delivered, reason}``: ``task``
     is the QA task's slug (None when the sprint delivered nothing but QA
     tasks: ``reason`` says so), ``sprint`` where it is, ``created`` False
-    when it already existed (closing again, or ``pm qa plan``)."""
+    when it already existed (closing again, or ``pm qa plan``: the
+    existing task's detail is left as it is). ``delivered_cmd``, when
+    there is a QA task: ``pm qa delivered NAME``, which prints every
+    delivered task with its done definition in full."""
     cfg = settings(conn, project)
     if not cfg["enabled"]:
         return None
@@ -609,19 +681,10 @@ def plan_after_close(conn, project, sprint_name, base=None, repo=None):
         out.update(task=slug, sprint=existing["sprint"],
                    squad=existing["squad"] or sq["name"],
                    launch_cmd=launch_cmd(sq, slug, s["name"]),
+                   delivered_cmd=delivered_cmd_text(s["name"]),
                    reason="QA task %s already exists" % slug)
         return out
-    done = (s.get("retro") or {}).get("done") or []
-    delivered = []
-    for t_slug in done:
-        t = db.get_task(conn, project, t_slug)
-        # A done duplicate isn't delivered work (retros before v8 listed
-        # them); a reopened one is in scope again (db.done_duplicate).
-        if t is None or is_qa_task(t, sq["name"]) or db.done_duplicate(t):
-            continue
-        delivered.append({"slug": t["slug"], "title": t["title"],
-                          "done_definition": done_definition(t["detail"]),
-                          "merge_sha": merge_sha(conn, project, t)})
+    delivered = delivered_tasks(conn, project, s, sq["name"])
     out["delivered"] = [d["slug"] for d in delivered]
     if not delivered:
         out["reason"] = ("%s delivered nothing to test (QA tasks "
@@ -650,7 +713,8 @@ def plan_after_close(conn, project, sprint_name, base=None, repo=None):
                 priority="P1", sprint=nxt["name"], squad=sq["name"],
                 labels=[LABEL])
     out.update(task=slug, sprint=nxt["name"], created=True,
-               launch_cmd=launch_cmd(sq, slug, s["name"]))
+               launch_cmd=launch_cmd(sq, slug, s["name"]),
+               delivered_cmd=delivered_cmd_text(s["name"]))
     return out
 
 
@@ -728,6 +792,9 @@ def fmt_plan(q):
                      % (q["task"], sprint_text.named(q["sprint"], quoted=False)
                         or "no sprint"))
     lines += fmt_suites(q)
+    if q.get("delivered_cmd"):
+        lines.append("qa: every delivered task with its done definition: "
+                     "%s" % q["delivered_cmd"])
     lines.append("qa: start it with: %s" % q["launch_cmd"])
     return lines
 

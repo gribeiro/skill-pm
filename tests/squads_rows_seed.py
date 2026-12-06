@@ -13,8 +13,9 @@ and has work again after a Stop with a task in progress. Project ``types``
 holds a squad of each squad type case (tests/test_squads_page_type.py):
 each built-in type, a type of the user's not accepted (its text full of
 tags, quotes and a script element), one changed since it was accepted, a
-research squad without its web grant and one with it, and a type only the
-repository has (the board can't see it); see :data:`TYPES`.
+research squad without its web grant and one with it, and a missing
+type (see :data:`TYPES`). Project ``override`` has a writing override
+waiting for acceptance.
 
 Nothing real is started and nothing outlives the test: the patches are
 undone by the caller's cleanup."""
@@ -24,6 +25,7 @@ import os
 import subprocess
 import time
 import types
+from pathlib import Path
 from unittest import mock
 
 from pmtool import (db, launch_claim, squad_actions, squad_archive,
@@ -106,6 +108,7 @@ def seed(conn, tmp, procs):
     with mock.patch.object(tpd, "P", "every"):
         _every(s)
     _types(s)
+    _override(s)
 
 
 def squad(s, name, goal, *tasks):
@@ -232,6 +235,35 @@ TYPES = {"app": (None, []), "check": ("qa", []), "looks": ("design", []),
          "handbook": ("handbook", [])}
 
 
+PRESS_DESCRIPTION = "Repository writing override for press"
+PRESS_REASON = "its type writing comes from the repository's file and is not accepted yet"
+
+
+def init_type_repo(tmp, project, override=False):
+    from pmtool import squad_types
+
+    repo = Path(tmp) / project
+    if not repo.exists():
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, timeout=30)
+    if override:
+        dest = repo / ".pm/templates/squads/writing.md"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        original = Path(squad_types.BUILTIN_DIR, "writing.md").read_text(encoding="utf-8")
+        lines = original.splitlines(keepends=True)
+        lines[1] = "description: " + PRESS_DESCRIPTION + "\n"
+        dest.write_text("".join(lines), encoding="utf-8")
+    return repo
+
+
+def _override(s):
+    c, p = s.conn, "override"
+    from pmtool import squad_type_use
+    db.upsert_project(c, p)
+    squads.add_squad(c, p, "press")
+    squad_type_use.set_type(c, p, "press", "writing")
+    db.log_event(c, p, "project", data={"repo": str(init_type_repo(s.tmp, p, override=True))})
+
+
 def _types(s):
     """Project ``types``: :data:`TYPES`. ``event`` is the user's and not
     accepted; ``proposal`` the user's, accepted at another digest
@@ -239,6 +271,7 @@ def _types(s):
     from pmtool import squad_grants, squad_type_use, squad_types
     c, p = s.conn, "types"
     db.upsert_project(c, p)
+    db.log_event(c, p, "project", data={"repo": str(init_type_repo(s.tmp, p))})
     db.add_sprint(c, p, SPRINT)
     db.start_sprint(c, p, SPRINT)
     d = squad_types.user_dir()

@@ -187,7 +187,7 @@ class SquadGrantTest(GrantCase):
         self.pm("squad", "add", "docs", "--type", "research")
         conn = db.connect()
         try:
-            rows = {r["name"]: r for r in squads.board_rows(conn, "demo")}
+            rows = {r["name"]: r for r in squads.board_rows(conn, "demo", repo=self.repo)}
         finally:
             conn.close()
         t = rows["docs"]["type"]

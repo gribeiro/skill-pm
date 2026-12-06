@@ -121,7 +121,7 @@ def forget(conn, project, squad):
 
 # ---------------------------------------------------------------- loading
 
-# The types loaded without a repository (the board's read), by the
+# The types loaded without a repository, cached by the
 # folders' listing, sizes and modification times: reading and masking
 # the files on every poll costs tens of milliseconds; a stat of each
 # costs little, and any change to a file loads them all again.
@@ -287,14 +287,27 @@ def summary(name, default, res, accepted=None, granted=None,
     return out
 
 
-def for_squads(conn, project, names, repo=None, paths=True):
+def unknown_repo(name):
+    return ("The board can't check squad type %s without this project's "
+            "checkout." % name)
+
+
+def for_squads(conn, project, names, repo=None, paths=True, board=False):
     """``{squad: type summary}`` for ``names``: one statement and one
     load of the types for all of them. ``paths`` False: a built-in type's
-    ``path`` (where pm is installed) is None, as the board shows it."""
+    ``path`` (where pm is installed) is None, as the board shows it.
+    For the board, an unknown checkout means the effective type is
+    unknown (usable=None), except for build, which cannot be overridden."""
     r = read(conn, project)
     loaded, out, memo = None, {}, {}
     for n in names:
         name, default = chosen(n, r["types"], r["qa_squad"])
+        if board and repo is None and name != DEFAULT and isinstance(name, str) \
+                and st.NAME_RE.fullmatch(name):
+            res = {"name": name, "type": None, "usable": None,
+                   "problem": unknown_repo(name)}
+            out[n] = summary(name, default, res)
+            continue
         k = name if isinstance(name, str) else repr(name)
         if k not in memo:
             if loaded is None:
