@@ -39,6 +39,7 @@ import secrets
 import signal
 import sys
 import time
+import unicodedata
 
 if __name__ == "__main__":  # run by path in isolated mode: find pmtool
     sys.path.insert(0, os.path.dirname(os.path.dirname(
@@ -62,6 +63,7 @@ NO_SPRINT = "Choose an active sprint."
 KB_OFF = "Enable Knowledge for this project to run this job."
 NO_ROOT = "This project's folder could not be found on this computer."
 LAUNCH_LOST_S = 30          # an unclaimed starting row after this is lost
+ANSWER_BYTES = 32_000
 ANSWER_DAYS = 7             # an unanswered question expires
 STOP_GRACE = 10.0           # seconds between Stop's SIGTERM and SIGKILL
 KILL_WAIT = 5.0             # seconds to wait for the group after SIGKILL
@@ -1005,7 +1007,20 @@ def _check_answer_body(body):
     ask = body.get("ask_id")
     if type(ask) is not int or ask < 1:
         raise skills.Invalid("ask_id", "Use the question's ask_id.")
-    return ask, skills._text("text", body.get("text"), 1, 1000)
+    text = body.get("text")
+    if not isinstance(text, str):
+        raise skills.Invalid("text", "Use text.")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = "".join(char for char in text if char in "\n\t" or
+                   unicodedata.category(char) != "Cc").strip()
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise skills.Invalid("text", "Use valid UTF-8 text.") from None
+    if not 1 <= size <= ANSWER_BYTES:
+        raise skills.Invalid(
+            "text", f"Enter an answer from 1 to {ANSWER_BYTES:,} UTF-8 bytes.")
+    return ask, text
 
 
 def answer(conn, project, run_id, body, writer, hint=None):

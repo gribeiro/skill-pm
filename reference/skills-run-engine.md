@@ -4,7 +4,7 @@
 
 53.2 | `pm skill history [SLUG] [--before RUN] [--limit N]` / `pm skill result RUN` | saved job runs newest first, or one run: state, model, limits, usage and cost label, result, question and answer, and links to what its tagged events changed |
 
-53.3 | `pm skill answer RUN --file PATH` | answer a waiting run's one question with `{ask_id,text}` (1 to 1,000 bytes); the same run continues. The user only |
+53.3 | `pm skill answer RUN --file PATH` | answer a waiting run's one question with `{ask_id,text}`. See [Needs you](docs/skill-board.md#needs-you) for the byte limit. The same run continues. The user only |
 
 ## json-api.routes
 

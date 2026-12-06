@@ -299,6 +299,10 @@ class SavedJobStore(Presets, unittest.TestCase):
         self.assertEqual(stored, '["skill export","triage list"]')
 
     def test_limits_and_validation(self):
+        for field in ("title", "description"):
+            with self.subTest(field=field), self.assertRaisesRegex(
+                    skills.Invalid, r"^Use a single line\.$"):
+                self.add(**{field: "first\r\nsecond"})
         bad = [
             ("slug", "UP"), ("slug", "a--b"), ("slug", "a" * 49),
             ("slug", "builtin-mine"), ("title", "a\n"), ("title", "é" * 41),

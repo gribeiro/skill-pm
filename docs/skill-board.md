@@ -193,10 +193,17 @@ signals nothing and reports Stopping until a later read can.
 A job with `skill ask` may ask you one question in its first segment.
 The run then waits (holding its one open run but no worker slot), the
 question shows in Needs you as "Saved job needs you" with a box for your
-answer, and `pm skill answer RUN --file PATH` takes `{ask_id,text}` too.
+answer. The terminal command `pm skill answer RUN --file PATH` takes
+JSON `{ask_id,text}`. Both accept 1 to 32,000 UTF-8 bytes of answer text.
+pm trims surrounding whitespace, converts CRLF and CR line endings to
+LF, keeps tabs inside the answer and drops other control characters
+before counting bytes. A saved job's own question is limited to 1,000
+UTF-8 bytes.
+
 Your answer starts the second segment of the same run with the question,
-your answer and what it already changed. An unanswered question expires
-after 7 days.
+your answer in a fenced block and what the job already changed. Run
+history shows the answer with its line breaks. An unanswered question
+expires after 7 days.
 
 ## What a run records
 
