@@ -6,7 +6,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
-from pmtool import db, skills
+from pmtool import db, skill_source_privacy, skills
 
 RULE_BYTES = 2048
 STALE = "This schedule changed. Reload it and try again."
@@ -143,6 +143,18 @@ def public_attempt(row):
     return dict({field: row[field] for field in ATTEMPT_FIELDS}, event=event or None)
 
 
+def _attempt_rows(conn, job_id, limit, before=None):
+    # Attempts that never launched a run still belong in the history.
+    query = ("SELECT a.* FROM skill_schedule_attempts a"
+             " LEFT JOIN skill_runs r ON r.id = a.run_id"
+             " WHERE a.job_id = ? AND " + skill_source_privacy.visible_run(conn, "r"))
+    args = [job_id]
+    if before is not None:
+        query += " AND a.id < ?"
+        args.append(before)
+    return conn.execute(query + " ORDER BY a.id DESC LIMIT ?", (*args, limit))
+
+
 def job_fields(conn, job):
     row = schedule_row(conn, job["id"]) if job["id"] is not None else None
     schedule = None
@@ -160,9 +172,7 @@ def job_fields(conn, job):
                     due = next_occurrence(rule, row["through_utc"])
                 except (ZoneInfoNotFoundError, OSError, ValueError):
                     pass
-        last = conn.execute("SELECT * FROM skill_schedule_attempts"
-                            " WHERE job_id = ? ORDER BY id DESC LIMIT 1",
-                            (row["job_id"],)).fetchone()
+        last = _attempt_rows(conn, row["job_id"], 1).fetchone()
         schedule = dict(job_id=row["job_id"], revision=row["revision"], rule=rule,
                         state=state, approved_job_revision=row["approved_job_revision"],
                         skip_next=bool(row["skip_next"]), failures=row["failures"],
@@ -180,12 +190,7 @@ def history(conn, project, slug, before=None, limit=20):
     if before is not None:
         skills._int("before", before, 1, 2**63 - 1)
     job = skills._lookup(conn, project, slug)[1]
-    query = "SELECT * FROM skill_schedule_attempts WHERE job_id = ?"
-    args = [job["id"]]
-    if before is not None:
-        query += " AND id < ?"
-        args.append(before)
-    rows = conn.execute(query + " ORDER BY id DESC LIMIT ?", (*args, limit + 1)).fetchall()
+    rows = _attempt_rows(conn, job["id"], limit + 1, before).fetchall()
     return {"attempts": [public_attempt(row) for row in rows[:limit]],
             "next_before": rows[limit - 1]["id"] if len(rows) > limit else None}
 
