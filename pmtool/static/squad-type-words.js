@@ -91,27 +91,27 @@ export function notes(squad, t) {
   if (!t) return [];
   var out = [], name = t.name || "", a = t.acceptance || null;
   var head = "The lead won't start or resume: ";
+  if (t.usable === null) {
+    return [{ key: "unknown", bad: true, fix: "pm squad type show " + name,
+              text: t.problem + " Check it in the repository with:" }];
+  }
   if (a && a.state === "changed") {
+    var changed = "its type " + name + " changed since you accepted it";
     out.push({ key: "changed", bad: true, fix: "pm squad type accept " + name,
-               text: head + "its type " + name + " changed since you accepted it. Read it again, then accept this version in a terminal:" });
+               reason: changed, text: head + changed + ". Read it again, then accept this version in a terminal:" });
   } else if (a && a.state === "not accepted") {
+    var unaccepted = "its type " + name + " comes from " + originWords(t.origin) + " and is not accepted yet";
     out.push({ key: "not-accepted", bad: true, fix: "pm squad type accept " + name,
-               text: head + "its type " + name + " comes from " + originWords(t.origin) +
-                     " and is not accepted yet. Read it, then accept it in a terminal:" });
-  } else if (!t.usable && !t.digest && /^no squad type /.test(t.problem || "")) {
-    // A type the board can't see: most likely the repository's own file.
-    out.push({ key: "unseen", bad: false, fix: name ? "pm squad type show " + name : "",
-               text: "The board can't see squad type " + (name || "(none)") + ": it reads pm's built-in types and your " +
-                     "own, not the repository's (it has no checkout of the project). Read it in the repository with:" });
+               reason: unaccepted, text: head + unaccepted + ". Read it, then accept it in a terminal:" });
   } else if (!t.usable) {
     out.push({ key: "unusable", bad: true, fix: "", text: head + (t.problem || "pm can't use its type") + "." });
   }
   var g = t.grants || {};
   (g.missing || []).forEach(function (n) {
     var w = NEEDS[n] || [n + " access"];
+    var missing = "its type " + name + " asks for " + w[0] + ", which you haven't granted to this squad";
     out.push({ key: "grant-" + n, bad: true, fix: "pm squad grant " + squad + " " + n,
-               text: head + "its type " + name + " asks for " + w[0] + ", which you haven't granted to this squad. " +
-                     "Grant it in a terminal:" });
+               reason: missing, text: head + missing + ". Grant it in a terminal:" });
   });
   return out;
 }

@@ -973,7 +973,7 @@ Each squad's thread (see [Talking to a squad](#talking-to-a-squad)) opens in a s
 
 All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad/<name>`, `/settings[/<section>]`, `/triage`, `/inbox`, `/insights`, `/roadmap` and a mounted plugin's pages all serve the same page.
 
-<!-- generated: json-api.routes from reference/ by scripts/reference.py, 6d8e0466 -->
+<!-- generated: json-api.routes from reference/ by scripts/reference.py, f06523bf -->
 | route | returns |
 |---|---|
 | `GET /api/projects` | all projects (`hidden` 1: left out of the board's picker and All projects), plus `renamed`: `{old name: current name}` for projects `pm project rename` renamed |
@@ -1021,7 +1021,7 @@ All JSON; errors are `{"error": "..."}`. The page routes `/`, `/squads`, `/squad
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `lead_action`, `lead_controls` | in each squad row: last board start, stop or resume (`{action, state, ok, pid, was_running, reason, why, text, fix, current, ...}`, or null) and `{liveness, can_start, can_resume, can_stop, budget, budget_text, cap}` ([from the board](#starting-stopping-and-resuming-a-lead-from-the-board)) |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `lead_controls.max_turns` | the turn cap stored for the lead's runs (its last launch's or resume's `--max-turns`), or null; a turn cap's note then names it, and its command shows twice that |
 | `GET /api/squads` / `GET /api/squads/<project>/<name>`: `lead_controls.type_refusal` | `{reason (type or grant), why, missing}` when its type would make a start or resume refused (not accepted, changed, broken, a grant missing), else null; `can_start` and `can_resume` are then false; the routes still refuse it |
-| `GET /api/squad-types/<name>` | one type's text, masked: `{type: {name, origin, built_in, path, digest, description, delivers, review, check, needs, scope, template, lead, worker, done_when, done_items, masked, bytes}}`; pm's and your pm home's types only; `path` null for a built-in; 404 unknown or broken; read only |
+| `GET /api/squad-types/<name>?project=` | one type's text, masked: `{type: {name, origin, built_in, path, digest, description, delivers, review, check, needs, scope, template, lead, worker, done_when, done_items, masked, bytes}}`; uses the project's checkout; 409 if unknown (except build), 404 if missing or broken |
 | `GET /api/squads/<project>/<name>/archive` | what archiving the squad would meet, without doing it: `{squad, archived, archived_at, refused: {reason, message}\|null, open: [{kind, text, ...}]}` ([Archiving a squad](#archiving-a-squad)) |
 | `POST /api/squads/<project>/<name>/archive` / `POST /api/squads/<project>/<name>/restore` | `{confirm?}`: archive it as you; 409 `{error, reason: "open", open}` unless `confirm` (stops a running lead); 200 `{squad, archived_at, open, stopped}` / `{}`: restore it; 409 `{error, reason: "scope", conflicts}`; 200 `{squad, overlaps}`. Refusals: [Archiving a squad](#archiving-a-squad) |
 | `POST /api/squads/<project>/<name>/start` / `.../resume` / `.../stop` | as you: `pm squad launch`, `resume` (`{message?}`, at most 2000 characters, inside the prompt) or `stop`, with the stored flags; 202 `{action, squad}` while it runs, 200 when done, 409 `{error, reason, why, fix, action}`; from this computer or a logged-in network device (`pmtool/lan_rules.py`) |

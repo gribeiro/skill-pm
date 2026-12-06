@@ -235,8 +235,6 @@ always did, even when a `build.md` of yours or the repository's exists;
 pm uses its own `build`, and says on stderr (and in `problem`) that the
 other file was left out. Such a file can't be accepted: give it another
 name (`pm squad type new mine --from build`), edit it and accept that.
-The board doesn't look at the repository's type files (it has no
-checkout of the project); the launch and `pm squad show` do.
 
 ## Tools a type asks for
 
@@ -426,10 +424,10 @@ New squad (a button at the right of the Squads page head, and "New
 squad" in the command menu) creates a squad from the board: its name,
 goal, type and the paths it may change, as `pm squad add NAME --goal G
 --scope GLOB --type TYPE` does (`POST /api/projects/<name>/squads`, the same
-function, `pmtool/squad_create.py`). The type picker lists every type pm
-may use for the project (`GET /api/projects/<name>/squad-types`): pm's built-ins
-and your own you accepted, each with its description and how it delivers
-and is reviewed; a type of yours not accepted yet, or changed since, is
+function, `pmtool/squad_create.py`). The type picker
+(`GET /api/projects/<name>/squad-types`) offers pm's built-ins and accepted
+types from your pm home, with their descriptions, deliverables and
+review requirements. A type of yours not accepted yet, or changed since, is
 named under the list instead. Picking a type fills the paths with the
 scope it suggests until you type your own, and a type that asks for web
 access says to grant it with `pm squad grant SQUAD web` before its lead
@@ -448,7 +446,7 @@ the whole of it), whether you accepted it, what it delivers, how it is
 reviewed, what it asks for and whether the squad was granted it, and its
 Lead, Worker and Done when text, as plain text (masked, as pm reads it).
 The text is fetched only when you open it, from
-`GET /api/squad-types/<name>` (read only).
+`GET /api/squad-types/<name>?project=...` (read only).
 
 Where the board shows a refused action, a squad whose type stops its
 lead gets a line saying so, with the command to run in a terminal and
@@ -464,12 +462,14 @@ Copy:
   asks for web access, which you haven't granted to this squad. Grant it
   in a terminal:" `pm squad grant SQUAD web`.
 
-The board reads pm's built-in types and yours, not the repository's (it
-has no checkout of the project): a squad whose type only the repository
-has says "The board can't see squad type NAME" and shows
-`pm squad type show NAME` to run in the repository; its text isn't shown.
-A repository's file that overrides a built-in's name isn't seen either:
-the board shows the built-in.
+The squad card and its Type disclosure use the project's checkout when
+the board can find it, including a repository file that overrides a
+built-in. The Squads summary names squads waiting for acceptance or a
+tool grant using the reason on the card. If the board can't find the
+checkout, the type status is unknown and Start and Resume are disabled
+for types the repository could override. The card says “The board can't
+check squad type NAME without this project's checkout. Check it in the
+repository with:” and shows `pm squad type show NAME`.
 
 Needs you lists a squad that can't start until you act, as an item that
 is not a question (kind `setup`, docs/needs-you.md): "Squad docs can't
@@ -479,9 +479,9 @@ with `pm squad grant docs web` and Copy (or, for a type of yours not
 accepted or changed, `pm squad type accept NAME`). It has no choices and
 nothing to send: the board still can't accept or grant. It goes away by
 itself once you have. `pm status` says the same on a line of its own
-("Waiting on you in a terminal: ...", `squad_setup` in `--json`). An
-archived squad isn't listed; on the board, a squad whose type only the
-repository has isn't either (as above).
+("Waiting on you in a terminal: ...", `squad_setup` in `--json`). The Needs
+you strip leaves out archived squads and types it can only resolve in
+the repository.
 
 ## Not built yet
 

@@ -632,7 +632,8 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
 
 # ---------------------------------------------------------------- board
 
-def board_rows(conn, project, sprint="*", archived=False, hidden=None):
+def board_rows(conn, project, sprint="*", archived=False, hidden=None,
+               repo=None):
     """:func:`rollup` rows for the board's squad overview, each with the
     squad's record (``squad``: goal, scope, status, lead, ...; None for
     the supervisor row), ``total``/``done`` counts and the in-progress
@@ -680,15 +681,11 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None):
         info = squad_state.lead_rows(
             conn, project, shown, checks,
             {r["name"]: r for r in active if not r["supervisor"]})
-        # Each squad's type: one statement and one read of the type files
-        # for every row. The board has no checkout of the project, so a
-        # repository's own type files are not looked at here; the launch
-        # and pm squad show look at them (pmtool/squad_type_use.py). A
-        # built-in's path (where pm is installed) is left out.
+        # Each squad's type: one statement and one load for all rows.
         from pmtool import squad_type_use
         types = squad_type_use.for_squads(
             conn, project, [r["name"] for r in rows if not r["supervisor"]],
-            paths=False)
+            repo=repo, paths=False, board=True)
     active = {r["name"]: r for r in active}
     every = {t["slug"]: t for t in tasks}
     titles = {t["slug"]: t for t in tasks

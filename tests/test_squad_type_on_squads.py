@@ -138,7 +138,7 @@ class SquadTypeStoredTest(TypeCase):
         self.pm("squad", "add", "docs", "--type", "writing")
         conn = db.connect()
         try:
-            rows = {r["name"]: r for r in squads.board_rows(conn, "demo")}
+            rows = {r["name"]: r for r in squads.board_rows(conn, "demo", repo=self.repo)}
         finally:
             conn.close()
         self.assertEqual(rows["docs"]["type"]["name"], "writing")
