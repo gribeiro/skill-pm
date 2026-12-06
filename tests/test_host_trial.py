@@ -34,8 +34,7 @@ import host_trial_report as report  # noqa: E402
 
 HOST_CLIS = ("codex", "claude", "antigravity", "agy")
 # Codex's model catalog as `codex debug models` prints it (the shape only,
-# tests/test_codex_models.py): the trial registers from it and task 3
-# goes to its first listed model.
+# tests/test_codex_models.py): the first slug is the native sub-agent alias.
 CATALOG = os.path.join(ROOT, "tests", "fixtures", "codex-debug-models.json")
 FIRST_SLUG = "gpt-6.2-sol"
 WRITERS = ("mkdir", "ln", "mv", "git", "mktemp", "rm")
@@ -200,27 +199,24 @@ class HostTrialScriptTest(TrialCase):
         self.assertIn("top_words()", brief["goal"])
         self.assertEqual(brief["test_cmd"],
                          "python3 -m unittest discover -s tests")
-        # Codex said which models: registered from its catalog, task 3 on
-        # the first one, no id typed by hand (no gpt-5-codex).
         self.assertEqual((t["cli_model_name"], t["cli_model"]),
-                         (FIRST_SLUG, FIRST_SLUG))
+                         ("trial-cli", None))
         models = subprocess.run(
             [os.path.join(trial, "bin", "pm-look"), "model", "show",
-             FIRST_SLUG, "--json"], cwd=project, env=self.env(), text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self.assertEqual(models.returncode, 0, models.stderr)
+             "trial-cli", "--json"], cwd=project, env=self.env(), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
         m = json.loads(models.stdout)
-        self.assertEqual((m["runner"], m["model_id"]), ("codex", FIRST_SLUG))
-        self.assertIs(m["options"]["discovered"]["verified"], False)
-        self.assertIn("worker CLI model: %s (runner codex, model id %s) "
-                      "(from Codex's catalog" % (FIRST_SLUG, FIRST_SLUG), out)
+        self.assertEqual((m["runner"], m["model_id"]), ("codex", ""))
+        self.assertEqual(m["options"]["host_alias"]["codex"], FIRST_SLUG)
+        self.assertIn("worker CLI model: trial-cli (runner codex, model id "
+                      "none) (Codex uses its default)", out)
         # The prompt, printed and saved.
         with open(os.path.join(trial, "prompt-codex.txt")) as f:
             prompt = f.read()
         self.assertTrue(prompt.startswith("$pm Make textkit"))
         self.assertIn(prompt.strip().splitlines()[-1], out)
         self.assertIn("PM_PARENT_SESSION=codex:", prompt)
-        self.assertIn("File task 3 with `--model %s`." % FIRST_SLUG, prompt)
+        self.assertIn("File task 3 with `--model trial-cli`.", prompt)
         self.assertNotIn("gpt-5-codex", prompt + out)
         self.assertIn("pm request add", out)
         self.assertIn("host_trial_report.py --trial %s" % trial, out)
@@ -236,6 +232,38 @@ class HostTrialScriptTest(TrialCase):
             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(auto.returncode, 0, auto.stderr)
         self.assertIn("false", auto.stdout)
+
+    def test_codex_worker_argv_with_default_and_explicit_model(self):
+        brief = os.path.join(self.tmp, "brief.txt")
+        with open(brief, "w") as f:
+            f.write("Add the Textkit command line.\n")
+        for model_id in (None, "qa-explicit"):
+            with self.subTest(model_id=model_id):
+                trial = os.path.join(self.tmp, model_id or "default")
+                args = ("--cli-model", model_id) if model_id else ()
+                self.script("--dir", trial, "--host", "claude-code", *args)
+                with open(os.path.join(trial, "trial.json")) as f:
+                    meta = json.load(f)
+                self.assertEqual(meta["cli_model"], model_id)
+                pm = os.path.join(trial, "bin", "pm")
+                opts = dict(cwd=os.path.join(trial, "project"),
+                            env=self.env(), capture_output=True, text=True,
+                            timeout=60)
+                add = subprocess.run(
+                    [pm, "task", "add", "probe", "Trial worker",
+                     "--model", meta["cli_model_name"]], **opts)
+                self.assertEqual(add.returncode, 0, add.stderr)
+                launch = subprocess.run(
+                    [pm, "--json", "worker", "launch", "probe", "--brief",
+                     brief, "--dry-run"], **opts)
+                self.assertEqual(launch.returncode, 0, launch.stderr)
+                argv = json.loads(launch.stdout)["argv"]
+                self.assertEqual(argv[:2], ["codex", "exec"])
+                if model_id is None:
+                    self.assertNotIn("--model", argv)
+                else:
+                    self.assertEqual(argv[argv.index("--model") + 1], model_id)
+        self.assert_no_host_started()
 
     def test_finds_the_installed_app_and_plugin_at_the_new_paths(self):
         plugins = os.path.join(self.home, ".gemini", "config", "plugins")
@@ -271,8 +299,8 @@ class HostTrialScriptTest(TrialCase):
             t = json.load(f)
         self.assertEqual(t["step9"], {
             "codex": {"runner": "claude", "model": "opus"},
-            "claude-code": {"runner": "codex", "model": FIRST_SLUG},
-            "antigravity": {"runner": "codex", "model": FIRST_SLUG},
+            "claude-code": {"runner": "codex", "model": "trial-cli"},
+            "antigravity": {"runner": "codex", "model": "trial-cli"},
         })
         for host in t["hosts"]:
             with self.subTest(host=host):
@@ -281,7 +309,7 @@ class HostTrialScriptTest(TrialCase):
                 lines = prompt.splitlines()
                 self.assertTrue(prompt.startswith(
                     ("$pm" if host == "codex" else "/pm") + " Make textkit"))
-                self.assertIn("- File task 3 with `--model %s`." % FIRST_SLUG,
+                self.assertIn("- File task 3 with `--model trial-cli`.",
                               lines)
                 self.assertIn(
                     "- Before starting workers, run `%s/bin/pm route --sprint "
@@ -294,8 +322,8 @@ class HostTrialScriptTest(TrialCase):
                 if host == "codex":
                     self.assertIn(
                         "- In Codex, expect task 3 to start as a sub-agent on "
-                        "the discovered model `%s`. File task 2 with "
-                        "`--model %s` as well." % (FIRST_SLUG, FIRST_SLUG),
+                        "catalog model `%s`. File task 2 with "
+                        "`--model trial-cli` as well." % FIRST_SLUG,
                         lines)
                     self.assertIn(
                         "- File task 1 with `--model opus`. With `claude` on "
@@ -322,8 +350,8 @@ class HostTrialScriptTest(TrialCase):
         with open(os.path.join(trial, "prompt-codex.txt")) as f:
             prompt = f.read()
         self.assertIn(
-            "- File task 1 with `--model %s` as well, since `claude` was "
-            "missing from PATH when the trial was made." % FIRST_SLUG,
+            "- File task 1 with `--model trial-cli` as well, since `claude` was "
+            "missing from PATH when the trial was made.",
             prompt.splitlines())
         self.assertNotIn("--runner claude", prompt)
         self.assertEqual(report.o_launch({"trial": t, "runs": []}, "codex"),
@@ -629,8 +657,8 @@ class HostTrialReportTest(TrialCase):
         self.assertIn("runner claude, model opus, exit 0", res["launch"])
         cc = json.loads(self.report("--host", "claude-code", "--json").stdout)
         self.assertEqual(cc["steps"][8]["result"],
-                         "does not work: expected runner codex, model %s; "
-                         "no matching worker launch is on record" % FIRST_SLUG)
+                         "does not work: expected runner codex, model trial-cli; "
+                         "no matching worker launch is on record")
         self.assertIn("3 of 3 tasks merged; 3 merge commit(s)", res["merge"])
         self.assertIn("first reply", res["wait"])
         # Only the attached result line has a cost.

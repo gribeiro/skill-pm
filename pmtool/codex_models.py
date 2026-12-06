@@ -290,7 +290,7 @@ def in_catalog(model_id):
 
 
 def first_name(listed):
-    """The name task 3 of a host trial goes to: the first ``new`` or
+    """The Codex sub-agent alias a host trial uses: the first ``new`` or
     ``registered`` row of :func:`compare`'s list (Codex's priority
     order), or None."""
     for row in listed:
@@ -300,7 +300,7 @@ def first_name(listed):
 
 
 def first_from_codex():
-    """For ``scripts/host_trial.sh --dry-run``, which writes nothing: the
+    """For ``scripts/host_trial.sh``: the
     slug :func:`first_name` picks from the codex catalog against an empty
     registry, or None when there is no codex or no list."""
     try:

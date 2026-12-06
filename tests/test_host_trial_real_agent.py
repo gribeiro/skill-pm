@@ -80,7 +80,7 @@ class RealAgentCase(TrialCase):
         self.pm(trial, "sprint", "add", "Sprint 1", "--goal", "textkit")
         self.pm(trial, "sprint", "start", "Sprint 1")
         with open(os.path.join(trial, "trial.json")) as f:
-            name = json.load(f)["cli_model_name"]  # Codex's first model
+            name = json.load(f)["cli_model_name"]
         self.pm(trial, "task", "add", "textkit-cli", "A command line",
                 "--sprint", "Sprint 1", "--priority", "P1", "--model",
                 name, "--detail",

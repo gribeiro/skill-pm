@@ -42,12 +42,14 @@ planned, in the roadmap goal "No part needs Claude").
      auto-merge on, auto-push off), turns the Insights analyst off for the
      trial's project (`pm prefs set insights.auto false`: closing its
      sprint starts no paid analyst run; the summary says so) and registers
-     task 3's model. With `codex` installed,
-     `pm model discover codex --register` registers the
-     models Codex's catalog lists (no id typed by hand) and task 3 goes to
-     the first one (`gpt-6.2-sol`, say); with no `codex` or no list,
-     `trial-cli` on `claude`; none when neither is. `trial.json`'s
-     `cli_model_name` names it (below, "task 3's model"). The `step9` map
+     task 3's model as `trial-cli`. With `codex` installed, the worker
+     uses the Codex CLI's default model. Pass `--cli-model ID` to
+     `host_trial.sh` to choose a specific ID. When the trial uses the
+     default and the catalog is available, the first listed model is
+     the alias for native Codex sub-agents. Without `codex`, the trial
+     uses `claude` when available. With neither executable, it registers
+     no trial model. `trial.json`'s `cli_model_name` names the trial model
+     (below, "task 3's model"). The `step9` map
      records each host's expected launch as a runner and model, or
      `null` when the host has no expected worker launch;
    - runs `install.sh` with `HOME` set to the trial's `home/` and records
@@ -199,9 +201,10 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **Do:** nothing: the session reads `pm route --sprint --json` and starts
   each task whose `launch.how` is `subagent` with its sub-agent tool
   (Claude Code `Agent`, Codex its subagents, Antigravity `invoke_subagent`)
-  after `pm run start <slug>`. A Codex trial with a discovered model
-  routes tasks 2 and 3 to that model. Task 1 also uses it when `claude`
-  was missing from PATH during preparation.
+  after `pm run start <slug>`. When `trial-cli` has a Codex catalog
+  alias, the Codex host routes tasks 2 and 3 to that alias.
+  Task 1 also uses it when `claude` was missing from PATH during
+  preparation.
 - **See:** each started task is `in_progress` with owner `worker` and
   branch `pm/<slug>`.
 - **Check from outside:** `PM run list <slug> --json`: a run with `model`
@@ -240,14 +243,16 @@ the trial. The host itself uses `<trial>/bin/pm`.
 ### 9. A worker on another model (pm worker launch)
 
 - **Do:** nothing. For each task whose `launch.how` is `worker_launch`,
-  the skill writes a brief and runs the command from its plan. With a
-  discovered model, Claude Code launches task 3 on the Codex runner.
-  Codex runs task 3 as a sub-agent on the discovered model and launches
+  the skill writes a brief and runs the command from its plan. With the
+  Codex runner selected, Claude Code launches task 3 on that runner.
+  When `trial-cli` has a Codex catalog alias, Codex runs task 3 as a
+  sub-agent and launches
   task 1 on Opus with `--runner claude` when `claude` was on PATH during
   preparation. The report checks the runner and model recorded for that
-  host in `trial.json`. On the Codex runner, the command is
-  `codex exec --model <model id> --cd <worktree> --sandbox danger-full-access
-  --json --skip-git-repo-check -`, with the brief on stdin. The worker
+  host in `trial.json`. On the Codex runner,
+  the command is `codex exec --cd <worktree> --sandbox danger-full-access
+  --json --skip-git-repo-check -`, with the brief on stdin. The trial
+  adds `--model ID` when prepared with `--cli-model ID`. The worker
   commits on `pm/<slug>` in its worktree; when it ends pm closes its run
   and moves the task to Review by itself, and the session reviews it.
 - **See:** with the opt-in, pm says it is starting the real runner, then
@@ -285,8 +290,9 @@ the trial. The host itself uses `<trial>/bin/pm`.
 - **Check from outside:** `PM run list <slug> --json`, `transcript`;
   `PM log --json`: a `run_transcript` event per run with `archive` (pm's
   copy, under `<trial>/pmhome/transcripts/`) and `items` above 0, and the
-  archive file is there. A run with a transcript path only, or an empty
-  or missing archive, is "works with limits". `PM run transcript <slug>
+  archive file has a transcript item after its header. A run with a
+  transcript path only, or an empty or missing archive, is "works with
+  limits". `PM run transcript <slug>
   --tail 20`.
 
 ### 11. The cost of the runs
