@@ -155,7 +155,7 @@ class Sprint25CLI(Sprint25Fixture):
         report = self.trial("trial")
         trial = self.root / "trial"
         metadata = json.loads((trial / "trial.json").read_text())
-        self.assertEqual(metadata["cli_model_name"], MODEL)
+        self.assertEqual(metadata["cli_model_name"], "trial-cli")
         self.assertFalse(metadata["allow_real_agent"])
         self.assertTrue(metadata["install_check"]["codex"])
         prompt = (trial / "prompt-codex.txt").read_text()
@@ -178,14 +178,12 @@ class Sprint25CLI(Sprint25Fixture):
         for n in (5, 7, 8, 9, 10, 14, 15):
             self.assertNotEqual(steps[n], "works", f"step {n} overclaimed an empty trial")
 
-    @unittest.expectedFailure
     def test_printed_codex_start_matches_checklist(self):
         result = self.trial("dry-run", "--dry-run")
         self.assertFalse((self.root / "dry-run").exists())
         start, = re.findall(r"^  cd .* codex.*$", result.stdout, re.MULTILINE)
         self.assertRegex(start, r"codex (?:-s|--sandbox) danger-full-access")
 
-    @unittest.expectedFailure
     def test_host_report_needs_the_board_database_path(self):
         self.trial("trial")
         trial = self.root / "trial"
@@ -396,7 +394,6 @@ class Sprint25CLI(Sprint25Fixture):
                             for e in events), events)
         self.assertTrue(any(e["kind"] == "role_refused" for e in events), events)
 
-    @unittest.expectedFailure
     def test_trial_default_omits_model_from_codex_exec(self):
         self.trial("default-trial", "--host", "claude-code")
         trial = self.root / "default-trial"
@@ -416,7 +413,7 @@ class Sprint25CLI(Sprint25Fixture):
         meta = json.loads(meta_file.read_text())
         self.assertFalse(meta["allow_real_agent"])
         self.assertEqual(meta["step9"]["codex"], {"runner": "claude", "model": "opus"})
-        self.assertEqual(meta["step9"]["claude-code"], {"runner": "codex", "model": MODEL})
+        self.assertEqual(meta["step9"]["claude-code"], {"runner": "codex", "model": "trial-cli"})
         for host, phrases in {
             "codex": ("task 3 to start as a sub-agent", "--model opus", "--runner claude"),
             "claude-code": ("Expect task 3 to start through", "on the codex runner"),
@@ -622,13 +619,14 @@ class Sprint25CLI(Sprint25Fixture):
         (trial / "pmhome/serve.json").write_text(json.dumps(record))
         self.assertTrue(self.report_steps(trial)[5].startswith("works:"))
 
-    @unittest.expectedFailure
     def test_trial_report_requires_archive_content_when_item_count_is_positive(self):
         trial = self.make_report_fixture()
+        self.assertTrue(self.report_steps(trial)[10].startswith("works:"))
         (trial / "pmhome/timing.jsonl").write_text("")
         step = self.report_steps(trial)[10]
         self.assertTrue(step.startswith("works with limits:"),
                         f"An empty archive with items=1 was credited: {step}")
+        self.assertIn("no archive with items for timing", step)
 
     def report_event(self, trial, kind, slug, data, when="10:04:00", session=None):
         metadata = json.loads((trial / "trial.json").read_text())
@@ -672,7 +670,11 @@ class Sprint25CLI(Sprint25Fixture):
             conn.execute("UPDATE tasks SET status='review', branch='pm/' || slug WHERE slug <> 'cli'")
         for index, slug in enumerate(("layout", "timing"), 1):
             archive = trial / "pmhome" / f"{slug}.jsonl"
-            archive.write_text('{"kind":"message","text":"Synthetic report"}\n')
+            records = (
+                {"type": "pm-transcript", "items": 1},
+                {"type": "pm-item", "item": {"kind": "text", "text": "Synthetic report"}},
+            )
+            archive.write_text("".join(json.dumps(record) + "\n" for record in records))
             self.report_event(trial, "run_start", slug,
                               {"run": 1, "model": "inherit", "routed_model": "opus"},
                               "10:01:00", "codex:qa-pm")
