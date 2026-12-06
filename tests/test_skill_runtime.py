@@ -439,6 +439,7 @@ class SkillCrashTest(SkillRunCase):
         run = self.start()
         self.wait_state(run["id"], "running")
         pid = self.wrapper_pid(run["id"])
+        self.assertFalse(self._own_group(pid))
         os.killpg(pid, signal.SIGKILL)  # wrapper, entry and runner at once
         run = self.wait_state(run["id"], "failed")
         self.assertEqual(run["reason"], "runner_lost")
@@ -620,6 +621,41 @@ class SkillRunRoutesTest(SkillRunCase):
     def call(self, method, path, body=None):
         resp, data = self.request(method, "/api/skills/demo" + path, body)
         return resp.status, json.loads(data)
+
+    def test_answer_route_counts_utf8_bytes(self):
+        self.add_job(commands=["skill ask", "skill done"])
+        self.pm_lines(["skill", "ask", "--text", "Which record?"])
+        self.pm_lines(["skill", "done", "--summary", "Used the answer"], segment=2)
+        run = self.wait_state(self.start()["id"], "waiting")
+        path = "/runs/%d" % run["id"]
+        ask_id = run["question"]["ask_id"]
+        answer = "\u00e9" * 15_999 + "\nx"
+        oversized = answer + "x"
+        needs_body = {"key": "skill:%d" % run["id"],
+                      "seen": {"ask_id": ask_id},
+                      "answers": [{"selected": [], "other": oversized}]}
+        for route, body in [
+            ("/api/skills/demo" + path + "/answer",
+             {"ask_id": ask_id, "text": oversized}),
+            ("/api/needs/demo/answer", needs_body),
+        ]:
+            with self.subTest(route=route):
+                raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+                resp, data = self.request("POST", route, raw)
+                self.assertEqual(resp.status, 400, data)
+                self.assertEqual(json.loads(data)["error"],
+                                 "Enter an answer from 1 to 32,000 UTF-8 bytes.")
+        self.assertIsNone(self.result(run["id"])["answer"])
+        raw = json.dumps({"ask_id": ask_id, "text": answer},
+                         ensure_ascii=False).encode("utf-8")
+        status, out = self.call("POST", path + "/answer", raw)
+        self.assertEqual(status, 202, out)
+        self.assertEqual(out["run"]["answer"]["text"], answer)
+        self.wait_state(run["id"], "succeeded")
+        status, out = self.call("GET", path)
+        self.assertEqual(status, 200, out)
+        self.assertEqual(out["run"]["answer"]["text"], answer)
+        self.assertIn("\n" + answer + "\n", self.records()[1]["brief"])
 
     def test_run_read_stop_and_errors(self):
         self.add_job()
