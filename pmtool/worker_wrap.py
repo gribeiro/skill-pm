@@ -294,12 +294,13 @@ def main(argv):
         if not received and not skill:
             _callback(then)
         return 127
-    rc, why = _wait(proc, deadline, check)
+    stopped = {}
+    rc = _wait(proc, deadline, check, stopped)
     if rc is None:  # the time limit, or the --check command said stop
-        if why is None:
-            out["deadline"] = True
+        if "cost_cap" in stopped:
+            out["cost_cap"] = stopped["cost_cap"]
         else:
-            out["cost_cap"] = why
+            out["deadline"] = True
         rc = _stop_at_deadline(proc)
     out["returncode"] = rc
     if rc < 0:
@@ -327,15 +328,15 @@ def main(argv):
     return rc if rc >= 0 else 128 - rc
 
 
-def _wait(proc, deadline, check=None):
-    """``(return code, None)`` when the runner ended; ``(None, None)`` when
-    ``deadline`` seconds passed first on the monotonic clock, ``(None,
-    report)`` when the ``check`` command (``(argv, every)``) said stop (no
-    deadline and no check: wait as long as it runs)."""
+def _wait(proc, deadline, check=None, stopped=None):
+    """The runner's return code, or None when ``deadline`` seconds passed
+    first on the monotonic clock or the ``check`` command (``(argv,
+    every)``) said stop; then ``stopped["cost_cap"]`` holds the check's
+    report (no deadline and no check: wait as long as it runs)."""
     if not deadline and not check:
         while True:
             try:
-                return proc.wait(), None
+                return proc.wait()
             except InterruptedError:
                 continue
     now = time.monotonic()
@@ -344,14 +345,16 @@ def _wait(proc, deadline, check=None):
     while True:
         rc = proc.poll()
         if rc is not None:
-            return rc, None
+            return rc
         now = time.monotonic()
         if end is not None and end - now <= 0:
-            return None, None
+            return None
         if due is not None and now >= due:
             stop, report = _check(check[0])
             if stop and proc.poll() is None:
-                return None, report
+                if stopped is not None:
+                    stopped["cost_cap"] = report
+                return None
             due = time.monotonic() + check[1]
             continue
         left = min(x - now for x in (end, due) if x is not None)
