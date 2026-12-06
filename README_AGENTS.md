@@ -210,7 +210,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 
 ### Project and tasks
 
-<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, d144fe21 -->
+<!-- generated: project-and-tasks.commands from reference/ by scripts/reference.py, 75e6b9dd -->
 | command | does |
 |---|---|
 | `pm orient` | repo snapshot (root, base and current branch, dirty files, `pm/*` branches) plus the project brief and open-task counts |
@@ -224,7 +224,7 @@ What a session that isn't the PM does: everything that isn't PM-only (read state
 | `pm skill copy SLUG --slug NEW [--title TITLE] [--builtin-version]` / `pm skill delete SLUG --revision N` | copy a saved job or soft-delete it and keep its history. The user only |
 | `pm skill run SLUG --revision N` / `pm skill stop RUN` | start a saved job run in the background on its model (your login, full file and network access; limits, one open run per job, a worker slot) or stop its whole process group. The user only |
 | `pm skill history [SLUG] [--before RUN] [--limit N]` / `pm skill result RUN` | saved job runs newest first, or one run: state, model, limits, usage and cost label, result, question and answer, and links to what its tagged events changed |
-| `pm skill answer RUN --file PATH` | answer a waiting run's one question with `{ask_id,text}` (1 to 1,000 bytes); the same run continues. The user only |
+| `pm skill answer RUN --file PATH` | answer a waiting run's one question with `{ask_id,text}`. See [Needs you](docs/skill-board.md#needs-you) for the byte limit. The same run continues. The user only |
 | `pm source check-output --from FOLDER --mode fetch\|map --file PATH [--status N] [--secret-file PATH]` | validate JSON from a file or `-` for stdin. Shows counts or a reason with any item or record index and field. Use `--status 3` for a declared error and `--secret-file` for an exact synthetic value to scan |
 | `pm skill undo RUN` | undo a source run's Knowledge and Triage additions together if none changed or were used. The user only |
 | `pm source secret NAME KEY [--remove]` | enter a declared source secret with echo off or remove it. Only the user, at a terminal |
