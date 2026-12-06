@@ -11,13 +11,13 @@ time.sleep(1.5)
 print("drawn, plugin off:", h.js(PARTS))
 print("on:", h.api("PUT", "/api/plugins/qa-panels", {"enabled": True})[0])
 h.js("import('/plugins.js').then(m => m.loadPlugins()), 1")
-t0 = time.time()
+t0 = time.monotonic()
 for _ in range(40):
     got = h.js(PARTS)
     if got["chip"]:
         break
     time.sleep(0.25)
-print("mounted after %.1f s:" % (time.time() - t0), got)
+print("mounted after %.1f s:" % (time.monotonic() - t0), got)
 for t in (1, 5, 10):
     time.sleep(t)
     print("then +%d s:" % t, h.js(PARTS))

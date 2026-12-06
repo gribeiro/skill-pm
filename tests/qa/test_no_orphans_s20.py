@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 
 from tests.qa.test_cli_sprint9 import ROOT, proc_guard
 
@@ -64,16 +65,18 @@ class KilledMidLoad(unittest.TestCase):
         token = proc_guard.new_token("qa-s20-orphan")
         env = dict(os.environ)
         env[env_name] = token
-        child = subprocess.Popen(
+        child = proc_guard.popen(
             [sys.executable, "-c", code % {"root": ROOT}], cwd=ROOT, env=env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
-            start_new_session=True)
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
 
         def cleanup():
             # Safety net only (the assertions are made before this): kill
             # what this test started, by the pids it recorded or found.
             proc_guard.kill_group(child.pid)
-            for pid in proc_guard.pids_with(token):
+            _state, rows = proc_guard.process_snapshot()
+            for pid, _ppid, command in rows:
+                if token not in command or pid == os.getpid():
+                    continue
                 try:
                     os.kill(pid, signal.SIGKILL)
                 except OSError:
@@ -167,6 +170,44 @@ class NoBurnerPerCpu(unittest.TestCase):
                 p.poll() is None for p in b.procs):
             time.sleep(0.1)
         self.assertEqual([p.poll() for p in b.procs], [0, 0])
+
+
+class ProcessInspection(unittest.TestCase):
+    def test_incomplete_process_lists_are_unknown(self):
+        good = "%d %d %d S qa-readable" % (os.getpid(), os.getppid(), os.getuid())
+        unread = "%d 1 %d S (Python)" % (os.getpid(), os.getuid())
+        for result in (None, subprocess.CompletedProcess([], 0, ""),
+                       subprocess.CompletedProcess([], 2, good),
+                       subprocess.CompletedProcess([], 0, good + "\n" + unread)):
+            with self.subTest(result=result), mock.patch.object(
+                    proc_guard, "_ps", side_effect=[result, None]):
+                self.assertEqual(proc_guard.process_snapshot()[0], "unknown")
+
+    def test_ps_timeout_is_unknown(self):
+        with mock.patch.object(subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("ps", 5)):
+            self.assertEqual(proc_guard.process_snapshot(), ("unknown", []))
+
+    def test_unreadable_row_can_be_recovered(self):
+        pid = os.getpid()
+        original = "%d 1 %d S (Python)" % (pid, os.getuid())
+        followup = "%d S qa-readable" % pid
+        with mock.patch.object(proc_guard, "_ps", side_effect=[
+                subprocess.CompletedProcess([], 0, original),
+                subprocess.CompletedProcess([], 0, followup)]):
+            self.assertEqual(proc_guard.process_snapshot(),
+                             ("ok", [(pid, 1, "qa-readable")]))
+
+    def test_unreadable_pid_is_only_gone_when_the_kernel_confirms_it(self):
+        for result in (None, subprocess.CompletedProcess([], 1, ""),
+                       subprocess.CompletedProcess([], 0, "(Python)")):
+            with self.subTest(result=result), mock.patch.object(
+                    proc_guard, "_ps", return_value=result):
+                self.assertEqual(proc_guard.pid_field(os.getpid(), "command"),
+                                 ("unknown", None))
+                with mock.patch.object(os, "kill", side_effect=ProcessLookupError):
+                    self.assertEqual(proc_guard.pid_field(os.getpid(), "command"),
+                                     ("gone", None))
 
 
 if __name__ == "__main__":

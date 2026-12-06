@@ -79,6 +79,18 @@ Invocation n (0 = the launch) runs plan[n]: a list of steps
 """
 import json, os, signal, subprocess, sys, time
 
+sys.path.insert(0, os.environ["QA18_SCRIPTS_DIR"])
+from qa import proc_guard
+import proc_watch
+
+proc_guard.exit_with_owner(int(os.environ["QA18_TEST_PID"]))
+
+def start_pm(argv, **pipes):
+    # Keep the command in the lead's group so the real wrapper can stop it.
+    child = subprocess.Popen(pm + argv, text=True, **pipes)
+    proc_watch.watch(child.pid, label="QA fake lead command", deadline_s=300)
+    return child
+
 rec = os.environ["QA18_RECORD"]
 lines = []
 try:
@@ -90,6 +102,7 @@ n = sum(1 for x in lines if json.loads(x).get("type") == "start")
 
 def record(d):
     d["t"] = time.time()
+    d["monotonic"] = time.monotonic()
     d["run"] = n
     with open(rec, "a") as f:
         f.write(json.dumps(d) + "\n")
@@ -137,24 +150,27 @@ for i, step in enumerate(steps):
     elif "sleep" in step:
         time.sleep(step["sleep"])
     elif "pm" in step:
-        r = subprocess.run(pm + step["pm"], stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, text=True)
-        record({"type": "pm", "args": step["pm"], "rc": r.returncode,
-                "stdout": r.stdout, "stderr": r.stderr})
+        with start_pm(step["pm"], stdout=subprocess.PIPE,
+                      stderr=subprocess.PIPE) as p:
+            stdout, stderr = p.communicate()
+        record({"type": "pm", "args": step["pm"], "rc": p.returncode,
+                "stdout": stdout, "stderr": stderr})
         tid = "t%%d" %% i
         out({"type": "assistant", "parent_tool_use_id": None, "message": {
             "content": [{"type": "tool_use", "id": tid, "name": "Bash",
                          "input": {"command": " ".join(step["pm"])}}]}})
         out({"type": "user", "message": {"content": [
             {"type": "tool_result", "tool_use_id": tid,
-             "content": r.stdout + r.stderr}]}})
+             "content": stdout + stderr}]}})
     elif "pm_dead_reader" in step:
         rfd, wfd = os.pipe()
         os.close(rfd)           # nobody will ever read this output
-        p = subprocess.Popen(pm + step["pm_dead_reader"], stdout=wfd,
-                             stderr=subprocess.PIPE, text=True)
-        os.close(wfd)
-        _o, e = p.communicate()
+        try:
+            p = start_pm(step["pm_dead_reader"], stdout=wfd, stderr=subprocess.PIPE)
+        finally:
+            os.close(wfd)
+        with p:
+            _o, e = p.communicate()
         record({"type": "pm_dead_reader", "args": step["pm_dead_reader"],
                 "rc": p.returncode, "stderr": e})
 out({"type": "result", "subtype": "success", "is_error": False,
@@ -193,7 +209,8 @@ class World18(s14.World14):
         self.plan([])
         self.env.update({"PM_CLAUDE_BIN": self.fake, "QA18_RECORD": self.record,
                          "QA18_PLAN": self.plan_file, "QA18_PM_BIN": PM,
-                         "COLUMNS": "200"})
+                         "QA18_SCRIPTS_DIR": os.path.dirname(HERE),
+                         "QA18_TEST_PID": str(os.getpid()), "COLUMNS": "200"})
         self.flags = os.path.join(self.tmp, "flags")
         os.makedirs(self.flags, exist_ok=True)
 
@@ -321,30 +338,27 @@ class World18(s14.World14):
         self.wait_wakers(timeout)
 
     def wakers(self):
-        """pids of detached ``pm squad wake`` processes of this world."""
-        try:
-            out = subprocess.run(["ps", "-axo", "pid=,command="],
-                                 capture_output=True, text=True,
-                                 timeout=10).stdout
-        except (OSError, subprocess.SubprocessError):
-            return []
+        """Pids of this world's detached wakers, or None if ps is unsure."""
+        state, rows = s11.proc_guard.process_snapshot()
+        if state != "ok":
+            return None
         pids = []
-        for line in out.splitlines():
-            if "squad wake" in line and PM in line:
-                pid = int(line.split()[0])
-                try:
-                    env = subprocess.run(["ps", "eww", "-o", "command=", "-p",
-                                          str(pid)], capture_output=True,
-                                         text=True, timeout=10).stdout
-                except (OSError, subprocess.SubprocessError):
-                    env = ""
-                if self.db in env:
-                    pids.append(pid)
+        for pid, _ppid, command in rows:
+            if "squad wake" not in command or PM not in command:
+                continue
+            state, env = s11.proc_guard.pid_field(pid, "command", "eww")
+            if state == "gone":
+                continue
+            if state == "unknown" or not re.search(r"(?<!\S)PM_DB=", env):
+                return None
+            if re.search(r"(?<!\S)PM_DB=" + re.escape(self.db) + r"(?!\S)", env):
+                pids.append(pid)
         return pids
 
     def wait_wakers(self, timeout=60):
-        self.wait_for(lambda: not self.wakers(), timeout,
-                      "every detached pm squad wake to end", step=0.2)
+        self.wait_for(lambda: self.wakers() == [], timeout,
+                      "ps to confirm every detached pm squad wake ended",
+                      step=0.2)
 
     def kill_leads(self):
         pids = set(self.wrapper_pids()) | {r["pid"] for r in self.starts()}
@@ -419,7 +433,7 @@ class World18(s14.World14):
         for av, extra in zip(argvs, envs):
             e = dict(self.env)
             e.update(extra or {})
-            procs.append(subprocess.Popen(
+            procs.append(s11.proc_guard.popen(
                 [sys.executable, PM] + [str(a) for a in av], cwd=self.repo,
                 env=e, text=True, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE))
@@ -454,13 +468,14 @@ class Waiter:
     def __init__(self, world, interval=0.5, timeout=60, markers=PM_ENV):
         e = dict(world.env)
         e.update(markers or {})
-        self.t0 = time.time()
-        self.p = subprocess.Popen(
+        self.t0 = time.monotonic()
+        self.p = s11.proc_guard.popen(
             [sys.executable, PM, "--json", "request", "wait", "--timeout",
              str(timeout), "--interval", str(interval)], cwd=world.repo, env=e,
             text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE)
         self.exited_at = None
+        self.exited_monotonic = None
 
     def running(self):
         return self.p.poll() is None
@@ -471,7 +486,7 @@ class Waiter:
         except subprocess.TimeoutExpired:
             self.p.kill()
             o, e = self.p.communicate()
-        self.exited_at = self.exited_at or time.time()
+        self._record_exit()
         try:
             data = json.loads(o)
         except ValueError:
@@ -482,9 +497,14 @@ class Waiter:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline and self.p.poll() is None:
             time.sleep(0.01)
-        if self.p.poll() is not None and self.exited_at is None:
-            self.exited_at = time.time()
+        if self.p.poll() is not None:
+            self._record_exit()
         return self.result()
+
+    def _record_exit(self):
+        if self.exited_at is None:
+            self.exited_at = time.time()
+            self.exited_monotonic = time.monotonic()
 
     def stop(self):
         if self.p.poll() is None:

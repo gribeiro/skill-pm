@@ -507,7 +507,7 @@ class NoBrokenPipe(unittest.TestCase):
                     b.open(path, width=1440)
                     # leave while the page's polls are in flight
                     b.js("for(let i=0;i<6;i++)fetch('/api/tasks?project=%s').catch(()=>0);true" % P)
-                    b.cdp.call("Page.navigate", url="about:blank")
+                    b.cdp.navigate("about:blank")
                 b.open("/", width=1440)
                 b.js("for(let i=0;i<6;i++)fetch('/api/tasks?project=%s').catch(()=>0);true" % P)
             # (Chrome is closed here, with its last requests open)

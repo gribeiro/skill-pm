@@ -40,15 +40,8 @@ PY = sys.executable
 
 def alive(pid):
     """Whether ``pid`` runs (a zombie counts as gone)."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
-                         capture_output=True, text=True).stdout.strip()
-    return bool(out) and not out.startswith("Z")
+    state, status = proc_guard.pid_field(pid, "stat")
+    return state != "gone" and (state != "ok" or not status.startswith("Z"))
 
 
 def write_exe(path, text):
@@ -100,7 +93,7 @@ class S10Case(S9Case):
     def popen(self, *argv, env=None):
         e = dict(self.env)
         e.update(env or {})
-        p = subprocess.Popen([PY, PM] + [str(a) for a in argv],
+        p = proc_guard.popen([PY, PM] + [str(a) for a in argv],
                              cwd=self.repo, env=e, text=True,
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE)

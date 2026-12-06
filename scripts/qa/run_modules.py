@@ -22,6 +22,8 @@ import subprocess
 import sys
 import time
 
+import proc_guard
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
 
@@ -61,20 +63,21 @@ def main(argv):
     os.makedirs(outdir, exist_ok=True)
     summary = os.path.join(outdir, "summary.txt")
     for mod in mods:
-        t0 = time.time()
+        t0 = time.monotonic()
         log = os.path.join(outdir, mod + ".log")
-        with open(log, "w") as f:
-            p = subprocess.run(
-                [sys.executable, "-m", "unittest", "discover", "-s",
-                 os.path.join(ROOT, "tests", "qa"), "-t", ROOT, "-p", mod,
-                 "-v"] + only, cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT)
+        argv = [sys.executable, "-m", "unittest", "discover", "-s",
+                os.path.join(ROOT, "tests", "qa"), "-t", ROOT, "-p", mod,
+                "-v"] + only
+        with open(log, "w") as f, proc_guard.popen(
+                argv, cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT) as p:
+            p.wait()
         with open(log) as f:
             c = counts(f.read())
         line = ("%s rc=%d %s ran=%d failures=%d errors=%d skipped=%d "
                 "expected_failures=%d unexpected_successes=%d secs=%d" % (
                     mod, p.returncode, c["result"], c["ran"], c["failures"],
                     c["errors"], c["skipped"], c["expected failures"],
-                    c["unexpected successes"], time.time() - t0))
+                    c["unexpected successes"], time.monotonic() - t0))
         with open(summary, "a") as f:
             f.write(line + "\n")
         print(line, flush=True)

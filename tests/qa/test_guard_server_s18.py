@@ -47,6 +47,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
     __file__))))
@@ -106,6 +107,18 @@ class GuardCase(unittest.TestCase):
         self.assertEqual(lib.diff(before, after), "",
                          "%s changed the fake real home" % label)
         return after
+
+
+class GuardLifeline(unittest.TestCase):
+    def test_clean_env_keeps_the_server_lifeline(self):
+        with mock.patch.dict(os.environ, {
+                "PM_SERVE_MAX_S": "123", "PM_TEST_PID": str(os.getpid()),
+                "PM_AGENT": "1", "PM_DB": "/drop-this"}):
+            env = lib.clean_env()
+        self.assertEqual(env["PM_SERVE_MAX_S"], "123")
+        self.assertEqual(env["PM_TEST_PID"], str(os.getpid()))
+        self.assertNotIn("PM_AGENT", env)
+        self.assertNotIn("PM_DB", env)
 
 
 class NonInstalledCopiesRefused(GuardCase):
