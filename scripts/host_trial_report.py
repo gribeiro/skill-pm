@@ -405,7 +405,10 @@ def o_board(f, host):
     if created and (_ts(st.get("started")) or mtime) < created:
         limits.append("serve.json is from before the trial was created")
     db = st.get("db")
-    if db and os.path.realpath(db) != os.path.realpath(f["trial"]["pm_db"]):
+    if not db:
+        limits.append("its database could not be verified (serve.json"
+                      " names no db)")
+    elif os.path.realpath(db) != os.path.realpath(f["trial"]["pm_db"]):
         limits.append("it serves another database (%s)" % tilde(db))
     alive, served = _pid_alive(st.get("pid")), _served_request(home)
     if not (alive or served):
