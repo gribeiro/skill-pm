@@ -72,9 +72,8 @@ class Subagents(Base):
                 rc, out, err = self.run_as(SUB, *argv)
                 refused = any(w in err for w in GATE_WORDS)
                 self.assertEqual(refused, rule[worker] == "R", err)
-                # User-only refusals name no session.
-                if refused and not any(text in err for text in (
-                        pm_gate.USER_ONLY_TEXT, pm_gate.TUI_USER_ONLY_TEXT)):
+                # Fixed refusals name no session.
+                if refused and not any(word in err for word in pm_gate.FIXED_REFUSALS):
                     self.assertIn("a sub-agent of Codex session cx-pm-00", err)
         # --force-pm gives it nothing; it never claims.
         rc, _, err = self.run_as(SUB, "sprint", "close", "--force-pm")

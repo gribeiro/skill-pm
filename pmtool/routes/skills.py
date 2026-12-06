@@ -21,13 +21,25 @@ def _call(req, operation, *args, **kwargs):
         raise HTTPError(404, e.args[0]) from None
 
 
+def _hide_sources(job):
+    source_ids = job.pop("source_ids", [])
+    job.pop("sources", None)
+    if source_ids:
+        job.pop("latest_run", None)
+        job.pop("run_disabled_reason", None)
+
+
 @route("GET", "skills/<project>", query="deleted=1",
        doc="List Skill board saved jobs and eligible models.")
 def list_jobs(req):
     deleted = req.query.get("deleted")
     if deleted not in (None, "1"):
         raise HTTPError(400, "Use deleted=1 to include deleted jobs.", field="deleted")
-    return _call(req, skills.list_jobs, deleted == "1")
+    out = _call(req, skills.list_jobs, deleted == "1")
+    if not lan_rules.this_computer(req):
+        for job in out["jobs"]:
+            _hide_sources(job)
+    return out
 
 
 @route("POST", "skills/<project>", guard=_local,
@@ -38,7 +50,10 @@ def add(req):
 
 @route("GET", "skills/<project>/jobs/<slug>", doc="Read one saved job ({job}).")
 def show(req):
-    return _call(req, skills.show, req.params["slug"])
+    out = _call(req, skills.show, req.params["slug"])
+    if not lan_rules.this_computer(req):
+        _hide_sources(out["job"])
+    return out
 
 
 @route("PATCH", "skills/<project>/jobs/<slug>", guard=_local,

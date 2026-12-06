@@ -242,6 +242,8 @@ NOT_AGENTS = {
     ("request_wait_code.py", "_probe"): "pm itself (the new code's check)",
     ("request_wait_code.py", "follow"): "pm itself (re-exec)",
     ("secrets_store.py", "KeychainBackend._run"): "macOS security",
+    ("source_process.py", "_supervise"): "the source program in its own process group",
+    ("source_run.py", "fixed_process"): "isolated interpreter for source fetch and map",
     ("serve_handover.py", "Watcher.handover"): "pm serve (pm itself)",
     ("server.py", "_spawn"): "pm serve (pm itself)",
     ("squad_reach.py", "_spawn_detached"):
@@ -251,7 +253,7 @@ NOT_AGENTS = {
     ("squad_runtime.py", "ps_started"): "ps",
     ("skill_runtime.py", "_run_model"):
         "a saved job's runner, inside the wrapper squad_runtime._spawn "
-        "started with the binary agent_guard.which approved",
+        "started with the binary agent_guard.which approved; source jobs also recheck its certified profile",
     ("skill_schedule_install.py", "_run"):
         "launchctl or systemctl for the scheduler's timer: the real ones only "
         "as the installed pm for the account's own home, fakes in tests",

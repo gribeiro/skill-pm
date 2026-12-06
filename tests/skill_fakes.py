@@ -215,10 +215,11 @@ class SkillRunCase(CLITestCase):
                     pass
         for pid in list(sr._CHILDREN):
             proc = sr._CHILDREN.pop(pid)
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
-                pass
+            if not self._own_group(pid):
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError):
+                    pass
             try:
                 proc.wait(timeout=10)
             except Exception:  # noqa: BLE001
@@ -249,8 +250,11 @@ class SkillRunCase(CLITestCase):
 
     @staticmethod
     def _own_group(pid):
+        group = os.getpgrp()
+        if pid == group or pid == os.getpid():
+            return True
         try:
-            return pid == os.getpid() or os.getpgid(pid) == os.getpgrp()
+            return os.getpgid(pid) == group
         except OSError:
             return False
 

@@ -127,7 +127,10 @@ class Request:
     @property
     def conn(self):
         if self._conn is None:
+            from pmtool import lan_rules
             self._conn = self.server.connect()
+            if not lan_rules.this_computer(self) and hasattr(self._conn, "__dict__"):
+                self._conn.hide_skill_sources = True
         return self._conn
 
     def close(self):

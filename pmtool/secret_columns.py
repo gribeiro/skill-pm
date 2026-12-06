@@ -50,6 +50,34 @@ _PROV = {
 }
 
 COLUMNS = {
+    "skill_sources": {
+        "id": _ID, "kind": (OPAQUE, "source kind enum"),
+        "name": (IDENT, "source name validated by skill_sources"),
+        "config_json": (TEXT, "JSON (scope identifiers always checked by skill_sources)"),
+        "state": (OPAQUE, "connection state enum"),
+        "content": (OPAQUE, "source content enum"), "paused": (OPAQUE, "boolean"),
+        "proposed_digest": (OPAQUE, "source bundle digest"),
+        "proposal_project": _PROJECT, "proposer_task": (IDENT, "task slug"),
+        "proposer": (OPAQUE, "caller role or hash of the proposing session"),
+        "approved_digest": (OPAQUE, "source bundle digest"),
+        "checks_json": (OPAQUE, "conformance booleans and counts"),
+        "last_try_json": (OPAQUE, "fixed reason and counts"),
+        "created": _TS, "removed": _TS},
+    "skill_source_approvals": {
+        "id": _ID, "source_id": _ID, "project": _PROJECT, "proposer_task": (IDENT, "task slug"),
+        "digest": (OPAQUE, "source bundle digest"), "approver": (OPAQUE, "user or PM"),
+        "python_version": (OPAQUE, "source interpreter implementation and version"),
+        "acks_json": (OPAQUE, "review flag numbers, lines and fixed labels"),
+        "checks_json": (OPAQUE, "conformance booleans and counts"), "created": _TS},
+    "skill_job_sources": {"project": _PROJECT, "job_id": _ID, "source_id": _ID},
+    "skill_source_outputs": {
+        "event_id": _ID, "run_id": _ID, "object_id": _ID,
+        "kind": (OPAQUE, "output kind enum"),
+        "sources_json": (TEXT, "JSON (always unwritten until the source output writer lands)"),
+        "row_hash": (OPAQUE, "SHA-256 row hash")},
+    "skill_source_undos": {
+        "run_id": _ID, "created": _TS,
+        "knowledge": (OPAQUE, "count"), "triage": (OPAQUE, "count")},
     "skill_jobs": {
         "id": _ID, "project": _PROJECT,
         "slug": (IDENT, "saved job slug (skills validation)"),
@@ -415,7 +443,8 @@ COLUMNS = {
 INTERNAL = ("sqlite_sequence", "sqlite_stat1")
 
 # Columns holding JSON: scanned value by value.
-JSON = {("events", "data"), ("request_messages", "body"),
+JSON = {("skill_sources", "config_json"), ("skill_source_outputs", "sources_json"),
+        ("events", "data"), ("request_messages", "body"),
         ("prefs", "value"), ("models", "options"), ("views", "definition"),
         ("tasks", "labels"), ("triage", "labels"),
         ("requests", "task_slugs"), ("squads", "scope"),

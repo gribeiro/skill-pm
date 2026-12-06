@@ -1,0 +1,56 @@
+{
+ "about": "Made-up Calendar data for the apple-calendar recipe, answered by the test's fake script tool as the real script would. Its fetch, for the window 2026-11-19T09:00:00Z to 2026-12-03T09:00:00Z, gives the protocol's sample items.",
+ "calendar": "Work",
+ "events": [
+  {
+   "uid": "5B1E-0002@example.com",
+   "summary": "Planning  review",
+   "start": "2026-12-02T13:30:00.000Z",
+   "end": "2026-12-02T14:30:00.000Z",
+   "location": "",
+   "description": "Agenda:\r\n- budget\r\n- dates  \r\n",
+   "allday": false,
+   "recurrence": ""
+  },
+  {
+   "uid": "5B1E-0003@example.com",
+   "summary": "Holiday",
+   "start": "2026-12-01T00:00:00.000Z",
+   "end": "2026-12-02T00:00:00.000Z",
+   "location": "",
+   "description": "",
+   "allday": true,
+   "recurrence": ""
+  },
+  {
+   "uid": "5B1E-0004@example.com",
+   "summary": "Weekly 1:1",
+   "start": "2026-12-01T11:00:00.000Z",
+   "end": "2026-12-01T11:30:00.000Z",
+   "location": "",
+   "description": "",
+   "allday": false,
+   "recurrence": "FREQ=WEEKLY"
+  },
+  {
+   "uid": "5B1E-0001@example.com",
+   "summary": "Stand-up",
+   "start": "2026-12-01T09:00:00.000Z",
+   "end": "2026-12-01T09:15:00.000Z",
+   "location": "Room 4",
+   "description": "",
+   "allday": false,
+   "recurrence": ""
+  },
+  {
+   "uid": "5B1E-0005@example.com",
+   "summary": "Tomorrow",
+   "start": "2026-12-03T09:00:00.000Z",
+   "end": "2026-12-03T09:15:00.000Z",
+   "location": "",
+   "description": "",
+   "allday": false,
+   "recurrence": ""
+  }
+ ]
+}
