@@ -77,6 +77,33 @@ class MergeFailureReportingTest(TrainTestCase):
         events = self.j(*self.G, "log", "--limit", "100")["events"]
         return next(event["data"] for event in events if event["kind"] == kind)
 
+    def test_exhausted_batch_reports_the_unattributed_failed_run(self):
+        self.set_check("rc=0; " + bad_check("b.txt", block(
+            "FAIL", "m.C.test_b", "AssertionError: b")) + '; exit "$rc"')
+        for name in "abc":
+            self.task(name)
+        args = ("a", "b", "c", "--max-test-runs", "1")
+        data = self.merge(*args, rc=1)
+        self.assertTrue(data["tests"]["exhausted"])
+        self.assertEqual(data["merged"], [])
+        self.assertEqual([row["reason"] for row in data["dropped"]],
+                         ["untested"] * 3)
+        self.assertTrue(all("failed_tests" not in row for row in data["dropped"]))
+        [failed] = data["tests"]["failed_runs"]
+        self.assertEqual(failed["run"], 1)
+        self.assertEqual(failed["returncode"], 1)
+        self.assertEqual(failed["failed_tests"], [
+            {"test": "m.C.test_b", "kind": "FAIL", "error": "AssertionError: b"}])
+        self.assertTrue(failed["output_tail"].endswith("slow tests"))
+        self.assertNotIn("m.C.test_b", failed["output_tail"])
+        [event_run] = self.failure_event("merge_batch")["tests"]["failed_runs"]
+        self.assertEqual(event_run, dict(
+            failed, output_tail=failed["output_tail"][-1000:]))
+        code, out, err = self.run_pm(*self.G, "merge", *args)
+        self.assertEqual(code, 1, err)
+        self.assertIn("Test run 1 failed (rc 1):", out)
+        self.assertIn("FAIL m.C.test_b: AssertionError: b", out)
+
     def test_each_drop_has_the_failure_from_its_own_run(self):
         self.set_check("rc=0; " + bad_check("a.txt", block(
             "FAIL", "m.C.test_a", "AssertionError: a")) + "; " + bad_check(
@@ -96,10 +123,20 @@ class MergeFailureReportingTest(TrainTestCase):
         self.assertNotIn("flaky", data)
         self.assertEqual(b["flaky"], [
             {"test": "m.C.test_retry", "error": "transient"}])
-        self.assertEqual(self.failure_event("merge_batch")["dropped"], [
-            {"slug": "a", "reason": "tests_failed",
+        failed_runs = data["tests"]["failed_runs"]
+        self.assertEqual([row["run"] for row in failed_runs], [1, 2, 3, 4])
+        self.assertEqual([row["test"] for row in failed_runs[0]["failed_tests"]],
+                         ["m.C.test_a", "m.C.test_b"])
+        for drop, index in ((a, 1), (b, 3)):
+            failure = failed_runs[index]
+            self.assertEqual({key: drop[key] for key in failure}, failure)
+        event = self.failure_event("merge_batch")
+        self.assertEqual(event["tests"]["failed_runs"], [
+            dict(row, output_tail=row["output_tail"][-1000:]) for row in failed_runs])
+        self.assertEqual(event["dropped"], [
+            {"slug": "a", "reason": "tests_failed", "run": 2,
              "failed_tests": a["failed_tests"]},
-            {"slug": "b", "reason": "tests_failed",
+            {"slug": "b", "reason": "tests_failed", "run": 4,
              "failed_tests": b["failed_tests"], "flaky": b["flaky"]}])
         code, out, err = self.run_pm(*self.G, "merge", "a", "b")
         self.assertEqual(code, 1, err)
