@@ -1047,7 +1047,12 @@ def _log_failed(ctx, sq, by, first, upto, why, fix=None, cause=None,
 
 def took_a_turn(log, offset=0):
     """Whether the lead's log has an assistant turn of the lead itself
-    after byte ``offset`` (where its run began)."""
+    after byte ``offset`` (where its run began): a Claude lead's
+    ``assistant`` line, or an item a Codex lead completed
+    (``squad_lead_codex.took_a_turn``)."""
+    from pmtool import squad_lead_codex
+    if squad_lead_codex.took_a_turn(log, offset):
+        return True
     sr = _sr()
     try:
         with open(log, "rb") as f:

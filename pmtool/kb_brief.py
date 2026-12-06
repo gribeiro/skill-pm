@@ -257,8 +257,8 @@ def _flags(task, run, author):
     return " " + " ".join(bits)
 
 
-# What is worth recording, said once per role (an empty knowledge base too:
-# without it nobody writes the first entry; request 28, kb-starts-from-empty).
+# Said once for each role that records or reviews entries, even when the
+# base is empty (request 28, kb-starts-from-empty).
 WORTH = ("Worth an entry: a cause that will come back (the next worker "
          "would hit it too), not a one-off.")
 
@@ -301,6 +301,9 @@ def instructions(role, task=None, run=None, project=None, empty=False):
             "- Review entries tagged unreviewed, name an observer when one "
             "is known, and use `%s kb confirm` when someone else sees the "
             "result." % p,
+            "- " + WORTH,
+            "- Save a durable finding as a page with `%s kb add SLUG TITLE "
+            "--kind page --body @FILE`." % p,
         ]
     if role == "qa":
         f = _flags(task, None, "qa")

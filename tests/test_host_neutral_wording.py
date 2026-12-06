@@ -40,6 +40,8 @@ RUNNER = ("pm worker launch's claude runner (the default for anthropic "
 BINARY = ("names the claude program pm starts for leads, the claude "
           "runner, the assistant, the product owner and the analyst until "
           "host-runner lands")
+TWO_LEADS = ("names both hosts a squad lead runs on: Claude Code, or Codex "
+             "for a Codex lead model (squad-lead-on-codex)")
 CC = "about Claude Code itself: its tools, flags, folders or formats"
 SEEDED = ("the seeded opus, sonnet and haiku run as Claude Code's "
           "sub-agents; other hosts need a host alias")
@@ -57,8 +59,8 @@ ALLOWED = [
      "turn ends", LEADS),
     ("skills/pm/SKILL.md", "with `SendMessage` (Claude Code, using its "
      "agent id)", CC),
-    ("skills/pm/SKILL.md", "squad leads still run only through the "
-     "`claude` program", LEADS),
+    ("skills/pm/SKILL.md", "`pm squad launch` spawns a headless `claude "
+     "-p` lead, so squads need `claude`", LEADS),
     ("skills/pm/SKILL.md", "(`--dry-run` prints the `claude` argv)", LEADS),
     ("skills/pm/SKILL.md", "you are headless: your `claude -p` session",
      LEADS),
@@ -309,11 +311,17 @@ ALLOWED = [
      "this computer", LEADS),
     ("pmtool/squad_runtime.py", "In Claude Code pass it as the Agent tool's "
      "model", LEADS),
-    ("pmtool/squad_runtime.py", "start a squad lead as a headless claude "
-     "session", LEADS),
+    ("pmtool/squad_runtime.py", "start a squad lead as a headless claude (or "
+     "codex) session", TWO_LEADS),
+    ("pmtool/squad_runtime.py", "print the lead's argv (claude, or codex "
+     "with", TWO_LEADS),
+    ("pmtool/squad_runtime.py", "--max-minutes is a Codex lead's time limit,"
+     " and %s runs on Claude Code", TWO_LEADS),
+    ("pmtool/squad_lead_codex.py", "Claude Code", DISPLAY),
+    ("pmtool/squad_lead_codex.py", "a squad lead runs only on Claude Code or "
+     "Codex's own codex exec", TWO_LEADS),
     ("pmtool/squad_runtime.py", "Your claude -p session ends when your turn "
      "ends", LEADS),
-    ("pmtool/squad_runtime.py", "print the claude argv", LEADS),
     ("pmtool/squad_runtime.py", "claude executable %r not found", LEADS),
     ("pmtool/squad_runtime.py", "refusing to pass %r to claude", LEADS),
     ("pmtool/worker_cli.py", "(summary for claude and", RUNNER),

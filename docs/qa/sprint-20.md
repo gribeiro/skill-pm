@@ -7,7 +7,11 @@ deliveries on first-parent main are `a2967428` and `8d21ea8c`.
 Run 2 recovered tests and logs from run 1, then retested the new modules
 and selected regressions with a fresh temporary home.
 
-**Coverage:** the saved brief names 23 of the stated 84 deliveries and
+**Final coverage:** 84 of 84 delivered tasks have a verdict. The first table
+records the first pass. The second pass below covers the other 18 on
+main at `4c4d7f50`.
+
+**First-pass coverage:** the saved brief names 23 of the stated 84 deliveries and
 ends during `theory-prior-work`. The available scratchpad contains
 61 task snapshots labelled Sprint 20, 18 of which overlap with the
 brief. That gives 66 distinct named rows below. A snapshot establishes
@@ -26,7 +30,7 @@ evidence exists under the parent.
 or prohibited environment. The full project command is left to landing
 for all rows.
 
-## Summary
+## First-pass summary
 
 | Pass for stated evidence | Fail | Not testable in full | Frozen | Named rows |
 | --- | --- | --- | --- | --- |
@@ -36,7 +40,7 @@ The main archive-and-restore path passed. The failed rows include known
 limits from historical evidence, a stale regression assertion, an
 incomplete long-sprint brief, and the two performance thresholds.
 
-## Checklist
+## First-pass checklist
 
 | Section | Result | Evidence |
 | --- | --- | --- |
@@ -107,9 +111,6 @@ unmapped modules. This pass leaves both shared files alone.
 | `qa-runs-targeted-with-a-cap` | Fail on large sprint | The existing focused cases covered mapping, full-only opt-in and cap settings. An independent 84-task fixture emitted 19 task rows and cut out the selected suite, cost cap and report instructions. See Bugs to file. |
 | `quote-others-words-in-list-commands` | Pass on targeted regression | `test_agent_text_quoted` ran role, user plain text, and JSON cases. Pre-fix comparison was not replayed. |
 | `roadmap-goal-per-sprint-and-leftovers` | Not testable in full | Visible planned sprint and no-goal fixtures in Chrome. The leftover reassignment workflow was not independently replayed. |
-| `roadmap-reorder-board` | Not testable in full | `TestDragAndUndoInChrome` and `TestKeyboardAndMenuInChrome` passed. Separate refusal, warning and phone classes were not selected. |
-| `roadmap-reorder-pm` | Pass on the wait path | `WaitWakes.test_a_wait_started_before_the_move_is_woken` passed on a temporary project. `RoadmapApi` confirmed the readback. The remaining override and docs assertions were not selected. |
-| `roadmap-reorder-store` | Pass on targeted QA | `qa.test_cli_s19.RoadmapMove` exercised the public move and undo workflow in a temporary project. |
 | `roadmap-shows-pm-saw-order` | Pass | `RoadmapApi` and `PmOrderChrome` passed the waiting/acknowledged state and the width/theme checks. |
 | `s20-fences-and-guards` | Not testable in full | Agent text and route guards ran. No complete subtask run of leftover views and guards. |
 | `s20-flaky-tests` | Not testable in full | Board restart and QA target classes ran in run 1. The prescribed 20 repetitions for each of five flaky cases were not run. |
@@ -125,6 +126,55 @@ unmapped modules. This pass leaves both shared files alone.
 | `sweep-closed-leftovers-stale-test` | Not testable in this pass | Three isolated browser repetitions of that class were not run. |
 | `test-update-sleeps-70-seconds` | Not testable in full | Update tests passed in run 1. No isolated before/after timing or named observer rerun for this claim. |
 | `theme-per-project` | Not testable in full | Both themes were exercised on two projects. The preference priority and fresh-device behavior were not independently replayed. |
+
+### Second pass on main
+
+Base `4c4d7f505d24a8a28990a5bb1c544d62d6467b1b`. Compared the 84 slugs in the full delivery list against the first table. The 18 rows below account for the entire difference. The original rows retain their first-pass evidence and verdicts. A passing replay of a historical flake means it passed in this run. The machine-wide reliability claim would need repeated runs.
+
+| Task | Verdict | Evidence or remaining check |
+| --- | --- | --- |
+| `theory-evidence` | Pass for the repository evidence | Read [evidence.md](../paper/notes/evidence.md), sections 1–8. At its pinned SHA `f91e6dd`, reproduced 1,518 commits, 680 merges, 290 first-parent commits, 256 task merges with 256 distinct subjects, and 342 merges that brought branches up to date. Sections 7 and 8 identify committed reports whose underlying live-store counts are irreproducible and spell out one project, one user, one model family and the lack of a controlled comparison. QA did not consult the underlying live sources. |
+| `theory-paper-draft` | Not testable in full | Read the [paper](../paper/harness-within-a-harness.md) and traced history, incidents and related-work samples to the linked notes. Main has 40 URL-bearing references and 4,754 body words with fenced diagrams excluded, 19.97 minutes at the paper review's 238 words per minute. Opening a reference verifies availability. Some factual sentences and the excluded Antigravity material still lack independent claim-level verification. The paper's statement about access to the web also disagrees with the prior-work notes. See Bugs to file. |
+| `theory-paper-review` | Fail | [review.md](../paper/notes/review.md) has 40 reference rows, C1–C82, a verdict, and changes visible in `git show 8269a99c`. The review itself says it had no web access and §8 leaves seven quotes and paraphrases for the PM to recheck. Its own verdict says two incident placeholders were still open. The subsequent verification delivery supplies the source audit and fills both incident paragraphs. |
+| `theory-xs-web-tools` | Not testable | The decision itself was required in the task's notes. Git history and the paper's prior-work notes show that the survey used a fetch tool. The option and decision in the task record require the excluded store. |
+| `readme-paste-for-agent` | Pass | Opened the single fenced prompt above Features. Its clone URL matches Install, it mentions `./install.sh` and `/pm`, and its Codex variant is `$pm`. Ran `bin/pm --version`, `bin/pm home status --help`, `bin/pm serve --help` and `bash install.sh --help`. The two named paths point to local parts of the documented install and `skills/pm/SKILL.md` exists. The installer was opened in help mode. |
+| `theory-xs-docs-paper-reference` | Pass | Confirmed [README_AGENTS.md](../../README_AGENTS.md) names `docs/paper/` and its notes folder with `evidence.md` present. `test_readme` is included in the guard run. |
+| `theory-paper-verify` | Fail in part | [verification.md](../paper/notes/verification.md) has 40 opened-reference rows and B1–B39 with findings and changes. No incident placeholder remains. Independently reopened 39 non-Antigravity reference entries, including the two sources under [6] and [13]. The Duke chapter downloaded as a 16-page PDF. Checked sample claims and quotes against the source pages. The final paper's access statement conflicts with the survey's own documented method. See Bugs to file. The historical incident accounts themselves were outside independent verification. |
+| `flaky-self-restart-broken-build` | Pass on repeat | Ran `TestSelfRestart.test_broken_new_build_keeps_the_old_server` against a disposable checkout and board. The same PID served the broken-build error and the restored source cleared it. The original failure did not recur in this run. |
+| `flaky-settings-key-put` | Not testable in full | Opened Settings > Models with a fresh Chrome profile and disposable board three times. DevTools opened and the page loaded each time. The named key-handling scenario was excluded under this run's frozen secret coverage. |
+| `leftovers-roadmap-settings` | Not testable in full | Independent CLI replay checked the blocked sprint delete's two remedies and the successful user deletion returning the goal to the PM. Read `request_waiting.note_pm_check` and ran its caller test. [Roadmap](../roadmap.md) records the later one-goal rule and how legacy shared sprints are read. In Chrome at 390 and 1440 the Project settings had the named groups, Data showed a single PM_DB explanation, and Show keyboard shortcuts was under Board. The remaining live Insight grouping, run costs, merge file bookkeeping and original timing observations were outside this replay. |
+| `leftovers-design-consistency` | Not testable in full | Compared the current [design direction](../design/direction.md) with the board, Knowledge and Squads surfaces. Chrome showed the Knowledge entry sentence and the one-line board/squad stats treatment. The board header still uses the visible shorthand “Knowledge”. The design list includes product decisions, copy and layout questions, and live run cost evidence. A single fixed target for all 13 items was unavailable. |
+| `leftovers-s19-views-and-guards` | Pass for checked behavior | Real Chrome project switch with one delayed Triage response checked empty interim rows and a single outstanding fetch. The initial shell is hidden by default until routing selects a board. The migration QA command fixture supplies `roadmap ask --data '{}'`, and the five named QA helper guards include `~/.skillpm` on inspection. The named repository provenance test passed. Insight dismissal accepts an omitted reason in the CLI and board form. |
+| `sprint-stats-label` | Pass | Chrome rendered the stats, including avg cycle, with no visible “Sprint stats” heading. A squad board uses “Whole sprint, all squads”. Checked board and squad at 390, 1024 and 1440 px in light and dark. |
+| `kb-entry-page-head` | Pass for sampled views | Opened the seeded Packing guide through its deep link at 390, 1024 and 1440 px in both modes. The Knowledge page sentence stayed visible. Compared positions of shared primary links with Squads at 1440 px. |
+| `fence-agent-text-in-status-lines` | Pass | Created and answered a multi-line question, approved a roadmap goal and ran `task answers --no-mark`, `status`, `next`, `request wait --timeout 0` and `orient` as a simulated Codex PM. The markers appeared in a quotation or a reference-data block, with neither marker outside that boundary. |
+| `activity-toggle-on-non-board-views` | Pass for sampled views | In real Chrome, used Activity on the board and squad board and confirmed the rail was visible. Squads, Roadmap, Insights, Knowledge, Inbox, Triage and Settings hid the control. The phone Ask the PM button follows the view rule. Inspected the authoring docs for limits on panels in the board's main wrapper. |
+| `phone-filters-menu-too-long` | Pass for checked behavior | Real input at 390 × 844 in both modes opened Filters and reached its foot. Close filters restored focus. Two Esc presses dismissed Activity and Filters in order. The focused selection-bar check covered 360 × 640, with scrollable actions and the floating button out of the way. A mobile OS keyboard was outside this Chrome check. |
+| `header-words-at-1440` | Fail | In real Chrome at 1440 px with mouse and ordinary two-digit counts, all three words hid. The one-row and accessible-name cases passed. See Bugs to file. |
+| `flaky-browser-timeouts` | Pass on replay only | In Chrome, the named font swap, gallery wrapping and failed wake startup methods passed. The original full sweep and timeout frequency were outside the selected run. |
+| `flaky-insights-run-rights` | Pass on replay only | `TestRights.test_every_write_outside_its_rights_is_refused` passed against its scripted analyst; the run reached Done and the disallowed writes were refused. |
+| `flaky-model-registry-guards` | Pass on replay only | `TestModelAPI.test_guards` passed against its disposable listener. The original connection reset did not recur. |
+
+### Related Roadmap checks from the first pass
+
+These three checks came from the recovered context. The supplied roster
+does not list them as separate deliveries.
+
+| Task | Verdict | Evidence or remaining check |
+| --- | --- | --- |
+| `roadmap-reorder-board` | Not testable in full | `TestDragAndUndoInChrome` and `TestKeyboardAndMenuInChrome` passed. Separate refusal, warning and phone classes were not selected. |
+| `roadmap-reorder-pm` | Pass on the wait path | `WaitWakes.test_a_wait_started_before_the_move_is_woken` passed on a temporary project. `RoadmapApi` confirmed the readback. The remaining override and docs assertions were not selected. |
+| `roadmap-reorder-store` | Pass on targeted QA | `qa.test_cli_s19.RoadmapMove` exercised the public move and undo workflow in a temporary project. |
+
+### Second-pass checklist
+
+| Section | Verdict | Evidence |
+| --- | --- | --- |
+| Delivery roster | Pass | 84 unique supplied slugs and 84 unique verdict rows across both passes. |
+| CLI and browser | Targeted | Two independent CLI tests and Chrome tests at 390, 1024 and 1440 px in light and dark. |
+| Accessibility | Targeted | Checked focus return and Escape order in Filters, the header names when words collapse, and ran the contrast guard. |
+| Whole-project regression | Reserved for landing | Named modules and guards below. The full `scripts/check.sh`, CPU load probe and repeated full browser sweep were excluded. |
+| QA expected-failure markers | Verified | Sprint 25 notes below. |
 
 ## Claimed outcomes
 
@@ -198,14 +248,88 @@ The screenshots and raw logs live in the task scratchpad under
 - `python3 scripts/changelog.py check`: one fragment, exit 0.
 - `python3 scripts/reference.py --check`: 109 fragments, 667 entries, exit 0.
 
+### Second-pass evidence and test results
+
+Logs and screenshots are in the worker's scratchpad folder
+`qa-sprint-20-rest`. The new independent tests are
+`tests/qa/test_cli_s20_rest.py` and `tests/qa/test_board_s20_rest.py`.
+
+- `python3 scripts/run_tests.py --qa --jobs 1 -v qa.test_cli_s20_rest`
+  ran 2 tests, exit 0 on the final run (`cli-rerun.log`). The earlier
+  fixture expected inline quotation in `task answers`. The command now
+  puts its answers in a reference-data block, so the final test checks
+  both supported boundaries.
+- `PM_BROWSER_TESTS=1 QA_SHOTS_DIR=<scratch>/shots python3 scripts/run_tests.py --qa --jobs 1 -v qa.test_board_s20_rest`
+  ran 4 tests, exit 0 on the final run (`browser-final.log`). Earlier
+  runs had fixture issues with an overlapping Activity drawer and
+  ambiguous Knowledge selectors and URLs.
+- `python3 scripts/run_tests.py --qa --jobs 1 -v qa.test_cli_sprint25`
+  ran 23 tests, exit 0 with one expected failure (`s25.log`).
+- `python3 scripts/run_tests.py --qa --jobs 1 -v qa.test_delivery_sprint25`
+  ran 2 tests, exit 0 (`s25-linked.log`).
+- `PM_BROWSER_TESTS=1 QA_SHOTS_DIR=<scratch>/s25-shots python3 scripts/run_tests.py --qa --jobs 1 -v qa.test_board_sprint25`
+  ran 10 tests, exit 0 (`s25-board.log`). Both Sprint 25 board and
+  delivery modules import the changed CLI fixture.
+- `python3 scripts/run_tests.py --jobs 1 -v test_serve_self_restart.TestSelfRestart.test_broken_new_build_keeps_the_old_server test_insights_run.TestRights.test_every_write_outside_its_rights_is_refused test_model_registry.TestModelAPI.test_guards test_status_line_fence test_triage_reload test_insights_store.States.test_the_check_reads_the_repo_pm_was_given test_s20_leftovers`
+  ran 17 tests, exit 0 (`targeted.log`).
+- `PM_BROWSER_TESTS=1 python3 scripts/run_tests.py --jobs 1 -v test_board_leftovers_4.TestHeaderOneRowInChrome test_s15_test_infra.TestGalleryFontSwapInChrome test_settings_gallery_design.TestGalleryWordsInChrome test_squad_wake_never_silent.WakeFailsInChrome.test_2_wake_dies_at_startup`
+  ran 7 tests with 1 failure, exit 1 (`browser-targeted.log`).
+  The failing case was the 1440 px header words check.
+- `PM_BROWSER_TESTS=1 PM_SHOTS_DIR=<scratch>/shots python3 scripts/run_tests.py --jobs 1 -v test_header_pin.TestHeaderPinInChrome.test_selection_bar_is_one_row test_header_pin.TestHeaderPinInChrome.test_close_at_the_foot`
+  ran 2 tests, exit 0 (`phone-targeted.log`).
+- `python3 scripts/run_tests.py --jobs 1 test_agent_guard test_ps_callers test_readme test_reference_merge test_board_core_split test_parallel_features test_server_static test_board_phone test_stylesheet_numbers test_release test_agent_text_quoted test_sprint_names_in_messages test_cli_index test_routes test_masking_contract`
+  ran 239 tests, exit 0 (`guards.log`). This included the one run of the existing
+  masking contract.
+- `python3 scripts/changelog.py check` checked 26 fragments, exit 0.
+  `python3 scripts/reference.py --check` checked 116 fragments and 692
+  entries, exit 0. `python3 scripts/contrast_check.py` checked 24,200
+  pairs across 22 themes, exit 0 (`checks.log`).
+- `bin/pm --version`, `bin/pm home status --help`, `bin/pm serve --help`
+  and `bash install.sh --help` each exited 0 (`checks.log`). Git counts,
+  paper table checks and the downloaded course PDF's type are recorded
+  in `docs-audit.log`. Three Chrome startup/navigation probes passed
+  (`chrome-startup.log`). Direct Chrome Settings and desktop header
+  measurements are in `probe-board-rerun.log`.
+
+| Surface | Screenshots under `shots/` |
+| --- | --- |
+| Board and squad sprint stats | `{board,squad}-stats-<width>-<theme>.png` |
+| Knowledge entry | `knowledge-entry-<width>-<theme>.png` |
+| Phone Filters and selection toolbar | `filters-open-390-<theme>.png`, `phone-selected-360-<theme>.png` |
+| Header reproduction and Settings | `probe-board-1440-light.png`, `probe-settings-<section>-<width>-<theme>.png` |
+
+The Sprint 25 CLI suite now runs four fixed cases as ordinary tests.
+
+- `test_printed_codex_start_matches_checklist`
+- `test_host_report_needs_the_board_database_path`
+- `test_trial_default_omits_model_from_codex_exec`
+- `test_trial_report_requires_archive_content_when_item_count_is_positive`
+
+The fixtures use the public `trial-cli` alias and write the transcript
+format SkillPM produces, a `pm-transcript` header and a `pm-item`
+record. The empty-archive case first verifies that the valid pair
+earns full credit, then removes one archive's contents and checks that
+the report names that run. The ordinary Sprint 25 outside-project update
+expectation still fails against the install-wide role gate, so its pin
+remains. The older Sprint 19 gate test expects the opposite result.
+The Claude and Codex marker cases refused and left the disposable
+install intact. Its Antigravity case was outside this run, so that
+multi-host pin remains. Generated masking pins were outside this audit.
+
+The full project check, full browser sweep, the load test, Antigravity
+and live agent, host and task-store evidence were outside this pass.
+The slow checks ran with one runner job. A process sample showed
+`fseventsd`, Chrome and other workers' Python runs using CPU during
+the test run.
+
 ## Related QA artifacts
 
 Existing [CPU-burner](sprint-20/cpu-burners.md),
 [header counts](sprint-20/header-counts.md),
 [status/review](sprint-20/status-review-pins.md), and
 [test wording](sprint-20/unpin.md) notes were preserved. The orphan helper
-regression was spot-checked with the watched-sleeper case. None of these
-files establishes the missing closed-sprint roster.
+regression was spot-checked with the watched-sleeper case. The full
+closed-sprint roster came from the second-pass brief.
 
 ## Bugs to file
 
@@ -258,3 +382,25 @@ files establishes the missing closed-sprint roster.
 - **Steps** Open Roadmap at 390 px with the seeded long “Squads page revamp” goal used by `qa.test_board_s20`. Leave the page at its initial scroll position. See `shots/s20-roadmap-390-light.png` and `shots/s20-roadmap-390-dark.png`.
 - **Expected** The fixed button leaves the visible goal's progress text legible.
 - **Actual** The button covers part of the visible progress line in both screenshots. The page has no horizontal overflow. No product code was changed.
+
+### P0 · The desktop header hides all three words with ordinary content
+
+- Delivered task `header-words-at-1440`, also required by `s20-header-and-phone`.
+- Steps. In a disposable environment, run `PM_BROWSER_TESTS=1 python3 scripts/run_tests.py --jobs 1 test_board_leftovers_4.TestHeaderOneRowInChrome.test_words_rule`. In another Chrome session seed a project and an active sprint named “Reminders and waitlist”, two-digit Triage, Needs you and Requests counts, and the default links. Open the board at 1440 × 900 with a mouse.
+- Expected. Inbox, Triage and Requests show their words together at that width with ordinary content. The row fits.
+- Actual. The row fits, but all three words are visually hidden. The fitter records `labels needs mode closed names words`. Reproduced with both the product fixture and independently seeded records. See `probe-board-rerun.log` and `shots/probe-board-1440-light.png`.
+- Environment. macOS, headless Chrome, main `4c4d7f50`.
+
+### P0 · The paper's adversarial review leaves its primary-source checks open
+
+- Delivered task `theory-paper-review`.
+- Steps. Open `docs/paper/notes/review.md` on main and read sections 8–9. Check the paper revision at `8269a99c` with `git show 8269a99c:docs/paper/harness-within-a-harness.md`.
+- Expected. The review verifies every reference against its source and closes the review's requested checks.
+- Actual. The review records that it lacked web access, leaves seven quotes and the source paraphrases for the PM to verify, and records two open incident placeholders at that delivery. The separate `theory-paper-verify` landing later supplied the source verification table and filled the incident paragraphs.
+
+### P2 · The paper and its survey give different accounts of who had web access
+
+- Delivered task `theory-paper-verify`, also affects `theory-paper-draft`.
+- Steps. Read “Written and checked by the same system” in §5 and the introduction under References in `docs/paper/harness-within-a-harness.md`. Read “How to read these notes” in `docs/paper/notes/prior-work.md`.
+- Expected. The paper's account of how the sources were gathered agrees with its survey and bibliography.
+- Actual. §5 says only the final citation check had web access. The bibliography says the survey opened the sources earlier, and the survey describes its web searches, fetch tool and source reads.

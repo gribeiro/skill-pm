@@ -552,7 +552,7 @@ def _ended_early(project, sq, in_progress):
 
 
 def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
-           tasks=None, archived=False, ready=None, records=None):
+           tasks=None, archived=False, ready=None, records=None, proj=None):
     """One row per squad (by name), then a ``(supervisor)`` row for tasks
     with no squad (or a squad that no longer exists).
 
@@ -572,7 +572,8 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
     supervisor row either way. Every squad row has ``archived`` and
     ``archived_at``. ``ready`` (:func:`db.ready_tasks` for ``sprint``)
     and ``records`` (:func:`list_squads`), when the caller already read
-    them in the same ``db.read_tx``.
+    them in the same ``db.read_tx``; ``proj`` likewise (the project's
+    row, for the supervisor row's goal).
     """
     with db.read_tx(conn):
         squads = list_squads(conn, project) if records is None \
@@ -586,7 +587,8 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
             ready = db.ready_tasks(conn, project, sprint=sprint, tasks=tasks)
         tasks = [t for t in tasks
                  if scope is None or t.get("sprint") == scope]
-        proj = db.get_project(conn, project) or {}
+        if proj is None:
+            proj = db.get_project(conn, project) or {}
     out = []
     for sq in squads:
         out.append(_row_for(
@@ -666,9 +668,11 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None,
         alive = {n: c[0] for n, c in checks.items()}
         stops = squad_state.stop_reasons(project, shown, checks, tasks)
         ready = db.ready_tasks(conn, project, sprint=sprint, tasks=tasks)
+        # The project row once for both rollups below.
+        proj = db.get_project(conn, project) or {}
         rows = rollup(conn, project, sprint=sprint, alive=alive, stops=stops,
                       tasks=tasks, archived=archived, ready=ready,
-                      records=records.values())
+                      records=records.values(), proj=proj)
         # The lead's state, the sprint figures and the ready titles are
         # the active sprint's, whatever ``sprint`` the lanes count. Ready
         # in a sprint is ready in all tasks and in that sprint.
@@ -677,7 +681,8 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None,
                 if scope is None else None
         active = rows if act_scope == scope else rollup(
             conn, project, sprint=act, alive=alive, stops=stops, tasks=tasks,
-            archived=archived, ready=ready, records=records.values())
+            archived=archived, ready=ready, records=records.values(),
+            proj=proj)
         info = squad_state.lead_rows(
             conn, project, shown, checks,
             {r["name"]: r for r in active if not r["supervisor"]})

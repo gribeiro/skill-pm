@@ -6,7 +6,7 @@
 
 30 | `pm squad show NAME` | a squad, its type, its tasks and counts (`--json`: `type`, as in `pm squad list --json` and `pm squad ps --json`) |
 
-40 | `pm squad update NAME [--type TYPE]` | edit a squad's fields; `--type` changes its type (a built-in one or one you accepted; the lead gets it at its next launch or resume) |
+40 | `pm squad update NAME [--type TYPE] [--lead-model NAME\|-]` | edit a squad's fields; `--type` changes its type (a built-in one or one you accepted; the lead gets it at its next launch or resume); `--lead-model`: the model of its next lead, a `codex` one runs it on Codex ([docs/hosts.md](docs/hosts.md#squad-leads-on-codex)); `-` clears it |
 
 50 | `pm squad remove NAME [--force]` | delete a squad |
 
@@ -30,7 +30,7 @@
 
 150 | `pm squad wake NAME [--after-run EXIT_FILE]` | resume a stopped lead with the messages it hasn't read, under the launch claim (you, the PM, the squad's own lead; `pm squad say`/`answer` and the board start it detached, the lead's wrapper with `--after-run`) ([docs/squad-messages.md](docs/squad-messages.md), section 12) |
 
-160 | `pm squad launch NAME [--goal G] [--model M] [--max-turns N] [--budget USD\|--no-budget] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start the squad's lead as a detached headless Claude Code session |
+160 | `pm squad launch NAME [--goal G] [--model M] [--max-turns N] [--max-minutes N] [--budget USD\|--no-budget] [--trust tight\|broad] [--allow PATTERN ...] [--dry-run]` | start the squad's lead as a detached headless Claude Code session, or a `codex exec` one when its model (`--model`, else the lead model, else the worker model) is on the `codex` runner; `--max-minutes` is a Codex lead's time limit (default 90) |
 
 170 | `pm squad ps [--archived]` | each lead's status, pid (alive, dead or unknown), budget, exit record, session totals and last result |
 
@@ -38,6 +38,6 @@
 
 190 | `pm squad logs NAME [--lines N] [--raw]` | a readable summary of a lead's stream, or the raw jsonl tail |
 
-200 | `pm squad resume NAME [--message TEXT] [--budget USD\|--no-budget]` | relaunch a stopped lead with `--resume <session>` |
+200 | `pm squad resume NAME [--message TEXT] [--budget USD\|--no-budget] [--max-minutes N]` | relaunch a stopped lead with `--resume <session>` (a Codex lead: `codex exec ... resume <thread>`, on the host it started on) |
 
 210 | `pm squad integrate NAME [--no-tests] [--no-push] [--no-serve] [--no-triage] [--wait [SECONDS]]` | review a squad's integration branch and merge it into the base (holds the squad's and the base's merge locks; `--wait` as for `pm merge`) |
