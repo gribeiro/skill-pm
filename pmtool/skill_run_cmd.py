@@ -121,7 +121,10 @@ def cmd_result(ctx, args):
 
 def cmd_answer(ctx, args):
     run_id = _run_number(args.run)
-    body = read_json(args.file)
+    # A JSON escape can use six file bytes for one answer byte. Round up
+    # and leave room for the rest of the object and a one-byte overflow.
+    max_kib = skill_runtime.ANSWER_BYTES * 6 // 1024 + 2
+    body = read_json(args.file, max_kib=max_kib)
     writer = text_mask.cli_writer()
     out = _call(ctx, skill_runtime.answer, ctx.conn, ctx.project, run_id,
                 body, writer, hint=ctx.repo)

@@ -897,8 +897,8 @@ SKILL_STALE = "This question has changed."
 def _answer_skill(conn, project, key, answers, writer, confirm, hint, seen,
                   files, images):
     """A saved job run's question (docs/skill-board.md, section 6): one
-    written answer of 1 to 1,000 UTF-8 bytes, no choice, image or
-    confirmation; it goes through the run's own validator and starts the
+    written answer, no choice, image or confirmation. The run's validator
+    applies the UTF-8 byte limit (``skill_runtime.ANSWER_BYTES``) and starts the
     run's second segment. A stale or repeated answer is :class:`Stale`."""
     from pmtool import skill_runtime, skills
     run = key[len(SKILL_PREFIX):]

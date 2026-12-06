@@ -6,17 +6,18 @@ import sys
 from pmtool import cli, ref_fence, skills, text_mask
 
 
-def read_json(path):
+def read_json(path, *, max_kib=skills.FILE_BYTES // 1024):
+    max_bytes = max_kib * 1024
     try:
         if path == "-":
-            raw = sys.stdin.buffer.read(skills.FILE_BYTES + 1)
+            raw = sys.stdin.buffer.read(max_bytes + 1)
         else:
             with open(path, "rb") as source:
-                raw = source.read(skills.FILE_BYTES + 1)
+                raw = source.read(max_bytes + 1)
     except OSError:
         raise skills.Invalid("file", "Could not read the saved job file.") from None
-    if len(raw) > skills.FILE_BYTES:
-        raise skills.Invalid("file", "Use a JSON file of at most 32 KiB.")
+    if len(raw) > max_bytes:
+        raise skills.Invalid("file", f"Use a JSON file of at most {max_kib} KiB.")
     try:
         return json.loads(raw.decode("utf-8"))
     except (ValueError, RecursionError):
