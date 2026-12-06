@@ -206,6 +206,22 @@ The prototype (`rust/status.rs`, 30 lines, linked against the system `libsqlite3
 4. **A faster browser sweep** (1 day; medium risk, Chrome flakes under load). Run 3 or 4 classes at once (each already has its own profile folder and server) and change the widest sweeps to resize the viewport (`Emulation.setDeviceMetricsOverride`, already used by 10 test modules) instead of reloading where a reload is not what is tested. Done when: a full sweep finishes in under 30 min with no new flaky classes in two runs.
 5. **The masker's specification** (half a day, the PM and QA rather than a worker). Write the promised scope at the top of `tests/test_mask_grammar.py` and in `docs/`; QA files finds outside it as scope proposals. Optional follow-up: compare provider formats with `gitleaks`' rules and copy missing ones as data.
 
+### Re-measured on 2026-12-06: both targets are met
+
+Sprint 20's QA measured cold `/api/stats` at 141 to 166 ms and `pm status` at 197 ms of child CPU, at a one-minute load of 37 to 39. Re-measured on a quiet machine (Apple M4, 4 performance and 6 efficiency cores; one-minute load 4.2 to 6.1, `fseventsd` using one core throughout, every other process under 20 % of a core) with `scripts/spike/bench_serve.py build OUTDIR 5000 50000`, then `time OUTDIR/big.db demo 5`, and `scripts/spike/bench_cpu.py 5 OUTDIR/demo.db bookings`. Each commit was measured in its own temp worktree with its own scripts and its own fixture. Stats numbers are wall time, median of 5 (the in-process server's CPU per request was within 3 ms of it); `pm` numbers are the child's CPU time (user + sys), median of 5.
+
+| Code | `/api/stats` cold, default sprint | cold, `sprint=all` | `pm status` CPU | `pm --version` CPU |
+| --- | --- | --- | --- | --- |
+| 8fe41d12 (stats task merged) | 44 ms | 46 ms | 87 ms | 80 ms |
+| 61dda805 (start-up task merged) | 61 ms | 52 ms | 57 ms | 13 ms |
+| v0.6.0 | 49 ms | 50 ms | 76 ms | 13 ms |
+| 154a65f7 (release tag of 2026-12-03) | 49 ms | 69 ms | 78 ms | 14 ms |
+| main at 1f2af8d0 | 45 ms | 48 ms | 88 ms | 21 ms |
+
+Targets: stats under 100 ms, `pm status` at most 120 ms, `pm --version` at most 60 ms. All are met at every point since the tasks landed, and `compare` still finds every sprint scope identical to the old reads. QA's numbers were the load: on this machine child CPU time is not independent of load, because at a load of 39 on 10 cores much of the work runs on the efficiency cores, which spend more CPU time on the same work (88 ms became 197 ms; stats wall time 45 ms became 166 ms). Read a speed target only at a one-minute load under about 6.
+
+`pm status` has grown from 57 to 88 ms of CPU since the start-up task (19 ms of it before v0.6.0; the demo story also grew). The largest single piece today: `triage.new_count` builds every triage item (`list_items`) only to count the new ones, and when there are items it imports `skill_source_outputs` to attach source attributions, which pulls in `skills`, `skill_sources`, `model_registry` and `source_folder` (about 20 ms of imports; `pm status` loads 222 modules against 179 at 61dda805). Counting without the attributions (a `list_items` flag that skips them, used by `counts`) would give most of that back if the headroom is needed.
+
 Do nothing about: a web framework, a CLI library, an ORM, a front-end framework or bundler, pytest, Playwright, Postgres (decided in `db-postgres-spike`), Rust.
 
 ## If the product is sold later
