@@ -208,7 +208,9 @@ export function sentence(key, row, question, word0, now) {
       var r2 = s.ready || ready.length;
       // Its type stops a start (lead_controls.type_refusal): Start is
       // disabled, and the line under the actions says what to run.
-      var then = c.type_refusal ? "Its type stops it from starting: the line under the actions says what to run in a terminal."
+      var then = c.type_refusal && c.type_refusal.reason === "type_unknown"
+        ? "Start is unavailable until the board can check its type."
+        : c.type_refusal ? "Its type stops it from starting: the line under the actions says what to run in a terminal."
                                 : "Start it when you want the squad to work.";
       if (!r2) return ["The lead has never run. " + then];
       return ["The lead has never run. " + plural(r2, "task is", "tasks are") + " ready: "]
@@ -335,13 +337,15 @@ var REST = [["running", "running"], ["starting", "starting"], ["waking", "waking
             ["stopping", "stopping"], ["not_started", "not started"],
             ["stopped", "stopped with nothing to do"], ["unknown", "can't be checked right now"]];
 
-// The page head's one sentence over the live squads' views [{name, key}].
+// The page head over the live squads' views [{name, key, typeReason}].
 export function headSentence(views) {
-  var you = [], resume = [], far = [], rest = {}, n = 0;
+  var you = [], resume = [], far = [], type = [], rest = {}, n = 0;
   views.forEach(function (v) {
+    if (v.typeReason) type.push(v.name + " needs you because " + v.typeReason);
     if (v.key === "waiting") you.push(v.name);
-    else if (v.key === "has_work" || PROBLEMS.indexOf(v.key) >= 0) resume.push(v.name);
     else if (v.key === "unreachable") far.push(v.name);
+    else if (v.typeReason) return;
+    else if (v.key === "has_work" || PROBLEMS.indexOf(v.key) >= 0) resume.push(v.name);
     else { rest[v.key] = (rest[v.key] || 0) + 1; n += 1; }
   });
   var parts = REST.filter(function (r) { return rest[r[0]]; }).map(function (r) { return rest[r[0]] + " " + r[1]; });
@@ -349,6 +353,7 @@ export function headSentence(views) {
   if (you.length) first.push(listOf(you).join("") + (you.length === 1 ? " is" : " are") + " waiting for you");
   if (resume.length) first.push(listOf(resume).join("") + (resume.length === 1 ? " needs" : " need") + " a resume");
   if (far.length) first.push(listOf(far).join("") + " can't be woken");
+  first = first.concat(type);
   if (!first.length) {
     return "Nothing needs you. " + plural(views.length, "squad", "squads") + (parts.length ? ": " + parts.join(", ") : "") + ".";
   }
