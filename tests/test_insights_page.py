@@ -17,8 +17,9 @@ import os
 import re
 import time
 import unittest
+from unittest import mock
 
-from pmtool import db, insights_store as st, routes
+from pmtool import db, insights_run, insights_store as st, routes
 from tests import board_files, insights_page_seed as seed
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_board_leftovers_4 import Browser
@@ -226,6 +227,12 @@ STUBS = (("POST", "insights/<project>/<insight>/react", _stub_react),
 class TestInsightsPageInChrome(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # The seeded running rows have no process: after the launch grace
+        # the server would settle them as failed, so a slow sweep saw "its
+        # process never ran" where it expects the running banner.
+        grace = mock.patch.object(insights_run, "GRACE_S", float("inf"))
+        grace.start()
+        cls.addClassCleanup(grace.stop)
         cls.b = Browser(cls, n_tasks=20, prepare=prepare)
 
     def conn(self):
