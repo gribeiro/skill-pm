@@ -605,30 +605,23 @@ def worker_reservations(conn, project, model):
     Use the same PID check as a newly seen claim under the write lock in
     ``judged``, without running ps.
     """
-    rows = conn.execute(
-        "SELECT value FROM prefs WHERE scope = 'project' AND project = ?"
-        " AND key LIKE 'launch.worker.%' ORDER BY key", (project,))
-    slugs = []
-    for (raw,) in rows:
-        try:
-            holder = json.loads(raw)
-        except (TypeError, ValueError):
-            continue
-        if (isinstance(holder, dict) and holder.get("token")
-                and holder.get("model") == model
-                and isinstance(holder.get("name"), str)
-                and fresh(holder, same=_pid_alive(holder.get("pid")))):
-            slugs.append(holder["name"])
-    return slugs
+    return [slug for slug, reserved in worker_reservation_models(conn, project)
+            if reserved == model]
 
 
-def worker_reservation_models(conn, project):
+def worker_reservation_models(conn, project, squad=None):
     """``[(slug, model)]`` of every pending worker launch that reserves a
-    slot (as :func:`worker_reservations`, any model): a Skill board run on
-    a model of the shared pool counts them all (pmtool/model_slots.py)."""
-    rows = conn.execute(
-        "SELECT value FROM prefs WHERE scope = 'project' AND project = ?"
-        " AND key LIKE 'launch.worker.%' ORDER BY key", (project,))
+    slot (as :func:`worker_reservations`, any model). With ``squad``, count
+    only tasks of that squad, like its open runs."""
+    sql = ("SELECT p.value FROM prefs p WHERE p.scope = 'project' AND"
+           " p.project = ? AND p.key LIKE 'launch.worker.%'")
+    args = (project,)
+    if squad is not None:
+        sql += (" AND EXISTS (SELECT 1 FROM tasks t WHERE"
+                " t.project = p.project AND p.key = 'launch.worker.' || t.slug"
+                " AND t.squad = ? AND t.status != 'done')")
+        args += (squad,)
+    rows = conn.execute(sql + " ORDER BY p.key", args)
     out = []
     for (raw,) in rows:
         try:

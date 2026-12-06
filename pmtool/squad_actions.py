@@ -270,6 +270,7 @@ def failed(reason, why, name, action, held=None):
     in a terminal when there is one. ``held``: for ``busy``, the launch
     claim's holder (:func:`launch_claim.held_info`), which the page then
     names, with how to stop it when it looks stuck."""
+    from pmtool import pm_gate
     if reason == "busy" and held:
         text, fix = launch_claim.page_text(held)
         return {"reason": reason, "why": why, "text": text, "fix": fix}
@@ -288,6 +289,7 @@ def failed(reason, why, name, action, held=None):
                       "(or the board can't find it), so the lead can't run. "
                       "Install Claude Code, restart the board, then try "
                       "again.", None),
+        "no_codex": (pm_gate.LEAD_NO_CODEX_PAGE, None),
         "no_goal": ("The squad has no goal, and a lead needs one. Give it a "
                     "goal in a terminal, then start it.",
                     'pm squad update %s --goal "..."' % name),
@@ -344,6 +346,8 @@ def classify(e):
             return reason, msg
     if "claude executable" in msg and "not found" in msg:
         return "no_claude", msg
+    if msg.startswith("codex executable ") and "not found" in msg:
+        return "no_codex", msg
     return "error", msg
 
 
@@ -697,7 +701,7 @@ def _turns(st):
         else None
 
 
-def decorate(conn, project, rows, client=None):
+def decorate(conn, project, rows, client=None, registry=None):
     """Add ``lead_action`` and ``lead_controls`` to each squad row of
     :func:`squads.board_rows` (in place; the supervisor row gets None).
     ``client``: the request the rows answer, whose ``can_*`` follow the
@@ -716,7 +720,7 @@ def decorate(conn, project, rows, client=None):
         from pmtool import squad_lead_codex
         leads = squad_lead_codex.summaries(conn, project, [
             dict(r["squad"], project=project) for r in rows
-            if not r.get("supervisor") and r.get("squad")], settings)
+            if not r.get("supervisor") and r.get("squad")], settings, registry)
     except Exception:  # noqa: BLE001
         leads = {}
     for row in rows:

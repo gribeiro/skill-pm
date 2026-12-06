@@ -635,7 +635,7 @@ def rollup(conn, project, sprint=None, alive=None, stops=None, ttl=0,
 # ---------------------------------------------------------------- board
 
 def board_rows(conn, project, sprint="*", archived=False, hidden=None,
-               repo=None):
+               repo=None, registry=None):
     """:func:`rollup` rows for the board's squad overview, each with the
     squad's record (``squad``: goal, scope, status, lead, ...; None for
     the supervisor row), ``total``/``done`` counts and the in-progress
@@ -685,7 +685,8 @@ def board_rows(conn, project, sprint="*", archived=False, hidden=None,
             proj=proj)
         info = squad_state.lead_rows(
             conn, project, shown, checks,
-            {r["name"]: r for r in active if not r["supervisor"]})
+            {r["name"]: r for r in active if not r["supervisor"]},
+            registry=registry)
         # Each squad's type: one statement and one load for all rows.
         from pmtool import squad_type_use
         types = squad_type_use.for_squads(

@@ -360,7 +360,7 @@ def took_a_turn(path, offset=0):
 _USAGE = {}
 
 
-def usage(conn, path, model):
+def usage(conn, path, model, models=None):
     """``{tokens, cost_usd, text}`` of the lead's log (every run of its
     session appends to it), or None when it records no tokens. The cost
     is known only from the registry's price (:mod:`pmtool.run_usage`).
@@ -381,7 +381,7 @@ def usage(conn, path, model):
         _USAGE[path] = (k, u)
     if not u:
         return None
-    d = run_usage.describe(conn, u, model)
+    d = run_usage.describe(conn, u, model, models)
     return {"tokens": {k: d.get(k) for k in run_usage.KEYS},
             "cost_usd": d.get("cost_usd"), "text": d.get("text")}
 
@@ -454,22 +454,25 @@ def summary(conn, project, sq, st, setting=None, models=None):
            "next_model": nxt, "next_host": nxt_host,
            "next_host_label": HOST_LABELS.get(nxt_host)}
     if host == HOST_CODEX:
-        out["usage"] = usage(conn, log, st.get("model"))
+        out["usage"] = usage(conn, log, st.get("model"), models.values())
         if st.get("budget") is not None:
             from pmtool import lead_cost_cap
             out["spend"] = lead_cost_cap.spend(conn, project, sq["name"], st)
     return out
 
 
-def summaries(conn, project, sqs, settings=None):
+def summaries(conn, project, sqs, settings=None, registry=None):
     """:func:`summary` for each squad of ``sqs``, ``{name: ...}``: two
     statements whatever their number (the settings, the registry), one
-    when ``settings`` (:func:`stored_all`) was read already."""
+    when either ``settings`` or ``registry`` was read already (none when
+    both were read)."""
     from pmtool import models as mstore
     from pmtool import squad_runtime as sr
     if settings is None:
         settings = stored_all(conn, project)
-    models = {m["name"]: m for m in mstore.list_models(conn)}
+    if registry is None:
+        registry = mstore.list_models(conn)
+    models = {m["name"]: m for m in registry}
     choices = [{"name": n, "host": host_of_row(m),
                 "label": HOST_LABELS[host_of_row(m)]}
                for n, m in sorted(models.items()) if m.get("enabled")]
