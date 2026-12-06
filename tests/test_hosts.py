@@ -561,6 +561,7 @@ COMMANDS = [
     (["status"], "AAAAAA"),
     (["request", "result", "1", "--data", "{}"], "AAAAAA"),
     (["task", "list"], "AAAAAA"),
+    (["qa", "delivered"], "AAAAAA"),
 ]
 WHO = ("user", "pm", "other", "lead", "worker", "assistant")
 GATE_WORDS = ("is for the PM", "merges only into", "into the base branch is "
