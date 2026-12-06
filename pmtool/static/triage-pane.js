@@ -2,7 +2,7 @@
 // selected item's facts (status, who reported it, the task it was found
 // during, suggested priority, labels, the task it became or duplicates),
 // its detail and its action buttons (triage-forms.js handles them).
-import { ALL, el, feature, state, when } from "/core.js";
+import { ui, ALL, el, feature, state, when } from "/core.js";
 import { isOpen } from "/triage.js";
 import { keepFitting } from "/word-fit.js";
 import { sprintText } from "/sprint-label.js";
@@ -84,7 +84,10 @@ export function paintPane(pane, it, k, busy) {
     r.dataset.action = "reopen";
     actions.append(r);
   }
-  pane.append(h, dl, detail, actions, el("div", "triage-form-slot"));
+  pane.append(h, dl, detail);
+  const sources = it.sources_used && ui.sourceCredit?.(it.sources_used, it.project);
+  if (sources) pane.append(sources);
+  pane.append(actions, el("div", "triage-form-slot"));
 }
 
 feature({ name: "triage-pane", order: 322 });

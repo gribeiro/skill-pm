@@ -2,6 +2,15 @@
 import { el, feature } from "/core.js";
 import { sendAnswer } from "/needs-ask-data.js";
 
+// Kept in sync with skill_runtime.ANSWER_BYTES by test_skill_needs.
+const ANSWER_BYTES = 32000;
+
+function normalizedAnswer(value) {
+  return value.replace(/\r\n?/g, "\n")
+    .replace(/\p{Cc}/gu, char => char === "\n" || char === "\t" ? char : "")
+    .replace(/^\p{White_Space}+|(?<!\p{White_Space})\p{White_Space}+$/gu, "");
+}
+
 export function skillAnswerForm(item, on, draft, save, clear) {
   const form = el("form", "ask-q-form needs-ask-form skill-answer");
   form.dataset.key = item.key;
@@ -46,9 +55,9 @@ export function skillAnswerForm(item, on, draft, save, clear) {
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (busy) return;
-    const text = answer.value.trim();
-    if (!text || new TextEncoder().encode(text).length > 1000) {
-      fail("Enter an answer from 1 to 1,000 UTF-8 bytes.", answer);
+    const text = normalizedAnswer(answer.value);
+    if (!text || new TextEncoder().encode(text).length > ANSWER_BYTES) {
+      fail("Enter an answer from 1 to " + ANSWER_BYTES.toLocaleString("en-US") + " UTF-8 bytes.", answer);
       return;
     }
     busy = true;

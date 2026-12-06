@@ -907,10 +907,74 @@ MIGRATIONS = [
       WHERE CASE WHEN json_valid(data)
                THEN json_type(data, '$.skill_run') = 'integer' END;
     """,
-    # v24 belongs to saved-job sources. Replace this placeholder at landing.
+    # v24: reserved.
     "",
     # v25: saved-job schedules and the shared allowance.
     skill_schedule_schema.SQL,
+    # v26: local source connections, per-job grants and source output receipts.
+    """
+    CREATE TABLE skill_sources (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL CHECK(kind IN
+        ('folder','program')),
+      name TEXT NOT NULL,
+      content TEXT NOT NULL CHECK(content IN ('mail','notes','calendar','other')),
+      config_json TEXT,
+      state TEXT NOT NULL CHECK(state IN
+        ('proposed','ready','changed','needs_secret','failed','removed')),
+      proposed_digest TEXT,
+      proposal_project TEXT,
+      proposer_task TEXT,
+      proposer TEXT,
+      approved_digest TEXT,
+      paused INTEGER NOT NULL DEFAULT 0 CHECK(paused IN (0,1)),
+      checks_json TEXT,
+      last_try_json TEXT,
+      created TEXT NOT NULL,
+      removed TEXT,
+      CHECK((state = 'removed') = (removed IS NOT NULL))
+    );
+    CREATE UNIQUE INDEX skill_sources_live_name ON skill_sources(name)
+      WHERE removed IS NULL;
+    CREATE TABLE skill_source_approvals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_id INTEGER NOT NULL REFERENCES skill_sources(id),
+      digest TEXT NOT NULL,
+      python_version TEXT NOT NULL,
+      approver TEXT NOT NULL CHECK(approver IN ('user','pm')),
+      project TEXT NOT NULL,
+      proposer_task TEXT,
+      acks_json TEXT NOT NULL,
+      checks_json TEXT NOT NULL,
+      created TEXT NOT NULL
+    );
+    CREATE INDEX skill_source_approvals_version ON skill_source_approvals(source_id,digest,id);
+    CREATE TABLE skill_job_sources (
+      project TEXT NOT NULL,
+      job_id INTEGER NOT NULL,
+      source_id INTEGER NOT NULL REFERENCES skill_sources(id),
+      PRIMARY KEY (project,job_id,source_id),
+      FOREIGN KEY (project,job_id)
+        REFERENCES skill_jobs(project,id) ON UPDATE CASCADE ON DELETE CASCADE
+    );
+    CREATE INDEX skill_job_sources_source ON skill_job_sources(source_id);
+    CREATE TABLE skill_source_outputs (
+      event_id INTEGER PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE,
+      run_id INTEGER NOT NULL REFERENCES skill_runs(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('knowledge','triage')),
+      object_id INTEGER NOT NULL,
+      sources_json TEXT NOT NULL,
+      row_hash TEXT NOT NULL,
+      UNIQUE(run_id,kind,object_id)
+    );
+    CREATE INDEX skill_source_outputs_run ON skill_source_outputs(run_id,event_id);
+    CREATE TABLE skill_source_undos (
+      run_id INTEGER PRIMARY KEY REFERENCES skill_runs(id) ON DELETE CASCADE,
+      knowledge INTEGER NOT NULL,
+      triage INTEGER NOT NULL,
+      created TEXT NOT NULL
+    );
+    """,
 ]
 
 
@@ -2471,6 +2535,9 @@ def list_events(conn, project=None, task_id=None, limit=50, since=None,
         where.append("project NOT IN (%s)"
                      % ",".join("?" * len(skip_projects)))
         args.extend(skip_projects)
+    if getattr(conn, "hide_skill_sources", False):
+        from pmtool import skill_source_privacy
+        where.append(skill_source_privacy.visible_event(conn))
     sql = "SELECT * FROM events"
     if where:
         sql += " WHERE " + " AND ".join(where)
@@ -2522,10 +2589,11 @@ def _project_where(global_kinds=()):
 def latest_event_id(conn, project=None, global_kinds=()):
     """Highest event id (optionally within ``project``, plus its
     ``global_kinds`` as in :func:`list_events`), or 0 if none."""
-    if project is None:
-        row = conn.execute("SELECT MAX(id) FROM events").fetchone()
-    else:
-        row = conn.execute("SELECT MAX(id) FROM events WHERE "
-                           + _project_where(global_kinds),
-                           (project,) + tuple(global_kinds or ())).fetchone()
-    return row[0] or 0
+    from pmtool import skill_source_privacy
+    sql = "SELECT MAX(id) FROM events WHERE " + skill_source_privacy.visible_event(conn)
+    args = ()
+    if project is not None:
+        sql += " AND " + _project_where(global_kinds)
+        args = (project,) + tuple(global_kinds or ())
+    row = conn.execute(sql, args).fetchone()
+    return int(row[0] or 0) if row else 0

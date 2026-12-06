@@ -1,5 +1,5 @@
 // PM local board: saved job run detail, cost labels and attributed references.
-import { api, el, enc, feature, state } from "/core.js";
+import { api, el, enc, feature, state, ui } from "/core.js";
 import { openLinkedTask } from "/detail.js";
 import { entryUrl, openUrl } from "/kb-events.js";
 import { announce } from "/keys.js";
@@ -14,6 +14,11 @@ const REASONS = {
   runner_error: "The agent exited with an error.",
   no_result: "The agent did not send a result.",
   stream_limit: "The agent output exceeded the limit.",
+  source_read: "A source could not be read.",
+  source_partial: "The source could not be read in full.",
+  source_nondeterministic: "A source could not be read.",
+  source_profile: "This model runner cannot read sources with tools disabled.",
+  source_output: "The model returned an invalid set of additions.",
 };
 const TYPES = {
   task: "Task", triage: "Triage", knowledge: "Knowledge",
@@ -160,7 +165,7 @@ function facts(run) {
   return box;
 }
 
-export function paintRunDetail(box, run) {
+export function paintRunDetail(box, run, refresh) {
   const focused = box.contains(document.activeElement) && document.activeElement.dataset.focus;
   box.replaceChildren(facts(run));
   const reason = runReason(run);
@@ -173,6 +178,8 @@ export function paintRunDetail(box, run) {
   if (run.question) box.append(el("h4", null, "Question"), el("p", "skill-run-text", run.question.text));
   if (run.answer) box.append(el("h4", null, "Answer"), el("p", "skill-run-text", run.answer.text));
   box.append(el("h4", null, "Changes"), runChanges(run));
+  const undo = ui.undoSourceAdditions?.(run, refresh);
+  if (undo) box.append(undo);
   if (focused) {
     const target = [...box.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === focused);
     if (focused === "schedule-trigger") {
