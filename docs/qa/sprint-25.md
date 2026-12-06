@@ -7,9 +7,9 @@ of this base.
 
 The brief says 36 delivered tasks. It ends in the middle of the 23rd
 entry, `hosts-codex-subagents-inherit-model`. The table covers those 23.
-The second table identifies additional related work by Git history.
-Its sprint membership and original done definitions are unverified.
-The PM can reconcile the roster against the task store.
+The first pass also identified related work from Git history. The second
+pass below uses the 15 supplied done definitions and supersedes the
+provisional verdicts for their overlaps.
 
 Live Codex and Antigravity sprints are **not testable** under this
 worker's instructions. No real host or model ran. The Claude Code
@@ -55,7 +55,7 @@ The Codex CLI reference lists the sandbox flag both globally and for
 reference says the default workspace-write policy protects both `.git`
 and a worktree's resolved Git directory. [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli) · [Non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode) · [Agent approvals and protected paths](https://learn.chatgpt.com/docs/agent-approvals-security#protected-paths-in-writable-roots)
 
-## Additional related work found in Git
+## First-pass evidence from Git history
 
 | Task or commit | Verdict | Evidence |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ and a worktree's resolved Git directory. [Codex CLI reference](https://learn.cha
 
 | Section | Verdict | Evidence |
 | --- | --- | --- |
-| 1. Delivered tasks | **Partial** | All visible tasks above, including a truncated done definition. Full task roster missing from the supplied brief. |
+| 1. Delivered tasks | **Pass for coverage** | The first pass recorded the 23 entries it received, including one truncated definition. The second pass gives a verdict on each of the 15 entries in its follow-up brief. |
 | 2. Project tests | **Not run** | The worker brief reserves the full project check for landing. |
 | 3. Use the product | **Pass** | Public CLI invocations in throwaway Git repos and actual Chrome clicks and keys on the local test board. |
 | 4. Regression | **Targeted** | Two new QA modules and named related tests. The prior QA suites, their load test and the full suite were outside this run. |
@@ -131,6 +131,119 @@ the common brief. For the lists below, the command prefix is
 - Post-edit file guards `test_readme test_release.RealTreeTest.test_version_only_where_the_script_bumps_it`: 17 tests, exit 0.
 - `python3 scripts/changelog.py check`, `python3 scripts/reference.py --check` and `python3 scripts/contrast_check.py`: exit 0. Contrast covered 24,200 pairs across 22 themes.
 
+## Delivered tasks, second pass
+
+Tested the product code in local main snapshot
+`154a65f724e8d827cf49166835de8f695184751b`, already in this worktree.
+The follow-up brief gives 15 done definitions. Antigravity and live
+agents were excluded. Codex and Claude Code host markers and executables
+were simulated. Board journeys used actual Chrome with the
+`scripts/board_shots.py` CDP client, a mock keychain and a disposable
+loopback board.
+
+| Task | Verdict | Steps and results |
+| --- | --- | --- |
+| `hosts-trial-codex-model-id-rejected` | **Fail** | With the fake catalog present, ordinary trial setup chose its first slug and the task's dry run passed `--model qa-s25-sol`. An explicit `--cli-model qa-explicit` passed precisely that id. A preset registered with no model id omitted the flag. No hard-coded rejected id was found. The checklist describes discovery and the launch argv; the flag for choosing a specific id is in the script help. |
+| `hosts-trial-report-overclaims-review` | **Pass** | In the report CLI fixture two closed runs with verdicts but no review said “works with limits: reviewed outside pm”. One PM review still left a limit. Adding a PM merge check for the second task produced “works”. A reply after both runs closed retained “no worker was running then”. |
+| `worker-launch-failure-says-why` | **Fail** | Four failing launches used a fake Codex `error`, a fake Codex `turn.failed`, a fake Claude stream result and a fake plain command. `pm worker ps`, the run's verdict and the Chrome Runs table all showed the last error, quoted on one line and rendered as text. The separate `note` kept the launch label. |
+| `hosts-trial-report-other-steps-evidence` | **Fail** | Invented data mirrored the saved first trial's two sub-agent runs and one unlaunched task. The report limited credit for missing branch commits, missing launch opt-in and merges that were only in notes. Parent records and populated archives earned credit. A request on the correct board earned credit. A wrong database was rejected. Missing database metadata still earned credit (first-pass evidence). An emptied archive with an existing positive item count also earned “works”. No second-pass change to the step 11 or 14 rules. |
+| `run-start-follows-launch-plan` | **Pass** | Simulated Claude Code with a present Codex executable got the route's `worker_launch` command in the refusal. With the executable missing it got the route's reason. Neither recorded a run. `--model opus` and `--as-subagent` started and kept their supplied notes. A plain terminal started the routed model. The skill's command row documents all paths in one sentence. |
+| `trial-prompt-follows-launch-plan` | **Pass** | With both fakes on PATH, generated prompts told each host to follow `route --sprint --json` and report `none` with its reason. Claude Code expected task 3 on the Codex runner. Codex expected task 3 on the discovered sub-agent model and task 1 on Opus through Claude. The report used the per-host `step9` entry, including the null case. Both prompts retained the home-status sentence and real-agent opt-in rule. |
+| `idle-slots-show-every-pool` | **Pass** | `pm pm hold` listed shared and named ready tasks in pool order. Status printed the start-a-worker sentence once. Removing the model cap restored the legacy one-line format in the CLI and board. In Chrome, shared preceded the named pool and both rows fit at 390 and 1440 px, light and dark. |
+| `slots-check-atomic` | **Pass** | A two-thread barrier released a real CLI run start and fake worker launch for one slot. One recorded a run. The other exited 2 with the pool limit and no run. Removing per-model slots allowed further shared runs under the shared cap. |
+| `model-form-codex-preset` | **Pass** | Keyboard-only actions at 390 and 1440 px in both themes selected “Codex (the codex program)”, showed the full-access sentence before saving, and found the fake catalog's model. The catalog entry appeared in the registry only after confirmation. A saved blank model id stayed blank. Test invoked the version and login checks and reported “Codex uses its default”. The CLI refused simulated worker registration. The browser route treats its authenticated local user as the user and refuses network devices or requests without a write token. |
+| `rework-means-a-failed-or-abandoned-run-and-a-ver` | **Pass** | Two `ok` runs were excluded from `pm stats --sprint` rework. A failed run followed by success and an abandoned run followed by success counted. `pm run finish --replace-verdict --verdict` replaced only the latest closed verdict and emitted `run_verdict`. The `sent_back` finding cited the failure and omitted the corrected success verdict. |
+| `readme-gifs` | **Not testable in full** | All three README GIFs existed at the requested locations, decoded to distinct frames with FFmpeg and carried the infinite-loop extension. The single retake command is `python3 scripts/board_gifs.py`; the fragment introduced by the delivery is in the released changelog. The required full `scripts/check.sh` was reserved for landing. |
+| `pm-update-gate-outside-a-project` | **Fail** | With a non-PM Codex session and a plain folder, `pm update` exited 2 from the install-wide PM gate. Worker, lead and sub-agent remained refused. The product tests intentionally expect this refusal, contrary to the supplied done definition. |
+| `needs-show-all-last-row-cut-off` | **Pass** | At 390 and 1024 px, light and dark, activated Show all with the keyboard, opened the second-to-last form, and scrolled to the bottom. The final row fit the visible strip within one CSS pixel and every choice passed a center hit test. The exact-coordinate product assertion still failed at 390 px by 0.078125 CSS px in both themes, as the first pass reported. |
+| `display-hide-runs-keeps-route-chip` | **Pass** | At 390, 1024 and 1440 px in both themes, Display > Run badges hid the running badge. Explicit and failed-style chips remained, the default-routed card stayed without a chip, and card heights were unchanged. The rule is in `230-display.css`. |
+| `the-check-reports-sleeps-and-outside-cpu-use-wit` | **Pass** | A one-test `scripts/run_tests.py --retry-failed 1` probe failed, advanced the clock by 42 s and then passed. Its FLAKY line was immediately followed by the sleep duration and the fake outside renderer's 20.1% CPU. An isolated `pm merge --no-push` ran that same check and saved both in `data.tests.machine`. The targeted timeout tests check reporting before teardown. |
+
+### Second-pass commands and evidence
+
+Commands below used the common brief's temp environment. Named
+`scripts/run_tests.py` groups used `--jobs 1`. Full project checks and
+the previous QA suites were reserved for landing. Masking was frozen
+and only its existing contract ran.
+
+- `python3 scripts/run_tests.py --qa --jobs 1 -v qa.test_cli_sprint25`:
+  23 tests, exit 0, with five expected failures including the two
+  carried over from the first pass. An earlier 20-test worker run
+  also exited 0 before the three report tests were added.
+- `python3 scripts/run_tests.py --qa --jobs 1 qa.test_delivery_sprint25`:
+  2 tests, exit 0. A real FFmpeg decode and sampled frames confirmed
+  request submission through Done, a sent Needs you answer, and a
+  planned Roadmap sprint changing order.
+- Required guards, 238 tests, exit 0, with the single masking contract:
+  `test_agent_guard test_ps_callers test_readme test_reference_merge
+  test_board_core_split test_parallel_features test_server_static
+  test_board_phone test_stylesheet_numbers test_release
+  test_agent_text_quoted test_sprint_names_in_messages test_cli_index
+  test_routes test_masking_contract`.
+- Related checks, 59 tests, exit 0:
+  `test_qa test_qa_targeted test_check_machine
+  test_merge_flaky.SingleMergeTest.test_merge_keeps_diagnostics_even_before_the_output_tail
+  test_model_form_codex.TestCodexDiscoverRoute.test_registers_only_the_confirmed_new_ones
+  test_model_form_codex.TestCodexDiscoverRoute.test_the_agent_guard_refuses_a_codex_found_from_a_temp_home
+  test_model_form_codex.TestCodexTestRoute test_model_form_codex.TestCodexFormStatic
+  test_demo_story.BoardShotsFlags.test_readme_demos_exist_and_loop test_readme_roadmap_shot`.
+- Additional checks, 13 tests, exit 0:
+  `test_model_form_codex.TestCodexDiscoverRoute.test_bad_bodies_and_the_token
+  test_model_form_codex.TestCodexStaysOnThisComputer.test_a_device_on_the_network_is_refused_each_one
+  test_idle_slots_pools.TwoIdlePools test_slots_check_atomic`.
+- Three deliberate strict failures, exit 1, with expected-failure
+  markers disabled in memory for
+  `test_trial_default_omits_model_from_codex_exec`,
+  `test_non_pm_host_passes_update_gate_outside_project` and
+  `test_trial_report_requires_archive_content_when_item_count_is_positive`.
+  See `strict.log`. Standalone fake-runner probes for the final run
+  note and actual `exec` argv exited 0. See `worker-note.log` and
+  `trial-argv.log`.
+- `python3 scripts/changelog.py check` (repeated after adding the
+  fragment), `python3 scripts/reference.py --check` and
+  `python3 scripts/contrast_check.py` all exited 0. Contrast covered
+  24,200 pairs across 22 themes.
+
+- `PM_BROWSER_TESTS=1 QA_SHOTS_DIR=<scratch>/shots python3 scripts/run_tests.py --qa --jobs 1 -v qa.test_board_sprint25`:
+  10 tests, seven passed and three had fixture setup or selector errors
+  (exit 1). The earlier 9-test run also exited 1 on fixture errors.
+  After correcting the fixtures,
+  `PM_BROWSER_TESTS=1 QA_SHOTS_DIR=<scratch>/shots python3 -m unittest -v
+  tests.qa.test_board_sprint25.Sprint25Board.test_codex_model_form_by_keyboard
+  tests.qa.test_board_sprint25.Sprint25Board.test_show_all_exposes_the_last_question_and_choices
+  tests.qa.test_board_sprint25.Sprint25WorkerFailureBoard` ran the three
+  affected tests, all passed, exit 0.
+- `PM_BROWSER_TESTS=1 PM_SHOTS_DIR=<scratch>/product-shots python3 scripts/run_tests.py --jobs 1 -v
+  test_needs_show_all_last_row test_display_hide_runs`: three methods,
+  exit 1. On the first run the output directory was missing. After
+  creating it and rerunning, the Display matrix and Needs you End test
+  passed. The form-open method retained the two known subpixel assertions
+  at 390 px.
+- Pre-fix Display replay in Chrome at 1024 px light: loaded the
+  `b4fc267c^1` version of `230-display.css` into its existing sheet via
+  CSSOM. Toggling Run badges hid the route chip, which would fail the
+  visibility assertion. The replay exited 0 after confirming the
+  counterexample and saved `display-before-fix-1024-light.png`.
+  An initial inline-style replay did not apply the old stylesheet.
+  See `display-before-retry.log`.
+
+The scratchpad folder `qa-sprint-25-rest` retains the logs and screenshots
+under `shots/`. Width and theme are in each filename, and the worker
+screenshots are named for the fake runner cases.
+
+| Surface | Screenshot names |
+| --- | --- |
+| Display > Run badges | `display-hidden-<width>-<theme>.png` |
+| Idle worker pools | `idle-pools-<width>-<theme>.png` |
+| Settings > Models | `codex-{form,found,tested}-<width>-<theme>.png` |
+| Needs you, last row | `needs-last-<width>-<theme>.png` |
+| Failed worker runs | `worker-<case>.png` |
+
+The slowest guard batch took 632 seconds with one job. A process snapshot
+during testing showed `fseventsd`, Brave and XProtect among the busiest
+outside processes, alongside other workers' test runs. No machine sleep
+was reported outside the simulated check.
+
 ## Bugs to file
 
 ### P0 · The host trial prints a Codex start command without the required sandbox flag
@@ -150,7 +263,7 @@ the common brief. For the lists below, the command prefix is
 
 ### P2 · Needs you clipping test fails on a fraction of a pixel
 
-- Delivered task: `needs-show-all-last-row-cut-off` (related Git history).
+- Delivered task: `needs-show-all-last-row-cut-off`.
 - Steps: run `PM_BROWSER_TESTS=1 python3 scripts/run_tests.py --jobs 1
   test_needs_show_all_last_row` in a temp environment. In Chrome at
   390 × 844 px, choose Show all, open the second-to-last question and
@@ -165,7 +278,7 @@ the common brief. For the lists below, the command prefix is
 
 ### P0 · Host trial report marks a board working without evidence of its database
 
-- Delivered task: `hosts-trial-report-other-steps-evidence` (related Git history).
+- Delivered task: `hosts-trial-report-other-steps-evidence`.
 - Steps: create an isolated trial with `host_trial.sh --host codex`.
   Write `pmhome/serve.json` with the trial port and creation timestamp
   while omitting `db`. Write one `GET / HTTP/1.1` line to
@@ -176,3 +289,60 @@ the common brief. For the lists below, the command prefix is
 - Actual: step 5 says “works: the trial's board was recorded on port
   8790, serve.log records a served request”. It treats a missing database
   path as sufficient. See `findings.log`.
+
+### P0 · Default Codex host trial passes a discovered model instead of using the CLI default
+
+- Delivered task: `hosts-trial-codex-model-id-rejected`.
+- Steps: run `Sprint25CLI.test_trial_default_omits_model_from_codex_exec`
+  without its expected-failure marker. With a fake Codex catalog whose
+  first slug is `qa-s25-sol`, generate a Claude Code trial with no
+  `--cli-model`. File task 3 using `trial.json`'s model name and run
+  `<trial>/bin/pm --json worker launch probe --brief <brief> --dry-run`.
+- Expected: the default Codex worker argv has no `--model` and the host
+  checklist explains how to name a specific model when desired.
+- Actual: the trial registers and routes its first discovered slug, so
+  the worker passes `--model qa-s25-sol`. The explicit override works
+  via `--cli-model ID`, which is documented in the script help. The
+  checklist describes discovery without naming that flag. See `strict.log`.
+
+### P0 · Host trial report credits an empty archive with a positive recorded item count
+
+- Delivered task: `hosts-trial-report-other-steps-evidence`.
+- Steps: replay `Sprint25CLI.test_trial_report_requires_archive_content_when_item_count_is_positive`
+  without its expected-failure marker. Seed two finished runs with
+  `run_transcript` events, each with a path and `items: 1`. Empty the
+  second archive and run `python3 scripts/host_trial_report.py --trial
+  <trial> --host codex --json`.
+- Expected: step 10 reports a limit identifying the empty archive.
+- Actual: “works: 2 of 2 runs, each archived by pm with its items”.
+  The file existence and recorded count are enough to earn credit.
+  See `strict.log`.
+
+### P0 · A non-PM host is refused when running pm update outside a project
+
+- Delivered task: `pm-update-gate-outside-a-project`.
+- Steps: run `Sprint25CLI.test_non_pm_host_passes_update_gate_outside_project`
+  without its expected-failure marker. With an uninstalled temp home,
+  `PM_HOSTS=1`, an unclaimed `CODEX_THREAD_ID=qa-s25-observer` and a
+  plain working directory outside any project, run `pm update`.
+- Expected: pass the PM gate and reach update's own no-install
+  diagnostic in the fixture. Workers, leads and sub-agents stay refused.
+- Actual: exit 2 with “pm finds no project here to check the role in:
+  this session is the PM of no project on this computer”. Commit
+  `765d936e` deliberately implements that gate. This is a mismatch with
+  the supplied acceptance condition. See `strict.log`.
+
+### P0 · A failed worker's run note keeps the launch label and omits the error
+
+- Delivered task: `worker-launch-failure-says-why`.
+- Steps: in the Sprint 25 isolated fixture, register the fake Codex
+  runner, add a task and run `pm worker launch failure-note --brief
+  <brief> --model qa-s25-sol` with `S25_MODE=error`. Wait for the
+  fake process to exit, then run `pm --json run list failure-note`.
+- Expected: the run record's `note` includes the quoted one-line runner
+  error, as specified in the supplied done definition.
+- Actual: `note` is still `pm worker launch (codex)`. The separate
+  `verdict` is `pm worker: exited with an error (exit 1): "QA Sprint 25
+  runner refused this model"`. See `worker-note.log`. The host
+  checklist describes the implemented split between the launch note and
+  the verdict.
