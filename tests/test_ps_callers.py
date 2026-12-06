@@ -46,6 +46,11 @@ PS_RUNS = {
         "the ancestors (fewer pids watched), it never ends a wait",
 }
 
+# Source calls close a lifeline to a supervisor that owns the source group.
+SOURCE_PROCESS_CALLS = {("source_run.py", "fixed_process"),
+                        ("source_process.py", "_supervise"),
+                        ("source_process.py", "_signal")}
+
 # The functions that read ps's answer, by module, and the names other
 # modules import that module under.
 READERS = {
@@ -135,7 +140,7 @@ CALLERS = {
         "unknown=False: not confirmed, so not signalled",
     ("assistant.py", "_settle", "squad_runtime.is_claude"):
         "False: not confirmed, so not signalled",
-    # Skill board saved job runs (pmtool/skill_runtime.py)
+    # Skill board saved job runs, including source jobs, use the same wrapper identity.
     ("skill_runtime.py", "_claim", "squad_runtime.ps_started"):
         "no start time recorded: the wrapper is then known by its pid and "
         "command line only",
@@ -379,6 +384,15 @@ class PsCallerWalk(unittest.TestCase):
                          "'check again', never 'dead'. Say what it becomes "
                          "there in CALLERS")
         self.assertEqual(sorted(set(CALLERS) - found), [], "stale CALLERS")
+
+    def test_source_process_uses_no_ps_or_pid_probe(self):
+        found = [(rel, fn, call) for rel, tree in modules() for fn, call in calls(tree)
+                 if (rel, fn) in SOURCE_PROCESS_CALLS]
+        self.assertTrue(found)
+        self.assertFalse(any(runs_ps(call) for _, _, call in found))
+        group_calls = {(rel, fn) for rel, fn, call in found
+                       if isinstance(call.func, ast.Attribute) and call.func.attr == "killpg"}
+        self.assertEqual(group_calls, {("source_process.py", "_signal")})
 
     def test_every_pid_only_check_is_listed(self):
         found = set()

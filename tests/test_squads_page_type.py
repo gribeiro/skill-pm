@@ -12,8 +12,8 @@ command you run in a terminal.
   the route's place in the table.
 - node: squad-type-words.js's badge word, facts and lines for each case.
 - The route, in-process: built-ins and the user's types, a built-in's
-  path left out, ``build`` always pm's own, masked text, 404 and 400, no
-  statement and no write; a logged-in network device gets the same read
+  path left out, ``build`` always pm's own, masked text, no writes,
+  repository and missing checkout handling; a logged-in network device gets the same read
   as other reads, a device with no session gets what it gets for the
   squads read.
 - Chrome (PM_BROWSER_TESTS=1), on tests/squads_rows_seed.py's project
@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -38,10 +39,11 @@ import unittest
 import http.client
 from unittest import mock
 
-from pmtool import db, routes, server, squad_types
+from pmtool import db, routes, server, squad_type_use, squad_types, squads
 from tests import board_files
 from tests.test_board_leftovers_3 import BROWSER
 from tests.test_squads_list_rows import NO_OVERFLOW, ROW, _SeededChrome
+from tests.squads_rows_seed import PRESS_DESCRIPTION, PRESS_REASON, init_type_repo
 
 read = board_files.read
 NODE = shutil.which("node")
@@ -64,7 +66,7 @@ class SquadsPageTypeStaticTest(unittest.TestCase):
         self.assertNotRegex(words, r"(?m)^import ")
         self.assertIsNone(re.search(r"\bdocument\.|\bfetch\(|\bwindow\.", words))
         js = read("squad-type.js")
-        self.assertIn('api("GET", "/api/squad-types/" + enc(name))', js)
+        self.assertIn('api("GET", "/api/squad-types/" + enc(name) + "?project=" + enc(project))', js)
         self.assertNotIn('api("POST"', js)   # nothing to accept or grant here
         self.assertIn('setAttribute("aria-expanded"', js)
         self.assertIn("import { paintTypeRow } from \"/squad-type.js\";", read("squads.js"))
@@ -135,6 +137,8 @@ CASES = {
     "pitch": typ("proposal", "user", "changed", usable=False, problem="changed", accepted=D2),
     "handbook": typ("handbook", None, None, usable=False, digest=None, built_in=None,
                     problem="no squad type handbook; types: build, qa"),
+    "unknown": typ("writing", None, None, usable=None, digest=None, built_in=None,
+                   problem="The board can't check squad type writing without this project's checkout."),
     "broken": typ("odd", None, None, usable=False, digest=None, built_in=None,
                   problem="/x/odd.md, line 3: an unknown key. pm won't use it until the file is fixed or removed"),
 }
@@ -160,7 +164,8 @@ class SquadTypeWordsTest(unittest.TestCase):
     def test_badge_is_the_name_but_build(self):
         got = {k: v["badge"] for k, v in self.out.items() if isinstance(v, dict)}
         self.assertEqual(got, {"app": "", "check": "qa", "survey": "research", "web": "research",
-                               "party": "event", "pitch": "proposal", "handbook": "handbook", "broken": "odd"})
+                               "party": "event", "pitch": "proposal", "handbook": "handbook", "broken": "odd",
+                               "unknown": "writing"})
 
     def test_the_three_states_and_their_commands(self):
         n = {k: v["notes"] for k, v in self.out.items() if isinstance(v, dict)}
@@ -178,8 +183,10 @@ class SquadTypeWordsTest(unittest.TestCase):
                                               "access, which you haven't granted to this squad. Grant it in a "
                                               "terminal:")
         self.assertEqual([(x["key"], x["bad"], x["fix"]) for x in n["handbook"]],
-                         [("unseen", False, "pm squad type show handbook")])
-        self.assertIn("not the repository's", n["handbook"][0]["text"])
+                         [("unusable", True, "")])
+        self.assertEqual([(x["key"], x["bad"], x["fix"]) for x in n["unknown"]],
+                         [("unknown", True, "pm squad type show writing")])
+        self.assertIn("without this project's checkout", n["unknown"][0]["text"])
         self.assertEqual([(x["key"], x["bad"], x["fix"]) for x in n["broken"]], [("unusable", True, "")])
         self.assertTrue(n["broken"][0]["text"].endswith("until the file is fixed or removed."))
 
@@ -241,8 +248,13 @@ class SquadTypeRouteTest(unittest.TestCase):
             f.write(TYPE_TEXT.replace("KEY", KEY))
         conn = db.connect(self.dbfile)
         db.upsert_project(conn, "alpha")
+        db.upsert_project(conn, "detached")
+        squads.add_squad(conn, "detached", "press")
+        squad_type_use.set_type(conn, "detached", "press", "writing")
         conn.close()
+        self.repo = init_type_repo(self.tmp, "alpha")
         self.srv = server.BoardServer("127.0.0.1", 0, db_path=self.dbfile)
+        self.srv.repo_hint = str(self.repo)
         self.srv.quiet = True
         th = threading.Thread(target=self.srv.serve_forever, args=(0.05,), daemon=True)
         th.start()
@@ -255,8 +267,61 @@ class SquadTypeRouteTest(unittest.TestCase):
         r = c.getresponse()
         return r.status, json.loads(r.read() or b"null")
 
+    def get_type(self, name, project="alpha"):
+        return self.get("/api/squad-types/" + name + "?project=" + project)
+
+    def test_repository_override_agrees_with_cli(self):
+        pm = os.path.join(os.path.dirname(os.path.dirname(__file__)), "bin", "pm")
+
+        def cli(*args):
+            result = subprocess.run([sys.executable, pm, "--json", *args], cwd=self.repo,
+                                    check=True, capture_output=True, text=True, timeout=30)
+            return json.loads(result.stdout)
+
+        cli("squad", "add", "press", "--scope", "*.txt", "--type", "writing")
+        init_type_repo(self.repo.parent, "alpha", override=True)
+        cli_type = cli("squad", "show", "press")["type"]
+        self.assertIs(cli_type["usable"], False)
+        self.assertEqual(cli_type["acceptance"]["state"], "not accepted")
+        self.assertEqual(cli_type["origin"], "project")
+
+        status, rows = self.get("/api/squads?project=alpha")
+        self.assertEqual(status, 200, rows)
+        row = next(r for r in rows["squads"] if r["name"] == "press")
+        self.assertEqual(row["type"], cli_type)
+        controls = row["lead_controls"]
+        self.assertFalse(controls["can_start"])
+        self.assertFalse(controls["can_resume"])
+        self.assertEqual(controls["type_refusal"]["why"], cli_type["problem"])
+        status, detail = self.get("/api/squads/alpha/press")
+        self.assertEqual(status, 200, detail)
+        self.assertEqual(detail["squad"]["type"], cli_type)
+
+        status, payload = self.get_type("writing")
+        self.assertEqual(status, 200, payload)
+        t = payload["type"]
+        self.assertEqual({k: t[k] for k in ("origin", "digest", "path", "description")},
+                         {k: cli_type[k] for k in ("origin", "digest", "path", "description")})
+        self.assertEqual(t["description"], PRESS_DESCRIPTION)
+
+    def test_unknown_checkout_does_not_imply_a_builtin(self):
+        status, payload = self.get("/api/squads/detached/press")
+        self.assertEqual(status, 200, payload)
+        row = payload["squad"]
+        t = row["type"]
+        self.assertIsNone(t["usable"])
+        self.assertIsNone(t["origin"])
+        self.assertIsNone(t["digest"])
+        self.assertFalse(row["lead_controls"]["can_start"])
+        self.assertFalse(row["lead_controls"]["can_resume"])
+        self.assertEqual(row["lead_controls"]["type_refusal"]["reason"], "type_unknown")
+        for path in ("/api/squad-types/writing", "/api/squad-types/writing?project=detached"):
+            status, payload = self.get(path)
+            self.assertEqual(status, 409, payload)
+            self.assertEqual(payload["error"], t["problem"])
+
     def test_a_built_in(self):
-        st, d = self.get("/api/squad-types/research")
+        st, d = self.get_type("research")
         self.assertEqual(st, 200, d)
         t = d["type"]
         self.assertEqual((t["name"], t["origin"], t["built_in"], t["path"]), ("research", "built-in", True, None))
@@ -269,11 +334,11 @@ class SquadTypeRouteTest(unittest.TestCase):
     def test_build_is_always_pms_own(self):
         with open(os.path.join(squad_types.user_dir(), "build.md"), "w", encoding="utf-8") as f:
             f.write(TYPE_TEXT)
-        st, d = self.get("/api/squad-types/build")
+        st, d = self.get_type("build")
         self.assertEqual((st, d["type"]["origin"], d["type"]["path"]), (200, "built-in", None))
 
     def test_a_users_type_masked_its_tags_as_they_are(self):
-        st, d = self.get("/api/squad-types/event")
+        st, d = self.get_type("event")
         self.assertEqual(st, 200, d)
         t = d["type"]
         self.assertEqual((t["origin"], t["built_in"], t["path"]), ("user", False, self.user_file))
@@ -286,20 +351,20 @@ class SquadTypeRouteTest(unittest.TestCase):
             self.assertEqual(t["digest"], squad_types.digest(f.read()))
 
     def test_unknown_broken_and_bad_names(self):
-        st, d = self.get("/api/squad-types/nope")
+        st, d = self.get_type("nope")
         self.assertEqual(st, 404)
         self.assertIn("no squad type nope", d["error"])
         with open(os.path.join(squad_types.user_dir(), "odd.md"), "w", encoding="utf-8") as f:
             f.write(TYPE_TEXT.replace("review:", "colour: red\nreview:"))
-        st, d = self.get("/api/squad-types/odd")
+        st, d = self.get_type("odd")
         self.assertEqual(st, 404)
         self.assertIn("won't use it", d["error"])
         for bad in ("Bad", "a%20b", "..", "x" * 60):
-            st, d = self.get("/api/squad-types/" + bad)
+            st, d = self.get_type("" + bad)
             self.assertIn(st, (400, 404), bad)
-        self.assertEqual(self.get("/api/squad-types/Bad")[0], 400)
+        self.assertEqual(self.get_type("Bad")[0], 400)
 
-    def test_no_statement_and_no_write(self):
+    def test_no_write(self):
         conn = db.connect(self.dbfile)
         before = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         prefs = conn.execute("SELECT COUNT(*) FROM prefs").fetchone()[0]
@@ -307,12 +372,8 @@ class SquadTypeRouteTest(unittest.TestCase):
         with open(self.user_file, "rb") as f:
             raw = f.read()
         mtime = os.stat(self.user_file).st_mtime_ns
-        calls = []
-        real = server.BoardServer.connect
-        with mock.patch.object(server.BoardServer, "connect", lambda s, *a, **k: calls.append(1) or real(s, *a, **k)):
-            for name in ("event", "research", "nope"):
-                self.get("/api/squad-types/" + name)
-        self.assertEqual(calls, [])   # no connection: no statement at all
+        for name in ("event", "research", "nope"):
+            self.get_type(name)
         conn = db.connect(self.dbfile)
         self.addCleanup(conn.close)
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], before)
@@ -343,15 +404,15 @@ class SquadTypeRouteNetworkTest(unittest.TestCase):
         case = Case()
         case.setUp()
         try:
-            for path in ("/api/squads?project=" + _lan_project(), "/api/squad-types/research"):
+            for path in ("/api/squads?project=" + _lan_project(), "/api/squad-types/build"):
                 resp, _ = case.request("GET", path)
                 with self.subTest(path=path, session=False):
                     self.assertEqual(resp.status, 401, path)
             c = case.cookie()
-            resp, data = case.request("GET", "/api/squad-types/research", cookie=c)
+            resp, data = case.request("GET", "/api/squad-types/build", cookie=c)
             self.assertEqual(resp.status, 200, data)
             local = http.client.HTTPConnection("127.0.0.1", case.srv.port, timeout=30)
-            local.request("GET", "/api/squad-types/research", headers={"Host": "127.0.0.1:%d" % case.srv.port})
+            local.request("GET", "/api/squad-types/build", headers={"Host": "127.0.0.1:%d" % case.srv.port})
             here = local.getresponse()
             self.assertEqual(json.loads(data), json.loads(here.read()))
             local.close()
@@ -407,7 +468,7 @@ TARGETS = r"""(async (sel) => { const out = [];
 # squad -> (tag on the list, the notes' keys)
 WANT = {"app": (None, []), "check": ("qa", []), "looks": ("design", []), "survey": ("research", []),
         "paper": ("writing", []), "party": ("event", ["not-accepted"]), "pitch": ("proposal", ["changed"]),
-        "web": ("research", ["grant-web"]), "handbook": ("handbook", ["unseen"])}
+        "web": ("research", ["grant-web"]), "handbook": ("handbook", ["unusable"])}
 
 
 @unittest.skipUnless(BROWSER, "set PM_BROWSER_TESTS=1 to run Chrome checks")
@@ -450,7 +511,8 @@ class SquadsPageTypeChromeTest(_SeededChrome):
                         self.assertEqual(v["tag"], tag, name)
                         self.assertEqual([n["key"] for n in v["notes"]], keys, name)
                         for n in v["notes"]:
-                            self.assertTrue(n["cmd"] and n["copy"], (name, n))
+                            if name != "handbook":
+                                self.assertTrue(n["cmd"] and n["copy"], (name, n))
                     self.assertTrue(self.b.js(NO_OVERFLOW))
                     self.assertEqual(self.b.js(WIDE), [])
                     self.b.shot("squads-type-list-%d-%s" % (w, scheme))
@@ -460,7 +522,7 @@ class SquadsPageTypeChromeTest(_SeededChrome):
         self.assertEqual(v["pitch"]["notes"][0]["cmd"], "pm squad type accept proposal")
         self.assertIn("changed since you accepted it", v["pitch"]["notes"][0]["text"])
         self.assertEqual(v["web"]["notes"][0]["cmd"], "pm squad grant web web")
-        self.assertFalse(v["handbook"]["notes"][0]["bad"])
+        self.assertTrue(v["handbook"]["notes"][0]["bad"])
         # The demo squads are all build: no tag, no line.
         self.squads("demo")
         self.assertEqual(self.b.js("document.querySelectorAll('#squads-grid .sq-type, #squads-grid .sq-type-note')"
@@ -551,7 +613,7 @@ class SquadsPageTypeChromeTest(_SeededChrome):
                         self.assertTrue(v["why"] and v["why"].startswith("The lead won't start or resume: "), v)
                         self.assertIn("Its type stops it", v["title"])
                         self.assertEqual(v["lines"], 1, name)   # the type's line only: no second reason
-                    for name in ("survey", "handbook", "app"):
+                    for name in ("survey", "app"):
                         v = self.b.js(act % json.dumps(name))
                         self.assertEqual((v["label"], v["off"], v["why"]), ("Start", None, None), name)
                     self.assertTrue(self.b.js(NO_OVERFLOW), w)
@@ -581,6 +643,35 @@ class SquadsPageTypeChromeTest(_SeededChrome):
             self.assertEqual(got, ["Start", "true", "sq-head-type-why"])
             self.assertTrue(self.b.js(NO_OVERFLOW))
             self.b.shot("squads-type-refused-page-web-1440-%s" % scheme)
+
+    def test_repo_override_card_summary_and_disclosure(self):
+        for width, height, touch in ((390, 844, True), (1440, 900, False)):
+            with self.subTest(width=width):
+                b = self.b
+                b.size(width, height, touch)
+                b.open("/squads?project=override")
+                b.wait("!!document.querySelector('%s .sq-type-note')" % (ROW % "press"), 15)
+                summary = b.js("document.getElementById('squads-summary').innerText")
+                self.assertEqual(summary, "press needs you because " + PRESS_REASON + ".")
+                card = b.js(TYPED % json.dumps("press"))
+                self.assertIn(PRESS_REASON, card["notes"][0]["text"])
+                self.assertEqual(card["notes"][0]["cmd"], "pm squad type accept writing")
+                self.assertEqual(b.js("document.querySelector('%s .sq-act').getAttribute('aria-disabled')"
+                                      % (ROW % "press")), "true")
+                self.assertTrue(b.js(NO_OVERFLOW))
+                b.shot("repo-override-squads-%d" % width)
+
+                b.open("/squad/press?project=override")
+                b.wait("!!document.querySelector('#sq-type-btn:not([hidden])') && "
+                       "!document.querySelector('#sq-type-btn').closest('[hidden]')", 15)
+                self.press("#sq-type-btn")
+                b.wait("!!document.querySelector('#sq-type-box .sq-type-text')", 10)
+                disclosure = self.head()["box"]
+                self.assertIn(PRESS_DESCRIPTION, disclosure)
+                self.assertIn("the repository's file", disclosure)
+                self.assertIn("Not accepted yet", disclosure)
+                self.assertTrue(b.js(NO_OVERFLOW))
+                b.shot("repo-override-type-%d" % width)
 
     def board_events(self):
         c = db.connect(self.db_path)

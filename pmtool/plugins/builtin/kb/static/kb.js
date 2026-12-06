@@ -171,7 +171,7 @@ function onEvents(events) {
     return /^pref_(set|unset)$/.test(e.kind || "") && /^plugins\./.test(String(d.key || ""));
   });
   if (prefs) loadStatus();
-  var kb = events.filter(function (e) { return /^kb_/.test(e.kind || ""); });
+  var kb = events.filter(function (e) { return /^kb_/.test(e.kind || "") || e.kind === "skill_source_undo"; });
   if (!kb.length) return;
   if (page && page.view && onPage() && kb.some(function (e) { return e.project === page.view.project; })) {
     page.view.refresh();

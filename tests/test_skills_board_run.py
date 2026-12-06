@@ -186,7 +186,19 @@ class SkillBoardRunsInChrome(unittest.TestCase):
         self.assert_focus(ANSWER)
         self.assertEqual(self.b.js("document.querySelector(%r).labels[0].textContent" % ANSWER), "Your answer")
         self.assertFalse(self.b.js("!!document.querySelector('.needs-row[data-key^=\"skill:\"] + .needs-line .needs-choice')"))
+        if width == 390 and scheme == "light":
+            self.b.cdp.call("Input.insertText", text="\u00e9" * 16_000 + "x")
+            action(".skill-answer .needs-send")
+            self.wait(".skill-answer .field-error:not([hidden])",
+                      "Enter an answer from 1 to 32,000 UTF-8 bytes.")
+            self.assert_focus(ANSWER)
+            self.b.js("document.querySelector(%r).select()" % ANSWER)
         self.b.cdp.call("Input.insertText", text="Include the search finding.")
+        self.b.key("Enter")
+        self.b.cdp.call("Input.insertText", text="Keep <b>both details</b>.")
+        answer = "Include the search finding.\nKeep <b>both details</b>."
+        self.assertEqual(self.b.js("document.querySelector(%r).value" % ANSWER), answer)
+        self.screenshot("multiline-answer", width, scheme)
         action(".skill-answer .needs-send")
         self.b.wait("!document.querySelector('.skill-answer')", 25)
         if width == 390 and scheme == "light":
@@ -203,7 +215,12 @@ class SkillBoardRunsInChrome(unittest.TestCase):
         self.assertEqual(self.latest()["segment"], 2)
         self.screenshot("result-card", width, scheme)
         action(RESULT)
-        self.wait(DETAIL + " .skill-run-detail-body", "Include the search finding.")
+        answer_display = DETAIL + " .skill-run-text:has(+ h4:last-of-type)"
+        self.wait(answer_display, answer)
+        self.assertEqual(self.b.js("document.querySelector(%r).textContent" %
+                                   answer_display), answer)
+        self.assertEqual(self.b.js("getComputedStyle(document.querySelector(%r)).whiteSpace" %
+                                   answer_display), "pre-wrap")
         self.layout(width)
         self.screenshot("result", width, scheme)
         self.back()

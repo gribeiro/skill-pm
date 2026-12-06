@@ -174,7 +174,9 @@ out.head = [
                   {name: "plugins", key: "running"}, {name: "qa", key: "has_work"}, {name: "release", key: "ended_early"},
                   {name: "theory", key: "stopped"}]),
   S.headSentence([{name: "a", key: "running"}, {name: "b", key: "stopped"}, {name: "c", key: "stopped"}]),
-  S.headSentence([{name: "a", key: "unreachable"}, {name: "b", key: "waiting"}, {name: "c", key: "waiting"}])];
+  S.headSentence([{name: "a", key: "unreachable"}, {name: "b", key: "waiting"}, {name: "c", key: "waiting"}]),
+  S.headSentence([{name: "press", key: "has_work", typeReason: "its type writing is not accepted yet"},
+                  {name: "plain", key: "not_started"}])];
 out.sprint = [S.sprintView({name: "Sprint 21", counts: {backlog: 2, review: 1, done: 2}, total: 5, done: 2, empty: false}),
               S.sprintView({name: "Sprint 21", counts: {}, total: 0, done: 0, empty: true}),
               S.sprintView({name: null, counts: {done: 3}, total: 3, done: 3, empty: false})];
@@ -292,6 +294,8 @@ class SquadStateWordsTest(unittest.TestCase):
                                "1 not started, 1 stopped with nothing to do, 1 can't be checked right now.")
         self.assertEqual(h[1], "Nothing needs you. 3 squads: 1 running, 2 stopped with nothing to do.")
         self.assertEqual(h[2], "b and c are waiting for you; a can't be woken.")
+        self.assertEqual(h[3], "press needs you because its type writing is not accepted yet. "
+                               "The other 1: 1 not started.")
 
     def test_sprint_money_since(self):
         s = self.out["sprint"]

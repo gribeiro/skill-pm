@@ -17,6 +17,7 @@ import { questionFor } from "/squad-thread-data.js";
 import { agoText, headSentence, leadView, money, sprintView } from "/squad-state.js";
 import { paintActions } from "/squad-lead-actions.js";
 import { paintTypeRow } from "/squad-type.js";
+import { notes } from "/squad-type-words.js";
 
 var squadSel = $("squad"), squadsGrid = $("squads-grid");
 var rows = {};   // name -> {node, p: its parts, view: squad-state.js leadView}
@@ -223,7 +224,8 @@ export function renderSquads() {
   });
   Object.keys(rows).forEach(function (n) { if (!seen[n]) { rows[n].node.remove(); delete rows[n]; } });
   var views = list.filter(function (r) { return !r.supervisor; }).map(function (r) {
-    return { name: r.name, key: rows[r.name].view.key };
+    var reason = notes(r.name, r.type).find(function (n) { return n.reason; });
+    return { name: r.name, key: rows[r.name].view.key, typeReason: reason && reason.reason };
   });
   var text = headSentence(views);
   if (sum.textContent !== text) sum.textContent = text;

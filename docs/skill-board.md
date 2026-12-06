@@ -6,16 +6,17 @@ design and its reasons are in `docs/spikes/skill-board.md` (sections 3 to
 
 ## Ready-made jobs
 
-Each project starts with three saved jobs. Choose a model before running
-one. Each recipe allows ten minutes, has no preset spend limit and uses
-only the listed pm commands. Each can ask one focused question in Needs
-you and saves its result in the run history.
+Each project starts with four saved jobs. Choose a model before running
+one. Each recipe allows ten minutes and has no preset spend limit. A job
+without sources can ask one focused question in Needs you when allowed
+to use `skill ask`. Results appear in run history.
 
-| Job | What it does | Allowed pm commands in addition to `skill ask` and `skill done` |
+| Job | What it does | Allowed commands or additions |
 | --- | --- | --- |
-| **Sort new triage items** (`builtin-sort-triage`) | Reviews the first 25 new items, creates backlog tasks outside any sprint for clear findings and links clear duplicates. Leaves uncertain items new. Up to ten actions across the run. | `triage list`, `triage show`, `task list`, `task show`, `triage accept`, `triage duplicate` |
-| **Write the sprint’s status** (`builtin-sprint-status`) | Reads the active sprint's tasks, counts and recent updates. Posts one update to that sprint with its goal, progress and blockers or next steps. Requires an active sprint. | `sprint show`, `task list`, `task show`, `sprint update` |
-| **Tidy the knowledge base** (`builtin-tidy-knowledge`) | Reviews the first 25 active entries, clarifies up to ten summaries from the entries themselves and names possible overlaps in the result. Requires Knowledge to be enabled. | `kb list`, `kb show`, `kb edit` |
+| **Sort new triage items** (`builtin-sort-triage`) | Reviews the first 25 new items, creates backlog tasks outside any sprint for clear findings and links clear duplicates. Leaves uncertain items new. Up to ten actions across the run. | `skill ask`, `skill done`, `triage list`, `triage show`, `task list`, `task show`, `triage accept`, `triage duplicate` |
+| **Write the sprint’s status** (`builtin-sprint-status`) | Reads the active sprint's tasks, counts and recent updates. Posts one update to that sprint with its goal, progress and blockers or next steps. Requires an active sprint. | `skill ask`, `skill done`, `sprint show`, `task list`, `task show`, `sprint update` |
+| **Tidy the knowledge base** (`builtin-tidy-knowledge`) | Reviews the first 25 active entries, clarifies up to ten summaries from the entries themselves and names possible overlaps in the result. Requires Knowledge to be enabled. | `skill ask`, `skill done`, `kb list`, `kb show`, `kb edit` |
+| **Read the last stand-up** (`builtin-stand-up`) | Recaps the latest stand-up and files agreed actions in Triage. Requires Knowledge, one ready notes or mail source and a certified runner. | `kb add`, `triage add`, `skill done` via validated output |
 
 The triage result links the items it handled and their tasks. The sprint
 result links the posted update. The knowledge result links the entries
@@ -24,9 +25,60 @@ to you. The sprint job leaves scope and task status alone. The knowledge
 job preserves bodies, tags and attempts, and leaves overlapping entries
 in place.
 
+## Sources for saved jobs
+
+Open Settings → Sources → Add a folder to register an export or another
+folder of top-level Markdown or text files. Use Write a source with the PM
+to plan a program input with its own protocol. Read the source protocol
+from Settings and review who approved each program version. The
+[generic source design](spikes/skill-sources.md) describes proposals, the
+named secret store and deterministic fetch and map.
+
+In the saved job editor, select up to four ready sources. Clear both direct
+folder lists first and allow only `kb add`, `triage add` and the required
+`skill done`. A copy starts with no sources. Pause and Remove stop open
+runs that use the source. Resume a paused source to make it available again.
+After removal, update each job's selection. Jobs with sources require a
+model runner certified with every tool disabled. The approved list is
+empty, so these jobs report “This model runner cannot read sources with
+tools disabled.” before reading any input.
+
+A certified source session receives the newest five records from each
+granted source in the seven UTC days before the run starts, up to 32 KiB
+including framing. pm checks every approved program digest and compares
+two maps of the same fetched items before it sends any records. Source
+text reaches the model on stdin as quoted JSON inside the outside-data
+fence. The model session has no tools or pm command credentials.
+
+pm validates the returned Knowledge and Triage additions and writes them
+together. Each addition shows “Sources used” with its run, source and
+record reference. Use “Undo run additions” on the run or
+`pm skill undo RUN` to remove the whole batch. If any addition changed
+or was used, the entire batch stays. Source run details and additions
+are available on this computer.
+
+### Set up Read the last stand-up
+
+Copy a few Markdown or text notes into a folder and add it under Settings
+→ Sources → Add a folder with content set to Notes. Include “stand-up”,
+“stand up” or “standup” as whole words in each relevant filename. The
+folder source uses file modification times, so preserve them when
+copying files if they record when the stand-up happened. Alternatively,
+use Write a source with the PM to develop a deterministic program and its
+input protocol. The PM or you approve the program after its checks pass.
+
+Grant exactly one ready notes or mail source in the job editor. pm looks at
+the 14 days before launch and chooses up to five distinct records from the
+latest matching UTC day, newest first by the records’ own timestamps.
+Empty input and input with no usable match both return “No matching source
+records.” If pm detects an incomplete read or the selected records do not
+fit the prompt, the run fails before starting the model. The result lists
+the selected titles. Each addition cites its supporting records and Undo
+removes the batch together.
+
 ## What a run is
 
-A run starts the job's model in the background on **your own login**: the
+A job without sources starts its model in the background on **your own login**: the
 stock `claude` or `codex` program, exactly as `pm worker launch` would,
 with your home folder and its runner configuration. There is no container:
 the agent has your full file and network access. pm adds no credential
@@ -38,19 +90,23 @@ the runner uses its normal login. A run never falls back to another model.
 - Claude: `claude -p --model ID --max-turns 40 --output-format stream-json
   --verbose --permission-mode dontAsk --strict-mcp-config --tools ...
   --allowedTools "Bash(pm *)" ...`, plus `--max-budget-usd` when the job
-  has a spend limit. Custom jobs get Read, Write, Edit, Glob, Grep and Bash;
-  the ready-made jobs get Bash only.
+  has a spend limit. Custom jobs get Read, Write, Edit, Glob, Grep and Bash.
+  The launcher adds the named folders as working directories and pre-approves
+  file edits only in the named write folders. The ready-made jobs get Bash only.
 - Codex: `codex exec --model ID --cd SCRATCH --sandbox danger-full-access
   --json --skip-git-repo-check -`, after `codex login status` (20 s).
 - The brief goes on the runner's stdin from a private file that is removed
   once the runner has started. Its working folder is the run's private
-  scratch folder `<PM_HOME>/skills/runs/<run>/<segment>/` (0700).
+  scratch folder `<PM_HOME>/skills/runs/<run>/<segment>/` (0700). The brief
+  gives the absolute project path so the runner can resolve the job's
+  project-relative folders.
 
 ## Who may start one
 
 Only you: from the board on this computer (the run, stop and answer
 routes are loopback only; a device on the network can read runs and
-history) or from your terminal (`pm skill run`, `stop`, `answer` are
+history for jobs without sources) or from your terminal (`pm skill run`,
+`stop`, `answer` and `undo` are
 refused to every agent: the PM, workers, leads, the assistant). A saved
 job run cannot start a run, its own or another's: its pm accepts only the
 commands below.
@@ -109,7 +165,7 @@ so.
 | --- | --- | --- |
 | Time (1 to 60 minutes) | `worker_wrap --deadline` on the monotonic clock, across both segments; waiting for you doesn't count | Time limit reached (`deadline`) |
 | Spend (optional, US cents) | reported (Claude) or estimated from the registry price (Codex) as usage arrives; Claude also gets `--max-budget-usd` | Spend limit reached (`budget`) |
-| Output | 64 MiB per segment, 16 KiB per line | Failed (`stream_limit`) |
+| Output | Usage is read from stdout lines up to 16 KiB. Longer lines are skipped in chunks. | The run continues within its time and spend limits. |
 | One run per job | the open-run index; waiting counts | 409 "This saved job already has an open run." |
 | Worker slots | starting, running and stopping runs count once in the model's pool (or the shared `max_workers` pool), with workers and pending worker launches | 409 "No worker slot is free for this model." |
 | Stop | stopping is recorded and commands revoked first, then SIGTERM to the wrapper's group, SIGKILL 10 s later | Stopped (`user_stopped`) |
@@ -140,10 +196,17 @@ signals nothing and reports Stopping until a later read can.
 A job with `skill ask` may ask you one question in its first segment.
 The run then waits (holding its one open run but no worker slot), the
 question shows in Needs you as "Saved job needs you" with a box for your
-answer, and `pm skill answer RUN --file PATH` takes `{ask_id,text}` too.
+answer. The terminal command `pm skill answer RUN --file PATH` takes
+JSON `{ask_id,text}`. Both accept 1 to 32,000 UTF-8 bytes of answer text.
+pm trims surrounding whitespace, converts CRLF and CR line endings to
+LF, keeps tabs inside the answer and drops other control characters
+before counting bytes. A saved job's own question is limited to 1,000
+UTF-8 bytes.
+
 Your answer starts the second segment of the same run with the question,
-your answer and what it already changed. An unanswered question expires
-after 7 days.
+your answer in a fenced block and what the job already changed. Run
+history shows the answer with its line breaks. An unanswered question
+expires after 7 days.
 
 ## What a run records
 

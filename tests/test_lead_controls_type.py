@@ -18,7 +18,7 @@ tests/test_squad_reach.py, files and rows of tests/test_squads_page_data.py).
 import os
 import unittest
 
-from pmtool import squad_actions, squad_grants, squad_type_use, squad_types
+from pmtool import db, squad_actions, squad_grants, squad_type_use, squad_types
 from tests.test_squad_actions import BoardActionCase
 from tests.test_squads_page_data import P, PageDataCase
 
@@ -50,11 +50,8 @@ class TypeRefusalTest(unittest.TestCase):
         self.assertEqual(f("a", {"name": "event", "usable": False,
                                  "digest": "sha256:1", "problem": "not ok"}),
                          {"reason": "type", "why": "not ok", "missing": []})
-        # The repository's own type: the board can't see it, the launch may.
-        self.assertIsNone(f("a", {"name": "mine", "usable": False,
-                                  "digest": None,
-                                  "problem": "no squad type mine; types: "
-                                             "build"}))
+        self.assertEqual(f("a", {"name": "mine", "usable": None, "problem": "unknown"}),
+                         {"reason": "type_unknown", "why": "unknown", "missing": []})
         got = f("a", {"name": "research", "usable": True,
                       "grants": {"missing": ["web"]}})
         self.assertEqual((got["reason"], got["missing"]), ("grant", ["web"]))
@@ -79,13 +76,16 @@ class RowsTypeRefusalTest(PageDataCase):
             if tools:
                 squad_grants.set_grants(self.conn, P, name, tools,
                                         "squad_grant", tools[0])
+        db.log_event(self.conn, P, "project", data={"repo": self.make_repo(P)})
         self.lead("web", exit={})       # ran once: Resume is its action
         rows = self.api_rows()
         c = {n: rows[n]["lead_controls"] for n in
              ("plain", "web", "survey", "party", "handbook")}
-        for n in ("plain", "survey", "handbook"):
+        for n in ("plain", "survey"):
             self.assertIsNone(c[n]["type_refusal"], n)
             self.assertTrue(c[n]["can_start"], n)
+        self.assertEqual(c["handbook"]["type_refusal"]["reason"], "type")
+        self.assertFalse(c["handbook"]["can_start"])
         web = c["web"]["type_refusal"]
         self.assertEqual((web["reason"], web["missing"]), ("grant", ["web"]))
         self.assertIn("`pm squad grant web web`", web["why"])

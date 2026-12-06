@@ -121,7 +121,10 @@ def cmd_result(ctx, args):
 
 def cmd_answer(ctx, args):
     run_id = _run_number(args.run)
-    body = read_json(args.file)
+    # A JSON escape can use six file bytes for one answer byte. Round up
+    # and leave room for the rest of the object and a one-byte overflow.
+    max_kib = skill_runtime.ANSWER_BYTES * 6 // 1024 + 2
+    body = read_json(args.file, max_kib=max_kib)
     writer = text_mask.cli_writer()
     out = _call(ctx, skill_runtime.answer, ctx.conn, ctx.project, run_id,
                 body, writer, hint=ctx.repo)
@@ -131,7 +134,19 @@ def cmd_answer(ctx, args):
     return {"run": out}, "Answer saved for run #%d" % run_id
 
 
+def cmd_undo(ctx, args):
+    from pmtool import skill_source_outputs
+    out = _call(ctx, skill_source_outputs.undo, ctx.conn, ctx.project,
+                _run_number(args.run))
+    if "error" in out:
+        return out, ""
+    return out, "Undid %d Knowledge entries and %d Triage items." % (
+        out["knowledge"], out["triage"])
+
+
 def register(commands):
+    undo = cli.add_command(commands, "undo", cmd_undo, "Undo additions from a source run")
+    undo.add_argument("run", metavar="RUN")
     run = cli.add_command(commands, "run", cmd_run, "Start a saved job run")
     run.add_argument("slug", metavar="SLUG")
     run.add_argument("--revision", metavar="N", required=True)

@@ -32,6 +32,16 @@ if sys.argv[1:3] == ["login", "status"]:
 codex = os.path.basename(sys.argv[0]).startswith("codex") or \
     (len(sys.argv) > 1 and sys.argv[1] == "exec")
 brief = sys.stdin.read()
+read_file = os.environ.get("FAKE_READ_FILE")
+if read_file:
+    root = next(json.loads(line.split(": ", 1)[1]) for line in brief.splitlines()
+                if line.startswith("Project folder (absolute path): "))
+    folder = os.path.dirname(os.path.join(root, read_file))
+    if not codex:
+        settings = json.loads(sys.argv[sys.argv.index("--settings") + 1])
+        assert folder in settings["permissions"]["additionalDirectories"]
+    with open(os.path.join(root, read_file)) as f:
+        assert f.read() == "project input"
 rec = os.environ.get("FAKE_RECORD")
 if rec:
     with open(rec, "a") as f:
@@ -101,10 +111,24 @@ if mode == "turns":  # codex: one turn per second until stopped
         emit({"type": "turn.completed", "usage": usage})
         time.sleep(0.2)
     sys.exit(0)
-if mode == "flood":
-    sys.stdout.write("x" * (20 << 10) + "\n")
-    sys.stdout.flush()
-    time.sleep(30)
+if mode in ("long_output", "heavy_output"):
+    # Stream JSON text in chunks so the fake does not need a big buffer.
+    for size in (20 << 10, 4 << 20, 65 << 20 if mode == "heavy_output" else 0):
+        if not size:
+            continue
+        sys.stdout.write('{"type":"item.completed","item":{"aggregated_output":"')
+        block = "x" * 4096
+        full, tail = divmod(size, len(block))
+        for _ in range(full):
+            sys.stdout.write(block)
+        sys.stdout.write(block[:tail] + '"}}\n')
+    # This usage-shaped suffix starts at a chunk boundary, but is still
+    # on the preceding oversized line and must not count.
+    sys.stdout.write("x" * ((16 << 10) + 1))
+    emit({"type": "turn.completed", "usage": usage})
+    finish()
+    # Also hit EOF in the middle of an oversized, unterminated line.
+    sys.stdout.write("x" * (20 << 10))
     sys.exit(0)
 if mode == "stubborn":
     # Ignores the first SIGTERM and starts a child that ignores it too.
@@ -172,7 +196,7 @@ class SkillRunCase(CLITestCase):
                      "ANTIGRAVITY_AGENT", "PM_SKILL_RUN", "PM_SKILL_SEGMENT",
                      "PM_SKILL_TOKEN", "PM_WORKER_TASK", "PM_REQUEST",
                      "PM_ALLOW_REAL_AGENT", "CLAUDE_CODE_SESSION_ID",
-                     "FAKE_PM2"):
+                     "FAKE_PM2", "FAKE_READ_FILE"):
             os.environ.pop(name, None)
         self.addCleanup(self._kill_all)
         self.repo = os.path.join(self.tmp, "demo")
@@ -215,10 +239,11 @@ class SkillRunCase(CLITestCase):
                     pass
         for pid in list(sr._CHILDREN):
             proc = sr._CHILDREN.pop(pid)
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
-                pass
+            if not self._own_group(pid):
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError):
+                    pass
             try:
                 proc.wait(timeout=10)
             except Exception:  # noqa: BLE001
@@ -249,8 +274,11 @@ class SkillRunCase(CLITestCase):
 
     @staticmethod
     def _own_group(pid):
+        group = os.getpgrp()
+        if pid == group or pid == os.getpid():
+            return True
         try:
-            return pid == os.getpid() or os.getpgid(pid) == os.getpgrp()
+            return os.getpgid(pid) == group
         except OSError:
             return False
 
