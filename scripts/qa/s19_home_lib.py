@@ -51,6 +51,8 @@ for _p in (ROOT, HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from scripts.run_tests import error_line  # noqa: E402
+
 import s15_standalone_lib as s15  # noqa: E402
 import s18_guard_lib as g  # noqa: E402
 
@@ -61,8 +63,7 @@ Unsafe = g.Unsafe
 
 
 def first_line(text):
-    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
-    return lines[0][:200] if lines else ""
+    return error_line(text or "", cap=200)
 
 
 def last_line(text):
@@ -415,19 +416,21 @@ class UpdateWorld:
         return pids
 
     def cleanup(self):
-        for pid in self.server_pids():
-            g.stop_pid(pid)
-        for p in self.procs:
-            if p.poll() is None:
+        try:
+            for pid in self.server_pids():
+                g.stop_pid(pid)
+        finally:
+            for p in self.procs:
+                if p.poll() is None:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        p.kill()
                 try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except OSError:
-                    p.kill()
-            try:
-                p.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-        shutil.rmtree(self.tmp, True)
+                    p.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+            shutil.rmtree(self.tmp, True)
 
 
 def fingerprint(world, code):

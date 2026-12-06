@@ -34,10 +34,13 @@ bug).
 
 import atexit
 import os
+import re
 import secrets
 import signal
 import subprocess
 import sys
+import threading
+import time
 
 BURNER_MIN, BURNER_MAX = 2, 4
 DEFAULT_BURN_S = 300        # a burner never runs longer than this
@@ -67,14 +70,15 @@ def alive():
 
 while alive():
     if os.getppid() != parent or time.monotonic() >= end:
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            try:
-                os.killpg(pgid, sig)
-            except OSError:
-                break
-            t = time.monotonic() + 2
-            while time.monotonic() < t and alive():
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+            grace = time.monotonic() + 2
+            while time.monotonic() < grace and alive():
                 time.sleep(0.05)
+            if alive():
+                os.killpg(pgid, signal.SIGKILL)
+        except OSError:
+            pass
         break
     time.sleep(0.5)
 """
@@ -87,6 +91,8 @@ def new_token(kind="qa"):
 
 
 def kill_group(pgid, sig=signal.SIGKILL):
+    if pgid <= 1 or pgid == os.getpgrp():
+        return
     try:
         os.killpg(pgid, sig)
     except OSError:
@@ -122,6 +128,36 @@ def popen(argv, deadline_s=DEFAULT_WATCH_S, **kw):
     proc = subprocess.Popen(argv, **kw)
     proc.qa_watchdog = watch(proc.pid, deadline_s)
     return proc
+
+
+def run(argv, timeout, **kw):
+    """Run a watched helper to completion with a timeout."""
+    with popen(argv, deadline_s=timeout + 5, **kw) as proc:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            stop(proc, timeout=1)
+            raise
+    return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+
+
+def exit_with_owner(owner, deadline_s=300):
+    """Bound a fake launched indirectly by the product, with an explicit owner."""
+    def monitor():
+        end = time.monotonic() + deadline_s
+        while time.monotonic() < end:
+            try:
+                os.kill(owner, 0)
+            except ProcessLookupError:
+                break
+            except PermissionError:
+                pass
+            time.sleep(0.1)
+        os._exit(4)
+
+    if owner <= 1:
+        raise ValueError("a QA fake requires a test owner pid")
+    threading.Thread(target=monitor, daemon=True).start()
 
 
 def stop(proc, timeout=10):
@@ -185,17 +221,95 @@ class Burners:
         return False
 
 
+class ProcessListUnavailable(AssertionError):
+    """The process list cannot prove that a helper is gone."""
+
+
+def _ps(*args):
+    try:
+        return subprocess.run(["/bin/ps", *args], capture_output=True,
+                              text=True, timeout=5, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _args_unread(command):
+    # macOS ps prints only a name in parentheses when it cannot read argv.
+    return re.fullmatch(r"\([^()]+\)", command) is not None
+
+
+def pid_field(pid, field, *options):
+    """Return (ok/gone/unknown, value) for one field of a process."""
+    result = _ps(*options, "-o", field + "=", "-p", str(pid))
+    if result is not None and result.returncode == 0:
+        value = result.stdout.strip()
+        if value and (field != "command" or not _args_unread(value)):
+            return "ok", value
+    return ("gone" if _gone(pid) else "unknown"), None
+
+
+def _gone(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    return False
+
+
+def process_snapshot():
+    """Return (ok/unknown, readable rows) for this user's live processes."""
+    result = _ps("-axww", "-o", "pid=,ppid=,uid=,stat=,command=")
+    if result is None or result.returncode != 0:
+        return "unknown", []
+    rows, unread = [], {}
+    complete = bool(result.stdout.strip())
+    for line in result.stdout.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 4 or not all(part.isdecimal() for part in parts[:3]):
+            complete = False
+            continue
+        pid, ppid, uid = map(int, parts[:3])
+        if uid != os.getuid() or parts[3].startswith("Z"):
+            continue
+        if len(parts) < 5 or _args_unread(parts[4]):
+            unread[pid] = ppid
+        else:
+            rows.append((pid, ppid, parts[4]))
+
+    if unread:
+        # A busy machine can print parenthesized names for processes that
+        # exit during the scan. Recheck just those pids, then use the kernel
+        # to distinguish a missing pid from a pid ps still cannot inspect.
+        ids = ",".join(map(str, unread))
+        retry = _ps("-ww", "-o", "pid=,stat=,command=", "-p", ids)
+        if retry is not None and retry.returncode == 0:
+            for line in retry.stdout.splitlines():
+                parts = line.split(None, 2)
+                if len(parts) < 2 or not parts[0].isdecimal():
+                    continue
+                pid = int(parts[0])
+                if pid not in unread:
+                    continue
+                if parts[1].startswith("Z"):
+                    unread.pop(pid)
+                elif len(parts) == 3 and not _args_unread(parts[2]):
+                    rows.append((pid, unread.pop(pid), parts[2]))
+        complete = complete and all(_gone(pid) for pid in unread)
+    return ("ok" if complete else "unknown"), rows
+
+
 def process_list():
-    """``[(pid, ppid, command line)]`` of every process (``/bin/ps``)."""
-    out = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,ppid=,command="],
-                         capture_output=True, text=True, timeout=60).stdout
-    rows = []
-    for line in out.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-            rows.append((int(parts[0]), int(parts[1]),
-                         parts[2] if len(parts) > 2 else ""))
-    return rows
+    """Return a complete list, or fail explicitly if ps cannot confirm it."""
+    end = time.monotonic() + 2
+    while True:
+        state, rows = process_snapshot()
+        if state == "ok":
+            return rows
+        if time.monotonic() >= end:
+            raise ProcessListUnavailable("ps could not read the QA process list")
+        time.sleep(0.05)
 
 
 def pids_with(token):

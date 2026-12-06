@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 
+import proc_guard
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -26,8 +28,10 @@ def run(log=None, module="tests.test_board_peek", timeout=1200, temp_home=True):
                    PM_HOME=os.path.join(tmp, "pmhome"), PM_DB=os.path.join(tmp, "pm.db"))
         if temp_home:
             env["HOME"] = tmp
-        p = subprocess.run([sys.executable, "-m", "unittest", "-v", module], cwd=ROOT, env=env,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        p = proc_guard.run(
+            [sys.executable, "-m", "unittest", "-v", module], cwd=ROOT,
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=timeout)
     out = p.stdout.decode("utf-8", "replace")
     if log:
         with open(log, "w") as f:

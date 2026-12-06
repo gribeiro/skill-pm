@@ -133,13 +133,15 @@ def guard(env, root):
 
 
 _HOST_PREFIXES = ("CLAUDE_CODE_", "ANTIGRAVITY_", "CODEX_", "PM_")
+_LIFELINE = {"PM_SERVE_MAX_S", "PM_TEST_PID"}
 _DROP = {"CLAUDECODE", "CLAUDE_PID", "PYTHONPATH", "PYTHONHOME",
          "PYTHONSTARTUP", "PYTHONUSERBASE"}
 
 
 def clean_env():
     return {k: v for k, v in os.environ.items()
-            if k not in _DROP and not k.startswith(_HOST_PREFIXES)}
+            if k in _LIFELINE or (k not in _DROP
+                                  and not k.startswith(_HOST_PREFIXES))}
 
 
 # ------------------------------------------------------------ git
@@ -271,12 +273,11 @@ def wait_for(pred, timeout=60.0, step=0.05, what="condition"):
 
 
 def is_serve(pid):
-    try:
-        out = subprocess.run(["ps", "-o", "command=", "-p", str(pid)],
-                             capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    words = out.stdout.split()
+    """True for a readable serve command, None when ps cannot tell."""
+    state, command = proc_guard.pid_field(pid, "command", "-ww")
+    if state != "ok":
+        return None if state == "unknown" else False
+    words = command.split()
     for i, w in enumerate(words):
         if os.path.basename(w) == "pm" or (w == "pmtool" and i
                                            and words[i - 1] == "-m"):
@@ -296,7 +297,16 @@ def alive(pid):
 
 def stop_pid(pid):
     """SIGTERM then SIGKILL a ``pm serve`` pid this box started."""
-    if not (isinstance(pid, int) and pid > 1 and alive(pid) and is_serve(pid)):
+    if not (isinstance(pid, int) and pid > 1 and alive(pid)):
+        return
+    # A transient unreadable command is not evidence that the server
+    # stopped. Retry before failing, and signal only a confirmed serve.
+    def check():
+        value = is_serve(pid)
+        return (value,) if value is not None else None
+
+    confirmed, = wait_for(check, timeout=2, what="ps to identify pid %d" % pid)
+    if not confirmed:
         return
     try:
         os.kill(pid, signal.SIGTERM)
@@ -491,6 +501,7 @@ class Box:
         e.update({"HOME": self.user, "PM_SECRETS": "file",
                   # no Insights analyst at sprint close (e670be5)
                   "PM_INSIGHTS_AUTO": "0",
+                  "PM_SERVE_RECHECK_S": "1",
                   "PYTHONDONTWRITEBYTECODE": "1",
                   "TMPDIR": os.path.join(self.tmp, "tmpdir"),
                   "PM_CLAUDE_BIN": os.path.join(self.tmp, "no-such-claude")})
@@ -553,13 +564,11 @@ class Box:
 
     def popen(self, kind, *argv, extra=None, cwd=None):
         e = self.env(extra)
-        p = subprocess.Popen([sys.executable,
-                              os.path.join(self.code(kind), "bin", "pm")]
-                             + [str(a) for a in argv], cwd=cwd or self.tmp,
-                             env=e, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             text=True, start_new_session=True)
-        proc_guard.watch(p.pid)   # a pm serve here outlives a killed test
+        p = proc_guard.popen(
+            [sys.executable, os.path.join(self.code(kind), "bin", "pm")]
+            + [str(a) for a in argv], cwd=cwd or self.tmp, env=e,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True)
         self.procs.append(p)
         return p
 
@@ -620,22 +629,24 @@ class Box:
         return pids
 
     def cleanup(self):
-        for pid in self.server_pids():
-            stop_pid(pid)
-        for p in self.procs:
-            if p.poll() is None:
+        try:
+            for pid in self.server_pids():
+                stop_pid(pid)
+        finally:
+            for p in self.procs:
+                if p.poll() is None:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        p.kill()
                 try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except OSError:
-                    p.kill()
-            try:
-                p.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-            for f in (p.stdout, p.stderr):
-                if f is not None:
-                    f.close()
-        shutil.rmtree(self.tmp, True)
+                    p.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+                for f in (p.stdout, p.stderr):
+                    if f is not None:
+                        f.close()
+            shutil.rmtree(self.tmp, True)
 
 
 # ------------------------------------------------------------ server clone
@@ -782,19 +793,21 @@ class ServeBox:
                         pids.add(int(n[:-5]))
                     except ValueError:
                         pass
-        for pid in pids:
-            stop_pid(pid)
-        for p in self.procs:
-            if p.poll() is None:
+        try:
+            for pid in pids:
+                stop_pid(pid)
+        finally:
+            for p in self.procs:
+                if p.poll() is None:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except OSError:
+                        p.kill()
                 try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except OSError:
-                    p.kill()
-            try:
-                p.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-        shutil.rmtree(self.tmp, True)
+                    p.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+            shutil.rmtree(self.tmp, True)
 
 
 if __name__ == "__main__":

@@ -245,7 +245,7 @@ class RunningLeadDelivery(_W):
                 hold = __import__("sqlite3").connect(
                     lib.refuse_real(w.db), isolation_level=None, timeout=30)
                 hold.execute("BEGIN IMMEDIATE")
-            procs = [subprocess.Popen([sys.executable, lib.PM] + c,
+            procs = [lib.s11.proc_guard.popen([sys.executable, lib.PM] + c,
                                       cwd=w.repo, env=lead, text=True,
                                       stdin=subprocess.DEVNULL,
                                       stdout=subprocess.PIPE,
@@ -271,7 +271,7 @@ class RunningLeadDelivery(_W):
         rfd, wfd = os.pipe()
         os.close(rfd)
         e = dict(w.env, PM_AGENT="1", PM_SQUAD="api")
-        p = subprocess.Popen([sys.executable, lib.PM, "next", "--squad",
+        p = lib.s11.proc_guard.popen([sys.executable, lib.PM, "next", "--squad",
                               "api"], cwd=w.repo, env=e, stdout=wfd,
                              stderr=subprocess.PIPE, text=True)
         os.close(wfd)
@@ -299,14 +299,15 @@ class StoppedLeadWake(_W):
                      {"pm": ["squad", "thread", "api", "--unread"]},
                      {"pm": ["squad", "say", "api", "QA18 woken: on it"]}]])
         self.stopped_lead()
-        t0 = time.time()
+        t0 = time.monotonic()
         out = w.user("squad", "say", "api", "QA18 wake up please")
-        t_said = time.time()
+        t_said = time.monotonic()
+        said_at = time.time()
         self.assertIn("waking it up", out)
         start = self.wait_start(2)[1]
-        evidence("wake latency", said=lib.iso(t_said),
+        evidence("wake latency", said=lib.iso(said_at),
                  lead_started=lib.iso(start["t"]),
-                 seconds=round(start["t"] - t_said, 3),
+                 seconds=round(start["monotonic"] - t_said, 3),
                  say_seconds=round(t_said - t0, 3))
         w.wait_leads_done()
         prompt = w.prompt(1)
@@ -495,13 +496,14 @@ class RequestWaitWakes(_W):
         time.sleep(1.5)
         if not waiter.running():
             self.fail("returned before the write: %s" % (waiter.result(),))
-        t_write = time.time()
+        t_write = time.monotonic()
         write()
-        t_done = time.time()
+        t_done = time.monotonic()
+        write_done_at = time.time()
         rc, data, err, t_exit = waiter.wait_exit(timeout=40)
-        latency = t_exit - t_done
+        latency = waiter.exited_monotonic - t_done
         evidence("request wait woken", by=what, kind=kind,
-                 write_done=lib.iso(t_done), wait_exited=lib.iso(t_exit),
+                 write_done=lib.iso(write_done_at), wait_exited=lib.iso(t_exit),
                  seconds=round(latency, 3), interval=INTERVAL,
                  write_seconds=round(t_done - t_write, 3))
         self.assertEqual(rc, 0, (data, err))

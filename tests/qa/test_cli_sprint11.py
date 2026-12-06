@@ -28,7 +28,8 @@ import sys
 import tempfile
 import unittest
 
-from tests.qa.test_cli_sprint9 import PM, ROOT, S9Case, ServerMixin, read
+from tests.qa.test_cli_sprint9 import (PM, ROOT, S9Case, ServerMixin,
+                                      proc_guard, read)
 from tests.qa.test_cli_sprint10 import NODE, PY, S10Case, write_exe
 
 
@@ -53,9 +54,10 @@ def run_product_tests(tmp, names, timeout=900):
     env = child_env(tmp)
     env.pop("PM_BROWSER_TESTS", None)
     env["PYTHONPATH"] = os.pathsep.join([os.path.join(ROOT, "tests"), ROOT])
-    return subprocess.run([PY, "-m", "unittest", *names],
-                          cwd=os.path.join(ROOT, "tests"), env=env,
-                          capture_output=True, text=True, timeout=timeout)
+    return proc_guard.run(
+        [PY, "-m", "unittest", *names], cwd=os.path.join(ROOT, "tests"),
+        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        timeout=timeout)
 
 
 class FakeAssistantMixin:

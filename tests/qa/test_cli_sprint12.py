@@ -1428,8 +1428,8 @@ class ServeEnsureAndToken(S10Case, ApiMixin):
 
     def test_status_on_a_hung_server_is_quick(self):
         fake = write_exe(os.path.join(self.bin, "pm"), HUNG_SERVER % PY)
-        proc = subprocess.Popen([PY, fake, "serve"], stdout=subprocess.PIPE,
-                                text=True)
+        proc = proc_guard.popen([PY, fake, "serve"], deadline_s=300,
+                                stdout=subprocess.PIPE, text=True)
         self.addCleanup(proc.stdout.close)
         self.addCleanup(proc.kill)
         port = int(proc.stdout.readline())

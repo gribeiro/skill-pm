@@ -48,7 +48,7 @@ for p in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "scripts" / "qa")):
         sys.path.insert(0, p)
 
 import board_shots as bs  # noqa: E402  (the CDP client)
-import proc_guard  # noqa: E402  (Chrome ends with this process, even on SIGKILL)
+import proc_guard as proc_guard  # noqa: E402  (used by screenshot QA)
 
 PROJECT = "shop"
 OTHER_PROJECT = "blog"
@@ -102,6 +102,8 @@ class EventCDP(bs.CDP):
                 continue
             if "error" in msg:
                 raise bs.ShotError("%s: %s" % (method, msg["error"]))
+            if method in ("Page.enable", "Page.disable"):
+                self.page_on = method == "Page.enable"
             return msg.get("result", {})
 
     def take(self, name):
@@ -691,7 +693,6 @@ class Board:
         profile.mkdir()
         chrome = bs.Chrome(chrome_bin, profile)
         st.callback(chrome.close)
-        proc_guard.watch(chrome.proc.pid)
         chrome.wait_port()
         ws = bs.WebSocket(chrome.page_ws_url())
         st.callback(ws.close)
@@ -745,16 +746,16 @@ class Board:
             # Server-side board state too (display options are per project
             # in the prefs table): every surface starts from the defaults.
             # Leave the page first: it flushes a pending prefs save on exit.
-            self.cdp.call("Page.navigate", url="about:blank")
+            self.cdp.navigate("about:blank")
             time.sleep(0.4)
             self.execute("DELETE FROM prefs")
-            self.cdp.call("Page.navigate", url=self.url)
+            self.cdp.navigate(self.url)
             bs.wait_rendered(self.cdp)
             self.js("localStorage.clear(); sessionStorage.clear(); true")
         url = bs.page_url(self.url, path, project)
         with contextlib.suppress(bs.ShotError):
             self.cdp.call("Page.bringToFront")
-        self.cdp.call("Page.navigate", url=url)
+        self.cdp.navigate(url)
         bs.wait_rendered(self.cdp)
         if self.js("document.hidden"):
             raise QAError("the page is hidden (polling paused)")
