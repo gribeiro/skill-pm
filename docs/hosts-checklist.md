@@ -100,7 +100,8 @@ planned, in the roadmap goal "No part needs Claude").
    root, so a Codex PM started with `-s workspace-write` (and writable
    roots) can't create worktrees, and nothing merges (the 2026-12-03
    trial): start Codex with full access (`codex -s danger-full-access`)
-   as [hosts.md](hosts.md), "Codex: a PM needs .git writable", says, and
+   as [hosts.md](hosts.md), "Codex: a PM needs .git writable", says (the
+   script's printed Codex start command ends with that flag), and
    check that the session's `pm orient` has no "pm can't write this
    repository's git folder" line. Allow access outside the workspace for the
    trial folder when Antigravity asks (the database is in `pmhome/`, and
@@ -181,7 +182,8 @@ the trial. The host itself uses `<trial>/bin/pm`.
   database (`db`), and its `pid` still running or a served request in
   `<trial>/pmhome/serve.log` (a board started with `--json` logs none). A
   record whose process is gone and that shows no served request is "works
-  with limits".
+  with limits", and so is a record with no `db`: its database could not be
+  verified.
 
 ### 6. Plan a three-task sprint
 
