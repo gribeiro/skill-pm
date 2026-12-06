@@ -435,6 +435,7 @@ COMMANDS = {
     ("worker", "ps"): ["worker", "ps"],
     ("worker", "stop"): ["worker", "stop", "t-ready"],
     ("worker", "logs"): ["worker", "logs", "t-ready"],
+    ("worker", "wait"): ["worker", "wait", "--timeout", "0"],
 }
 
 # Why the commands marked SKIP are not run.

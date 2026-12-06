@@ -57,10 +57,16 @@ def watched(ctx, args):
 def _ended(ctx, slug):
     from pmtool import worker_runtime as wr
     st = wr.read_state(ctx.project, slug)
+    exit_ = None
+    if st.get("status") != "running":
+        # The runner's error line is the worker's words: quoted for an
+        # agent, as pm worker ps does.
+        exit_ = wr.exit_text(dict(st, error=None))
+        if st.get("stop_reason") == "error" and st.get("error"):
+            from pmtool import ref_fence
+            exit_ += ": " + ref_fence.quote(st["error"], 200, plain='"%s"')
     return {"slug": slug, "status": st.get("status"),
-            "stop_reason": st.get("stop_reason"),
-            "exit": wr.exit_text(st) if st.get("status") != "running"
-            else None}
+            "stop_reason": st.get("stop_reason"), "exit": exit_}
 
 
 def cmd_wait(ctx, args):

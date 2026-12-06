@@ -6,7 +6,7 @@
 
 30 | `pm squad show NAME` | a squad, its type, its tasks and counts (`--json`: `type`, as in `pm squad list --json` and `pm squad ps --json`) |
 
-40 | `pm squad update NAME [--type TYPE] [--lead-model NAME\|-]` | edit a squad's fields; `--type` changes its type (a built-in one or one you accepted; the lead gets it at its next launch or resume); `--lead-model` is the model its next launch runs the lead on (a model on the `codex` runner: a headless `codex exec` lead, [Squad leads on Codex](docs/hosts.md#squad-leads-on-codex)), `-` clears it (the worker model) |
+40 | `pm squad update NAME [--type TYPE] [--lead-model NAME\|-]` | edit a squad's fields; `--type` changes its type (a built-in one or one you accepted; the lead gets it at its next launch or resume); `--lead-model`: the model of its next lead, a `codex` one runs it on Codex ([docs/hosts.md](docs/hosts.md#squad-leads-on-codex)); `-` clears it |
 
 50 | `pm squad remove NAME [--force]` | delete a squad |
 
