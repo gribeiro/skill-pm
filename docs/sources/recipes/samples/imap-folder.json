@@ -1,0 +1,45 @@
+{
+ "about": "Made-up mailbox for the imap-folder recipe, served by the test's fake IMAP server. Its fetch, for the window 2026-11-19T09:00:00Z to 2026-12-03T09:00:00Z, gives the protocol's sample items.",
+ "account": "ana@example.com",
+ "password": "fake-app-password-1",
+ "folder": "Standup",
+ "validity": 7,
+ "messages": [
+  {
+   "uid": 4508,
+   "internaldate": "10-Nov-2026 12:00:00 +0000",
+   "raw": "From: Bo <bo@example.com>\r\nSubject: Old\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nBefore the window.\r\n"
+  },
+  {
+   "uid": 4509,
+   "internaldate": "19-Nov-2026 08:59:59 +0000",
+   "raw": "From: Bo <bo@example.com>\r\nSubject: Just before\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nOne second before since.\r\n"
+  },
+  {
+   "uid": 4510,
+   "internaldate": "01-Dec-2026 10:20:00 +0100",
+   "raw": "From: Bo <bo@example.com>\r\nTo: ana@example.com\r\nSubject: Re:  Plan for the week\r\nDate: Tue, 01 Dec 2026 10:20:00 +0100\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nBo drafts the plan.\r\n\r\n> earlier text\r\n"
+  },
+  {
+   "uid": 4511,
+   "internaldate": "01-Dec-2026 18:00:00 +0000",
+   "raw": "From: News <news@example.com>\r\nSubject: HTML only\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>No plain text part: skipped.</p>\r\n"
+  },
+  {
+   "uid": 4512,
+   "internaldate": "02-Dec-2026 14:00:00 +0000",
+   "raw": "From: Cy <cy@example.com>\r\nSubject: Stand-up 2026-12-02\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nDone: export.\r\nNext: Ana ships Friday.\r\n\r\n--b1\r\nContent-Type: application/pdf; name=\"plan.pdf\"\r\nContent-Disposition: attachment; filename=\"plan.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQK\r\n--b1--\r\n"
+  },
+  {
+   "uid": 4513,
+   "internaldate": "02-Dec-2026 15:00:00 +0000",
+   "pad_to": 70000,
+   "raw": "From: Bo <bo@example.com>\r\nSubject: Too big\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nOver 64 KiB: skipped.\r\n"
+  },
+  {
+   "uid": 4514,
+   "internaldate": "03-Dec-2026 09:30:00 +0000",
+   "raw": "From: Bo <bo@example.com>\r\nSubject: After until\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 7bit\r\n\r\nAfter the window.\r\n"
+  }
+ ]
+}

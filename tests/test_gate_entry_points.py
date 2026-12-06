@@ -66,8 +66,9 @@ class GateEntryNames(unittest.TestCase):
             with self.subTest(cmd=" ".join(argv)):
                 args = parser.parse_args(argv)
                 name = pm_gate.handler_name(args.func)
-                self.assertEqual(pm_gate.rule_for(args) is not None
-                                 or name in pm_gate.USER_ONLY, "R" in rule)
+                pm_or_user_only = pm_gate.rule_for(args) is not None or name in pm_gate.USER_ONLY
+                self.assertEqual(pm_or_user_only,
+                                 any(cell == "R" for who, cell in zip(WHO, rule) if who != "assistant"))
 
     def test_a_handler_outside_pmtool_keeps_its_name(self):
         ns = {"__name__": "__main__"}

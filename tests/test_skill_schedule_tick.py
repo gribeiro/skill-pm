@@ -710,6 +710,23 @@ class SpendTest(TickCase):
         self.assertEqual((status["charged_cents"], status["reserved_cents"]), (352, 0))
         self.assertNoLeftovers()
 
+    def test_stopping_a_waiting_run_settles_its_reservation(self):
+        self.job(commands=("skill ask", "skill done"))
+        self.schedule()
+        self.pm_lines(["skill", "ask", "--text", "Which list?"])
+        self.clock.wall += HOUR
+        (run_id,) = self.tick()["claimed"]
+        self.wait_state(run_id, ("waiting",))
+        self.assertIsNone(self.charged(run_id))
+        self.assertEqual(schedules.scheduler_status(self.conn)["scheduler"]["reserved_cents"], 100)
+
+        stopped = skill_runtime.stop(self.conn, "demo", run_id)
+        self.assertEqual((stopped["state"], stopped["reason"]), ("stopped", "user_stopped"))
+        status = schedules.scheduler_status(self.conn)["scheduler"]
+        self.assertEqual(status["reserved_cents"], 0)
+        self.assertIsNotNone(self.charged(run_id))
+        self.assertNoLeftovers()
+
     def test_reservations_across_projects_share_one_allowance(self):
         launches = self.no_launch()
         db.upsert_project(self.conn, "beta")

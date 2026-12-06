@@ -63,6 +63,8 @@ NEVER_STARTS = {
     # handler runs (docs/skill-board.md).
     ("POST", "skills/<project>/jobs/<slug>/run"):
         "loopback only: a device can never start a saved job run",
+    ("POST", "skills/<project>/jobs/<slug>/schedule/run-now"):
+        "loopback only: a device can never start a scheduled saved job run",
     ("POST", "skills/<project>/runs/<id>/answer"):
         "loopback only: a device can never resume a saved job run",
     # A saved job drafted from your words (pmtool/routes/skill_drafts.py):

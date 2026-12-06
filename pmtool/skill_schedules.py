@@ -322,6 +322,21 @@ def remove(conn, project, slug, revision):
         return {"schedule": None}
 
 
+def source_changed(conn, source_id):
+    """Invalidate the reviewed job revision and pending schedule claims."""
+    jobs = conn.execute(
+        "SELECT j.id, j.project FROM skill_jobs j JOIN skill_job_sources g"
+        " ON g.job_id = j.id AND g.project = j.project"
+        " WHERE g.source_id = ? AND j.deleted IS NULL", (source_id,)).fetchall()
+    when = now()
+    for job in jobs:
+        conn.execute("UPDATE skill_jobs SET revision=revision+1, updated=? WHERE id=?",
+                     (db.now(), job["id"]))
+        row = schedule_row(conn, job["id"])
+        if row is not None and row["state"] == "active":
+            _update(conn, job, row, when, next_due=None)
+
+
 def disable_deleted_job(conn, job):
     """Soft-deletion shares the definition's write transaction."""
     row = schedule_row(conn, job["id"])
