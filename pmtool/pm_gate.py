@@ -558,6 +558,37 @@ LEAD_SLOTS_FULL = ("`pm worker launch {slug}` is refused: squad {mine} "
                    "already runs {count} of its {max} workers ({busy}); "
                    "wait for one to end (pm worker wait --squad {mine})")
 
+# A Codex lead's cost cap (pmtool/lead_cost_cap.py, task
+# codex-lead-cost-cap): pm counts what the lead's run spent (its own
+# tokens at the registry's price plus the workers it launched) and refuses
+# its further worker launches at the cap; a worker whose cost pm can't
+# count is refused under a cap too; a capped launch on a model with no
+# price is refused (only the user may run it with no cost cap).
+LEAD_OVER_CAP = ("`pm worker launch {slug}` is refused: squad {mine}'s lead "
+                 "has spent {spent} of its {budget} budget this run (its own "
+                 "tokens and its workers' cost), so pm stops it and starts "
+                 "no more of its workers")
+LEAD_WORKER_UNPRICED = ("`pm worker launch {slug}` is refused: it would run "
+                        "on model {model}, whose cost pm can't count ({why}),"
+                        " and squad {mine}'s lead runs under a cost cap of "
+                        "{budget}; route the task to a priced model, or "
+                        "leave it for the PM")
+CAP_UNPRICED = ("squad {name} wasn't {verb}: its lead would run on Codex "
+                "model {model}, which has no price in the model registry, "
+                "so pm can't hold it to its cost cap of {budget}; set the "
+                "price with `pm model update {model} --option 'price="
+                "{{\"input\": N, \"cached_input\": N, \"output\": N}}'` (US "
+                "dollars per million tokens){tail}")
+CAP_UNPRICED_USER = (", or run it yourself in a terminal with --no-budget "
+                     "and --max-minutes N for no cost cap, stopped only at "
+                     "that time limit")
+CAP_UNPRICED_AGENT = (", or ask the user: only the user, at a terminal, may "
+                      "run it with no cost cap ({why})")
+CAP_UNPRICED_NO_LIMIT = ("squad {name} wasn't {verb}: model {model} has no "
+                         "price, so with --no-budget this Codex lead would "
+                         "have no cost cap, and that needs an explicit time "
+                         "limit too: pass --max-minutes N")
+
 
 def lead_worker_refusal(actor, slug, task_squad, busy=None,
                         max_workers=None, command="pm worker launch"):
