@@ -531,17 +531,24 @@ def _latest(conn, project):
 
 
 def _board_state(conn, project):
-    """``(_latest, _records)`` in one statement (the board polls the
-    squads: its reads have a statement budget, tests/test_batch_reads.py)."""
+    """``(_latest, _records, lead models)`` in one statement (the board
+    polls the squads: its reads have a statement budget,
+    tests/test_batch_reads.py); lead models: ``{squad: lead model}`` of
+    :func:`pmtool.squad_lead_codex.stored_all`, read with the records."""
     import json
-    latest, recs = {}, {}
+    from pmtool import squad_lead_codex as lc
+    latest, recs, lead_rows = {}, {}, []
     for kind, name, mx, value in conn.execute(
             "SELECT kind, json_extract(data, '$.squad'), MAX(id), NULL FROM"
             " events WHERE project = ? AND kind IN (?, %s) GROUP BY kind,"
             " json_extract(data, '$.squad') UNION ALL SELECT NULL, key, NULL,"
             " value FROM prefs WHERE scope = 'project' AND project = ? AND"
-            " key LIKE ?" % ",".join("?" * len(LEAD_KINDS)),
-            (project, KIND) + LEAD_KINDS + (project, _key("") + "%")):
+            " (key LIKE ? OR key LIKE ?)" % ",".join("?" * len(LEAD_KINDS)),
+            (project, KIND) + LEAD_KINDS + (project, _key("") + "%",
+                                            lc.LIKE)):
+        if kind is None and lc.is_key(name):
+            lead_rows.append((name, value))
+            continue
         if kind is None:
             try:
                 recs[name] = json.loads(value)
@@ -554,7 +561,7 @@ def _board_state(conn, project):
         else:
             lead = max(lead, mx)
         latest[name] = (board, lead)
-    return latest, recs
+    return latest, recs, lc.parse_all(lead_rows)
 
 
 _UNREAD = object()
@@ -699,16 +706,17 @@ def decorate(conn, project, rows, client=None):
     from pmtool import lan_rules
     may = client is None or lan_rules.allowed(client, "squad_start")
     try:
-        latest, recs = _board_state(conn, project)
+        latest, recs, settings = _board_state(conn, project)
     except Exception:  # noqa: BLE001
-        latest, recs = {}, None
+        latest, recs, settings = {}, None, None
     # The host and model each lead runs on, its log and cost, and the
-    # lead-model setting (pmtool/squad_lead_codex.py): two statements.
+    # lead-model setting (pmtool/squad_lead_codex.py): one statement (the
+    # registry; the settings came with the board state above).
     try:
         from pmtool import squad_lead_codex
         leads = squad_lead_codex.summaries(conn, project, [
             dict(r["squad"], project=project) for r in rows
-            if not r.get("supervisor") and r.get("squad")])
+            if not r.get("supervisor") and r.get("squad")], settings)
     except Exception:  # noqa: BLE001
         leads = {}
     for row in rows:

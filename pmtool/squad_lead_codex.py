@@ -74,17 +74,32 @@ def stored(conn, project, squad):
     return None if row is None else _value(row[0])
 
 
-def stored_all(conn, project):
-    """``{squad: lead model}`` for every squad of ``project`` with a
-    setting, in one statement (the board reads every squad's)."""
+LIKE = PREFIX + "%" + SUFFIX  # every squad's lead-model pref
+
+
+def is_key(k):
+    """Whether prefs key ``k`` is a squad's lead-model setting."""
+    return isinstance(k, str) and k.startswith(PREFIX) and \
+        k.endswith(SUFFIX) and len(k) > len(PREFIX) + len(SUFFIX)
+
+
+def parse_all(rows):
+    """``{squad: lead model}`` from ``(key, value)`` prefs rows."""
     out = {}
-    for k, v in conn.execute(
-            "SELECT key, value FROM prefs WHERE scope = 'project' AND"
-            " project = ? AND key LIKE 'squad.%.lead_model'", (project,)):
+    for k, v in rows:
         name, value = k[len(PREFIX):-len(SUFFIX)], _value(v)
         if name and value:
             out[name] = value
     return out
+
+
+def stored_all(conn, project):
+    """``{squad: lead model}`` for every squad of ``project`` with a
+    setting, in one statement (the board reads every squad's with its
+    other squad state: pmtool/squad_actions.py, _board_state)."""
+    return parse_all(conn.execute(
+        "SELECT key, value FROM prefs WHERE scope = 'project' AND"
+        " project = ? AND key LIKE ?", (project, LIKE)))
 
 
 def set_lead_model(conn, project, squad, name):
@@ -431,12 +446,14 @@ def summary(conn, project, sq, st, setting=None, models=None):
     return out
 
 
-def summaries(conn, project, sqs):
+def summaries(conn, project, sqs, settings=None):
     """:func:`summary` for each squad of ``sqs``, ``{name: ...}``: two
-    statements whatever their number (the settings, the registry)."""
+    statements whatever their number (the settings, the registry), one
+    when ``settings`` (:func:`stored_all`) was read already."""
     from pmtool import models as mstore
     from pmtool import squad_runtime as sr
-    settings = stored_all(conn, project)
+    if settings is None:
+        settings = stored_all(conn, project)
     models = {m["name"]: m for m in mstore.list_models(conn)}
     choices = [{"name": n, "host": host_of_row(m),
                 "label": HOST_LABELS[host_of_row(m)]}

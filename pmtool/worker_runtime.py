@@ -725,6 +725,13 @@ def cmd_launch(ctx, args):
     # worktree's code (pmtool/agent_guard.py).
     from pmtool import agent_guard
     exe = agent_guard.which(argv0, explicit_var(m, kind))
+    if lead is not None and not lead.get("squad"):
+        # A lead with no PM_SQUAD never starts a worker; refused here,
+        # after the agent guard, so its refusal of an agent's own
+        # PM_ALLOW_REAL_AGENT=1 is the one said (_lead_check).
+        from pmtool import pm_gate
+        raise cli.PMError(pm_gate.lead_worker_refusal(lead, slug,
+                                                      t.get("squad")))
     if exe is None:
         raise cli.PMError("runner executable %r not found on PATH (model "
                           "%s, runner %s)" % (argv0, m["name"], kind))
@@ -832,11 +839,18 @@ def _lead_check(ctx, t, dry_run=False):
     """For a squad lead (:func:`pmtool.hosts.detect`): refuse a task
     outside its squad, or a launch past the squad's ``max_workers``
     (:func:`pmtool.pm_gate.lead_worker_refusal`); returns the lead's actor
-    (checked again under the launch claim), or None for anyone else."""
+    (checked again under the launch claim), or None for anyone else.
+
+    A lead with no ``PM_SQUAD`` is refused by a dry run here, and by a
+    real launch in :func:`cmd_launch` just after the agent guard
+    (``agent_guard.which``): the guard's refusal of an agent that set
+    ``PM_ALLOW_REAL_AGENT=1`` itself must not be pre-empted."""
     from pmtool import hosts, pm_gate
     if hosts.role_of() != "lead":
         return None
     actor = hosts.detect()
+    if not actor.get("squad") and not dry_run:
+        return actor
     why = pm_gate.lead_worker_refusal(actor, t["slug"], t.get("squad"))
     if why is None and not dry_run:
         why = lead_slots_refusal(ctx.conn, ctx.project, actor, t["slug"])

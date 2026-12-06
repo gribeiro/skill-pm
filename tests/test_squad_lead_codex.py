@@ -409,8 +409,16 @@ class CodexLeadWorkersTest(CodexBase):
         self.assertIn("task other belongs to the supervisor (no squad), and "
                       "this squad lead runs workers only for squad api's "
                       "tasks", err)
+        # A lead with no PM_SQUAD: refused just before the claim, after
+        # the agent guard has spoken (a model it could otherwise start).
         rc, out, err = self.run_as({"PM_AGENT": "1"}, "worker", "launch",
-                                   "t1", "--brief", self.brief)
+                                   "t1", "--brief", self.brief, "--model",
+                                   "sol")
+        self.assertEqual(rc, 2)
+        self.assertIn("this squad lead has no PM_SQUAD", err)
+        # A dry run is refused up front.
+        rc, out, err = self.run_as({"PM_AGENT": "1"}, "worker", "launch",
+                                   "t1", "--brief", self.brief, "--dry-run")
         self.assertEqual(rc, 2)
         self.assertIn("this squad lead has no PM_SQUAD", err)
         self.assertEqual(self.worker_records(), [])
