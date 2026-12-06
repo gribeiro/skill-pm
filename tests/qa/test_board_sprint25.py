@@ -1,17 +1,22 @@
 """Sprint 25 board journeys using the board_shots Chrome/CDP client."""
 
+import contextlib
 from contextlib import ExitStack
 import itertools
 import json
 import os
+import sys
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
-from pmtool import db, model_registry, needs_ask, routing, runs
+from pmtool import db, model_registry, model_slots, needs_ask, routing, runs
 from scripts.qa.board_qa import Board, ROOT, THEMES, WIDTHS, chrome_path
+from tests.qa.test_cli_sprint25 import MODEL, Sprint25Fixture
 
 SOL = "gpt-6.2-sol"
 MATRIX = tuple(itertools.product(WIDTHS, THEMES))
@@ -135,6 +140,193 @@ class Sprint25Board(unittest.TestCase):
         for measurement in measurements.values():
             self.assertAlmostEqual(measurement["model_y"], measurement["runner_y"], delta=1)
 
+    def test_display_hides_only_run_badges_in_the_viewport_matrix(self):
+        b = self.board
+        cards = ("explicit", "missing-runner", "ordinary")
+        heights = "[...document.querySelectorAll('.card')].map(c => [c.dataset.slug, c.offsetHeight])"
+        badge = b.card_sel("explicit", part=".run-chip.running")
+        for width, theme in MATRIX:
+            with self.subTest(width=width, theme=theme):
+                b.open(width=width, theme=theme)
+                b.wait("!!document.querySelector(" + json.dumps(badge) + ")")
+                self.assertTrue(b.visible(badge))
+                before = b.js(heights)
+                display = "#display-btn"
+                if not b.visible(display):
+                    b.click("#filters-toggle")
+                b.click(display)
+                b.click("#display-f-runs")
+                b.wait("document.querySelector('#board').dataset.hide?.split(' ').includes('runs')")
+                self.assertFalse(b.visible(badge))
+                self.assertEqual([b.visible(b.card_sel(slug, part=".route-chip"))
+                                  for slug in cards], [True, True, False])
+                self.assertTrue(b.visible(b.card_sel("missing-runner", part=".route-chip.failed")))
+                self.assertEqual(b.js(heights), before)
+                b.key("Escape")
+                if width == 390 and b.visible("#filters-toggle"):
+                    b.key("Escape")
+                b.into_view(b.card_sel("explicit"))
+                b.shot(f"display-hidden-{width}-{theme}")
+                if not b.visible("#display-f-runs"):
+                    if not b.visible(display):
+                        b.click("#filters-toggle")
+                    b.click(display)
+                b.click("#display-f-runs")
+                b.wait("!document.querySelector('#board').dataset.hide?.split(' ').includes('runs')")
+
+    def test_idle_pool_rows_show_the_shared_pool_first(self):
+        b = self.board
+        with contextlib.closing(db.connect(b.db_path)) as conn:
+            db.add_sprint(conn, P, "Pool QA")
+            db.start_sprint(conn, P, "Pool QA")
+            db.add_task(conn, P, "pool-shared", "Ready shared task", sprint="Pool QA")
+            db.add_task(conn, P, "pool-named", "Ready Codex task",
+                        sprint="Pool QA", model=SOL)
+            model_slots.set_count(conn, P, SOL, 2)
+        for width, theme in itertools.product((390, 1440), THEMES):
+            with self.subTest(width=width, theme=theme):
+                b.open(width=width, theme=theme)
+                b.wait("document.querySelectorAll('#idle-slots:not([hidden]) .idle-slots-count').length === 2")
+                rows = b.js("""[...document.querySelectorAll('#idle-slots .idle-slots-count')]
+                    .map(row => [row.textContent, row.getBoundingClientRect().right])""")
+                self.assertIn("shared worker slots free, 1 task ready", rows[0][0])
+                self.assertIn(f"{SOL} worker slots free, 1 task ready for it", rows[1][0])
+                self.assertTrue(all(right <= width for _, right in rows), rows)
+                self.no_overflow()
+                b.into_view("#idle-slots")
+                b.shot(f"idle-pools-{width}-{theme}")
+        with contextlib.closing(db.connect(b.db_path)) as conn:
+            model_slots.set_count(conn, P, SOL, None)
+        b.reload()
+        b.wait("document.querySelectorAll('#idle-slots .idle-slots-count').length === 1")
+        self.assertRegex(b.text("#idle-slots .idle-slots-count"),
+                         r"\d of 3 worker slots free, 2 tasks ready")
+
+    def test_show_all_exposes_the_last_question_and_choices(self):
+        b = self.board
+        with contextlib.closing(db.connect(b.db_path)) as conn:
+            for i in range(8):
+                slug = f"show-all-{i}"
+                db.add_task(conn, P, slug, f"QA question {i}")
+                needs_ask.ask(conn, P, slug, {"questions": [{
+                    "question": f"Which layout for slot {i}?",
+                    "header": "Layout",
+                    "options": [{"label": "Compact", "description": "Use fewer lines"},
+                                {"label": "Expanded", "description": "Use more lines"}],
+                }]})
+        row = "#needs-list > li:last-child"
+        b.cdp.call("Page.addScriptToEvaluateOnNewDocument",
+                   source="sessionStorage.removeItem('pm-needs-expanded')")
+        for width, theme in itertools.product((390, 1024), THEMES):
+            with self.subTest(width=width, theme=theme):
+                b.open(width=width, theme=theme)
+                self.tab_to("#needs-more")
+                b.key("Enter")
+                b.wait("!!document.querySelector('#needs-more[aria-expanded=true]')")
+                b.click("#needs-list > li:nth-last-child(2) .needs-choice")
+                b.wait("!!document.querySelector('#needs-list li.is-open form')")
+                b.js(f"document.querySelector('{row}').scrollIntoView({{block:'end'}})")
+                b.settle()
+                geometry = b.js(f"""(() => {{
+                    const row = document.querySelector('{row}');
+                    const list = row.parentElement;
+                    const r = row.getBoundingClientRect();
+                    const clip = list.getBoundingClientRect();
+                    const strip = list.closest('.needs-strip').getBoundingClientRect();
+                    const top = Math.max(0, clip.top, strip.top);
+                    const bottom = Math.min(innerHeight, strip.bottom,
+                        getComputedStyle(list).overflowY === 'visible'
+                            ? clip.bottom : clip.top + list.clientHeight);
+                    return [r.top, r.bottom, top, bottom];
+                }})()""")
+                top, bottom, visible_top, visible_bottom = geometry
+                self.assertGreaterEqual(top + 1, visible_top, geometry)
+                self.assertLessEqual(bottom, visible_bottom + 1, geometry)
+                self.assertTrue(b.js(f"""[...document.querySelectorAll('{row} .needs-choice')]
+                    .every(button => {{
+                        const r = button.getBoundingClientRect();
+                        return button.contains(document.elementFromPoint(
+                            r.x + r.width / 2, r.y + r.height / 2));
+                    }})"""))
+                self.no_overflow()
+                b.shot(f"needs-last-{width}-{theme}")
+
+    def test_codex_model_form_by_keyboard(self):
+        b = self.board
+        fake = b.tmp / "bin/codex"
+        calls = b.tmp / "model-calls"
+        calls.touch()
+        fake.write_text(f"""#!{sys.executable}
+import json, sys
+args = sys.argv[1:]
+with open({str(calls)!r}, "a") as log:
+    log.write(json.dumps(args) + "\\n")
+if args == ["--version"]:
+    print("codex-cli 0.0.0-qa")
+elif args == ["login", "status"]:
+    print("Logged in using ChatGPT")
+elif args[:2] == ["debug", "models"]:
+    print(json.dumps({{"models": [{{"slug": "qa-board-model", "display_name": "QA Board Model",
+        "visibility": "list", "supported_in_api": True, "priority": 1}}]}}))
+else:
+    sys.exit(97)
+""")
+        for width, theme in itertools.product((390, 1440), THEMES):
+            with self.subTest(width=width, theme=theme):
+                name = f"qa-default-{width}-{theme}"
+                b.open("/settings/models", width=width, theme=theme)
+                b.wait("!!document.querySelector('#model-add')")
+                self.tab_to("#model-add")
+                b.key("Enter")
+                b.wait("document.activeElement.name === 'mf-provider'")
+                b.key("ArrowRight")
+                b.key("ArrowRight")
+                self.assertTrue(b.js("document.activeElement.value === 'codex'"))
+                self.assertIn("Codex (the codex program)", b.text(".model-form"))
+                self.assertIn("full file and network access", b.text(".mf-codex-note"))
+                self.assertFalse(b.js("document.querySelector('#mf-model_id').required"))
+                b.shot(f"codex-form-{width}-{theme}")
+                self.tab_to("#mf-name")
+                b.type(name)
+                self.tab_to('[data-field="model_id"] button:last-of-type')
+                self.assertEqual(b.active()["text"], "Find Codex's models")
+                b.key("Enter")
+                b.wait("document.querySelector('.mf-codex-list')?.textContent.includes('QA Board Model')")
+                b.into_view(".mf-codex-list")
+                b.shot(f"codex-found-{width}-{theme}")
+                if width == 390 and theme == "light":
+                    self.tab_to(".mf-codex-find > button")
+                    b.key("Enter")
+                    b.wait("!!document.querySelector('.mf-codex-confirm')")
+                    self.assertEqual(b.active()["text"], "Cancel")
+                    status, _ = b.api("GET", "/api/models/qa-board-model")
+                    self.assertEqual(status, 404)
+                    b.key("Tab")
+                    self.assertEqual(b.active()["text"], "Register 1 model")
+                    b.key("Enter")
+                    b.wait("document.querySelector('.mf-codex-status')?.textContent.startsWith('Registered')")
+                    rc, row = b.api("GET", "/api/models/qa-board-model")
+                    self.assertEqual(rc, 200, row)
+                    self.assertEqual(row["runner"], "codex")
+                self.tab_to(".mf-actions .primary")
+                b.key("Enter")
+                b.wait(f"document.querySelector('.model-result')?.textContent.includes('Added {name}')")
+                rc, row = b.api("GET", f"/api/models/{name}")
+                self.assertEqual(rc, 200, row)
+                self.assertEqual((row["runner"], row["model_id"]), ("codex", ""))
+                self.tab_to(".mf-actions button:first-of-type")
+                self.assertEqual(b.active()["text"], "Test")
+                b.key("Enter")
+                b.wait("document.querySelector('.model-result')?.textContent.includes('logged in')")
+                self.assertIn("Codex uses its default", b.text(".model-result"))
+                self.no_overflow()
+                b.shot(f"codex-tested-{width}-{theme}")
+        commands = [json.loads(line) for line in calls.read_text().splitlines()]
+        self.assertIn(["--version"], commands)
+        self.assertIn(["login", "status"], commands)
+        self.assertTrue(any(argv[:2] == ["debug", "models"] for argv in commands))
+        self.assertFalse(any("exec" in argv for argv in commands))
+
     def test_receipts_fold_by_keyboard_and_survive_reload(self):
         b = self.board
         toggle = ".needs-sent-toggle"
@@ -225,3 +417,87 @@ class Sprint25Board(unittest.TestCase):
         b.wait(f"!!document.querySelector({json.dumps(blog_card)})")
         self.assertTrue(b.visible(blog_card))
         b.shot("projects-restored-1024-light")
+
+
+@unittest.skipUnless(os.getenv("PM_BROWSER_TESTS") == "1" and chrome_path(),
+                     "set PM_BROWSER_TESTS=1 with Chrome installed")
+class Sprint25WorkerFailureBoard(Sprint25Fixture):
+    def test_last_runner_error_is_quoted_on_the_board_and_in_worker_ps(self):
+        cases = {
+            "codex-turn": ("codex", [
+                {"type": "error", "message": "QA earlier failure"},
+                {"type": "turn.failed", "error": {"message": "QA latest <em>failure</em>\nmore detail"}},
+            ]),
+            "codex-error": ("codex", [
+                {"type": "turn.failed", "error": {"message": "QA earlier failure"}},
+                {"type": "error", "message": "QA latest <em>failure</em>\nmore detail"},
+            ]),
+            "claude-error": ("claude", [
+                {"type": "result", "is_error": True, "result": "QA earlier failure"},
+                {"type": "result", "is_error": True, "result": "QA latest <em>failure</em>\nmore detail"},
+            ]),
+            "command-error": ("command", [
+                "QA earlier failure", "Error: QA latest <em>failure</em> more detail",
+            ]),
+        }
+        expected = {}
+        self.model()
+        self.pm("model", "add", "qa-claude", "--provider", "anthropic",
+                "--runner", "claude", "--model-id", "opus")
+        binary = self.fake.with_name("qa-command")
+        self.pm("model", "add", "qa-command", "--provider", "anthropic",
+                "--runner", "command", "--model-id", "qa-shell",
+                "--option", "command=" + json.dumps([str(binary)]))
+        for slug, (runner, lines) in cases.items():
+            with self.subTest(slug=slug):
+                payload = "\n".join(line if isinstance(line, str) else json.dumps(line)
+                                    for line in lines)
+                runner_bin = self.fake.with_name(runner if runner != "command" else "qa-command")
+                runner_bin.write_text(f"""#!{sys.executable}
+import sys
+if sys.argv[1:] == ["login", "status"]:
+    print("Logged in using ChatGPT")
+elif sys.argv[1:] == ["--version"]:
+    print("codex-cli 0.0.0-qa")
+else:
+    print({payload!r})
+    sys.exit(1)
+""")
+                runner_bin.chmod(0o755)
+                self.add(slug)
+                model = MODEL if runner == "codex" else f"qa-{runner}"
+                self.launch(slug, model, env={"PM_CLAUDE_BIN": str(runner_bin)})
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    run, = self.j("run", "list", slug)["runs"]
+                    if run["finished"]:
+                        break
+                    time.sleep(0.05)
+                error = "QA latest <em>failure</em> more detail"
+                if runner == "command":
+                    error = "Error: " + error
+                expected[slug] = f'"{error}"'
+                self.assertIn(expected[slug], self.pm("worker", "ps").stdout)
+                run, = self.j("run", "list", slug)["runs"]
+                self.assertEqual(run["outcome"], "failed")
+                self.assertIn(expected[slug], run["verdict"])
+                self.assertNotIn("QA earlier failure", run["verdict"])
+                self.assertNotIn("\n", run["verdict"])
+
+        def worker_data(conn):
+            with contextlib.closing(sqlite3.connect(self.db)) as source:
+                source.backup(conn)
+
+        with mock.patch.dict(os.environ, {"HOME": self.env["HOME"], "PM_SECRETS": "file"}):
+            with Board(offline=True, seed_fn=worker_data,
+                       shots=os.environ.get("QA_SHOTS_DIR")) as board:
+                for slug, quotation in expected.items():
+                    with self.subTest(card=slug):
+                        board.open(project="qa", width=1440)
+                        board.click(board.card_sel(slug, "qa"))
+                        row = "#detail-runs tbody tr"
+                        board.wait(f"!!document.querySelector('{row} .verdict')")
+                        self.assertIn(quotation, board.text(row + " .verdict"))
+                        self.assertFalse(board.visible(row + " .verdict em"))
+                        board.into_view(row)
+                        board.shot("worker-" + slug)
