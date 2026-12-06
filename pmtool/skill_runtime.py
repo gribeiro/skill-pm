@@ -69,6 +69,7 @@ KILL_WAIT = 5.0             # seconds to wait for the group after SIGKILL
 LOST_GROUP_S = 60           # a dead wrapper's group that lingers this long
 SCRATCH_KEEP_S = 24 * 3600  # terminal scratch kept for wake observers
 MAX_TURNS = 40              # claude turns per segment
+STREAM_BYTES = 64 << 20     # a source job's protocol stream (skill_source_run)
 LINE_BYTES = 16 << 10       # largest stdout line parsed for usage
 DIAG_BYTES = 240
 TOOLS = ("Read", "Write", "Edit", "Glob", "Grep", "Bash")
