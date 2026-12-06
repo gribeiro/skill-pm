@@ -16,11 +16,11 @@ import json
 import os
 import subprocess
 import sys
-import time
 import unittest
 from unittest import mock
 
 from pmtool import agent_guard
+from tests import serve_procs
 from tests.test_host_trial import TrialCase, report
 
 FAKE = r'''#!/bin/sh
@@ -153,18 +153,27 @@ class TrialRealAgentLaunchTest(RealAgentCase):
                       "session can start real, paid agents from this "
                       "trial", out)
         brief = self.task3(trial)
+        self.addCleanup(serve_procs.stop_in, trial)
         proc = self.pm(trial, "worker", "launch", "textkit-cli", "--brief",
-                       brief, "--json")
+                       brief, "--max-minutes", "1", "--json")
+        pid = json.loads(proc.stdout)["pid"]
+        watchdog = serve_procs.proc_watch()
+        watch = watchdog.watch(pid, label="host trial worker", deadline_s=60)
+        if watch is not None:
+            self.addCleanup(watch.wait, timeout=10)
+            self.addCleanup(watchdog.release, watch)
         self.assertIn("pm: the host trial in %s was prepared with "
                       "--allow-real-agent: starting the real %s outside "
                       "your real setup" % (trial, os.path.join(
                           self.fakes, "codex")), proc.stderr)
-        for _ in range(200):
-            ps = self.workers(trial)
-            if ps and ps[0]["status"] != "running":
-                break
-            time.sleep(0.1)
-        self.assertEqual(ps[0]["status"], "exited", ps)
+        # The exit record precedes the completion callback. Wait for the
+        # worker group, then for the wrapper's watchdog in its own group.
+        if watch is not None:
+            watch.wait(timeout=30)
+        self.assertEqual(serve_procs.settle([trial], wait=30,
+                                          any_command=True), [])
+        workers = self.workers(trial)
+        self.assertEqual([w["status"] for w in workers], ["exited"], workers)
         with open(self.ran) as f:
             self.assertEqual(f.read(), "ran\n")
         self.assert_no_host_started()
