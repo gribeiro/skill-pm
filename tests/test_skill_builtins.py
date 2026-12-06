@@ -15,6 +15,7 @@ from tests.test_skill_commands import GateCase
 SORT = "builtin-sort-triage"
 STATUS = "builtin-sprint-status"
 TIDY = "builtin-tidy-knowledge"
+STANDUP = "builtin-stand-up"
 
 
 class ShippedSkillJobsTest(SkillRunCase):
@@ -53,7 +54,7 @@ class ShippedSkillJobsTest(SkillRunCase):
             self.assertTrue(link["available"], link)
             self.assertEqual(events[link["event_id"]]["skill_run"], run["id"])
 
-    def test_clean_project_has_exactly_three_recipes(self):
+    def test_clean_project_has_the_shipped_recipes(self):
         expected = {
             SORT: ("Sort new triage items",
                    "Turn clear findings into backlog tasks and link clear duplicates.",
@@ -65,6 +66,9 @@ class ShippedSkillJobsTest(SkillRunCase):
             TIDY: ("Tidy the knowledge base",
                    "Clarify short summaries and flag entries that may overlap.",
                    ["kb edit", "kb list", "kb show"]),
+            STANDUP: ("Read the last stand-up",
+                      "Save a short recap and file the agreed next actions in Triage.",
+                      ["kb add", "triage add"]),
         }
         jobs = self.pj("skill", "list")["jobs"]
         self.assertEqual([j["slug"] for j in jobs], list(expected))
@@ -72,8 +76,11 @@ class ShippedSkillJobsTest(SkillRunCase):
             slug = job["slug"]
             title, description, commands = expected[slug]
             self.assertEqual((job["title"], job["description"]), (title, description))
-            self.assertEqual(job["commands"], sorted(commands + [
-                "skill ask", "skill done"]))
+            allowed = commands + ["skill done"]
+            if slug != STANDUP:
+                allowed.append("skill ask")
+            self.assertEqual(job["commands"], sorted(allowed))
+            self.assertEqual(job["source_ids"], [])
             self.assertEqual(job["builtin"], {
                 "key": slug.removeprefix("builtin-"), "version": 1,
                 "customized": False, "available_version": 1,
@@ -82,7 +89,8 @@ class ShippedSkillJobsTest(SkillRunCase):
             self.assertEqual((job["read_folders"], job["write_folders"]), ([], []))
             for field in ("id", "model", "budget_cents", "created", "updated"):
                 self.assertIsNone(job[field])
-            self.assertEqual(job["run_disabled_reason"], "Choose an available model.")
+            reason = "Choose a notes or mail source." if slug == STANDUP else "Choose an available model."
+            self.assertEqual(job["run_disabled_reason"], reason)
         self.assertEqual(self.conn.execute("SELECT count(*) FROM skill_jobs").fetchone()[0],
                          0)
 

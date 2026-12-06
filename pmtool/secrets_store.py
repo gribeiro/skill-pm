@@ -139,6 +139,8 @@ def _warn(msg):
 # ---------------------------------------------------------------- file
 
 class FileBackend:
+    _check_name = staticmethod(check_name)
+    _check_key = staticmethod(check_key)
     backend_name = "file"
 
     def __init__(self, path):
@@ -249,19 +251,19 @@ class FileBackend:
             os.close(lock)
 
     def set_key(self, name, key):
-        check_name(name)
-        key = check_key(key)
+        self._check_name(name)
+        key = self._check_key(key)
         self._update(lambda keys: keys.__setitem__(name, key))
 
     def get_key(self, name):
-        check_name(name)
+        self._check_name(name)
         return self._read().get(name)
 
     def has_key(self, name):
         return self.get_key(name) is not None
 
     def delete_key(self, name):
-        check_name(name)
+        self._check_name(name)
         if not os.path.exists(self.path):
             return False
         return self._update(lambda keys: keys.pop(name, None) is not None)
@@ -276,6 +278,8 @@ def _quote(arg):
 
 
 class KeychainBackend:
+    _check_name = staticmethod(check_name)
+    _check_key = staticmethod(check_key)
     backend_name = "keychain"
 
     def __init__(self, security=None, service=SERVICE):
@@ -306,11 +310,11 @@ class KeychainBackend:
                               % (self.security, e.strerror)) from None
 
     def _ids(self, name):
-        return ["-a", check_name(name), "-s", self.service]
+        return ["-a", self._check_name(name), "-s", self.service]
 
     def set_key(self, name, key):
-        check_name(name)
-        key = check_key(key)
+        self._check_name(name)
+        key = self._check_key(key)
         # ``security -i`` reads commands from stdin, so the key never
         # appears in argv. It exits 0 even when a command fails and reports
         # "<command>: returned N" on stderr instead.
