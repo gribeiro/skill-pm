@@ -265,7 +265,9 @@ class SkillBoardDefinitionsInChrome(unittest.TestCase):
         stale = "#skills-editor-error"
         b.wait("document.querySelector(%r).textContent === %r" % (stale, skills.STALE))
         self.assertEqual(b.js("document.querySelector(%r).value" % TITLE), "Unsaved review")
-        self.tap(".skills-dialog button:not([type=submit]):not(.row button)")
+        reload = ".skills-editor-footer > button:not([hidden])"
+        self.assertEqual(b.js("document.querySelector(%r).textContent" % reload), "Reload saved job")
+        self.tap(reload)
         b.wait("document.querySelector(%r).value === 'External sprint review'" % TITLE)
         self.assert_focus(TITLE)
         b.key("Escape")
