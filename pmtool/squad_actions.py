@@ -619,8 +619,8 @@ def controls(sq, row, project, may=True, conn=None):
            "cap": None, "type_refusal": type_refusal(sq["name"],
                                                      row.get("type"))}
     if out["type_refusal"]:
-        # The launch would refuse it (squad_type_use.for_launch): said
-        # before the click. The routes still refuse it themselves.
+        # Show the type problem before the click. Launch still checks
+        # the type in its own checkout.
         out["can_start"] = out["can_resume"] = False
     cap = row.get("stop_reason") if not alive else None
     if cap in squad_reach.CAP_TEXT:
@@ -666,18 +666,14 @@ def type_refusal(name, t):
     ``type``, :func:`pmtool.squad_type_use.summary`), else None: ``type``
     when pm can't use it (not accepted, changed since, broken; ``why`` is
     its ``problem``), ``grant`` when it asks for a tool the squad wasn't
-    granted (``missing``). A type the board can't see (a repository's own
-    file: the board has no checkout) is not counted: the launch, run in
-    the checkout, may find it. Nothing is read: the row has it all."""
+    granted (``missing``), and ``type_unknown`` when the board cannot
+    check the repository. Nothing is read: the row has it all."""
     from pmtool import squad_grants
     if not t:
         return None
-    if not t.get("usable"):
-        if not t.get("digest") and (t.get("problem") or "").startswith(
-                "no squad type "):
-            return None
-        return {"reason": "type", "missing": [],
-                "why": t.get("problem") or "pm can't use its type"}
+    if t.get("usable") is not True:
+        return {"reason": "type_unknown" if t.get("usable") is None else "type",
+                "missing": [], "why": t.get("problem") or "pm can't use its type"}
     missing = list(((t.get("grants") or {}).get("missing")) or [])
     if missing:
         return {"reason": "grant", "missing": missing,

@@ -18,6 +18,7 @@ project or squad is a 404; a field the route doesn't take is a 400."""
 
 from pmtool import db, lan_rules, model_api, squad_actions as sa, squads
 from pmtool.routes import HTTPError, route
+from pmtool.routes.squads import board_rows
 
 WAIT_S = 1.0   # how long a request waits for a quick answer
 
@@ -48,7 +49,7 @@ def _message(body):
 
 
 def _row(req, project, name):
-    rows = [r for r in squads.board_rows(req.conn, project, archived=True)
+    rows = [r for r in board_rows(req, project, archived=True)
             if r["name"] == name]
     return sa.decorate(req.conn, project, rows, client=req)[0] \
         if rows else None

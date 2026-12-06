@@ -1,0 +1,5 @@
+@media (max-width: 640px) {
+  /* Keep progress on the left, where it can wrap clear of the button
+     when a long description puts the footer at the bottom of the screen. */
+  .rm-item.is-planned .rm-foot .rm-meta { max-inline-size: 50%; }
+}

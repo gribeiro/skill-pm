@@ -513,6 +513,7 @@ COMMANDS = [
     (["skill", "answer", "1", "--file", "missing.json"], "ARRRRR"),
     (["skill", "history"], "AAAAAA"),
     (["skill", "result", "1"], "AAAAAA"),
+    (["skill", "undo", "1"], "ARRRRR"),
     (["skill", "schedule", "show", "missing"], "AAAAAA"),
     (["skill", "schedule", "history", "missing"], "AAAAAA"),
     (["skill", "schedule", "status"], "AAAAAA"),
@@ -528,17 +529,30 @@ COMMANDS = [
     (["skill", "schedule", "pause-all", "--revision", "1"], "ARRRRR"),
     (["skill", "schedule", "resume-all", "--revision", "1"], "ARRRRR"),
     (["skill", "schedule", "limit", "501", "--revision", "1"], "ARRRRR"),
+    (["skill", "schedule", "tick"], "ARRRRR"),
+    (["skill", "schedule", "install"], "ARRRRR"),
+    (["skill", "schedule", "stop"], "ARRRRR"),
+    (["skill", "schedule", "start"], "ARRRRR"),
+    (["skill", "schedule", "uninstall"], "ARRRRR"),
     (["skill", "draft", "start", "x"], "ARRRRR"),
     (["skill", "draft", "answer", "1", "--data", "[]"], "ARRRRR"),
     (["skill", "draft", "save", "1"], "ARRRRR"),
     (["skill", "draft", "cancel", "1"], "ARRRRR"),
     (["skill", "draft", "retry", "1"], "ARRRRR"),
     (["skill", "draft", "discard", "1"], "ARRRRR"),
-    (["skill", "schedule", "tick"], "ARRRRR"),
-    (["skill", "schedule", "install"], "ARRRRR"),
-    (["skill", "schedule", "stop"], "ARRRRR"),
-    (["skill", "schedule", "start"], "ARRRRR"),
-    (["skill", "schedule", "uninstall"], "ARRRRR"),
+    (["source", "list"], "AAAAAA"),
+    (["source", "status", "missing"], "AAAAAA"),
+    (["source", "show", "missing"], "AAAAAA"),
+    (["source", "add-folder", "missing", "/missing", "--content", "notes"], "AARRRR"),
+    (["source", "pause", "missing"], "AARRRR"),
+    (["source", "resume", "missing"], "AARRRR"),
+    (["source", "remove", "missing"], "AARRRR"),
+    (["source", "check-output", "--from", "missing", "--mode", "fetch",
+      "--file", "missing.json"], "AAAAAA"),
+    (["source", "secret", "fixture", "password"], "ARRRRR"),
+    (["source", "propose", "fixture", "--from", "missing"], "AAAAAR"),
+    (["source", "approve", "missing", "0123456789ab"], "AARRRR"),
+    (["source", "try", "missing"], "ARRRRR"),
     # not PM-only: everyone
     (["route", "rule", "list"], "AAAAAA"),
     (["project", "slots"], "AAAAAA"),
@@ -547,10 +561,11 @@ COMMANDS = [
     (["status"], "AAAAAA"),
     (["request", "result", "1", "--data", "{}"], "AAAAAA"),
     (["task", "list"], "AAAAAA"),
+    (["qa", "delivered"], "AAAAAA"),
 ]
 WHO = ("user", "pm", "other", "lead", "worker", "assistant")
 GATE_WORDS = ("is for the PM", "merges only into", "into the base branch is "
-              "for the PM", pm_gate.USER_ONLY_TEXT, pm_gate.TUI_USER_ONLY_TEXT)
+              "for the PM", *pm_gate.FIXED_REFUSALS)
 
 
 class WhoMayRun(Base):
@@ -584,10 +599,13 @@ class WhoMayRun(Base):
         for argv, rule in COMMANDS:
             args = parser.parse_args(argv)
             name = pm_gate.handler_name(args.func)
-            restricted = pm_gate.rule_for(args) is not None or name in pm_gate.USER_ONLY
-            if restricted:
+            pm_or_user_only = pm_gate.rule_for(args) is not None or name in pm_gate.USER_ONLY
+            if pm_or_user_only:
                 found.add(name)
-            self.assertEqual(restricted, "R" in rule, argv)
+            assistant_denied = getattr(args, "source_cmd", None) in pm_gate.SOURCE_ASSISTANT_DENIED
+            self.assertEqual(pm_or_user_only or assistant_denied, "R" in rule, argv)
+            if assistant_denied:
+                self.assertEqual(rule[WHO.index("assistant")], "R", argv)
         self.assertEqual(found, set(pm_gate.PM_ONLY) | pm_gate.USER_ONLY)
 
     def test_force_pm_for_a_host_session_is_logged(self):

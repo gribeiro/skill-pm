@@ -12,6 +12,7 @@ an unknown project or squad is a 404."""
 from pmtool import db, lan_rules, squad_archive as sa, squad_messages as sm, \
     squads
 from pmtool.routes import HTTPError, route
+from pmtool.routes.squads import board_rows
 
 
 def _squad(req):
@@ -34,7 +35,7 @@ def _repo(req, project):
 
 
 def _row(req, project, name):
-    return [r for r in squads.board_rows(req.conn, project, archived=True)
+    return [r for r in board_rows(req, project, archived=True)
             if r["name"] == name][0]
 
 

@@ -32,7 +32,7 @@ import time
 import unittest
 import uuid
 
-from pmtool import hosts, pm_gate
+from pmtool import cli, hosts, pm_gate
 from tests import install_flags, repo_template
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -63,6 +63,11 @@ FAKE_CLAUDE = "#!/bin/sh\necho 'fake claude: never meant to run' >&2\nexit 9\n"
 # test checks that this covers PM_ONLY exactly, so a new PM-only command
 # needs a line here.
 PM_ONLY_ARGV = {
+    "pmtool.source_cli.cmd_approve": [("source", "approve", "missing", "0123456789ab")],
+    "pmtool.source_cli.cmd_add_folder": [("source", "add-folder", "notes", "/nonexistent", "--content", "notes")],
+    "pmtool.source_cli.cmd_pause": [("source", "pause", "missing")],
+    "pmtool.source_cli.cmd_resume": [("source", "resume", "missing")],
+    "pmtool.source_cli.cmd_remove": [("source", "remove", "missing")],
     "pmtool.cli.cmd_merge": [("merge", "t-ui", "--no-tests")],
     "pmtool.squad_merge.cmd_integrate": [("squad", "integrate", "web")],
     "pmtool.cli.cmd_sprint_start": [("sprint", "start", "Sprint 2")],
@@ -98,6 +103,16 @@ PM_ONLY_ARGV = {
     "pmtool.stale_run_cli.cmd_alive": [("run", "alive", "t-ui")],
     "pmtool.model_slots_cli.cmd_slots": [("project", "slots", "opus", "2")],
 }
+
+def assert_pm_refusal(test, handler, stderr, wording, session):
+    rule, command, _ = pm_gate.PM_ONLY[handler]
+    fixed = pm_gate.fixed_pm_refusal(rule, command)
+    if fixed:
+        test.assertIn(fixed, stderr)
+    else:
+        test.assertIn(wording, stderr)
+        test.assertIn(session, stderr)
+
 
 # What a session that isn't the PM still does as a worker or observer
 # (docs/hosts.md, "Who may run what": everything else).
@@ -361,14 +376,18 @@ class TwoHostsOneDatabaseTest(StandaloneCase):
 
         # Codex is refused every PM-only command, and nothing changes.
         self.assertEqual(set(PM_ONLY_ARGV), set(pm_gate.PM_ONLY))
+        parser = cli.build_parser([], plugins=False)
         events = self.sql("SELECT COUNT(*) FROM events")[0][0]
         for handler, argvs in sorted(PM_ONLY_ARGV.items()):
             for argv in argvs:
                 argv = [a.replace("{brief}", self.brief) for a in argv]
                 with self.subTest(command=" ".join(argv)):
+                    args = parser.parse_args(argv)
+                    self.assertEqual(pm_gate.handler_name(args.func), handler)
+                    self.assertEqual(pm_gate.rule_for(args), pm_gate.PM_ONLY[handler][:2])
                     proc = self.run_pm("codex", *argv, rc=2)
-                    self.assertIn("is for the PM of demo", proc.stderr)
-                    self.assertIn("Claude Code session", proc.stderr)
+                    assert_pm_refusal(self, handler, proc.stderr,
+                                      "is for the PM of demo", "Claude Code session")
         self.assertEqual(self.sql("SELECT COUNT(*) FROM events")[0][0],
                          events)
         self.assertEqual(self.sql(
@@ -528,9 +547,8 @@ class CodexPmWithSubagentsTest(StandaloneCase):
                     with self.subTest(command=" ".join(argv + list(extra))):
                         proc = self.run_pm("codex-sub1", *(argv + list(extra)),
                                            rc=2)
-                        self.assertIn("is for the PM", proc.stderr)
-                        self.assertIn("a sub-agent of Codex session %s"
-                                      % self.codex_id[:8], proc.stderr)
+                        assert_pm_refusal(self, handler, proc.stderr, "is for the PM",
+                                          "a sub-agent of Codex session %s" % self.codex_id[:8])
         self.assertEqual(self.sql("SELECT COUNT(*) FROM events")[0][0],
                          events)
         # One Codex row, the PM's, with its two sub-agents under it.
