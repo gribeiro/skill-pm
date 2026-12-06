@@ -112,7 +112,8 @@ def check(conn, name):
     try:
         value = db.check_worker_model(name, conn)
     except ValueError as e:
-        raise ValueError(str(e).replace("worker_model", "lead model"))
+        raise ValueError(str(e).replace("worker_model", "lead model")
+                         .replace("worker model", "lead model"))
     host_of(conn, value)
     return value
 
@@ -312,6 +313,26 @@ def thread_id(path):
         return None
 
 
+_THREADS = {}
+
+
+def log_thread(path):
+    """:func:`thread_id`, cached by the log's size and modification time
+    (the board asks on every poll)."""
+    try:
+        s = os.stat(path)
+    except (OSError, TypeError):
+        return None
+    k = (s.st_size, s.st_mtime_ns)
+    hit = _THREADS.get(path)
+    if hit is not None and hit[0] == k:
+        return hit[1]
+    if len(_THREADS) > 256:
+        _THREADS.clear()
+    _THREADS[path] = (k, thread_id(path))
+    return _THREADS[path][1]
+
+
 def took_a_turn(path, offset=0):
     """Whether the log has, after byte ``offset``, an item the lead
     completed (a message, a command, an edit): it read its prompt."""
@@ -383,7 +404,8 @@ def summary(conn, project, sq, st, setting=None, models=None):
     nxt_host = host_of_row(models.get(nxt)) if nxt else None
     out = {"host": host, "host_label": HOST_LABELS.get(host),
            "model": st.get("model"), "model_id": st.get("model_id") or None,
-           "thread": st.get("thread"), "log": log,
+           "thread": st.get("thread") or (
+               log_thread(log) if host == HOST_CODEX else None), "log": log,
            "max_minutes": st.get("max_minutes"), "usage": None,
            "limits": limits_text(st), "setting": setting,
            "next_model": nxt, "next_host": nxt_host,
