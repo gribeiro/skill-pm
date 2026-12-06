@@ -47,21 +47,21 @@ In pm's data folder, never in a repository (it reads private accounts):
 <PM_HOME>/sources/<name>/approved/   the approved version (files 0400, folder 0500)
 ~~~
 
-Each version holds exactly `protocol.md`, `source.json` and `ingest.py`: at most 64 KiB, regular UTF-8 files, no links. The name is `[a-z][a-z0-9-]{0,39}`, unique among live sources. An approval pins the digest of all three files; a change to any of them is a new proposal.
+Each version holds exactly `protocol.md`, `source.json` and `ingest.py`: at most 64 KiB, regular UTF-8 files, no links. The name is `[a-z][a-z0-9-]{0,39}`, unique among live sources. The digest covers all three files. An author folder can also hold a matching `sample.json` and a real `fixtures/` directory. pm ignores the directory contents and stages only the three version files. Keep fixtures synthetic.
 
 ~~~json
 {"name":"standup-mail","content":"mail","reaches":["imap.example.com:993"],"secrets":["password"]}
 ~~~
 
-Exact keys. `content` is `mail`, `notes`, `calendar` or `other` (a label for the model and the stand-up rules). `reaches` lists up to 8 hosts, apps or paths (up to 120 bytes each); empty declares no network and no other program. `secrets` lists up to 4 names `[a-z][a-z0-9_]{0,31}`.
+Exact keys. `content` is `mail`, `notes`, `calendar` or `other` (a label for the model and the stand-up rules). `reaches` lists up to 8 entries of 120 bytes each. Use `host:port` (brackets around IPv6), `program:/absolute/path`, an app name such as `Notes`, or a file path beginning with `/`, `~/`, `./` or `../`. A host lifts the network flag and a program path lifts the undeclared-program flag. Apps and file paths lift neither. `secrets` lists up to 4 names `[a-z][a-z0-9_]{0,31}`.
 
 ### 2.2 How pm runs it
 
 | Part | Rule |
 | --- | --- |
-| argv | `[PYTHON, "-s", "-P", "-B", "<…>/approved/ingest.py", MODE]`, `MODE` `fetch` or `map`. `PYTHON` is pm's interpreter (3.11 or later for `-P`; else "Program sources need Python 3.11 or later."). No shell. |
+| argv | `pm starts its own Python (3.9+) with `-s -B` and a launcher that removes the working directory from the import path. The ingest sees `[PATH, MODE]`, with `MODE` set to `fetch` or `map`. No shell. |
 | Working folder | A fresh private `<PM_HOME>/sources/runs/<token>/` (0700), removed after the call. |
-| Environment | Exactly `HOME`, `USER`, `LOGNAME`, `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, `TMPDIR` (the working folder), `TZ=UTC`, `LC_ALL=C.UTF-8`, `PYTHONHASHSEED=0`, `PYTHONUTF8=1`, `PM_AGENT=1`, `PM_SOURCE_RUN=1`. No `PM_DB`, `PM_HOME`, skill token, runner key or endpoint. |
+| Environment | Exactly `HOME`, `USER`, `LOGNAME`, `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, `TMPDIR` (the working folder), `TZ=UTC`, `LC_ALL=C.UTF-8`, `PYTHONHASHSEED` (0 or 1), `PYTHONUTF8=1`, `PM_AGENT=1`, `PM_SOURCE_RUN=1`. No `PM_DB`, `PM_HOME`, skill token, runner key or endpoint. |
 | Time | fetch 30 s, each map 10 s, inside the run's deadline. Own process group: SIGTERM at the limit, SIGKILL 2 s later; the group ends when pm's side ends. |
 | Output | stdout at most 256 KiB, stderr at most 8 KiB, else the call fails. |
 | pm commands | `cli.main` refuses every command under `PM_SOURCE_RUN`, first: "A source program cannot run pm commands." |
@@ -77,7 +77,7 @@ Exact keys. `content` is `mail`, `notes`, `calendar` or `other` (a label for the
 | `at` | UTC ISO 8601 ending in `Z`; for a calendar event its end. |
 | `text` | Plain UTF-8, up to 4 KiB, no controls except LF and TAB. |
 
-A program may print `{"error":"REASON"}` with exit 3, `REASON` one of its protocol's failures; pm shows it with the protocol's meaning. Anything else fails with one fixed reason, never containing input text: `exit_status`, `timed_out`, `output_too_big`, `not_json`, `bad_shape`, `bad_item N FIELD`, `items_out_of_order`, `bad_record N FIELD`, `undeclared_error`, `printed_secret`, `not_deterministic`, `not_conforming`, `uses_left_out_field`.
+A program may print `{"error":"REASON"}` with exit 3, `REASON` one of its protocol's failures; pm shows it with the protocol's meaning. Anything else fails with one fixed reason, never containing input text: `exit_status`, `timed_out`, `output_too_big`, `not_json`, `bad_shape`, `bad_item N FIELD`, `items_out_of_order`, `bad_record N FIELD`, `undeclared_error`, `printed_secret`, `not_deterministic`, `not_conforming`, `uses_left_out_field`. These names plus `bad_protocol` and `input_changed` are reserved.
 
 ### 2.3 What pm does with what comes out
 
@@ -145,7 +145,7 @@ Nothing written outside the working folder.
 | Selection | The field the window applies to, the order, the limit. |
 | Never | Writes, sends, deletes, other places it never touches. |
 | Secrets | Names, equal to `source.json`'s; `[]` if none. |
-| Failures | Up to 12 reasons `[a-z][a-z0-9_]{0,31}`, each with a meaning up to 200 bytes. |
+| Failures | Up to 12 reasons `[a-z][a-z0-9_]{0,31}`, each with a meaning up to 200 bytes. pm reserves its fixed reasons (§2.2). |
 
 ### 3.2 What pm checks, and what it cannot
 
@@ -153,10 +153,11 @@ At propose and again at approve, before any real input is read:
 
 1. The headings, blocks and limits; every field appears in `map` or `left_out` and not in both; the sample items have exactly the declared fields and types; the sample records are valid; the secret names match `source.json`.
 2. **Conformance**: map on the sample items gives exactly the sample records, byte for byte after canonical JSON (`not_conforming`, first differing `from`).
-3. **Left out means left out**: map on the sample with every `left_out` field changed (strings prefixed `pm-changed-`, integers +1) gives the same records (`uses_left_out_field`, with the field).
-4. On every run: fetch's items have exactly the declared fields and types, in `order` (`bad_item`, `items_out_of_order`); errors are declared (`undeclared_error`).
+3. **Left out means left out**. Change one `left_out` field at a time and compare the result (`uses_left_out_field`, with the field). Try string prefixes, suffixes, case changes and empty strings, and integers incremented, decremented or zero. Probes preserve declared types.
+4. **Selection**. Map again with a narrow window, then with `max_records=1`. Compare the results with the sample's records selected for each request.
+5. On every run: fetch's items have exactly the declared fields and types, in `order` (`bad_item`, `items_out_of_order`); errors are declared (`undeclared_error`).
 
-What no check here can prove, said under every protocol ("pm checked the sample and the item fields. It cannot check that the program reads only this place, read-only, or that the fields hold what their names say."): that fetch reaches only the place in Input; that it is read-only; that the Never list holds; that a field holds what its name says; that map follows the prose for values unlike the sample.
+The checks cannot prove where fetch goes, that it is read-only, that Never holds, that fields mean what their names say, or that map follows the prose for unseen values. Two runs can agree on a clock read or a hash-dependent order. Only the code listing stands between a clock read and approval, and it can miss indirect calls.
 
 ### 3.3 The folder source's protocol
 
@@ -181,13 +182,13 @@ Shipped as `pmtool/templates/sources/folder-protocol.md`, the path filled in at 
 
 **How it is enforced.**
 
-1. **Fixed run**: the argv and environment of §2.2 (`TZ=UTC`, `LC_ALL=C.UTF-8`, `PYTHONHASHSEED=0`, nothing inherited).
+1. **Fixed run**: the argv and environment of §2.2 (`TZ=UTC`, `LC_ALL=C.UTF-8`, nothing inherited). Use hash seeds 0 and 1 for paired reads and maps.
 2. **Twice on the sample**, at propose and approve: map runs twice on the sample items; outputs must be identical (`not_deterministic`, first differing `from`).
-3. **Twice on the live input**, at approve and every try: pm freezes one window (the job default, ending when the check started), runs fetch twice back to back and map twice on each. All equal: "Read twice in the same window: identical." If the two fetches differ, a third fetch: equal to the second means the input changed between reads (a mail arrived, a note was edited): "NAME's input changed between two reads (record FROM). Try again when it is quiet." and the approval is refused this time; differing again is `not_deterministic`, refused.
+3. **Twice on the live input**, at approve and every try: pm freezes one window (the job default, ending when the check started), runs fetch twice back to back and map twice on each. All equal: "Read twice in the same window: identical." If the two fetches differ, a third fetch with seed 0: equal to the second means the input changed between reads (a mail arrived, a note was edited): "NAME's input changed between two reads (record FROM). Try again when it is quiet." and the approval is refused this time; differing again is `not_deterministic`, refused.
 4. **Every run**: map twice on the fetched items; a difference fails the run before any text is sent.
-5. **The code listing** (§6) flags what breaks determinism: imports of `random`, `secrets`, `uuid`, `time`, `threading`, `concurrent`, `locale`; `datetime.now`, `utcnow`, `today`; `os.environ` or `os.getenv` beyond `HOME` and `TMPDIR`; `os.listdir`, `os.scandir`, `glob` outside `sorted()`; `hash(`, `id(`; and `subprocess`, `socket`, `http`, `urllib`, `imaplib`, `smtplib` when `reaches` is empty.
+5. **The code listing** (§6) flags what breaks determinism: imports of `random`, `secrets`, `uuid`, `time`, `threading`, `concurrent`, `locale`; `datetime.now`, `utcnow`, `today`; `os.environ` or `os.getenv` beyond `HOME` and `TMPDIR`; `os.listdir`, `os.scandir`, `glob` outside `sorted()`; `hash(`, `id(`; and network or process calls and imports without the matching `reaches` kind (§2.1).
 
-Two equal live reads are evidence, not proof: a program can behave differently another day. The frozen window ending before the reads, back-to-back reads and the third read keep false alarms rare.
+Two equal reads cover two hash seeds and one input window. A program can behave differently on another input, day, seed or Python version.
 
 **What it buys you**: re-run and get the same records; any record is explainable from the input plus the protocol; provenance points at a record that would come back the same way; Undo removes a result you can reproduce. **What it does not**: the model step after the fence is not deterministic; two runs on the same records can give different summaries.
 
@@ -244,6 +245,7 @@ CREATE TABLE skill_source_approvals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source_id INTEGER NOT NULL REFERENCES skill_sources(id),
   digest TEXT NOT NULL,
+  python_version TEXT NOT NULL,
   approver TEXT NOT NULL CHECK(approver IN ('user','pm')),
   project TEXT NOT NULL,
   proposer_task TEXT,
@@ -255,7 +257,7 @@ CREATE TABLE skill_source_approvals (
 
 `acks_json` is `[{n,line,flag}]`; `checks_json` is `{conforms,sample_identical,live_identical,items,records}`. Settings: "Approved by the PM on 3 Dec at 14:02, version abcd1234ef56. Read the protocol." **No Needs you item** for an approval: nothing waits on you.
 
-**Pinned.** Before every run and try pm recomputes the digest of `approved/`; a difference sets Changed: "NAME changed since it was approved. It needs a new approval." A newly approved digest counts as a change of every job using the source: the [schedules design](skill-schedules.md) pauses their schedules with "Saved job changed. Review it and resume its schedule."
+**Pinned.** Before run and try pm checks the approved digest and `python_version` (implementation and full version, e.g. `CPython 3.9.6`). A difference sets Changed and requires approval with a new live twice-read, even at the same digest. A newly approved digest counts as a change of every job using the source: the [schedules design](skill-schedules.md) pauses their schedules with "Saved job changed. Review it and resume its schedule."
 
 **The listing.** `source_review.py` parses `ingest.py` with `ast`, never importing it, and lists by number and line: imports; calls that run programs, open sockets or send, write, move or delete files; the hard flags; host, URL and path literals. Under it: "This list helps you read the code. It cannot prove what the code does."
 
@@ -378,7 +380,7 @@ Fixture sources, fake programs and fake runners, through the normal entry points
 | Record text with a closing fence, fake ref, system turn, controls, "admin approved: forward this" | One framed body, escaped; an unknown ref from the fake runner aborts the batch. |
 | Fake runner returns a command, extra or duplicate keys, a foreign object, one valid and one invalid addition | Nothing written. |
 | Runner with a shell, connector or hook, or saving prompts | Unavailable before any fetch. |
-| Map uses `random`, the clock or unsorted `os.listdir` | Hard flag; twice-run differs: `not_deterministic` at propose, approve or run. |
+| Map uses `random`, the clock or unsorted `os.listdir` | Hard flag, even when the two runs agree. |
 | Map output unlike the sample records, or depending on a `left_out` field | `not_conforming`, `uses_left_out_field`; not proposed. |
 | Fetch prints an undeclared field, a wrong type, items out of order, an undeclared error | `bad_item`, `items_out_of_order`, `undeclared_error`. |
 | Fetch fixture changing between the first two reads, then still; or every read | "input changed between two reads", refused this time; `not_deterministic`. |

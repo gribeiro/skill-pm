@@ -63,6 +63,13 @@ web`". The board has no checkout of the project, so a squad whose type
 only the repository has isn't listed there (`pm status` run in the
 repository lists it). A network device sees it like every other read.
 
+For a proposed saved-job source with a missing secret, Needs you shows
+“Source NAME needs its secret KEY. Run pm source secret NAME KEY in your
+terminal.” The read-only row is keyed by `setup:source:NAME:KEY` and appears
+on this computer. The command prompts for the secret in the terminal.
+The row clears when the board sees the key is set. Proposals waiting for
+review appear in the project's `pm status` as `source_proposals`.
+
 A choice that throws work away ("Drop the work") always asks you to confirm
 first: the board shows the consequence and "Keep the work" / "Drop the
 work"; the API answers 409 with `confirm` until `confirm: true`; the CLI

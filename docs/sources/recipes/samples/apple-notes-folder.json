@@ -1,0 +1,39 @@
+{
+ "about": "Made-up Notes data for the apple-notes-folder recipe, answered by the test's fake script tool as the real script would. Its fetch, for the window 2026-11-19T09:00:00Z to 2026-12-03T09:00:00Z, gives the protocol's sample items.",
+ "account": "iCloud",
+ "folder": "Stand-up",
+ "notes": [
+  {
+   "id": "x-coredata://0D4C1A2B/ICNote/p102",
+   "name": "Stand-up 2026-12-02",
+   "created": "2026-12-02T09:03:30.250Z",
+   "modified": "2026-12-02T09:03:30.250Z",
+   "locked": false,
+   "body": "<div>Done: export.</div><div>Cafe\u0301 &amp; menu.</div><style>p{}</style>"
+  },
+  {
+   "id": "x-coredata://0D4C1A2B/ICNote/p099",
+   "name": "Private",
+   "created": "2026-12-01T20:00:00.000Z",
+   "modified": "2026-12-01T20:00:00.000Z",
+   "locked": true,
+   "body": "<div>Locked: never read.</div>"
+  },
+  {
+   "id": "x-coredata://0D4C1A2B/ICNote/p101",
+   "name": "Stand-up 2026-12-01",
+   "created": "2026-12-01T09:05:00.000Z",
+   "modified": "2026-12-01T09:40:12.345Z",
+   "locked": false,
+   "body": "<div><h1>Stand-up 2026-12-01</h1></div><div>Bo: review the plan&nbsp;</div><div><br></div><ul><li>Ana: ship <b>Friday</b></li></ul>"
+  },
+  {
+   "id": "x-coredata://0D4C1A2B/ICNote/p090",
+   "name": "Old",
+   "created": "2026-11-01T09:00:00.000Z",
+   "modified": "2026-12-02T09:00:00.000Z",
+   "locked": false,
+   "body": "<div>Created before the window.</div>"
+  }
+ ]
+}

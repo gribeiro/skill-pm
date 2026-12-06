@@ -8,6 +8,7 @@ import { syncChildren } from "/reconcile.js";
 import { acceptSkillRun, onSkillList, reconcileSkills } from "/skills.js";
 import { content, OPEN_STATES } from "/skills-card.js";
 import { skillButton } from "/skills-editor.js";
+import { sourceDisclosure } from "/skill-source-editor.js";
 import { followLink, paintRunDetail, runChanges, runCost, runLabel, runReason, runTime, runUrl } from "/skill-run-detail.js";
 
 const RUN_ATTENTION = {
@@ -36,6 +37,8 @@ function updateLink(link, run) {
 
 function buildCardRuns(root) {
   const box = el("div", "skill-card-run");
+  const sources = el("p");
+  sources.id = "skill-run-sources-" + root.dataset.slug;
   const attention = root.querySelector(".skills-run-attention");
   const badge = el("span", "badge"), hint = el("p");
   attention.append(badge, hint);
@@ -46,10 +49,10 @@ function buildCardRuns(root) {
   const summary = el("div", "skill-card-outcome");
   const needs = skillButton("Needs you");
   const result = resultLink({ project: "", id: 0, title: "" });
-  const card = { root, control, reason, error, attention, badge, hint, summary, needs, result };
+  const card = { root, control, reason, error, attention, badge, hint, summary, needs, result, sources };
   cardNodes.set(root, card);
   actions.append(result, needs, control);
-  box.append(summary, reason, error, actions);
+  box.append(summary, sources, reason, error, actions);
   control.addEventListener("click", () => mutate(card));
   needs.addEventListener("click", async () => {
     const { id } = card.job.latest_run;
@@ -64,7 +67,6 @@ function buildCardRuns(root) {
   root.append(box);
   return card;
 }
-
 function updateCard(card, job, snapshot) {
   const latest = job.latest_run;
   const old = card.job?.latest_run;
@@ -96,7 +98,6 @@ export function lockManualStart(root, locked) {
   card.scheduleStarting = locked;
   paintControls(card);
 }
-
 function paintRunStatus(card, run) {
   content(card.root.querySelector("[data-run-state]"), runLabel(run));
   const issue = RUN_ATTENTION[run?.reason === "answer_expired" ? run.reason : run?.state];
@@ -107,19 +108,22 @@ function paintRunStatus(card, run) {
   content(card.badge, label);
   content(card.hint, (run.state === "failed" && runReason(run)) || hint);
 }
-
 function paintControls(card) {
-  const { job, control, reason, needs, result, project } = card;
+  const { job, control, sources, reason, needs, result, project } = card;
   const status = job.latest_run?.state;
   const open = OPEN_STATES.has(status), stopping = status === "stopping";
   const local = card.writable;
+  sources.hidden = open || !local || !job.source_ids?.length;
+  sources.classList.toggle("skills-access", !sources.hidden);
+  if (!sources.hidden) content(sources, sourceDisclosure(job.model));
   const unavailable = !open && job.run_disabled_reason;
   control.hidden = !local;
   control.className = open ? "skill-stop" : "primary";
   content(control, stopping || card.writing === "stop" ? "Stopping…" : open ? "Stop" : "Run");
   control.setAttribute("aria-disabled", String(!!(card.writing || stopping || unavailable || (!open && card.scheduleStarting))));
   control.setAttribute("aria-describedby", [
-    !open && "skills-board-access", unavailable && reason.id,
+    !open && job.builtin?.key !== "stand-up" && "skills-board-access",
+    !sources.hidden && sources.id, unavailable && reason.id,
   ].filter(Boolean).join(" "));
   reason.hidden = !local || !unavailable;
   content(reason, unavailable || "");
@@ -128,8 +132,8 @@ function paintControls(card) {
   if (!result.hidden) updateLink(result, { ...job, project, id: job.latest_run.id });
   if (needs.hidden && document.activeElement === needs) (result.hidden ? control : result).focus({ preventScroll: true });
 }
-
 function paintOutcome(card, run) {
+  if (run) paintRunStatus(card, run);
   const key = JSON.stringify(run && [run.id, run.result?.summary, run.reason, run.state, run.diagnostic, run.usage, run.links]);
   if (card.outcomeKey === key) return;
   card.outcomeKey = key;
@@ -141,7 +145,6 @@ function paintOutcome(card, run) {
     if (run.diagnostic) card.summary.append(el("p", "skill-run-text muted", run.diagnostic));
     if (run.links.length) card.summary.append(runChanges(run));
     if (!OPEN_STATES.has(run.state) || run.usage) card.summary.append(el("p", "muted skill-run-cost", runCost(run.usage)));
-    paintRunStatus(card, run);
   }
   if (focused) {
     const target = [...card.summary.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === focused);
@@ -265,7 +268,7 @@ function syncDetail(snapshot, changed) {
     if (signature === detailPainted) return;
     detailPainted = signature;
     content(detail.heading, run.title + " (Run #" + run.id + ")");
-    paintRunDetail(detail.body, run);
+    paintRunDetail(detail.body, run, () => syncDetail(listing, true));
     const restore = history.state?.skillRunReturn;
     if (restore && detail.heading === document.activeElement) {
       const target = [...detail.body.querySelectorAll("[data-focus]")]
@@ -380,7 +383,7 @@ function onEvents(events) {
   if (!listing?.visible || document.hidden || skillProject() !== listing.project) return;
   // A result's references can change independently of its run.
   if (!events.some(e => e.project === listing.project &&
-      /^(triage_|task_delete$|kb_|sprint_update|skill_export$)/.test(e.kind))) return;
+      /^(triage_|task_delete$|kb_|sprint_update|skill_export$|skill_source_undo$)/.test(e.kind))) return;
   for (const root of listing.grid.children) {
     const card = cardNodes.get(root);
     if (card) readCardRun(card);
