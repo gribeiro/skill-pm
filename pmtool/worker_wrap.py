@@ -4,7 +4,8 @@ Usage (run by path, ``python3 -I worker_wrap.py``, never imported by the
 runner's cwd)::
 
     worker_wrap.py [--then JSON_ARGV] [--finish JSON_ARGV] [--skill]
-                   [--deadline SECONDS] EXIT_FILE STDIN_FILE|- -- ARGV...
+                   [--deadline SECONDS] [--check JSON_ARGV]
+                   [--check-every SECONDS] EXIT_FILE STDIN_FILE|- -- ARGV...
 
 Runs ``ARGV`` (no shell) with stdin from ``STDIN_FILE`` (``-``: /dev/null)
 and the wrapper's own stdout/stderr (the transcript), waits for it, and
@@ -43,6 +44,18 @@ writes the exit file with ``"deadline": true``, then has the watchdog
 SIGKILL whatever is left in the group (the wrapper included), so nothing
 it started outlives the limit. ``--then`` does not run after a deadline.
 
+``--check JSON_ARGV`` (a JSON list) and ``--check-every SECONDS``: while
+the runner runs, every that many seconds on the monotonic clock, run that
+command (stdin on /dev/null, its stdout read, at most
+:data:`CHECK_TIMEOUT` seconds) and wait for it. Exit status
+:data:`CHECK_STOP` means "stop it now": the wrapper stops the runner as at
+the time limit, and the exit file records ``"cost_cap"`` (the JSON object
+the check printed, else true). Any other status, a timeout or a failure to
+start it means "carry on". A Codex squad lead with a cost cap uses it with
+``pmtool/lead_cost_check.py`` (pmtool/lead_cost_cap.py): pm counts what
+the run spent, so the cap doesn't depend on the lead. ``--then`` does not
+run after such a stop.
+
 If the wrapper itself dies without finishing (SIGKILL, a crash), the
 runner would carry on orphaned while its run is reported lost. So the
 wrapper first forks a watchdog in a process group of its own, joined to it
@@ -64,6 +77,8 @@ import time
 GRACE = 10.0  # seconds between the watchdog's SIGTERM and SIGKILL
 THEN_TIMEOUT = 300.0  # seconds a --then command may take
 TICK = 0.2  # seconds between checks while a deadline runs
+CHECK_TIMEOUT = 60.0  # seconds a --check command may take
+CHECK_STOP = 3  # a --check command's exit status for "stop the runner"
 
 
 def _now():
@@ -163,18 +178,52 @@ def _callback(argv):
         pass
 
 
+def _check(argv):
+    """Run a ``--check`` command: ``(stop, report)``. ``stop`` is True only
+    for exit status :data:`CHECK_STOP`; ``report`` is the JSON object it
+    printed, else True."""
+    try:
+        with open(os.devnull, "r+b") as null:
+            r = subprocess.run(argv, stdin=null, stdout=subprocess.PIPE,
+                               stderr=null, close_fds=True,
+                               timeout=CHECK_TIMEOUT)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return False, None
+    if r.returncode != CHECK_STOP:
+        return False, None
+    import json
+    try:
+        report = json.loads((r.stdout or b"").decode("utf-8", "replace"))
+    except ValueError:
+        report = None
+    return True, report if isinstance(report, dict) else True
+
+
+def _seconds(value, flag):
+    try:
+        out = float(value)
+    except ValueError:
+        out = 0
+    if not out > 0:
+        raise ValueError("%s takes a number of seconds above 0" % flag)
+    return out
+
+
 def _options(argv):
-    """``(then, finish, deadline, skill, rest)`` from the leading
-    options."""
-    then = finish = deadline = None
+    """``(then, finish, deadline, skill, check, rest)`` from the leading
+    options; ``check`` is ``(argv, every)`` or None."""
+    then = finish = deadline = check = None
+    every = None
     skill = False
     while argv and argv[0] == "--skill" or len(argv) >= 2 and argv[0] in (
-            "--then", "--finish", "--deadline"):
+            "--then", "--finish", "--deadline", "--check", "--check-every"):
         if argv[0] == "--skill":
             skill = True
             argv = argv[1:]
             continue
-        if argv[0] != "--deadline":
+        if argv[0] == "--check-every":
+            every = _seconds(argv[1], "--check-every")
+        elif argv[0] != "--deadline":
             import json
             try:
                 command = json.loads(argv[1])
@@ -185,29 +234,29 @@ def _options(argv):
                 raise ValueError("%s takes a JSON list of strings" % argv[0])
             if argv[0] == "--then":
                 then = command
+            elif argv[0] == "--check":
+                check = command
             else:
                 finish = command
         else:
-            try:
-                deadline = float(argv[1])
-            except ValueError:
-                deadline = 0
-            if not deadline > 0:
-                raise ValueError("--deadline takes a number of seconds "
-                                 "above 0")
+            deadline = _seconds(argv[1], "--deadline")
         argv = argv[2:]
-    return then, finish, deadline, skill, argv
+    if (check is None) != (every is None):
+        raise ValueError("--check and --check-every go together")
+    return then, finish, deadline, skill, \
+        (check, every) if check else None, argv
 
 
 def main(argv):
     try:
-        then, finish, deadline, skill, argv = _options(argv)
+        then, finish, deadline, skill, check, argv = _options(argv)
     except ValueError as e:
         sys.stderr.write("worker_wrap.py: %s\n" % e)
         return 2
     if len(argv) < 4 or argv[2] != "--":
         sys.stderr.write("usage: worker_wrap.py [--then JSON_ARGV] "
                          "[--finish JSON_ARGV] [--skill] [--deadline SECONDS] "
+                         "[--check JSON_ARGV --check-every SECONDS] "
                          "EXIT_FILE STDIN_FILE|- -- ARGV...\n")
         return 2
     exit_file, stdin_file, cmd = argv[0], argv[1], argv[3:]
@@ -245,9 +294,13 @@ def main(argv):
         if not received and not skill:
             _callback(then)
         return 127
-    rc = _wait(proc, deadline)
-    if rc is None:  # the time limit
-        out["deadline"] = True
+    stopped = {}
+    rc = _wait(proc, deadline, check, stopped)
+    if rc is None:  # the time limit, or the --check command said stop
+        if "cost_cap" in stopped:
+            out["cost_cap"] = stopped["cost_cap"]
+        else:
+            out["deadline"] = True
         rc = _stop_at_deadline(proc)
     out["returncode"] = rc
     if rc < 0:
@@ -259,7 +312,8 @@ def main(argv):
     if skill:
         out["elapsed_seconds"] = round(time.monotonic() - started, 3)
     _write(exit_file, out)
-    if out.get("deadline") or (skill and watch is not None):
+    if out.get("deadline") or out.get("cost_cap") or (
+            skill and watch is not None):
         # The watchdog ends what is left of the group, then runs --finish.
         _end_group(watch)
         _callback(finish)
@@ -274,24 +328,37 @@ def main(argv):
     return rc if rc >= 0 else 128 - rc
 
 
-def _wait(proc, deadline):
+def _wait(proc, deadline, check=None, stopped=None):
     """The runner's return code, or None when ``deadline`` seconds passed
-    first on the monotonic clock (no deadline: wait as long as it runs)."""
-    if not deadline:
+    first on the monotonic clock or the ``check`` command (``(argv,
+    every)``) said stop; then ``stopped["cost_cap"]`` holds the check's
+    report (no deadline and no check: wait as long as it runs)."""
+    if not deadline and not check:
         while True:
             try:
                 return proc.wait()
             except InterruptedError:
                 continue
-    end = time.monotonic() + deadline
+    now = time.monotonic()
+    end = now + deadline if deadline else None
+    due = now + check[1] if check else None
     while True:
         rc = proc.poll()
         if rc is not None:
             return rc
-        left = end - time.monotonic()
-        if left <= 0:
+        now = time.monotonic()
+        if end is not None and end - now <= 0:
             return None
-        time.sleep(min(TICK, left))
+        if due is not None and now >= due:
+            stop, report = _check(check[0])
+            if stop and proc.poll() is None:
+                if stopped is not None:
+                    stopped["cost_cap"] = report
+                return None
+            due = time.monotonic() + check[1]
+            continue
+        left = min(x - now for x in (end, due) if x is not None)
+        time.sleep(max(0.0, min(TICK, left)))
 
 
 def _leads_group():

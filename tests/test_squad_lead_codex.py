@@ -15,10 +15,13 @@ claude session is started.
 import json
 import os
 import signal
+import subprocess
 import sys
+import unittest
 from unittest import mock
 
 from pmtool import hosts, pm_gate, squad_lead_codex as lc, squad_runtime
+from tests.test_squad_actions import BoardActionCase
 from tests.test_squad_reach import Base
 
 FAKE_CODEX = r'''#!%(python)s
@@ -89,8 +92,12 @@ for step in steps:
             "id": "c%%d" %% i, "type": "command_execution",
             "command": " ".join(step["pm"]), "exit_code": r.returncode,
             "aggregated_output": r.stdout + r.stderr}})
+    elif "exit" in step:
+        sys.exit(step["exit"])
     elif "sleep" in step:
         time.sleep(step["sleep"])
+    elif "usage" in step:
+        out({"type": "turn.completed", "usage": step["usage"]})
 out({"type": "turn.completed", "usage": {"input_tokens": 1000,
                                          "cached_input_tokens": 200,
                                          "output_tokens": 50}})
@@ -127,7 +134,7 @@ class CodexBase(Base):
         from pmtool import worker_runtime as wr
         for slug in wr._slugs("demo"):
             pid = wr.read_state("demo", slug).get("pid")
-            if pid and wr.wrapper_alive(pid, unknown=False):
+            if pid and pid != os.getpgrp() and wr.wrapper_alive(pid, unknown=False):
                 try:
                     os.killpg(pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
@@ -186,7 +193,9 @@ class CodexLeadLaunchTest(CodexBase):
                          ("codex", "sol", st["log"]))
         self.assertEqual(h["usage"]["tokens"]["input_tokens"], 1000)
         self.assertIsNone(h["usage"]["cost_usd"])  # no price registered
-        self.assertIn("no cost or turn cap", h["limits"])
+        self.assertIn("with no cost cap: pm stops it only at its time limit",
+                      h["limits"])
+        self.assertNotIn("spend", h)  # no cap: nothing counted
         text = self.user("squad", "ps")
         self.assertIn("host: Codex, model sol (gpt-6.2-sol), thread ", text)
         self.assertIn("Used 1,000 input tokens", text)
@@ -401,6 +410,58 @@ class CodexLeadWorkersTest(CodexBase):
                                    "--squad", "api", "--timeout", "1")
         self.assertIn("no worker of squad api is running", out)
 
+    def test_two_launches_share_the_squads_last_slot(self):
+        # Hold the first command between its claim and worktree creation
+        # so the second sees a reservation before there's an open run.
+        shim = """import os, sys, time
+from pmtool import cli, gitops
+reserved, release = sys.argv[1:3]
+original = gitops.ensure_worktree
+def pause(*args, **kwargs):
+    open(reserved, "w").close()
+    deadline = time.monotonic() + 30
+    while not os.path.exists(release):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("test did not release the launch")
+        time.sleep(0.02)
+    return original(*args, **kwargs)
+gitops.ensure_worktree = pause
+raise SystemExit(cli.main(sys.argv[3:]))
+"""
+        env = dict(self.base_env, **self.as_lead())
+        args = ["worker", "launch", "t1", "--brief", self.brief,
+                "--model", "sol"]
+        proc = subprocess.Popen(
+            [sys.executable, "-c", shim, self.flag("reserved"),
+             self.flag("spawn"), *self.P, *args], env=env,
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            self.wait_for(lambda: os.path.exists(self.flag("reserved"))
+                          or proc.poll() is not None, 20,
+                          "the first command to reserve its slot")
+            if proc.poll() is not None:
+                self.fail("first launch exited before reserving its slot: "
+                          + proc.communicate()[1])
+            rc, _, err = self.run_as(self.as_lead(), "worker", "launch", "t2",
+                                     "--brief", self.brief, "--model", "sol")
+            self.assertEqual(rc, 2, err)
+            self.assertIn(pm_gate.LEAD_SLOTS_FULL.format(
+                slug="t2", mine="api", count=1, max=1, busy="t1"), err)
+        finally:
+            self.touch("spawn")
+            try:
+                out, err = proc.communicate(timeout=45)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate(timeout=10)
+                raise
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertIn("launched worker t1 on sol", out)
+        self.wait_for(self.worker_records, what="the worker")
+        self.assertEqual([r["task"] for r in self.worker_records()], ["t1"])
+        self.touch("release")
+
     def test_a_lead_runs_only_its_own_squads_workers(self):
         lead = self.as_lead()
         rc, out, err = self.run_as(lead, "worker", "launch", "other",
@@ -448,6 +509,98 @@ class CodexLeadWorkersTest(CodexBase):
         self.assertIn("no worker of squad api is running", out)
 
 
+class CodexLeadBoardTest(CodexBase, BoardActionCase):
+    def setUp(self):
+        super().setUp()
+        self.user("task", "add", "ready", "Ready work", "--squad", "api")
+
+    def test_missing_codex_has_its_own_start_failure(self):
+        os.environ["PM_CODEX_BIN"] = self.flag("missing-codex")
+        status, body = self.call("start")
+        a = self.outcome()
+        self.assertEqual((a["state"], a["reason"], a["fix"]),
+                         ("failed", "no_codex", None))
+        self.assertEqual(a["text"], "The codex command is not installed on "
+                         "this computer (or the board can't find it), so "
+                         "the lead can't run. Install Codex, restart the "
+                         "board, then try again.")
+        self.assertIn("not found (set PM_CODEX_BIN)", a["why"])
+        if status != 202:
+            self.assertEqual((status, body["reason"]), (409, "no_codex"))
+        self.assertEqual(self.records(), [])
+
+    def test_the_board_reads_the_deadline_from_the_exit_record(self):
+        from pmtool import codex_preflight, squad_state
+        self.plan([[{"wait_file": self.flag("never")}]])
+        with mock.patch.object(codex_preflight, "deadline_seconds",
+                               return_value=3):
+            self.launch()
+        self.wait_settled()
+        ex = squad_runtime.exit_record(self.state()["exit_file"])
+        self.assertTrue(ex["deadline"])
+        row = self.row()
+        self.assertEqual((row["stop_reason"], row["lead"]["state"]),
+                         ("error", "error"))
+        self.assertEqual(squad_state.word(row["lead"]), "Stopped by an error")
+
+    def test_spend_counts_codex_turns_and_prices_each_run(self):
+        set_price(self)
+        self.user("model", "add", "other-sol", "--preset", "codex")
+        self.user("model", "update", "other-sol", "--option",
+                  'price={"input": 2.0, "output": 8.0}')
+        big = {"usage": {"input_tokens": 1000000, "output_tokens": 0}}
+        self.plan([[big, {"wait_file": self.flag("finish")}],
+                   [big, {"wait_file": self.flag("fail")}, {"exit": 7}]])
+        self.launch()
+        self.wait_for(lambda: (self.row()["spend"] or {}).get("turns") == 1,
+                      what="the first priced turn")
+        self.assertEqual(self.row()["spend"]["run_cost_usd"], 1)
+        self.touch("finish")
+        self.wait_settled()
+        self.user("squad", "resume", "api", "--model", "other-sol")
+        self.wait_for(lambda: self.row()["spend"]["turns"] == 3,
+                      what="the next priced turn")
+        spend = self.row()["spend"]
+        self.assertEqual((spend["cost_usd"], spend["run_cost_usd"],
+                          spend["runs"], spend["sessions"]), (3.00122, 2, 2, 1))
+        self.touch("fail")
+        self.wait_settled()
+        self.assertEqual(squad_runtime.exit_record(
+            self.state()["exit_file"])["returncode"], 7)
+        def stopped():
+            row = self.row()
+            return row if row["lead"]["state"] == "error" else None
+
+        row = self.wait_for(stopped, what="the board to refresh liveness")
+        self.assertEqual(row["stop_reason"], "error")
+        self.assertEqual(row["spend"]["cost_usd"], 3.00122)
+        self.assertIsNone(row["spend"]["run_cost_usd"])
+
+    @unittest.skipUnless(os.environ.get("PM_BROWSER_TESTS") == "1",
+                         "set PM_BROWSER_TESTS=1 to run Chrome checks")
+    def test_board_shows_missing_codex_and_the_failed_runs_badge(self):
+        from tests.test_squads_list_rows import Page, ROW, VIEW
+        os.environ["PM_CODEX_BIN"] = self.flag("missing-codex")
+        page = Page(self.addCleanup, self.srv.url)
+        page.size(1440, 900)
+        page.open("/squads?project=demo")
+        row = ROW % "api"
+        start = row + " .sq-act"
+        page.wait("!!document.querySelector(%s)" % json.dumps(start), 15)
+        page.click(*page.center(start))
+        view = VIEW % json.dumps("api")
+        page.wait("(%s).note?.includes('Install Codex, restart the board')" %
+                  view, 15)
+        page.shot("codex-lead-missing")
+        os.environ["PM_CODEX_BIN"] = self.codex
+        set_price(self)
+        self.plan([[{"usage": {"input_tokens": 1250000}}, {"exit": 7}]])
+        page.click(*page.center(start))
+        page.wait("(%s).word === 'Stopped by an error'" % view, 20)
+        self.assertIn("$1.25", page.js(view)["meta"])
+        page.shot("codex-lead-error")
+
+
 class CodexLeadUnitTest(CodexBase):
     def test_took_a_turn_and_thread_id(self):
         log = os.path.join(self.tmp, "lead.jsonl")
@@ -485,8 +638,222 @@ class CodexQaLeadTest(CodexBase):
         # The command the sprint close hands the PM names no model.
         self.assertEqual(qa.launch_cmd(sq, "qa-s1", "Sprint 1"),
                          "pm squad launch qa")
+        # sol has no price: pm can't hold the lead to the QA cap.
+        rc, out, err = self.run_as({}, "squad", "launch", "qa", "--goal",
+                                   "Test the sprint", "--dry-run")
+        self.assertEqual(rc, 2)
+        self.assertIn("which has no price in the model registry, so pm "
+                      "can't hold it to its cost cap of $20", err)
+        set_price(self)
         d = json.loads(self.user("--json", "squad", "launch", "qa",
                                  "--goal", "Test the sprint", "--dry-run"))
         self.assertEqual((d["host"], d["model"]), ("codex", "sol"))
         self.assertEqual(d["budget"], 20)
-        self.assertIn("Its budget of $20 is shown, not enforced", d["limits"])
+        self.assertIn("pm stops it at its budget of $20 a run", d["limits"])
+        self.assertNotIn("not enforced", d["limits"])
+
+
+def set_price(t, model="sol"):
+    """$1 per million input tokens, $0.1 cached, $8 output."""
+    t.ok(*t.P, "model", "update", model, "--option",
+         'price={"input": 1.0, "cached_input": 0.1, "output": 8.0}')
+
+
+# ---------------------------------------------------------------- cost cap
+
+BIG = {"usage": {"input_tokens": 2000000, "output_tokens": 0}}   # $2
+NEVER = "never-written"
+
+
+class CodexLeadCostCapTest(CodexBase):
+    """pm holds a Codex lead to its cost cap (pmtool/lead_cost_cap.py)."""
+
+    def setUp(self):
+        super().setUp()
+        for slug in ("t1", "t2"):
+            self.user("task", "add", slug, "Task " + slug, "--squad", "api")
+        self.user("squad", "update", "api", "--max-workers", "2")
+        self.brief = os.path.join(self.tmp, "brief.md")
+        with open(self.brief, "w") as f:
+            f.write("Do the task.\n")
+
+    def every(self, seconds):
+        from pmtool import lead_cost_cap
+        p = mock.patch.object(lead_cost_cap, "CHECK_EVERY", seconds)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def launch_capped(self, *flags, name="api"):
+        d = json.loads(self.user("--json", "squad", "launch", name, *flags))
+        self.wait_for(self.records, what="the launch")
+        return d
+
+    def worker_launch(self, slug):
+        return {"pm": ["worker", "launch", slug, "--brief", self.brief]}
+
+    def row(self, name="api"):
+        rows = json.loads(self.user("--json", "squad", "ps"))["squads"]
+        return [r for r in rows if r["name"] == name][0]
+
+    def test_a_lead_is_stopped_at_its_cap(self):
+        set_price(self)
+        self.every(0.2)
+        self.plan([[BIG, {"wait_file": self.flag(NEVER)}]])
+        d = self.launch_capped("--budget", "1")
+        self.assertEqual(d["budget"], 1)
+        self.wait_settled()
+        st = self.state()
+        ex = squad_runtime.exit_record(st["exit_file"])
+        self.assertEqual(ex["cost_cap"]["budget"], 1)
+        self.assertEqual(ex["cost_cap"]["spent"], 2)
+        self.assertNotIn("deadline", ex)
+        r = self.row()
+        self.assertEqual((r["status"], r["stop_reason"]),
+                         ("stopped", "budget"))
+        text = self.user("squad", "ps")
+        self.assertIn("last run: stopped at the budget cap (pass a higher "
+                      "--budget)", text)
+        self.assertIn("pm stops it at its budget of $1 a run", text)
+        self.assertIn("This run spent $2 of its $1 budget", text)
+        ev = self.events("squad_exit")[0]["data"]
+        self.assertEqual((ev["stop_reason"], ev["cost_cap"]["spent"]),
+                         ("budget", 2))
+        self.assertEqual(len(self.records()), 1)  # stopped: no after-run wake
+        # The board's rollup says the same.
+        from pmtool import squads
+        sq = squads.get_squad(self.conn(), "demo", "api")
+        self.assertEqual(squad_runtime.last_stop_reason(
+            "demo", dict(sq, project="demo")), "budget")
+
+    def test_under_its_cap_the_lead_runs_to_its_end(self):
+        set_price(self)
+        self.every(0.2)
+        self.plan([[{"sleep": 1.0}]])
+        self.launch_capped("--budget", "5")
+        self.wait_settled()
+        ex = squad_runtime.exit_record(self.state()["exit_file"])
+        self.assertEqual(ex["returncode"], 0)
+        self.assertNotIn("cost_cap", ex)
+        self.assertIsNone(self.row()["stop_reason"])
+
+    def test_a_worker_launch_past_the_cap_is_refused(self):
+        set_price(self)
+        self.every(3600)   # the wrapper's check stays out of the way
+        self.plan([[self.worker_launch("t1"), BIG, self.worker_launch("t2"),
+                    {"wait_file": self.flag(NEVER)}]])
+        self.launch_capped("--budget", "1")
+        self.wait_for(lambda: len(self.items()) >= 2, 90, "the lead's steps")
+        first, second = self.items()[:2]
+        self.assertIn("launched worker t1 on sol", first)
+        self.assertIn(pm_gate.LEAD_OVER_CAP.format(
+            slug="t2", mine="api", spent="$2", budget="$1"), second)
+        # Its worker counts: it ran on sol, priced.
+        self.wait_for(lambda: (lc_spend() or {}).get("workers_usd"),
+                      what="the worker's cost")
+        s = lc_spend()
+        self.assertEqual(s["workers"], 1)
+        self.assertGreater(s["workers_usd"], 0)
+        self.assertTrue(s["over"])
+        rc, out, err = self.pm("squad", "stop", "api")
+        self.assertEqual(rc, 0, err)
+        self.wait_settled()
+
+    def test_a_capped_launch_on_an_unpriced_model_is_refused(self):
+        rc, out, err = self.run_as({}, "squad", "launch", "api", "--budget",
+                                   "5")
+        self.assertEqual(rc, 2)
+        self.assertIn("its lead would run on Codex model sol, which has no "
+                      "price in the model registry, so pm can't hold it to "
+                      "its cost cap of $5; set the price with `pm model "
+                      "update sol --option 'price=", err)
+        self.assertIn("run it yourself in a terminal with --no-budget and "
+                      "--max-minutes N", err)
+        # An agent (the PM here) is told only the user may run it uncapped.
+        rc, out, err = self.pm("squad", "launch", "api", "--budget", "5")
+        self.assertEqual(rc, 2)
+        self.assertIn("only the user, at a terminal, may run it with no "
+                      "cost cap", err)
+        self.assertNotIn("--no-budget", err)
+        self.assertEqual(self.records(), [])
+        # No cap asked for: it runs, stopped only at its time limit.
+        d = json.loads(self.user("--json", "squad", "launch", "api",
+                                 "--dry-run"))
+        self.assertIsNone(d["budget"])
+
+    def test_only_the_user_runs_an_unpriced_qa_lead_uncapped(self):
+        self.user("project", "set", "--qa", "--qa-squad", "qa")
+        from pmtool import prefs
+        prefs.set_pref(self.conn(), "project", "qa.budget", 20, "demo")
+        self.user("squad", "update", "qa", "--lead-model", "sol")
+        go = ("squad", "launch", "qa", "--goal", "Test", "--dry-run",
+              "--no-budget")
+        # An agent: the QA cap's own refusal.
+        rc, out, err = self.pm(*go)
+        self.assertEqual(rc, 2)
+        self.assertIn("The QA cap is the user's", err)
+        user = {"PM_PLUGIN_TRUST": "1"}   # the user at a terminal
+        rc, out, err = self.run_as(user, *go)
+        self.assertEqual(rc, 2)
+        self.assertIn("needs an explicit time limit too: pass --max-minutes",
+                      err)
+        rc, out, err = self.run_as(user, "--json", *go, "--max-minutes", "5")
+        self.assertEqual(rc, 0, err)
+        d = json.loads(out)
+        self.assertEqual((d["budget"], d["max_minutes"]), (None, 5))
+        self.assertIn("with no cost cap", d["limits"])
+
+    def test_the_qa_cap_holds_a_codex_qa_lead(self):
+        set_price(self)
+        self.every(0.2)
+        self.user("project", "set", "--qa", "--qa-squad", "qa")
+        from pmtool import prefs
+        prefs.set_pref(self.conn(), "project", "qa.budget", 1.5, "demo")
+        self.user("squad", "update", "qa", "--lead-model", "sol")
+        self.plan([[BIG, {"wait_file": self.flag(NEVER)}]])
+        rc, out, err = self.pm("--json", "squad", "launch", "qa", "--goal",
+                               "Test the sprint")   # as the PM: no flag
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["budget"], 1.5)
+        self.wait_for(self.records, what="the launch")
+        st = squad_runtime.read_state("demo", "qa")
+        self.wait_for(lambda: not squad_runtime.pid_exists(st["pid"]), 60,
+                      "the QA lead to stop")
+        ex = squad_runtime.exit_record(st["exit_file"])
+        self.assertEqual(ex["cost_cap"]["budget"], 1.5)
+        r = self.row("qa")
+        self.assertEqual(r["stop_reason"], "budget")
+
+    def test_this_run_is_counted_from_its_own_start(self):
+        """A resume starts again from zero, as a Claude lead's
+        --max-budget-usd does: only the log after the run's offset."""
+        set_price(self)
+        from pmtool import lead_cost_cap
+        log = os.path.join(self.tmp, "lead.jsonl")
+        with open(log, "w") as f:
+            f.write(json.dumps({"type": "turn.completed", "usage": {
+                "input_tokens": 3000000, "output_tokens": 0}}) + "\n")
+        offset = os.path.getsize(log)
+        with open(log, "a") as f:
+            f.write(json.dumps({"type": "turn.completed", "usage": {
+                "input_tokens": 500000, "output_tokens": 0}}) + "\n")
+        st = {"host": "codex", "model": "sol", "budget": 1, "log": log,
+              "runs": [{"started": "2026-01-01T00:00:00Z", "offset": 0,
+                        "exit_file": "e1"},
+                       {"started": "2026-01-01T01:00:00Z", "offset": offset,
+                        "exit_file": "e2"}]}
+        s = lead_cost_cap.spend(self.conn(), "demo", "api", st)
+        self.assertEqual((s["lead_usd"], s["over"]), (0.5, False))
+        s = lead_cost_cap.spend(self.conn(), "demo", "api", st,
+                                exit_file="e1")
+        self.assertEqual((s["lead_usd"], s["over"]), (3.5, True))
+        self.assertIsNone(lead_cost_cap.spend(
+            self.conn(), "demo", "api", dict(st, budget=None)))
+
+
+def lc_spend():
+    from pmtool import db, lead_cost_cap
+    conn = db.connect()
+    try:
+        return lead_cost_cap.spend(conn, "demo", "api")
+    finally:
+        conn.close()

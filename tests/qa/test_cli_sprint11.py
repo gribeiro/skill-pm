@@ -353,11 +353,15 @@ class PluginsDocFreeze(S10Case):
                                  "release candidate").strip(),
                          "demo is frozen: release candidate")
         self.task_branch("fix-login")
+        self.assertEqual(self.j("task", "show", "fix-login")["status"],
+                         "review")
+        base = self.git(self.repo, "rev-parse", "main")
         err = self.fails("merge", "fix-login", "--no-push", "--no-serve")
         self.assertIn("merge refused by plugin freeze: demo is frozen "
                       "(release candidate); run `pm freeze off` to thaw", err)
+        self.assertEqual(self.git(self.repo, "rev-parse", "main"), base)
         self.assertEqual(self.j("task", "show", "fix-login")["status"],
-                         "in_progress")
+                         "review")
         self.assertEqual(self.pm("freeze", "off").strip(),
                          "demo is not frozen")
         self.pm("merge", "fix-login", "--no-push", "--no-serve")
@@ -692,7 +696,7 @@ class FeedNoiseAndInboxWording(S10Case, ServerMixin, FakeAssistantMixin):
         self.pm("sprint", "add", "Sprint 1")
         self.pm("sprint", "add", "Sprint 2")
         self.pm("task", "add", "r1", "Review me", "--sprint", "Sprint 1")
-        self.pm("task", "move", "r1", "review")
+        self.pm("task", "move", "r1", "review", "--owner", "you")
         self.pm("task", "add", "y1", "Hand over", "--sprint", "Sprint 1")
         self.pm("task", "update", "y1", "--owner", "you", "--priority", "P0")
         self.pm("task", "add", "f1", "Fails")
@@ -885,7 +889,7 @@ class InboxLimitRetest(S10Case, ServerMixin):
     def test_limit_below_one_is_refused_both_ways(self):
         self.init_project()
         self.pm("task", "add", "r1", "R1")
-        self.pm("task", "move", "r1", "review")
+        self.pm("task", "move", "r1", "review", "--owner", "you")
         for v in ("0", "-1"):
             err = self.fails("inbox", "--limit", v)
             self.assertIn("--limit must be at least 1", err)
@@ -900,7 +904,7 @@ class InboxLimitRetest(S10Case, ServerMixin):
     def test_no_contradicting_nothing_waiting_line(self):
         self.init_project()
         self.pm("task", "add", "r1", "R1")
-        self.pm("task", "move", "r1", "review")
+        self.pm("task", "move", "r1", "review", "--owner", "you")
         self.pm("inbox", "read", "task:r1")
         out = self.pm("inbox", "--unread")
         self.assertIn("1 waiting on you", out)

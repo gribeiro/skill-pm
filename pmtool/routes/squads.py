@@ -2,7 +2,7 @@
 
 import os
 
-from pmtool import gitops, squad_actions, squad_reach, squads
+from pmtool import gitops, models, squad_actions, squad_reach, squads
 from pmtool.routes import HTTPError, route
 from pmtool.routes.core import require_project
 
@@ -41,8 +41,11 @@ def squad_rows(req):
     sprint = req.query.get("sprint") or "*"
     shown = _flag(req, "archived")
     names = []
-    rows = board_rows(req, project, sprint, archived=shown, hidden=names)
-    squad_actions.decorate(req.conn, project, rows, client=req)
+    registry = models.list_models(req.conn)
+    rows = board_rows(req, project, sprint, archived=shown, hidden=names,
+                      registry=registry)
+    squad_actions.decorate(req.conn, project, rows, client=req,
+                           registry=registry)
     return {"project": project, "sprint": None if sprint == "*" else sprint,
             "squads": rows,
             "archived": {"count": len(names), "shown": shown,
@@ -61,9 +64,10 @@ def squad_row(req):
             raise HTTPError(404, "no squad %r in project %r"
                             % (name, project))
         name = sq["name"]
-    row = [r for r in board_rows(req, project, archived=True)
+    registry = models.list_models(conn)
+    row = [r for r in board_rows(req, project, archived=True, registry=registry)
            if r["name"] == name][0]
-    squad_actions.decorate(conn, project, [row], client=req)
+    squad_actions.decorate(conn, project, [row], client=req, registry=registry)
     return {"project": project, "squad": row}
 
 

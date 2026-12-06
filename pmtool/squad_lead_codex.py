@@ -26,9 +26,11 @@ system-prompt flag, so the lead's rules follow its prompt (stdin, from a
 prompt file next to its log); it has no session id chosen by pm, so pm's
 own id names the lead's logs and the Codex thread id is read from the
 log's ``thread.started`` line, and a resume is ``codex exec ... resume
-THREAD -``; it has no cost cap and no turn cap, so ``--budget`` is
-recorded and shown but not enforced, and the time limit
-(``--max-minutes``) is what stops a lead that runs too long.
+THREAD -``; it has no cost cap and no turn cap of its own, so pm holds
+the lead to its ``--budget`` (or a QA squad's QA cap) itself
+(:mod:`pmtool.lead_cost_cap`: the wrapper checks what the run spent and
+stops the lead at the cap), and the time limit (``--max-minutes``) stops
+a lead that runs too long.
 
 **Its workers** start with ``pm worker launch`` (the PM's own way of
 running a Codex worker), which a lead may run only for its own squad's
@@ -358,7 +360,7 @@ def took_a_turn(path, offset=0):
 _USAGE = {}
 
 
-def usage(conn, path, model):
+def usage(conn, path, model, models=None):
     """``{tokens, cost_usd, text}`` of the lead's log (every run of its
     session appends to it), or None when it records no tokens. The cost
     is known only from the registry's price (:mod:`pmtool.run_usage`).
@@ -379,17 +381,21 @@ def usage(conn, path, model):
         _USAGE[path] = (k, u)
     if not u:
         return None
-    d = run_usage.describe(conn, u, model)
+    d = run_usage.describe(conn, u, model, models)
     return {"tokens": {k: d.get(k) for k in run_usage.KEYS},
             "cost_usd": d.get("cost_usd"), "text": d.get("text")}
 
 
 def stop_reason(ex):
     """Why a Codex lead's run ended, from its exit record ``ex`` (its log
-    has no ``result`` line): ``error`` at the time limit or a failing
-    exit, ``interrupted`` for a signal, else None."""
+    has no ``result`` line): ``budget`` when pm stopped it at its cost cap
+    (a Claude lead's reason at its ``--max-budget-usd``), ``error`` at the
+    time limit or a failing exit, ``interrupted`` for a signal, else
+    None."""
     if not ex:
         return None
+    if ex.get("cost_cap"):
+        return "budget"     # pm stopped it at its cost cap (lead_cost_cap)
     if ex.get("deadline"):
         return "error"
     if ex.get("signal") or any(ex.get("signals_received") or ()):
@@ -402,25 +408,31 @@ def stop_reason(ex):
 # ---------------------------------------------------------------- words
 
 def limits_text(st):
-    """The plain sentence on what a Codex lead can't do as a Claude one
-    does (the squad page, ``pm squad ps``, the launch), or None for a
-    Claude lead."""
+    """The plain sentence on what pm enforces on a Codex lead (the squad
+    page, ``pm squad ps``, the launch), or None for a Claude lead."""
     if (st or {}).get("host") != HOST_CODEX:
         return None
     from pmtool import codex_preflight
     from pmtool import squad_runtime as sr
     mins = st.get("max_minutes")
     limit = (" (%s)" % codex_preflight.minutes_text(mins) if mins else "")
-    cap = (" Its budget of %s is shown, not enforced." % sr.budget_text(
-        st["budget"]) if st.get("budget") is not None else "")
-    return ("This lead runs on Codex, which has no cost or turn cap: pm "
-            "stops it only at its time limit%s.%s" % (limit, cap))
+    if st.get("budget") is None:
+        return ("This lead runs on Codex with no cost cap: pm stops it only "
+                "at its time limit%s." % limit)
+    from pmtool import lead_cost_cap
+    return ("This lead runs on Codex: pm stops it at its budget of %s a run "
+            "(its own tokens at the registry's price plus its workers' "
+            "cost, checked every %d seconds) or at its time limit%s."
+            % (sr.budget_text(st["budget"]), lead_cost_cap.CHECK_EVERY,
+               limit))
 
 
 def summary(conn, project, sq, st, setting=None, models=None):
     """The lead's host facts for the squad page and ``pm squad ps``:
     ``{host, host_label, model, model_id, thread, log, max_minutes,
-    usage, limits, setting, next_model, next_host, next_host_label}``.
+    usage, limits, setting, next_model, next_host, next_host_label}``,
+    plus ``spend`` (:func:`pmtool.lead_cost_cap.spend`) for a Codex lead
+    with a cost cap.
     ``setting``: the lead-model setting; ``models``: ``{name: row}`` of
     the registry (both read when ``models`` is None); ``next_*``: what the
     next launch runs on."""
@@ -442,19 +454,25 @@ def summary(conn, project, sq, st, setting=None, models=None):
            "next_model": nxt, "next_host": nxt_host,
            "next_host_label": HOST_LABELS.get(nxt_host)}
     if host == HOST_CODEX:
-        out["usage"] = usage(conn, log, st.get("model"))
+        out["usage"] = usage(conn, log, st.get("model"), models.values())
+        if st.get("budget") is not None:
+            from pmtool import lead_cost_cap
+            out["spend"] = lead_cost_cap.spend(conn, project, sq["name"], st)
     return out
 
 
-def summaries(conn, project, sqs, settings=None):
+def summaries(conn, project, sqs, settings=None, registry=None):
     """:func:`summary` for each squad of ``sqs``, ``{name: ...}``: two
     statements whatever their number (the settings, the registry), one
-    when ``settings`` (:func:`stored_all`) was read already."""
+    when either ``settings`` or ``registry`` was read already (none when
+    both were read)."""
     from pmtool import models as mstore
     from pmtool import squad_runtime as sr
     if settings is None:
         settings = stored_all(conn, project)
-    models = {m["name"]: m for m in mstore.list_models(conn)}
+    if registry is None:
+        registry = mstore.list_models(conn)
+    models = {m["name"]: m for m in registry}
     choices = [{"name": n, "host": host_of_row(m),
                 "label": HOST_LABELS[host_of_row(m)]}
                for n, m in sorted(models.items()) if m.get("enabled")]
@@ -480,6 +498,8 @@ def ps_lines(s):
         if s.get("usage"):
             out.append(s["usage"]["text"])
         out.append(s["limits"])
+        if s.get("spend"):
+            out.append(s["spend"]["text"])
     if s.get("next_host") and s["next_host"] != (s.get("host") or
                                                  HOST_CLAUDE):
         out.append("next launch: %s on %s" % (s["next_model"],

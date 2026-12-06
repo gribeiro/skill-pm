@@ -175,12 +175,19 @@ def _transition(sq, claims, wake_events):
     return None, busy
 
 
-def _spend(sq, evs, st, log, alive):
+def _spend(sq, evs, st, log, alive, registry):
     from pmtool import squad_spend
     starts = [e for e in evs if e["kind"] in START_KINDS]
-    sessions, by_session = [], {}
+    sessions, by_session, codex = [], {}, {}
+    runs = st.get("runs") if isinstance(st.get("runs"), list) else []
+    offsets = {r.get("pid"): r.get("offset") for r in runs}
     for e in starts:
-        path = e["data"].get("log")
+        data = e["data"]
+        path = data.get("log")
+        if path and data.get("host") == "codex":
+            codex.setdefault(path, []).append(
+                (data.get("offset", offsets.get(data.get("pid"))),
+                 data.get("model")))
         if path and path not in sessions:
             sessions.append(path)
         if path and e["data"].get("session"):
@@ -191,17 +198,19 @@ def _spend(sq, evs, st, log, alive):
     for e in evs:
         if e["kind"] in END_KINDS and by_session.get(e["data"].get("session")):
             exits[by_session[e["data"]["session"]]] = e["data"]
-    runs = st.get("runs") if isinstance(st.get("runs"), list) else []
+    if log and st.get("host") == "codex" and log not in codex:
+        codex[log] = [(0, st.get("model"))]
     n = max(len(starts), len(runs))
     current = None
     if alive and log and runs:
         current = (log, runs[-1].get("offset") or 0)
     return squad_spend.lifetime(sessions, exits, n, current,
-                                st.get("budget") if (sessions or n) else None)
+                                st.get("budget") if (sessions or n) else None,
+                                codex, registry)
 
 
 def lead_rows(conn, project, sqs, checks, active, questions=None,
-              spend=True):
+              spend=True, registry=None):
     """``{name: {liveness, lead, word, last_active, spend}}`` for squads
     ``sqs`` (:func:`squads.list_squads` dicts):
 
@@ -213,7 +222,8 @@ def lead_rows(conn, project, sqs, checks, active, questions=None,
       text); ``lead`` never holds the question;
     - ``spend``: whether to add ``spend`` (:func:`squad_spend.lifetime`).
 
-    Two statements whatever the number of squads, plus each squad's
+    Two statements, plus one for the registry when showing Codex spend
+    and it was not supplied. Reads each squad's
     runtime files (state, exit record, logs: cached by size and mtime)."""
     from pmtool import squad_runtime as sr
     events = _lead_events(conn, project)
@@ -283,7 +293,11 @@ def lead_rows(conn, project, sqs, checks, active, questions=None,
                     log_mtime, evs[-1]["ts"] if evs else None) if t],
                     default=None)}
         if spend:
-            info["spend"] = _spend(sq, evs, st, log, alive and known)
+            if registry is None and (st.get("host") == "codex" or any(
+                    e["data"].get("host") == "codex" for e in starts)):
+                from pmtool import models
+                registry = models.list_models(conn)
+            info["spend"] = _spend(sq, evs, st, log, alive and known, registry)
         # From the events already read (no statement of their own): why
         # the last wake failed, and whether the lead was stopped on purpose.
         info["wake_failed"] = wake_failed
@@ -342,12 +356,11 @@ STUCK_WORDS = "another start of this lead looks stuck; "
 
 def stop_reasons(project, sqs, checks, tasks):
     """``{name: stop_reason}`` as ``pm squad ps`` reads it, for squads
-    whose lead is not running: the last ``result`` of its log
-    (:func:`squads._stop_reason`, cached), else ``ended_early`` when it
+    whose lead is not running: the last Claude ``result`` or Codex exit
+    record (:func:`squads._stop_reason`), else ``ended_early`` when it
     exited normally with tasks in progress in ANY sprint (as the
     ``squad_exit`` event records it). Passed to :func:`squads.rollup` so
     every sprint scope, the CLI and the board agree."""
-    from pmtool import squad_runtime as sr
     out = {}
     for sq in sqs:
         if checks.get(sq["name"], (False, True))[0]:

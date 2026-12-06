@@ -564,8 +564,14 @@ _STOP_CACHE = {}
 def last_stop_reason(project, sq):
     """:func:`stop_reason` of the last ``result`` in squad ``sq``'s lead
     log, or None. Cached per log path, size and mtime, since the board
-    asks on every poll."""
-    log = lead_log(project, sq)
+    asks on every poll. A Codex lead's comes from its exit record."""
+    st = read_state(project, sq["name"])
+    if st.get("host") == "codex":
+        # No result line in a Codex log: its exit record says why
+        # (squad_lead_codex.stop_reason: at its cost cap, "budget").
+        from pmtool import squad_lead_codex as lc
+        return lc.stop_reason(exit_record(lead_exit_file(sq, st)))
+    log = lead_log(project, sq, st)
     if not log:
         return None
     try:
@@ -875,6 +881,8 @@ def _log_exit(ctx, sq, st, kind, totals, result):
                      st.get("model"))
         if u:
             data.update(tokens=u["tokens"], cost_usd=u["cost_usd"])
+        if isinstance(ex.get("cost_cap"), dict):
+            data["cost_cap"] = ex["cost_cap"]  # what the wrapper's check saw
     data["stop_reason"] = ended_early(
         data["stop_reason"], ex,
         squad_in_progress(ctx.conn, ctx.project, sq["name"]))
@@ -1059,6 +1067,11 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
         lc.write_prompt(stdin_arg, stdin_text or "")
         deadline = ["--deadline", str(codex_preflight.deadline_seconds(
             opts["max_minutes"]))]
+        if opts.get("budget") is not None:
+            # Its cost cap, checked by the wrapper (pmtool/lead_cost_cap.py)
+            from pmtool import lead_cost_cap
+            deadline += lead_cost_cap.wrap_args(ctx.project, sq["name"],
+                                                exit_file)
     wrap = [sys.executable, "-I", worker_runtime.WRAP, "--then",
             json.dumps(then)] + deadline + [exit_file, stdin_arg, "--",
                                             resolved] + argv[1:]
@@ -1090,7 +1103,7 @@ def _run(ctx, sq, argv, sid, opts, kind, dry_run, notes=(),
     data = {"squad": sq["name"], "session": sid, "pid": pid, "argv": argv,
             "cwd": cwd, "log": log}
     if codex:
-        data.update(host=lc.HOST_CODEX, model=opts["model"])
+        data.update(host=lc.HOST_CODEX, model=opts["model"], offset=offset)
     db.log_event(ctx.conn, ctx.project, "squad_" + kind, None, data)
     info["pid"] = pid
     info["exit_file"] = exit_file
@@ -1177,7 +1190,8 @@ def _opts(ctx, sq, args, base=None, verb="launched"):
                          "--max-turns)" % model)
     if host == lc.HOST_CODEX:
         # The time limit, as a Codex worker's (pmtool/codex_preflight.py):
-        # Codex has no cost or turn cap, so it is what stops the lead.
+        # Codex has no cost or turn cap of its own; pm holds the lead to
+        # its budget itself (pmtool/lead_cost_cap.py).
         from pmtool import codex_preflight
         flag = getattr(args, "max_minutes", None)
         if flag is None and base.get("max_minutes"):
@@ -1195,6 +1209,18 @@ def _opts(ctx, sq, args, base=None, verb="launched"):
                                                        sq["name"]))
     if over:
         notes.append(over)
+    if host == lc.HOST_CODEX:
+        # pm holds a Codex lead to its cap from its tokens' price
+        # (pmtool/lead_cost_cap.py): a capped launch needs a price.
+        from pmtool import lead_cost_cap
+        would_be = qa.lead_budget(ctx.conn, ctx.project, sq["name"])
+        if would_be is None:
+            would_be = base.get("budget")
+        why = lead_cost_cap.launch_refusal(
+            ctx.conn, sq["name"], model, budget, would_be,
+            getattr(args, "max_minutes", None), verb)
+        if why:
+            raise cli.PMError(why)
     # Neither the project's test command nor a type's check gets a Bash
     # entry: pm test, pm review and pm merge run them
     # (pmtool/squad_checks.py), and the lead and its workers run them
@@ -1538,6 +1564,10 @@ def fmt_row(r, stop=None):
         elif r.get("stop_reason"):
             line += "\n  last segment: %s" % (
                 stop or STOP_TEXT[r["stop_reason"]])
+    elif r.get("stop_reason") in STOP_TEXT and \
+            (r.get("lead_host") or {}).get("host") == "codex":
+        # A Codex log has no result line: why its last run ended.
+        line += "\n  last run: %s" % (stop or STOP_TEXT[r["stop_reason"]])
     if r["log"]:
         line += "\n  log: " + r["log"]
     if r.get("lead_host"):
@@ -1677,8 +1707,8 @@ def _run_options(p, launch):
                    metavar="N",
                    help="a Codex lead's time limit in minutes, 1 to 1440 "
                         "(default: the model's options.max_minutes, else "
-                        "90; a resume keeps the stored one): Codex has no "
-                        "cost or turn cap")
+                        "90; a resume keeps the stored one); pm also stops "
+                        "it at its --budget")
     p.add_argument("--max-turns", dest="max_turns", type=int, metavar="N",
                    help="default %d" % DEFAULT_MAX_TURNS)
     b = p.add_mutually_exclusive_group()

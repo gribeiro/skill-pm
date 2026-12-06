@@ -160,13 +160,17 @@ def _price_of(m):
         return None
 
 
-def find_price(conn, model):
+def find_price(conn, model, rows=None):
     """``(registry name, price)`` of the registered model that ``model``
-    names (its name, model id or Codex name), or ``(None, None)``."""
-    from pmtool import models
-    if not model or conn is None:
+    names (its name, model id or Codex name), or ``(None, None)``.
+    ``rows`` may be the registry already read by the caller."""
+    if not model:
         return None, None
-    rows = models.list_models(conn)
+    if rows is None:
+        if conn is None:
+            return None, None
+        from pmtool import models
+        rows = models.list_models(conn)
     for field in ("name", "model_id", "codex"):
         for m in rows:
             if field == "codex":
@@ -201,14 +205,14 @@ def tokens_text(usage):
         "{:,}".format(usage["output_tokens"]))
 
 
-def describe(conn, usage, run_model=None):
+def describe(conn, usage, run_model=None, rows=None):
     """``usage`` with ``model`` (the one the run used: the file's, else
     ``run_model``), ``cost_usd`` (None when not known), ``priced_as``
     (the registry entry whose price was used) and ``text``, e.g. "Used
     12,000 input tokens (8,000 cached), 900 output tokens; cost not known
     for gpt-x" or "...; cost $0.0123 at the registry's price for gpt-x"."""
     model = usage.get("model") or run_model
-    name, price = find_price(conn, model)
+    name, price = find_price(conn, model, rows)
     usd = cost(usage, price) if price else None
     text = tokens_text(usage) + "; "
     if usd is not None:
