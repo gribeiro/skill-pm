@@ -10,7 +10,7 @@ with the user's full file and network access. What pm enforces is:
 * which ``pm`` commands it may use (:mod:`pmtool.skill_commands`, in the
   agent's own pm process) and the tags on its writes (``db.attributed``);
 * its limits: the time limit (``worker_wrap --deadline``), the spend
-  limit where a cost is reported or estimated, the output limit, one open
+  limit where a cost is reported or estimated, one open
   run per job (the ``skill_runs_one_open`` index) and the model's worker
   slots (:func:`pmtool.model_slots.skill_full`);
 * Stop, which ends the wrapper's whole process group.
@@ -35,6 +35,7 @@ import hmac
 import json
 import math
 import os
+import re
 import secrets
 import signal
 import sys
@@ -68,8 +69,7 @@ KILL_WAIT = 5.0             # seconds to wait for the group after SIGKILL
 LOST_GROUP_S = 60           # a dead wrapper's group that lingers this long
 SCRATCH_KEEP_S = 24 * 3600  # terminal scratch kept for wake observers
 MAX_TURNS = 40              # claude turns per segment
-STREAM_BYTES = 64 << 20     # model output read per segment
-LINE_BYTES = 16 << 10       # one raw output line
+LINE_BYTES = 16 << 10       # largest stdout line parsed for usage
 DIAG_BYTES = 240
 TOOLS = ("Read", "Write", "Edit", "Glob", "Grep", "Bash")
 PM_BASH = "Bash(pm *)"
@@ -299,19 +299,30 @@ def child_env():
     return env
 
 
-def model_argv(snap, exe, cwd, remaining_usd):
+def model_argv(snap, exe, cwd, remaining_usd, root=None):
     """The runner's command line; the brief goes on stdin for both."""
     from pmtool import squad_runtime as sr
     if snap["runner"] == "claude":
-        if snap.get("builtin_key"):
-            tools, allowed = ["Bash"], [PM_BASH]
-        else:
-            tools = list(TOOLS)
-            allowed = [PM_BASH] + [t for t in TOOLS if t != "Bash"]
+        tools = ["Bash"] if snap.get("builtin_key") else list(TOOLS)
+        allowed = [PM_BASH]
+        settings = []
+        if root and not snap.get("builtin_key"):
+            writes = [os.path.join(root, rel) for rel in snap["write_folders"]]
+            folders = [os.path.join(root, rel) for rel in snap["read_folders"]]
+            directories = list(dict.fromkeys(folders + writes))
+            if directories:
+                settings = ["--settings", json.dumps({
+                    "permissions": {"additionalDirectories": directories}})]
+            # Claude uses Edit rules for both Edit and Write. Its absolute
+            # gitignore patterns start with two slashes.
+            write_paths = dict.fromkeys(writes + [os.path.realpath(p) for p in writes])
+            for path in write_paths:
+                pattern = re.sub(r"([\\*?\[\]])", r"\\\1", path)
+                allowed.append("Edit(/%s/**)" % pattern)
         argv = [exe, "-p", "--model", snap["model_id"], "--max-turns",
                 str(MAX_TURNS), "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "dontAsk", "--strict-mcp-config",
-                "--tools", ",".join(tools), "--allowedTools"] + allowed
+                "--tools", ",".join(tools), "--allowedTools"] + allowed + settings
         if remaining_usd is not None:
             argv += ["--max-budget-usd", ("%.4f" % max(remaining_usd, 0))
                      .rstrip("0").rstrip(".") or "0"]
@@ -401,6 +412,11 @@ def build_brief(conn, project, snap, run_id, segment, rt, question=None,
     lines += [
         "Each prints one JSON object. Run them as plain `pm ...` commands.",
         "",
+    ]
+    if rt.get("root"):
+        lines.append("Project folder (absolute path): %s" %
+                     json.dumps(rt["root"], ensure_ascii=False))
+    lines += [
         "Folders you may read: %s" % (", ".join(snap["read_folders"]) or
                                       "none: do not read files directly"),
         "Folders you may write: %s" % (", ".join(snap["write_folders"]) or
@@ -616,7 +632,7 @@ def _spawn_segment(conn, project, run_id, segment, nonce, snap, rt, env,
                                       rt, question, answer))
     cap = snap["budget_cents"] / 100.0 if snap.get("budget_cents") else None
     remaining = None if cap is None else cap - (prior_cost or 0)
-    argv = model_argv(snap, exe, folder, remaining)
+    argv = model_argv(snap, exe, folder, remaining, rt.get("root"))
     meta = skills.encode({"runner": snap["runner"], "price": snap.get("price"),
                           "cap_usd": cap, "prior_cost": prior_cost})
     home = os.path.expanduser("~")
@@ -1237,16 +1253,16 @@ def _supervise(conn, run_id, segment, nonce, meta, proc):
     cap, prior = meta.get("cap_usd"), meta.get("prior_cost") or 0
     path = usage_path(run_id, segment)
     from pmtool import state_file
-    total, ended = 0, None
+    discarding, ended = False, None
     while True:
         line = proc.stdout.readline(LINE_BYTES + 1)
         if not line:
             break
-        total += len(line)
-        if total > STREAM_BYTES or (len(line) > LINE_BYTES and
-                                    not line.endswith(b"\n")):
-            ended = "stream_limit"
-            break
+        # An entire tool result can occupy one JSON line. Drain oversized
+        # lines without buffering them or parsing any continuation as usage.
+        if discarding or len(line) > LINE_BYTES:
+            discarding = not line.endswith(b"\n")
+            continue
         if b'"result"' not in line and b'"turn.completed"' not in line:
             continue
         try:

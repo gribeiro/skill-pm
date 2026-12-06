@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfoNotFoundError
 
-from pmtool import (agent_guard, codex_preflight, db, launch_claim, models,
+from pmtool import (agent_guard, codex_preflight, db, gitlinks, launch_claim, models,
                     needs_ask, skill_runtime, skills, text_mask, triage)
 from pmtool import skill_schedule_budget as budget
 from pmtool import skill_schedule_cmd as schedule_cmd
@@ -172,6 +172,33 @@ class CatchUpTest(TickCase):
         self.wait_settled(second[0])
         self.assertEqual(len(self.attempts()), 2)
         self.assertEqual(len(self.runs()), 2)
+        self.assertNoLeftovers()
+
+    def test_scheduled_codex_resolves_input_and_drains_long_output(self):
+        self.ok(*self.P, "model", "update", "fx", "--option",
+                'price={"input": 10, "cached_input": 1, "output": 40}')
+        folder = Path(self.repo) / "input"
+        folder.mkdir()
+        (folder / "sample.txt").write_text("project input")
+        self.job(model="fx", read_folders=["input"])
+        # The timer has no repository hint. Seed the checkout evidence it
+        # can discover from past activity, without launching a squad.
+        db.log_event(self.conn, "demo", "squad_launch", None, {"cwd": self.repo})
+        gitlinks.clear_cache()
+        self.addCleanup(gitlinks.clear_cache)
+        self.schedule()
+        os.environ.update(FAKE_READ_FILE="input/sample.txt", FAKE_MODE="long_output")
+        self.pm_lines(DONE)
+        self.clock.wall += 2 * HOUR
+
+        claimed = self.tick()["claimed"]
+        self.assertEqual(len(claimed), 1, self.attempts())
+        run = self.wait_settled(claimed[0])
+        self.assertEqual(run["state"], "succeeded", run)
+        self.assertEqual(run["usage"]["input_tokens"], 1000)
+        self.assertFalse(run["usage"]["partial"])
+        self.assertIn("This job was started by its schedule, due at",
+                      self.records()[0]["brief"])
         self.assertNoLeftovers()
 
     def test_reads_never_launch(self):

@@ -38,13 +38,16 @@ the runner uses its normal login. A run never falls back to another model.
 - Claude: `claude -p --model ID --max-turns 40 --output-format stream-json
   --verbose --permission-mode dontAsk --strict-mcp-config --tools ...
   --allowedTools "Bash(pm *)" ...`, plus `--max-budget-usd` when the job
-  has a spend limit. Custom jobs get Read, Write, Edit, Glob, Grep and Bash;
-  the ready-made jobs get Bash only.
+  has a spend limit. Custom jobs get Read, Write, Edit, Glob, Grep and Bash.
+  The launcher adds the named folders as working directories and pre-approves
+  file edits only in the named write folders. The ready-made jobs get Bash only.
 - Codex: `codex exec --model ID --cd SCRATCH --sandbox danger-full-access
   --json --skip-git-repo-check -`, after `codex login status` (20 s).
 - The brief goes on the runner's stdin from a private file that is removed
   once the runner has started. Its working folder is the run's private
-  scratch folder `<PM_HOME>/skills/runs/<run>/<segment>/` (0700).
+  scratch folder `<PM_HOME>/skills/runs/<run>/<segment>/` (0700). The brief
+  gives the absolute project path so the runner can resolve the job's
+  project-relative folders.
 
 ## Who may start one
 
@@ -109,7 +112,7 @@ so.
 | --- | --- | --- |
 | Time (1 to 60 minutes) | `worker_wrap --deadline` on the monotonic clock, across both segments; waiting for you doesn't count | Time limit reached (`deadline`) |
 | Spend (optional, US cents) | reported (Claude) or estimated from the registry price (Codex) as usage arrives; Claude also gets `--max-budget-usd` | Spend limit reached (`budget`) |
-| Output | 64 MiB per segment, 16 KiB per line | Failed (`stream_limit`) |
+| Output | Usage is read from stdout lines up to 16 KiB. Longer lines are skipped in chunks. | The run continues within its time and spend limits. |
 | One run per job | the open-run index; waiting counts | 409 "This saved job already has an open run." |
 | Worker slots | starting, running and stopping runs count once in the model's pool (or the shared `max_workers` pool), with workers and pending worker launches | 409 "No worker slot is free for this model." |
 | Stop | stopping is recorded and commands revoked first, then SIGTERM to the wrapper's group, SIGKILL 10 s later | Stopped (`user_stopped`) |
