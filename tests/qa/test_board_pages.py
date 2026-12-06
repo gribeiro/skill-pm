@@ -745,13 +745,14 @@ class TestPluginsBoard(Base):
 class TestSquadPages(Base):
     path = "/squads"
 
-    def test_squads_cards_and_open_board(self):
-        H.wait("document.querySelectorAll('.squad-card').length >= 2", what="squad cards")
-        names = H.texts(".squad-card .squad-head h2, .squad-card .squad-head h3")
-        self.assertTrue(any("web" in n for n in names), names)
-        self.assertIn("2 squads", H.text("#squads-summary"))
-        H.click('.squad-card:has(.squad-head :is(h2,h3)) a.open-board[href*="web"], '
-                '.squad-card a[href*="/squad/web"]')
+    def test_squads_rows_and_open_board(self):
+        H.wait("document.querySelectorAll('.squad-card .sq-name').length >= 2",
+               what="squad rows")
+        self.assertIn("web", H.texts(".squad-card .sq-name"))
+        # The demo's two squad leads have not started and both use the
+        # built-in build type, so neither lead needs attention.
+        self.assertEqual(H.text("#squads-summary"), "Nothing needs you. 2 squads: 2 not started.")
+        H.click('.squad-card a[href*="/squad/web"]')
         H.wait("location.pathname === '/squad/web'", what="squad board")
         H.wait_rendered()
         ids = H.js("[...document.querySelectorAll('#board article.card')].map(c => c.dataset.id)")
