@@ -464,3 +464,21 @@ class CodexLeadUnitTest(CodexBase):
                          "interrupted")
         self.assertIn(squad_runtime.STOP_TEXT["error"], squad_runtime
                       .STOP_TEXT.values())
+
+
+class CodexQaLeadTest(CodexBase):
+    def test_qa_at_sprint_end_uses_the_qa_squads_lead_model(self):
+        self.user("project", "set", "--qa", "--qa-squad", "qa")
+        from pmtool import prefs  # the user's cap (a terminal's to set)
+        prefs.set_pref(self.conn(), "project", "qa.budget", 20, "demo")
+        self.user("squad", "update", "qa", "--lead-model", "sol")
+        from pmtool import qa, squads
+        sq = squads.get_squad(self.conn(), "demo", "qa")
+        # The command the sprint close hands the PM names no model.
+        self.assertEqual(qa.launch_cmd(sq, "qa-s1", "Sprint 1"),
+                         "pm squad launch qa")
+        d = json.loads(self.user("--json", "squad", "launch", "qa",
+                                 "--goal", "Test the sprint", "--dry-run"))
+        self.assertEqual((d["host"], d["model"]), ("codex", "sol"))
+        self.assertEqual(d["budget"], 20)
+        self.assertIn("Its budget of $20 is shown, not enforced", d["limits"])
